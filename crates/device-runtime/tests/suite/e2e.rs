@@ -372,6 +372,29 @@ fn the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back() -> io::Result<(
 }
 
 #[test]
+fn each_step_in_the_ring_menu_presents_the_ring_with_the_next_highlight() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Boot)?;
+    let count = DESK.layer_count();
+    for step in 0..=count {
+        let shown = bench
+            .frames
+            .last()
+            .ok_or_else(|| io::Error::other("the panel showed no frame"))?;
+        let chosen = step % count;
+        assert!(
+            *shown == menu_frame(&DESK, chosen)?,
+            "the ring has to highlight layer {chosen}"
+        );
+        bench.detent(Turn::Clockwise)?;
+    }
+    assert_eq!(bench.frames.len(), usize::from(count) + 3);
+    assert_eq!(bench.sent, [], "a step in the menu sent a report");
+    Ok(())
+}
+
+#[test]
 fn a_long_rest_opens_the_ring_menu_and_a_tap_on_an_entry_chooses_it() -> io::Result<()> {
     bench!(_rig, bench, DESK);
     bench.link(true)?;

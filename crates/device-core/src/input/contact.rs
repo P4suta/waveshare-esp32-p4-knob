@@ -69,7 +69,7 @@ pub enum Gesture {
 /// The durations and distances that separate the gestures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GestureTiming {
-    /// How long a resting contact lasts before it becomes a long press.
+    /// How long a resting contact lasts before it becomes a `LongPress`.
     pub long_press_us: u32,
     /// The shortest pause between the two taps of a double tap.
     pub double_tap_shortest_us: u32,
@@ -79,7 +79,7 @@ pub struct GestureTiming {
     pub slop_px: u16,
     /// How far the second tap of a double tap can land from the first.
     pub double_tap_reach_px: u16,
-    /// How far a contact has to travel along one axis to count as a swipe.
+    /// How far a contact has to travel along one axis to count as a `Swipe`.
     pub swipe_px: u16,
 }
 
@@ -107,7 +107,7 @@ impl Contact {
         }
     }
 
-    /// Adds resting time and reports whether the contact just became a long press.
+    /// Adds resting time and reports whether the contact just became a `LongPress`.
     const fn rest(mut self, elapsed_us: u32, long_press_us: u32) -> (Self, bool) {
         self.held_us = self.held_us.saturating_add(elapsed_us);
         let completes =
@@ -302,6 +302,26 @@ impl Gestures {
             self.state = State::Idle;
         }
         self
+    }
+
+    /// Closes the gestures of one screen before another screen shows.
+    ///
+    /// A tap that waits for a second tap completes at once, because no second tap can follow on its screen.
+    /// A contact that still rests completes nothing later, because it began on the earlier screen.
+    #[must_use]
+    pub const fn settle(mut self) -> (Self, Option<Gesture>) {
+        match self.state {
+            State::Waiting { tap, .. } => {
+                self.state = State::Idle;
+                (self, Some(Gesture::Tap(tap)))
+            }
+            State::Down(mut contact) => {
+                contact.consumed = true;
+                self.state = State::Down(contact);
+                (self, None)
+            }
+            State::Idle | State::Outside => (self, None),
+        }
     }
 
     /// Marks the present contact as a modifier, so it completes no gesture.

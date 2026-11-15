@@ -189,11 +189,13 @@ impl App {
                 self.keys = keys;
                 if presses.boot {
                     match self.menu {
-                        Some(chosen) => self.choose(chosen),
-                        None => self.open(),
+                        Some(chosen) => self.choose(profile, chosen),
+                        None => self.open(profile),
                     }
                 }
-                if presses.power && self.menu.take().is_some() {
+                if presses.power && self.menu.is_some() {
+                    self.settle(profile);
+                    self.menu = None;
                     self.quiet_us = 0;
                 }
             }
@@ -319,16 +321,16 @@ impl App {
                 let places = layout::ring(usize::from(profile.layer_count()));
                 let entry = layout::hit(&places, point).and_then(|index| u8::try_from(index).ok());
                 if let Some(layer) = entry {
-                    self.choose(layer);
+                    self.choose(profile, layer);
                 } else if RING_CENTER.contains(point) {
-                    self.choose(chosen);
+                    self.choose(profile, chosen);
                 }
             }
             return;
         }
         let trigger = match gesture {
             Gesture::LongPress(_) => {
-                self.open();
+                self.open(profile);
                 return;
             }
             Gesture::Tap(_) => Trigger::Tap,
@@ -341,14 +343,26 @@ impl App {
         self.fire(profile, trigger);
     }
 
+    /// Closes the gestures of the present screen before the view changes.
+    ///
+    /// A tap that waited for a second tap runs its binding on the screen where it began.
+    /// A finger that still rests completes nothing on the next screen.
+    fn settle(&mut self, profile: &Profile) {
+        let (gestures, gesture) = self.gestures.settle();
+        self.gestures = gestures;
+        self.complete(profile, gesture);
+    }
+
     /// Opens the ring menu with the active layer highlighted.
-    const fn open(&mut self) {
+    fn open(&mut self, profile: &Profile) {
+        self.settle(profile);
         self.quiet_us = 0;
         self.menu = Some(self.layer);
     }
 
     /// Closes the ring menu and enters the layer.
-    const fn choose(&mut self, layer: u8) {
+    fn choose(&mut self, profile: &Profile, layer: u8) {
+        self.settle(profile);
         self.menu = None;
         self.enter(layer);
     }

@@ -134,12 +134,12 @@ With `--png`, `--raw`, or `--log` it replays the script of `--replay` and writes
 An image or a frame file needs a frame, so a script that ends before the panel started writes no file.
 Without a file to write, the program opens a window that shows one panel pixel in each window pixel.
 The mouse wheel and the left and right arrow keys turn the knob, and a held left mouse button is a finger.
-`B` and `P` press the side keys, `L` drops or raises the host link, and `Esc` closes the window.
+`B` and `P` press the `BOOT` and the `PWR` key, `L` drops or raises the host link, and `Esc` closes the window.
 The window starts with the link raised and prints each log line when its output occurs.
 The bench clock follows the wall clock in the window by at most 100 ms in one update.
 One wheel unit of the window library turns one detent, and one update turns at most four detents.
 The wheel units of a mouse and of a trackpad are a guess, because nobody has turned either at the simulator.
-The simulator shows the layer view alone until the menu and settings screens arrive.
+The simulator shows the layer view and the ring menu until the settings screens arrive.
 
 ## Commands
 

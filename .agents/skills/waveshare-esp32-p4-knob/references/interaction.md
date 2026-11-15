@@ -118,6 +118,9 @@ The `BOOT` key or a tap on the middle chooses the highlighted layer, and a tap o
 The `PWR` key closes the menu and keeps the layer.
 A tap between the entries and a finger path change nothing.
 The finger that opened the menu chooses nothing when it lifts, because the recognizer completes one gesture for one contact.
+A change of view closes the gestures of the earlier view.
+A tap that waits for a second tap then runs its binding at once on the layer where it began.
+A finger that rests through the change completes nothing when it lifts, also as the second contact of a double tap.
 The menu sets no time limit, so it stays until a person chooses or goes back.
 A link that drops or comes up changes nothing in the menu.
 The `PWR` key does nothing on the layer view until the system list arrives.

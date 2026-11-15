@@ -115,6 +115,65 @@ impl Bench {
     fn cancel(&mut self) {
         self.gestures = self.gestures.cancel();
     }
+
+    fn settle(&mut self) -> Option<Gesture> {
+        let (gestures, gesture) = self.gestures.settle();
+        self.gestures = gestures;
+        self.seen.extend(gesture);
+        gesture
+    }
+}
+
+#[test]
+fn settling_completes_a_tap_that_waits_for_a_second_tap_at_once() {
+    let mut bench = Bench::new(true);
+    assert_eq!(bench.tap(CENTER), None);
+    assert_eq!(bench.settle(), Some(Gesture::Tap(CENTER)));
+    assert_eq!(bench.wait(1_000_000), []);
+    assert_eq!(bench.tap(CENTER), None);
+    assert_eq!(bench.wait(400_000).len(), 1);
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER), Gesture::Tap(CENTER)]);
+}
+
+#[test]
+fn a_contact_that_rests_through_a_settle_completes_nothing() {
+    let mut bench = Bench::new(false);
+    bench.press(CENTER, TAP);
+    assert_eq!(bench.settle(), None);
+    assert_eq!(bench.release(), None);
+
+    bench.press(CENTER, 100_000);
+    assert_eq!(bench.settle(), None);
+    assert_eq!(bench.press(CENTER, 600_000), []);
+    assert_eq!(bench.release(), None);
+
+    bench.drag(point(300, 233), point(150, 233), 100_000);
+    assert_eq!(bench.settle(), None);
+    assert_eq!(bench.release(), None);
+    assert_eq!(bench.wait(1_000_000), []);
+    assert_eq!(bench.seen, []);
+    assert_eq!(bench.tap(CENTER), Some(Gesture::Tap(CENTER)));
+}
+
+#[test]
+fn the_second_contact_of_a_double_tap_completes_nothing_after_a_settle() {
+    let mut bench = Bench::new(true);
+    assert_eq!(bench.tap(CENTER), None);
+    assert_eq!(bench.wait(100_000), []);
+    bench.press(CENTER, TAP);
+    assert_eq!(bench.settle(), None);
+    assert_eq!(bench.release(), None);
+    assert_eq!(bench.wait(1_000_000), []);
+    assert_eq!(bench.seen, []);
+}
+
+#[test]
+fn settling_without_a_contact_changes_nothing() {
+    let mut bench = Bench::new(false);
+    assert_eq!(bench.settle(), None);
+    assert_eq!(bench.tap(CENTER), Some(Gesture::Tap(CENTER)));
+    assert_eq!(bench.settle(), None);
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER)]);
 }
 
 #[test]

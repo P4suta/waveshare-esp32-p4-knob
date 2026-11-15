@@ -70,7 +70,7 @@ The log stays only after a person has viewed the image.
 One script ends on each layer of the built-in profile and sends the reports of that layer.
 The scripts reach their layers through the ring menu, by the boot key and knob steps or by a tap on a ring entry.
 `ring-menu` ends with the menu open and the third layer highlighted.
-`volume-layer` turns the volume and mutes with a tap, and `media-layer` skips a track after a finger path and a side key.
+`volume-layer` turns the volume and mutes with a tap, and `media-layer` skips a track after a finger path and a tap on its ring entry.
 `scroll-layer` takes three quick steps, so its log shows one line and then four lines for each step.
 `zoom-layer`, `history-layer`, `brightness-layer`, `jog-layer`, and `switch-layer` send their chords and usages in both directions.
 The last three also turn one step under a resting finger.
@@ -178,9 +178,13 @@ They reject a macro that acceleration multiplies and a backlog past one run when
 The icon tests reject a changed icon code, and the profile tests reject a record that loses an icon or holds a code without one.
 The menu tests reject a report or a layer change from a knob step in the menu, and a choice from a tap between the entries.
 They reject a choice from the lift of the finger that opened the menu, and a menu that closes on a link change or after a quiet time.
+They reject a tap from before the menu that chooses in the menu, and a finger from one view that acts on the next.
+The first menu tests reached no gesture that spans a change of view, so a waiting tap chose a layer and a resting finger ran a binding.
+The recognizer settles at each change of view since then, and its tests reject a gesture that outlives a settle.
 The menu cases reject a frame that differs from the ring with its highlight.
-Three temporary changes showed the menu tests fail for their reason.
+Five temporary changes showed the menu tests fail for their reason.
 The changes were a menu step that also turns the layer, a tap anywhere that chooses, and a link loss that closes the menu.
+Two more were a `LongPress` whose lift counts as a tap and a menu that closes after a quiet time.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
 They reject an image from a replay that showed no frame.

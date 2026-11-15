@@ -809,6 +809,49 @@ fn a_long_press_opens_the_menu_and_its_lift_chooses_nothing() {
 }
 
 #[test]
+fn a_tap_that_waits_when_the_menu_opens_runs_on_its_layer_and_chooses_nothing() {
+    let mut bench = Bench::new();
+    bench.tap();
+    bench.key(BOOT_KEY);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
+    );
+    assert_eq!(bench.app.view(), View::Menu { chosen: VOLUME });
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(bench.app.view(), View::Menu { chosen: VOLUME });
+    assert_eq!(bench.sent().len(), 2);
+}
+
+#[test]
+fn a_finger_that_rests_when_the_menu_opens_chooses_nothing_when_it_lifts() {
+    let mut bench = Bench::new();
+    bench.press(place(QUICK), 100_000);
+    bench.key(BOOT_KEY);
+    bench.lift();
+    bench.tick(400_000);
+    assert_eq!(bench.app.view(), View::Menu { chosen: VOLUME });
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn a_finger_that_rests_when_the_menu_closes_runs_no_binding_when_it_lifts() {
+    for key in [POWER_KEY, BOOT_KEY] {
+        let mut bench = Bench::new();
+        bench.key(BOOT_KEY);
+        bench.press(BETWEEN_PLACES, 100_000);
+        bench.key(key);
+        bench.lift();
+        bench.tick(400_000);
+        bench.settle();
+        assert_eq!(bench.sent(), [], "{key:?}");
+        assert_eq!(bench.app.view(), View::Layer(VOLUME), "{key:?}");
+    }
+}
+
+#[test]
 fn the_menu_stays_open_without_input_and_through_a_link_change() {
     let mut bench = Bench::new();
     bench.key(BOOT_KEY);
