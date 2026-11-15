@@ -178,13 +178,24 @@ They reject a macro that acceleration multiplies and a backlog past one run when
 The icon tests reject a changed icon code, and the profile tests reject a record that loses an icon or holds a code without one.
 The menu tests reject a report or a layer change from a knob step in the menu, and a choice from a tap between the entries.
 They reject a choice from the lift of the finger that opened the menu, and a menu that closes on a link change or after a quiet time.
-They reject a tap from before the menu that chooses in the menu, and a finger from one view that acts on the next.
+They reject a tap from before the menu that chooses in the menu, and a finger from one view that completes a gesture on the next.
+They reject a waiting tap that runs on another layer after a knob step, the quiet period, or another profile changed the layer.
+They reject a waiting tap that a layer action without a change completes early, and a resting finger that stops holding the knob after a change of view.
+They reject a temporary layer that returns under the menu.
+A gesture has to run on the view where it began.
 The first menu tests reached no gesture that spans a change of view, so a waiting tap chose a layer and a resting finger ran a binding.
+The first repair settled the recognizer where the menu opens and closes, and a review found the same fault where a binding or the quiet period changes the layer.
 The recognizer settles at each change of view since then, and its tests reject a gesture that outlives a settle.
-The menu cases reject a frame that differs from the ring with its highlight.
-Five temporary changes showed the menu tests fail for their reason.
-The changes were a menu step that also turns the layer, a tap anywhere that chooses, and a link loss that closes the menu.
-Two more were a `LongPress` whose lift counts as a tap and a menu that closes after a quiet time.
+The menu cases reject a frame that differs from the ring with its highlight at each of its entries.
+Temporary changes showed these tests fail for their reason.
+Four of them failed the menu tests.
+Two were a menu step that also turns the layer and a tap anywhere that chooses.
+The other two were a link loss that closes the menu and a menu that closes after a quiet time.
+A lift after `LongPress` that counts as a tap failed three recognizer tests, and it failed a menu test once the menu also opened without a settle.
+A settle that changes no resting contact failed two recognizer tests and two menu tests.
+A settle that ends a resting contact failed one recognizer test and both tests of the held knob.
+A layer entry that settles without a change of layer failed the test of that layer action.
+A ring with a fixed highlight failed both menu cases, and so did a menu step that also turns the layer.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
 They reject an image from a replay that showed no frame.

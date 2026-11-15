@@ -166,6 +166,44 @@ fn rapid() -> Profile {
         .unwrap_or_else(|fault| unreachable!("the rapid profile is valid: {fault:?}"))
 }
 
+const HOME: u8 = 0;
+const AWAY: u8 = 1;
+
+fn home_layer() -> Layer {
+    Layer::new(name("Home"))
+        .bind(
+            Trigger::Clockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+        )
+        .bind(Trigger::HeldClockwise, Action::Layer(LayerChange::Next))
+        .bind(Trigger::Tap, Action::Keys(undo()))
+}
+
+/// A home layer and a temporary layer that waits for a second tap and leaves by a knob step.
+fn waiting() -> Profile {
+    let away = Layer::new(name("Away"))
+        .temporary()
+        .bind(Trigger::Clockwise, Action::Layer(LayerChange::To(AWAY)))
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Layer(LayerChange::Previous),
+        )
+        .bind(Trigger::HeldClockwise, Action::Layer(LayerChange::Previous))
+        .bind(Trigger::Tap, Action::Consumer(ConsumerUsage::MUTE))
+        .bind(
+            Trigger::DoubleTap,
+            Action::Consumer(ConsumerUsage::PLAY_PAUSE),
+        );
+    Profile::new(name("Waiting"), &[home_layer(), away], &[], HOME)
+        .unwrap_or_else(|fault| unreachable!("the waiting profile is valid: {fault:?}"))
+}
+
+/// The waiting profile without its temporary layer.
+fn alone() -> Profile {
+    Profile::new(name("Alone"), &[home_layer()], &[], HOME)
+        .unwrap_or_else(|fault| unreachable!("the profile of one layer is valid: {fault:?}"))
+}
+
 /// One effect of a transition in the bench's log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Logged {
@@ -852,6 +890,115 @@ fn a_finger_that_rests_when_the_menu_closes_runs_no_binding_when_it_lifts() {
 }
 
 #[test]
+fn a_tap_that_waits_when_a_step_changes_the_layer_runs_on_its_own_layer() {
+    let mut bench = Bench::linked(Bench::offline_under(waiting(), AWAY));
+    bench.tap();
+    bench.detent(false);
+    bench.settle();
+    assert_eq!(bench.app.layer(), HOME);
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
+    );
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(bench.sent().len(), 2);
+}
+
+#[test]
+fn a_tap_that_waits_when_a_temporary_layer_returns_runs_on_that_layer() {
+    let mut bench = Bench::linked(Bench::offline_under(waiting(), AWAY));
+    bench.tick(u64::from(TUNING.layer_return_us) - 150_000);
+    bench.tap();
+    assert_eq!(bench.app.layer(), AWAY);
+    bench.tick(100_000);
+    bench.settle();
+    assert_eq!(bench.app.layer(), HOME);
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
+    );
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(bench.sent().len(), 2);
+}
+
+#[test]
+fn a_tap_that_waits_when_the_profile_loses_its_layer_runs_nothing() {
+    let mut bench = Bench::linked(Bench::offline_under(waiting(), AWAY));
+    bench.tap();
+    bench.profile = alone();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(bench.app.layer(), HOME);
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn a_layer_action_that_keeps_the_layer_leaves_a_waiting_tap_waiting() {
+    let mut bench = Bench::linked(Bench::offline_under(waiting(), AWAY));
+    bench.tap();
+    bench.detent(true);
+    bench.tick(50_000);
+    bench.tap();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(bench.app.layer(), AWAY);
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::PLAY_PAUSE), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn a_resting_finger_holds_the_knob_on_each_layer_that_its_steps_enter() {
+    let mut bench = Bench::linked(Bench::offline_under(waiting(), HOME));
+    bench.press(CENTER, 50_000);
+    bench.detent(true);
+    bench.detent(true);
+    bench.lift();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(bench.layers(), [AWAY, HOME]);
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn a_finger_that_rests_through_the_menu_holds_the_knob_on_the_layer_after_it() {
+    for key in [POWER_KEY, BOOT_KEY] {
+        let mut bench = Bench::new();
+        bench.press(BETWEEN_PLACES, 100_000);
+        bench.key(BOOT_KEY);
+        bench.key(key);
+        bench.detent(true);
+        bench.settle();
+        bench.lift();
+        bench.tick(1_000_000);
+        bench.settle();
+        assert_eq!(
+            bench.sent(),
+            [consumer(ConsumerUsage::SCAN_NEXT_TRACK), CONSUMER_RELEASE],
+            "{key:?}"
+        );
+    }
+}
+
+#[test]
+fn the_menu_keeps_a_temporary_layer_and_its_quiet_period_restarts_after_the_menu() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.key(BOOT_KEY);
+    bench.tick(u64::from(TUNING.layer_return_us) + 1_000_000);
+    assert_eq!(bench.app.view(), View::Menu { chosen: QUICK });
+    assert_eq!(bench.app.layer(), QUICK);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Layer(QUICK));
+    bench.tick(u64::from(TUNING.layer_return_us) - 200_000);
+    assert_eq!(bench.app.layer(), QUICK);
+    bench.tick(400_000);
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
 fn the_menu_stays_open_without_input_and_through_a_link_change() {
     let mut bench = Bench::new();
     bench.key(BOOT_KEY);
@@ -1128,17 +1275,6 @@ fn key_samples_pass_the_time_that_returns_a_temporary_layer() {
     bench.keys(NO_KEY, 4 * KEY_PERIOD);
     assert_eq!(bench.app.layer(), VOLUME);
     assert_eq!(bench.layers(), [VOLUME]);
-}
-
-#[test]
-fn a_side_key_press_keeps_a_temporary_layer() {
-    let mut bench = Bench::in_layer(QUICK);
-    bench.keys(NO_KEY, u64::from(TUNING.layer_return_us) - 100_000);
-    bench.key(BOOT_KEY);
-    bench.keys(NO_KEY, u64::from(TUNING.layer_return_us) - 100_000);
-    assert_eq!(bench.app.layer(), QUICK);
-    bench.keys(NO_KEY, 200_000);
-    assert_eq!(bench.app.layer(), VOLUME);
 }
 
 #[test]

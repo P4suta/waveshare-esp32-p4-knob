@@ -140,6 +140,10 @@ fn a_contact_that_rests_through_a_settle_completes_nothing() {
     let mut bench = Bench::new(false);
     bench.press(CENTER, TAP);
     assert_eq!(bench.settle(), None);
+    assert!(
+        bench.gestures.resting(),
+        "a settled contact still rests on the panel"
+    );
     assert_eq!(bench.release(), None);
 
     bench.press(CENTER, 100_000);

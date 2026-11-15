@@ -142,7 +142,7 @@ impl App {
         let began_in = self.view();
         let mut haptic = false;
         if profile.layer(self.layer).is_none() {
-            self.enter(profile.home());
+            self.enter(profile, profile.home());
         }
         if self
             .menu
@@ -218,8 +218,8 @@ impl App {
         let temporary = profile
             .layer(self.layer)
             .is_some_and(|layer| layer.is_temporary());
-        if temporary && self.quiet_us >= self.tuning.layer_return_us {
-            self.enter(profile.home());
+        if temporary && self.menu.is_none() && self.quiet_us >= self.tuning.layer_return_us {
+            self.enter(profile, profile.home());
         }
         let mut send = None;
         if self.link == Link::Idle {
@@ -252,7 +252,11 @@ impl App {
         self.since_step_us = self.since_step_us.saturating_add(elapsed);
     }
 
-    const fn enter(&mut self, layer: u8) {
+    /// Enters a layer, and closes the gestures of the present layer first when the layer changes.
+    fn enter(&mut self, profile: &Profile, layer: u8) {
+        if layer != self.layer {
+            self.settle(profile);
+        }
         self.quiet_us = 0;
         self.layer = layer;
     }
@@ -364,7 +368,7 @@ impl App {
     fn choose(&mut self, profile: &Profile, layer: u8) {
         self.settle(profile);
         self.menu = None;
-        self.enter(layer);
+        self.enter(profile, layer);
     }
 
     /// Moves the highlight of the ring menu by one entry and wraps at both ends.
@@ -399,7 +403,7 @@ impl App {
                     }
                 }
             }
-            Action::Layer(change) => self.enter(profile.changed(self.layer, change)),
+            Action::Layer(change) => self.enter(profile, profile.changed(self.layer, change)),
         }
     }
 

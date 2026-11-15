@@ -119,9 +119,14 @@ The `PWR` key closes the menu and keeps the layer.
 A tap between the entries and a finger path change nothing.
 The finger that opened the menu chooses nothing when it lifts, because the recognizer completes one gesture for one contact.
 A change of view closes the gestures of the earlier view.
+The rule covers a menu that opens or closes and a layer that a binding, the quiet period, or another profile changes.
 A tap that waits for a second tap then runs its binding at once on the layer where it began.
-A finger that rests through the change completes nothing when it lifts, also as the second contact of a double tap.
+The tap runs nothing when the profile no longer holds that layer.
+A finger that rests through the change completes no gesture when it lifts, also as the second contact of a double tap.
+The finger still rests on the panel, so a knob step on a layer runs the held binding of that layer.
+A layer action that keeps the layer changes no view and closes no gesture.
 The menu sets no time limit, so it stays until a person chooses or goes back.
+A temporary layer stays while the menu shows, and its quiet period starts again when the menu closes.
 A link that drops or comes up changes nothing in the menu.
 The `PWR` key does nothing on the layer view until the system list arrives.
 The project adopts five criteria of the [Web Content Accessibility Guidelines 2.2](https://www.w3.org/TR/WCAG22/) for those rules.
