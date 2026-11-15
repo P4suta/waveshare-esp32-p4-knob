@@ -268,6 +268,11 @@ pub enum ProfileFault {
         trigger: Trigger,
         target: u8,
     },
+    /// A binding sends a report that presses nothing.
+    EmptyStroke {
+        layer: u8,
+        trigger: Trigger,
+    },
 }
 
 /// The layers and macros that the knob runs, with every reference checked.
@@ -283,35 +288,39 @@ impl Profile {
     pub const LAYERS: usize = 8;
     pub const MACROS: usize = 8;
 
-    /// Checks the capacities and every layer and macro reference.
+    /// Checks the capacities, every layer and macro reference, and every binding that sends a report.
     ///
     /// # Errors
     ///
     /// Returns the first fault in layer order and then trigger order.
-    pub fn new(
+    pub const fn new(
         name: Name,
         layers: &[Layer],
         macros: &[Macro],
         home: u8,
     ) -> Result<Self, ProfileFault> {
-        let mut held_layers = [None; Self::LAYERS];
-        if layers.len() > held_layers.len() {
+        if layers.len() > Self::LAYERS {
             return Err(ProfileFault::TooManyLayers);
         }
-        let mut held_macros = [None; Self::MACROS];
-        if macros.len() > held_macros.len() {
+        if macros.len() > Self::MACROS {
             return Err(ProfileFault::TooManyMacros);
         }
-        for (held, layer) in held_layers.iter_mut().zip(layers) {
-            *held = Some(*layer);
+        let mut held_layers = [None; Self::LAYERS];
+        let mut index = 0;
+        while index < layers.len() {
+            held_layers[index] = Some(layers[index]);
+            index += 1;
         }
-        for (held, steps) in held_macros.iter_mut().zip(macros) {
-            *held = Some(*steps);
+        let mut held_macros = [None; Self::MACROS];
+        let mut index = 0;
+        while index < macros.len() {
+            held_macros[index] = Some(macros[index]);
+            index += 1;
         }
         Self::assemble(name, held_layers, held_macros, home)
     }
 
-    /// Checks the home layer and every reference of layers and macros that fill their arrays from the front.
+    /// Checks the home layer and every binding of layers and macros that fill their arrays from the front.
     pub(crate) const fn assemble(
         name: Name,
         layers: [Option<Layer>; Self::LAYERS],
@@ -350,6 +359,18 @@ impl Profile {
                             layer: index as u8,
                             trigger,
                             target,
+                        });
+                    }
+                    Action::Keys(report) if Report::Keyboard(report).is_released() => {
+                        return Err(ProfileFault::EmptyStroke {
+                            layer: index as u8,
+                            trigger,
+                        });
+                    }
+                    Action::Pointer(report) if Report::Pointer(report).is_released() => {
+                        return Err(ProfileFault::EmptyStroke {
+                            layer: index as u8,
+                            trigger,
                         });
                     }
                     Action::None

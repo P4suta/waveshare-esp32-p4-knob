@@ -89,7 +89,10 @@ fn rich() -> Profile {
             )),
         )
         .bind(Trigger::Tap, Action::Keys(undo))
-        .bind(Trigger::PowerKey, Action::Keys(chord(Modifiers::NONE, &[])));
+        .bind(
+            Trigger::PowerKey,
+            Action::Keys(chord(Modifiers::LEFT_SHIFT, &[])),
+        );
     let quick = Layer::new(name("Undo / Redo!"))
         .temporary()
         .bind(
@@ -570,6 +573,18 @@ fn a_dangling_reference_is_rejected_with_its_place() {
         decode(&sealed(empty)),
         Err(RecordFault::Profile(ProfileFault::NoLayer))
     );
+}
+
+#[test]
+fn an_action_whose_report_presses_nothing_is_rejected_with_its_place() {
+    let fault = Some(RecordFault::Profile(ProfileFault::EmptyStroke {
+        layer: 0,
+        trigger: Trigger::Clockwise,
+    }));
+    let shift = tiny(Action::Keys(chord(Modifiers::LEFT_SHIFT, &[])), &[]);
+    assert_eq!(rejected(&shift, &[(ACTION + 1, 0)]), fault);
+    let click = tiny(Action::Pointer(pointer(Buttons::PRIMARY, 0, 0, 0, 0)), &[]);
+    assert_eq!(rejected(&click, &[(ACTION + 1, 0)]), fault);
 }
 
 #[test]

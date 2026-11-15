@@ -20,7 +20,7 @@ pub enum RecordFault {
     /// Bytes follow the record.
     Trailing,
     Checksum,
-    /// A count or a length exceeds its capacity.
+    /// A count or a length lies outside its bounds.
     Capacity,
     /// A tag names no action, layer change, or report.
     Tag(u8),

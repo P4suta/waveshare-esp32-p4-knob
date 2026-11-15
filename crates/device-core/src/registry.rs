@@ -10,13 +10,6 @@ const fn name(text: &str) -> Name {
     }
 }
 
-const fn profile(name: Name, layers: [Option<Layer>; Profile::LAYERS], home: u8) -> Profile {
-    match Profile::assemble(name, layers, [None; Profile::MACROS], home) {
-        Ok(profile) => profile,
-        Err(_) => unreachable!(),
-    }
-}
-
 const fn wheel(lines: i32) -> Action {
     Action::Pointer(PointerReport {
         wheel: Axis::clamped(lines),
@@ -99,17 +92,7 @@ const MEDIA: Layer = switching(
 /// The profile that the device runs before a host or a card supplies one.
 ///
 /// The compiler checks its names and references, because an invalid entry fails the constant evaluation.
-pub const DESK: Profile = profile(
-    name("Desk"),
-    [
-        Some(VOLUME),
-        Some(SCROLL),
-        Some(MEDIA),
-        None,
-        None,
-        None,
-        None,
-        None,
-    ],
-    0,
-);
+pub const DESK: Profile = match Profile::new(name("Desk"), &[VOLUME, SCROLL, MEDIA], &[], 0) {
+    Ok(profile) => profile,
+    Err(_) => unreachable!(),
+};

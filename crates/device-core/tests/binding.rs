@@ -1,6 +1,9 @@
 use device_core::{
     binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, ProfileFault, Trigger},
-    hid::{ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, Report, ReportId},
+    hid::{
+        Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
+        Report, ReportId,
+    },
 };
 
 const VOLUME_UP: Action = Action::Consumer(ConsumerUsage::VOLUME_INCREMENT);
@@ -247,6 +250,35 @@ fn the_first_fault_in_layer_and_trigger_order_is_reported() {
             target: 9
         })
     );
+}
+
+#[test]
+fn a_binding_that_sends_a_report_has_to_press_something() {
+    for action in [
+        Action::Keys(KeyboardReport::RELEASED),
+        Action::Pointer(PointerReport::RELEASED),
+    ] {
+        let empty = layer("Empty")
+            .bind(Trigger::Tap, MUTE)
+            .bind(Trigger::DoubleTap, action);
+        assert_eq!(
+            profile(&[layer("Home"), empty], &[], 0),
+            Err(ProfileFault::EmptyStroke {
+                layer: 1,
+                trigger: Trigger::DoubleTap
+            })
+        );
+    }
+    let shift = KeyboardReport::chord(Modifiers::LEFT_SHIFT, &[]).map(Action::Keys);
+    let pan = Action::Pointer(PointerReport {
+        pan: Axis::clamped(-1),
+        ..PointerReport::RELEASED
+    });
+    let pressing = layer("Pressing")
+        .bind(Trigger::Tap, shift.unwrap_or(Action::None))
+        .bind(Trigger::SwipeUp, pan);
+    assert_eq!(shift.map(|_| ()), Some(()));
+    assert!(profile(&[pressing], &[], 0).is_ok());
 }
 
 #[test]

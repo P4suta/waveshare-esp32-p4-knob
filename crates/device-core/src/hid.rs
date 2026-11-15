@@ -403,9 +403,18 @@ impl Report {
         }
     }
 
+    /// Whether the report presses nothing, which leaves every payload byte at zero.
     #[must_use]
-    pub fn is_released(self) -> bool {
-        self == Self::released(self.id())
+    pub const fn is_released(self) -> bool {
+        let payload = self.payload();
+        let mut index = 0;
+        while index < payload.bytes.len() {
+            if payload.bytes[index] != 0 {
+                return false;
+            }
+            index += 1;
+        }
+        true
     }
 
     #[must_use]
