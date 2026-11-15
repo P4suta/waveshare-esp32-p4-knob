@@ -63,6 +63,8 @@ pub enum RegistryFault {
     },
     /// A port trait exists without a record.
     UnlistedPort(String),
+    /// A type implements a port without a record that names it as the fake.
+    UnlistedFake(String),
     /// An end-to-end case exists without a record.
     UnlistedCase(String),
     /// A record names a bus device that the board crate lacks.
@@ -140,6 +142,7 @@ impl fmt::Display for RegistryFault {
                 )
             }
             Self::UnlistedPort(port) => write!(formatter, "no record names the port {port}"),
+            Self::UnlistedFake(fake) => write!(formatter, "no record names the fake {fake}"),
             Self::UnlistedCase(case) => write!(formatter, "no record names the case {case}"),
             Self::UnknownBusDevice { peripheral, device } => write!(
                 formatter,
@@ -200,6 +203,7 @@ pub fn check(
     let mut names: Vec<&str> = Vec::new();
     let mut deferred_to: Vec<&str> = Vec::new();
     let mut named_ports: Vec<&str> = Vec::new();
+    let mut named_fakes: Vec<&str> = Vec::new();
     let mut named_cases: Vec<&str> = Vec::new();
     let mut named_devices: Vec<&str> = Vec::new();
     let mut named_wires: Vec<&str> = Vec::new();
@@ -329,11 +333,18 @@ pub fn check(
             }
         }
         named_ports.push(port);
+        named_fakes.push(fake);
         coverage.implemented += 1;
     }
 
     if let Some(port) = ports.iter().find(|port| !named_ports.contains(port)) {
         return Err(RegistryFault::UnlistedPort((*port).to_owned()));
+    }
+    if let Some((_, fake)) = implementations
+        .iter()
+        .find(|(port, fake)| ports.contains(port) && !named_fakes.contains(fake))
+    {
+        return Err(RegistryFault::UnlistedFake((*fake).to_owned()));
     }
     if let Some(case) = cases.iter().find(|case| !named_cases.contains(case)) {
         return Err(RegistryFault::UnlistedCase((*case).to_owned()));

@@ -31,6 +31,10 @@ impl<'a> HidIo for FakeHid<'a> {
 }
 
 pub struct Orphan;
+
+impl Default for FakeKnob {
+    fn default() -> Self {}
+}
 ";
 
 const CASES: &str = "\
@@ -384,6 +388,18 @@ fn every_port_and_every_case_has_a_record() {
             &BOARD
         ),
         Err(RegistryFault::UnlistedPort(text("KeysIo")))
+    );
+    let fakes = format!("{FAKES}\npub struct Spare;\n\nimpl KnobIo for Spare {{}}\n");
+    assert_eq!(
+        check(
+            REGISTRY,
+            &Sources {
+                fakes: &fakes,
+                ..SOURCES
+            },
+            &BOARD
+        ),
+        Err(RegistryFault::UnlistedFake(text("Spare")))
     );
     let cases = format!("{CASES}\n#[test]\nfn a_key_changes_the_layer() {{}}\n");
     assert_eq!(
