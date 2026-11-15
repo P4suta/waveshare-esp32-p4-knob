@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["xtask"]
+members = ["crates/device-core", "xtask"]
 exclude = ["firmware", "fuzz", "vendor"]
 
 [workspace.package]

@@ -16,24 +16,23 @@ The vibration motor can make the system timer jump backward.
 
 ## Decision
 
-The adapter captures both switch levels with a microsecond timestamp.
-A pure core debouncer accepts a closure after 2 ms and emits one step.
-It rejects a second step within 12 ms and restarts its timing when a timestamp moves backward.
-Board constants hold both durations.
+The adapter timestamps both switch levels in microseconds.
+A pure core decoder accepts a level after it holds for 2 ms and emits one step per accepted closure.
+It rejects a step within 12 ms of the previous one and a closure while the other switch holds closed.
+Elapsed time sums forward differences between samples, and one pair of samples adds at most 1 ms to a hold.
 
 ## Alternatives
 
-A pulse counter counts edges, so bounce would add steps.
-Decoding in the adapter, as the publisher does, would leave the rule outside host tests and bounded proofs.
-A quadrature decoder doesn't apply to independent switches.
+A pulse counter would count bounce as steps.
+Decoding in the adapter would leave the rule outside host tests.
+A quadrature decoder doesn't fit independent switches.
 
 ## Consequences
 
-Wake latency can't change the result.
-The adapter runs a sampling timer while the knob moves.
-The debouncer drops and counts detents faster than one per 12 ms.
+The adapter samples every 500 µs while a level settles.
+The decoder drops and counts detents faster than one per 12 ms.
 
 ## Confirmation
 
-Tests and bounded proofs check that a short pulse emits nothing, one closure emits one step, and a backward timestamp adds none.
-Reconsider the durations after measuring the delivered knob.
+Tests check that bounce emits nothing, one closure emits one step, and no clock fault adds a step.
+Reconsider the durations after measuring the knob.
