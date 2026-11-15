@@ -27,7 +27,9 @@ It also fails unless the 100 ms timer fires within 100 ms of its deadline.
 It also requires the framework's report map parser to find the keyboard input and output, consumer control, and pointer reports of the shared report descriptor.
 It requires the display link to take the board's reference clock source, because the framework stops the program on a source that the chip revision lacks.
 A crash line or a bootloader error fails the run with that line.
-The emulated chip models no radio, USB port, display link, or external RAM, so the probe covers startup, timers, and code without peripheral access.
+The emulated chip models no radio, USB port, display link, or external RAM.
+The probe covers startup, timers, and code that runs before a peripheral has to answer.
+Read the framework source for every driver default on a new peripheral path, because a rejected value can stop the program before any hardware answers.
 
 ## Contracts
 

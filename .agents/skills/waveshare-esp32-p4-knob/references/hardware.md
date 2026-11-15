@@ -66,6 +66,8 @@ The horizontal timing has 466 active pixels, a back porch of 32, a pulse of 4, a
 The vertical timing has 466 active lines, a back porch of 12, a pulse of 4, and a front porch of 18.
 The pixel format is RGB565 in little-endian byte order, and the publisher allocates three frame buffers.
 Regulator channel 3 supplies the interface at 2500 mV.
+The saved peripheral definition and the saved display bring-up give zero as the reference clock source, which lets the framework choose the source for the chip revision.
+The firmware does the same, because the framework stops the program when a source doesn't exist on revision 3.
 The panel has no backlight pin.
 The [saved board helper](upstream/knob/examples/esp-idf/common/knob_board/knob_board.c) sets brightness by sending command `0x51` with one byte through the panel command channel while the panel streams.
 The [saved display bring-up](upstream/knob/examples/arduino/libraries/board_display/src/board_display.cpp) repeats the same lane rate and timing.
