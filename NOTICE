@@ -19,6 +19,23 @@ Espressif read-only memory, bootloader, and radio binary components keep their u
 The preserved board definitions come from the [Waveshare board definition repository](https://github.com/waveshareteam/waveshare_boards/tree/0740b975b0fa5c9706b2f898856673be9298c2a6).
 The repository uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/boards/LICENSE).
 
+The preserved panel driver comes from release 2.0.2 of the `esp_lcd_co5300` component in the [Espressif solution repository](https://github.com/espressif/esp-iot-solution/tree/91aeb7fb41e8a3e76aeb21371f9f83711c74cf3f/components/display/lcd/esp_lcd_co5300).
+Copyright 2023-2024 `Espressif Systems (Shanghai) CO LTD`.
+The component uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp_lcd_co5300/license.txt).
+
+The preserved capacitive controller driver comes from release 2.0.0 of the `esp_lcd_touch_cst9217` component in the [Waveshare component repository](https://github.com/waveshareteam/Waveshare-ESP32-components/tree/9daffb7168b3c093a330da700988a22092294eef/display/touch/esp_lcd_touch_cst9217).
+Copyright 2015-2024 `Espressif Systems (Shanghai) CO LTD` and copyright 2025 Waveshare.
+The component uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp_lcd_touch_cst9217/license.txt).
+
+The preserved generic controller layer comes from release 1.2.1 of the `esp_lcd_touch` component in the [Espressif board support repository](https://github.com/espressif/esp-bsp/tree/c927778a85eed239dd403c1719d4f543ad56e693/components/lcd_touch/esp_lcd_touch).
+Copyright 2015-2025 `Espressif Systems (Shanghai) CO LTD`.
+The component uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp_lcd_touch/license.txt).
+
+The preserved framework files come from release `v5.5.6` of the [Espressif framework](https://github.com/espressif/esp-idf/tree/880a203ae603d08a94d06aa01e0d6761958e5e9e).
+Copyright 2021-2026 `Espressif Systems (Shanghai) CO LTD`.
+The framework uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp-idf/LICENSE).
+Each preserved driver and framework file keeps the copyright line of its header.
+
 The text coverage tables of the interface derive from the Roboto font, which the [asset inventory](crates/device-ui/assets/sources.toml) pins.
 Copyright 2011 The Roboto Project Authors.
 The font uses the [`OFL-1.1` license](crates/device-ui/assets/upstream/roboto/OFL.txt), and it names no reserved font name.

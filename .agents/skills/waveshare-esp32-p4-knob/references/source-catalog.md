@@ -4,6 +4,14 @@ The [source inventory](sources.toml) lists every saved file with its publisher a
 Files from the publisher's example repository live under [upstream/knob](upstream/knob) at commit `7671170de4f5fe04ae9c9a9273f6b6119eb7fb0b`.
 Files from the publisher's board definition repository live under [upstream/boards](upstream/boards) at commit `0740b975b0fa5c9706b2f898856673be9298c2a6`.
 Both repositories use the Apache License 2.0, and each saved tree includes its license text.
+Files of the panel driver live under [upstream/esp_lcd_co5300](upstream/esp_lcd_co5300) at release 2.0.2, commit `91aeb7fb41e8a3e76aeb21371f9f83711c74cf3f` of the Espressif solution repository.
+Files of the capacitive controller driver live under [upstream/esp_lcd_touch_cst9217](upstream/esp_lcd_touch_cst9217) at release 2.0.0, commit `9daffb7168b3c093a330da700988a22092294eef` of the publisher's component repository.
+Files of the generic controller layer live under [upstream/esp_lcd_touch](upstream/esp_lcd_touch) at release 1.2.1, commit `c927778a85eed239dd403c1719d4f543ad56e693` of the Espressif board support repository.
+Files of the framework live under [upstream/esp-idf](upstream/esp-idf) at release `v5.5.6`, commit `880a203ae603d08a94d06aa01e0d6761958e5e9e`.
+Those four trees use the Apache License 2.0, and each one includes its license text.
+The component registry labels the controller driver's license as custom, and its license text is the Apache License 2.0.
+The saved files of the three drivers equal the files of their registry archives.
+The audio codec component uses a license that limits it to Espressif products, so the catalog saves none of its files.
 The publisher's documentation site states no reuse license, so the inventory cites its pages without saved bytes.
 
 The pin configuration, the peripheral and device definitions, and the transport configuration establish pin ownership.
@@ -12,3 +20,7 @@ The side key example establishes how long a key level has to hold.
 The display bring-up and the board helper establish panel timing, brightness control, and the capacitive controller protocol.
 The boot sequence establishes how the coprocessor starts.
 The power, clock, and motion sensor examples establish bus addresses and bus speeds.
+The panel driver establishes the reset, start, brightness, and display switch sequences.
+The controller driver establishes the start sequence, the report layout, and the retry numbers.
+The generic layer establishes how the publisher's build mirrors a position.
+The framework files establish the bytes of each bus transfer, the command numbers, and the operations of the pixel stream panel.
