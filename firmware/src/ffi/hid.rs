@@ -3,12 +3,12 @@
     reason = "the framework exposes its Bluetooth input device profile through C alone"
 )]
 
-use crate::report::ConsumerUsage;
 use core::{
     ffi::{CStr, c_void},
     ptr::{self, NonNull},
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
+use device_core::hid::{Payload, REPORT_DESCRIPTOR, Report};
 use esp_idf_svc::sys::{self, ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE, EspError, esp};
 
 const VENDOR: u16 = 0x1209;
@@ -90,11 +90,10 @@ pub struct ParsedReport {
 /// Returns `None` when the parser rejects the descriptor.
 #[must_use]
 pub fn parsed_reports() -> Option<Vec<ParsedReport>> {
-    let mut length = 0;
-    // SAFETY: the function writes the length and returns immutable bytes that live as long as the program.
-    let data = unsafe { sys::knob_usb_hid_report_descriptor(&mut length) };
-    // SAFETY: `data` holds `length` readable bytes, and the parser allocates its own result.
-    let map = NonNull::new(unsafe { sys::esp_hid_parse_report_map(data, length) })?;
+    // SAFETY: the descriptor is a static of the given length, and the parser allocates its own result.
+    let map = NonNull::new(unsafe {
+        sys::esp_hid_parse_report_map(REPORT_DESCRIPTOR.as_ptr(), REPORT_DESCRIPTOR.len())
+    })?;
     // SAFETY: the parser returned a valid map, and the free call below runs after the last read.
     let description = unsafe { map.as_ref() };
     let reports = if description.reports.is_null() {
@@ -152,12 +151,9 @@ impl HidDevice {
             }
             Transport::Classic => Self::prepare_classic(name)?,
         }
-        let mut length = 0;
-        // SAFETY: the function writes the length and returns immutable bytes that live as long as the program.
-        let data = unsafe { sys::knob_usb_hid_report_descriptor(&mut length) };
         let mut map = sys::esp_hid_raw_report_map_t {
-            data,
-            len: u16::try_from(length)
+            data: REPORT_DESCRIPTOR.as_ptr(),
+            len: u16::try_from(REPORT_DESCRIPTOR.len())
                 .map_err(|_| EspError::from_infallible::<ESP_ERR_INVALID_SIZE>())?,
         };
         let config = sys::esp_hid_device_config_t {
@@ -239,21 +235,25 @@ impl HidDevice {
         esp!(unsafe { sys::esp_bt_gap_set_scan_mode(connection, discovery) })
     }
 
-    /// Sends one consumer control report to the connected host.
+    /// Sends one input report to the connected host.
     ///
     /// # Errors
     ///
-    /// Returns the framework's error when no host is connected or the report is unknown.
-    pub fn consumer(&self, usage: ConsumerUsage) -> Result<(), EspError> {
-        let mut report = usage.bytes();
+    /// Returns the framework's error when no host is connected or the profile doesn't know the report.
+    pub fn report(&self, report: Report) -> Result<(), EspError> {
+        let payload = report.payload();
+        let mut bytes = [0_u8; Payload::CAPACITY];
+        for (target, source) in bytes.iter_mut().zip(payload.as_bytes()) {
+            *target = *source;
+        }
         // SAFETY: the handle stays valid, and the component copies the report bytes during the call.
         esp!(unsafe {
             sys::esp_hidd_dev_input_set(
                 self.device.as_ptr(),
                 0,
-                usize::from(ConsumerUsage::REPORT),
-                report.as_mut_ptr(),
-                report.len(),
+                report.id() as usize,
+                bytes.as_mut_ptr(),
+                payload.as_bytes().len(),
             )
         })
     }

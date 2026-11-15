@@ -2,6 +2,7 @@ mod onboard;
 mod services;
 mod wireless;
 
+use device_core::hid::{ConsumerReport, ConsumerUsage, Report, ReportId};
 use embassy_time::Timer;
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
@@ -18,10 +19,7 @@ use esp_idf_svc::{
     sys::EspError,
 };
 use onboard::{AudioParts, CardParts, DisplayParts, Onboard};
-use p4knob_firmware::{
-    ffi::{chip::ChipReport, usb::UsbDevice},
-    report::ConsumerUsage,
-};
+use p4knob_firmware::ffi::{chip::ChipReport, usb::UsbDevice};
 use services::Services;
 use std::{
     io::{Read, Write},
@@ -37,6 +35,10 @@ const FIRST_BUS_ADDRESS: u8 = 0x08;
 const LAST_BUS_ADDRESS: u8 = 0x77;
 const POLL: Duration = Duration::from_millis(20);
 const LINE_CAPACITY: usize = 160;
+const VOLUME_STEP: [Report; 2] = [
+    Report::Consumer(ConsumerReport::pressed(ConsumerUsage::VOLUME_INCREMENT)),
+    Report::released(ReportId::Consumer),
+];
 
 struct Bench {
     bus: I2cDriver<'static>,
@@ -138,13 +140,13 @@ impl Bench {
     fn poll_boot_key(&mut self) {
         let closed = self.boot_key.is_low();
         if closed && !self.boot_key_closed {
-            let queued = self.usb.as_ref().is_some_and(|usb| {
-                usb.consumer(ConsumerUsage::VOLUME_INCREMENT)
-                    && usb.consumer(ConsumerUsage::RELEASED)
-            });
+            let queued = self
+                .usb
+                .as_ref()
+                .is_some_and(|usb| VOLUME_STEP.iter().all(|report| usb.report(*report)));
             println!(
                 "boot key closed, usb report queued={queued}, radio report={:?}",
-                self.wireless.volume_step()
+                self.wireless.send(&VOLUME_STEP)
             );
         }
         self.boot_key_closed = closed;

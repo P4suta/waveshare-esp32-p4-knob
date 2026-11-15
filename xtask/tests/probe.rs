@@ -1,6 +1,6 @@
 use xtask::probe::{
-    Direction, Observation, ProbeFault, REQUIRED_REPORTS, Report, TIMER_SLACK_MILLISECONDS,
-    emulated_fuses, emulator_arguments, settled, verdict,
+    Direction, Observation, ProbeFault, Report, TIMER_SLACK_MILLISECONDS, emulated_fuses,
+    emulator_arguments, required_reports, settled, verdict,
 };
 
 const LOWEST_REVISION: u16 = 300;
@@ -43,7 +43,7 @@ fn a_complete_transcript_yields_the_observation() {
             cores: 2,
             revision: 301,
             elapsed_ms: 103,
-            reports: Vec::from(REQUIRED_REPORTS),
+            reports: Vec::from(required_reports()),
         })
     );
 }
@@ -51,7 +51,7 @@ fn a_complete_transcript_yields_the_observation() {
 #[test]
 fn the_required_reports_match_the_shared_descriptor() {
     assert_eq!(
-        REQUIRED_REPORTS,
+        required_reports(),
         [
             Report {
                 identifier: 1,
@@ -201,7 +201,7 @@ fn a_rejected_report_map_is_reported() {
 
 #[test]
 fn each_required_report_must_appear_in_report_protocol() {
-    let consumer = REQUIRED_REPORTS[2];
+    let consumer = required_reports()[2];
     assert_eq!(
         verdict(
             &without("probe report id=2 type=1 protocol=1 bytes=2"),
@@ -234,7 +234,7 @@ fn each_required_report_must_appear_in_report_protocol() {
             &without("probe report id=1 type=2 protocol=1 bytes=1"),
             LOWEST_REVISION
         ),
-        Err(ProbeFault::MissingReport(REQUIRED_REPORTS[1]))
+        Err(ProbeFault::MissingReport(required_reports()[1]))
     );
 }
 

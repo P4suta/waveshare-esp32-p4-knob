@@ -11,6 +11,15 @@ The workspace lint table forbids unsafe code and denies panics, unwraps, and wil
 The root workspace excludes the firmware, the fuzz targets, and vendored crates, which keep their own lockfiles.
 The [decision records](../../../../docs/adr) define the architecture that later changes build.
 
+## Portable core
+
+`crates/device-core` is a `no_std` crate without dependencies, and every device decision belongs there.
+Its knob decoder turns timestamped switch samples into steps.
+Its report model owns the report descriptor, the report identifiers, and the report encoders for every link.
+The USB component receives the descriptor from the core at start, and the Bluetooth profile and the emulator probe read the same bytes.
+`xtask` derives the probe's expected reports from the core's layouts.
+Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
+
 ## Commands
 
 Install the tools before running a command.

@@ -23,6 +23,7 @@ esp-idf-svc = { version = "=0.53.0", features = [
   "embassy-time-driver",
   "embassy-sync",
 ] }
+device-core = { path = "../crates/device-core", version = "=0.1.0" }
 embassy-time = { version = "=0.5.1", features = ["generic-queue-8"] }
 log = "=0.4.35"
 

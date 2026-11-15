@@ -51,8 +51,7 @@ const EMULATED_FLASH: Flash = Flash {
 const PARTITION_TABLE_OFFSET: usize = 0x8000;
 const LOWEST_REVISION: u16 = 300;
 const FORBIDDEN_SYMBOLS: [&str; 2] = ["i2c_acquire_bus_handle", "esp_bt_controller_init"];
-const REQUIRED_SYMBOLS: [&str; 25] = [
-    "knob_usb_hid_report_descriptor",
+const REQUIRED_SYMBOLS: [&str; 24] = [
     "esp_extconn_init",
     "esp_wifi_init",
     "esp_wifi_scan_start",

@@ -51,11 +51,7 @@ static const tusb_desc_device_t s_device = {
     .bNumConfigurations = 1,
 };
 
-static const uint8_t s_hid_report[] = {
-    TUD_HID_REPORT_DESC_KEYBOARD(HID_REPORT_ID(KNOB_USB_REPORT_KEYBOARD)),
-    TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(KNOB_USB_REPORT_CONSUMER)),
-    TUD_HID_REPORT_DESC_MOUSE(HID_REPORT_ID(KNOB_USB_REPORT_MOUSE)),
-};
+static const uint8_t *s_hid_report;
 
 #define CONFIGURATION_BYTES (TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN + TUD_HID_DESC_LEN + TUD_MIDI_DESC_LEN)
 
@@ -63,7 +59,7 @@ static const uint8_t s_configuration[] = {
     TUD_CONFIG_DESCRIPTOR(1, KNOB_USB_INTERFACE_COUNT, 0, CONFIGURATION_BYTES, 0, BUS_POWER_MILLIAMPERES),
     TUD_CDC_DESCRIPTOR(KNOB_USB_INTERFACE_CDC, STRING_CDC, ENDPOINT_CDC_NOTIFICATION, CDC_NOTIFICATION_BYTES,
                        ENDPOINT_CDC_OUT, ENDPOINT_CDC_IN, BULK_PACKET_BYTES),
-    TUD_HID_DESCRIPTOR(KNOB_USB_INTERFACE_HID, STRING_HID, HID_ITF_PROTOCOL_NONE, sizeof(s_hid_report),
+    TUD_HID_DESCRIPTOR(KNOB_USB_INTERFACE_HID, STRING_HID, HID_ITF_PROTOCOL_NONE, KNOB_USB_HID_REPORT_BYTES,
                        ENDPOINT_HID_IN, CFG_TUD_HID_EP_BUFSIZE, HID_POLL_MILLISECONDS),
     TUD_MIDI_DESCRIPTOR(KNOB_USB_INTERFACE_MIDI, STRING_MIDI, ENDPOINT_MIDI_OUT, ENDPOINT_MIDI_IN, BULK_PACKET_BYTES),
 };
@@ -94,12 +90,9 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance)
     return s_hid_report;
 }
 
-const uint8_t *knob_usb_hid_report_descriptor(size_t *length)
+void knob_usb_serve_report_descriptor(const uint8_t *descriptor)
 {
-    if (length != NULL) {
-        *length = sizeof(s_hid_report);
-    }
-    return s_hid_report;
+    s_hid_report = descriptor;
 }
 
 const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t language)

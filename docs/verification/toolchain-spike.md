@@ -27,7 +27,7 @@ It advertises the input service, bonds without a passkey, and advertises again a
 The framework's example answers each pairing request with the peer address, and the vendored `EspBleGap` event carried no address.
 The vendored crate now carries the address on the event and has a function that answers the request.
 The `bt hid` command starts the same profile over Classic Bluetooth, which serves as the alternative when the coprocessor refuses the peripheral role.
-Both commands serve the report descriptor of the USB input interface, so every link shares report identifiers.
+Both commands serve the report descriptor of the portable core, as the USB input interface does, so every link shares report identifiers.
 The `BOOT` key sends one volume step to the USB host and to a connected radio host.
 No pairing has run, because the profile needs the radio.
 

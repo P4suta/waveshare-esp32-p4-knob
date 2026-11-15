@@ -1,3 +1,5 @@
+pub use device_core::hid::Direction;
+use device_core::hid::LAYOUTS;
 use std::fmt;
 
 pub const TIMER_SLACK_MILLISECONDS: u64 = 100;
@@ -26,19 +28,11 @@ const BOOT_FAULT_TAGS: [&str; 4] = [
     ") boot_comm: ",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Direction {
-    Input,
-    Output,
-}
-
-impl Direction {
-    fn from_report_type(value: u64) -> Option<Self> {
-        match value {
-            1 => Some(Self::Input),
-            2 => Some(Self::Output),
-            _ => None,
-        }
+fn direction(report_type: u64) -> Option<Direction> {
+    match report_type {
+        1 => Some(Direction::Input),
+        2 => Some(Direction::Output),
+        _ => None,
     }
 }
 
@@ -50,29 +44,14 @@ pub struct Report {
     pub bytes: u16,
 }
 
-/// The keyboard input and output, consumer control, and pointer reports of the shared descriptor.
-pub const REQUIRED_REPORTS: [Report; 4] = [
-    Report {
-        identifier: 1,
-        direction: Direction::Input,
-        bytes: 8,
-    },
-    Report {
-        identifier: 1,
-        direction: Direction::Output,
-        bytes: 1,
-    },
-    Report {
-        identifier: 2,
-        direction: Direction::Input,
-        bytes: 2,
-    },
-    Report {
-        identifier: 3,
-        direction: Direction::Input,
-        bytes: 5,
-    },
-];
+/// Every report that the core's descriptor declares, as the framework's parser has to find it.
+pub fn required_reports() -> [Report; LAYOUTS.len()] {
+    LAYOUTS.map(|layout| Report {
+        identifier: layout.id as u8,
+        direction: layout.direction,
+        bytes: u16::try_from(layout.bytes).unwrap_or(u16::MAX),
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Observation {
@@ -158,7 +137,7 @@ fn report(statement: &str) -> Option<Report> {
     }
     Some(Report {
         identifier: field(fields, "id")?,
-        direction: Direction::from_report_type(field(fields, "type")?)?,
+        direction: direction(field(fields, "type")?)?,
         bytes: field(fields, "bytes")?,
     })
 }
@@ -213,11 +192,11 @@ pub fn verdict(transcript: &str, lowest_revision: u16) -> Result<Observation, Pr
         return Err(ProbeFault::ReportMapRejected);
     }
     let reports: Vec<Report> = statements(transcript).filter_map(report).collect();
-    if let Some(missing) = REQUIRED_REPORTS
-        .iter()
+    if let Some(missing) = required_reports()
+        .into_iter()
         .find(|required| !reports.contains(required))
     {
-        return Err(ProbeFault::MissingReport(*missing));
+        return Err(ProbeFault::MissingReport(missing));
     }
     if !statements(transcript).any(|statement| statement == FINISHED) {
         return Err(ProbeFault::Unfinished);

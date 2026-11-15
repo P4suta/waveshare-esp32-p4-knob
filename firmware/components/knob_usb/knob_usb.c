@@ -8,6 +8,7 @@
 #include "tusb.h"
 
 #include "knob_usb.h"
+#include "usb_descriptors.h"
 
 #define DEVICE_PORT 1
 #define TASK_STACK_BYTES 4096
@@ -38,11 +39,15 @@ static void device_task(void *argument)
     }
 }
 
-esp_err_t knob_usb_start(void)
+esp_err_t knob_usb_start(const uint8_t *report_descriptor, size_t length)
 {
     if (s_task != NULL) {
         return ESP_OK;
     }
+    ESP_RETURN_ON_FALSE(report_descriptor != NULL, ESP_ERR_INVALID_ARG, TAG, "report descriptor is absent");
+    ESP_RETURN_ON_FALSE(length == KNOB_USB_HID_REPORT_BYTES, ESP_ERR_INVALID_SIZE, TAG,
+                        "report descriptor has the wrong length");
+    knob_usb_serve_report_descriptor(report_descriptor);
     s_reports = xQueueCreate(REPORT_QUEUE_LENGTH, sizeof(report_t));
     ESP_RETURN_ON_FALSE(s_reports != NULL, ESP_ERR_NO_MEM, TAG, "create report queue failed");
 

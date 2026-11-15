@@ -1,3 +1,4 @@
+use device_core::hid::Report;
 use esp_idf_svc::{
     bt::{
         BdAddr, Ble, BtDriver, BtUuid,
@@ -12,12 +13,9 @@ use esp_idf_svc::{
     sys::{ESP_ERR_INVALID_ARG, ESP_ERR_INVALID_STATE, EspError},
     wifi::{BlockingWifi, ClientConfiguration, Configuration, EspWifi},
 };
-use p4knob_firmware::{
-    ffi::{
-        extconn::RadioLink,
-        hid::{HidDevice, Transport},
-    },
-    report::ConsumerUsage,
+use p4knob_firmware::ffi::{
+    extconn::RadioLink,
+    hid::{HidDevice, Transport},
 };
 use std::{
     ffi::CStr,
@@ -228,12 +226,9 @@ impl Wireless {
         }
     }
 
-    /// Sends one volume step to the radio host, or returns `None` without a connected host.
-    pub fn volume_step(&self) -> Option<Result<(), EspError>> {
+    /// Sends the reports to the radio host in order, or returns `None` without a connected host.
+    pub fn send(&self, reports: &[Report]) -> Option<Result<(), EspError>> {
         let hid = self.hid.as_ref().filter(|hid| hid.connected())?;
-        Some(
-            hid.consumer(ConsumerUsage::VOLUME_INCREMENT)
-                .and_then(|()| hid.consumer(ConsumerUsage::RELEASED)),
-        )
+        Some(reports.iter().try_for_each(|report| hid.report(*report)))
     }
 }
