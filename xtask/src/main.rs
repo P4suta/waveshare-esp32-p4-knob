@@ -19,11 +19,12 @@ const COMMANDS: &str = "check, docs, dependencies, sources fetch, firmware [all|
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const DECISIONS: &str = "docs/adr";
 const VENDORED: &str = "vendor";
-const REQUIRED_DOCUMENTS: [&str; 8] = [
+const REQUIRED_DOCUMENTS: [&str; 9] = [
     "AGENTS.md",
     "NOTICE",
     ".agents/skills/waveshare-esp32-p4-knob/SKILL.md",
     ".agents/skills/waveshare-esp32-p4-knob/references/hardware.md",
+    ".agents/skills/waveshare-esp32-p4-knob/references/interaction.md",
     ".agents/skills/waveshare-esp32-p4-knob/references/development.md",
     ".agents/skills/waveshare-esp32-p4-knob/references/verification.md",
     ".agents/skills/waveshare-esp32-p4-knob/references/source-catalog.md",

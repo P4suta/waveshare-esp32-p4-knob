@@ -1,0 +1,376 @@
+use device_core::{
+    input::contact::{ContactSample, Gesture, GestureTiming, Gestures, Panel, Point, Swipe},
+    time::Micros,
+};
+
+const TIMING: GestureTiming = GestureTiming {
+    long_press_us: 500_000,
+    double_tap_shortest_us: 40_000,
+    double_tap_longest_us: 300_000,
+    slop_px: 16,
+    double_tap_reach_px: 166,
+    swipe_px: 80,
+};
+const PANEL: Panel = Panel { diameter: 466 };
+const PERIOD: u64 = 10_000;
+const START: u64 = 50_000_000;
+const TAP: u64 = 80_000;
+const CENTER: Point = Point { x: 233, y: 233 };
+
+const fn point(x: u16, y: u16) -> Point {
+    Point { x, y }
+}
+
+/// Feeds a recognizer the way the adapter does, with one reading per period while a finger is down.
+struct Bench {
+    gestures: Gestures,
+    at: u64,
+    await_double_tap: bool,
+    seen: Vec<Gesture>,
+}
+
+impl Bench {
+    fn new(await_double_tap: bool) -> Self {
+        Self {
+            gestures: Gestures::new(TIMING, PANEL),
+            at: START,
+            await_double_tap,
+            seen: Vec::new(),
+        }
+    }
+
+    fn read(&mut self, contact: Option<Point>) -> Option<Gesture> {
+        let (gestures, gesture) = self.gestures.sample(
+            ContactSample {
+                at: Micros(self.at),
+                contact,
+            },
+            self.await_double_tap,
+        );
+        self.gestures = gestures;
+        self.seen.extend(gesture);
+        gesture
+    }
+
+    /// Keeps a finger at `point` for `micros` and returns the offsets of the readings that completed a gesture.
+    fn press(&mut self, point: Point, micros: u64) -> Vec<u64> {
+        self.drag(point, point, micros)
+    }
+
+    /// Moves a finger in a straight line for `micros`.
+    fn drag(&mut self, from: Point, to: Point, micros: u64) -> Vec<u64> {
+        let mut completed = Vec::new();
+        let steps = (micros / PERIOD).max(1);
+        for step in 0..steps {
+            let along = |start: u16, end: u16| {
+                let travelled = (i64::from(end) - i64::from(start))
+                    * i64::try_from(step).unwrap_or(0)
+                    / i64::try_from(steps - 1).unwrap_or(1).max(1);
+                u16::try_from(i64::from(start) + travelled).unwrap_or(start)
+            };
+            if self
+                .read(Some(point(along(from.x, to.x), along(from.y, to.y))))
+                .is_some()
+            {
+                completed.push(step * PERIOD);
+            }
+            self.at += PERIOD;
+        }
+        completed
+    }
+
+    fn release(&mut self) -> Option<Gesture> {
+        let gesture = self.read(None);
+        self.at += PERIOD;
+        gesture
+    }
+
+    fn tap(&mut self, point: Point) -> Option<Gesture> {
+        self.press(point, TAP);
+        self.release()
+    }
+
+    /// Lets time pass without readings and returns the offsets at which a gesture completed.
+    fn wait(&mut self, micros: u64) -> Vec<u64> {
+        let mut completed = Vec::new();
+        let mut offset = 0;
+        while offset < micros {
+            offset += PERIOD;
+            self.at += PERIOD;
+            let (gestures, gesture) = self.gestures.advance(Micros(self.at));
+            self.gestures = gestures;
+            if gesture.is_some() {
+                completed.push(offset);
+            }
+            self.seen.extend(gesture);
+        }
+        completed
+    }
+
+    fn skip(&mut self, micros: i64) {
+        self.at = self.at.saturating_add_signed(micros);
+    }
+}
+
+#[test]
+fn the_panel_is_the_circle_inside_its_square() {
+    for inside in [
+        CENTER,
+        point(233, 0),
+        point(232, 465),
+        point(0, 233),
+        point(465, 232),
+        point(0, 218),
+        point(0, 247),
+        point(68, 68),
+        point(397, 397),
+    ] {
+        assert!(PANEL.contains(inside), "{inside:?}");
+    }
+    for outside in [
+        point(0, 0),
+        point(465, 465),
+        point(0, 465),
+        point(0, 217),
+        point(0, 248),
+        point(67, 67),
+        point(398, 398),
+        point(466, 233),
+        point(233, 466),
+        point(u16::MAX, u16::MAX),
+    ] {
+        assert!(!PANEL.contains(outside), "{outside:?}");
+    }
+}
+
+#[test]
+fn a_short_contact_completes_a_tap_at_its_first_point_on_release() {
+    let mut bench = Bench::new(false);
+    assert_eq!(bench.press(point(200, 240), TAP), []);
+    assert_eq!(bench.release(), Some(Gesture::Tap(point(200, 240))));
+    assert_eq!(bench.wait(1_000_000), []);
+    assert_eq!(bench.seen, [Gesture::Tap(point(200, 240))]);
+}
+
+#[test]
+fn a_resting_contact_becomes_one_long_press_while_it_lasts() {
+    let mut bench = Bench::new(false);
+    assert_eq!(
+        bench.press(CENTER, 900_000),
+        [u64::from(TIMING.long_press_us)]
+    );
+    assert_eq!(bench.release(), None);
+    assert_eq!(bench.seen, [Gesture::LongPress(CENTER)]);
+}
+
+#[test]
+fn a_contact_just_shorter_than_a_long_press_is_a_tap() {
+    let mut bench = Bench::new(false);
+    assert_eq!(bench.press(CENTER, u64::from(TIMING.long_press_us)), []);
+    assert_eq!(bench.release(), Some(Gesture::Tap(CENTER)));
+}
+
+#[test]
+fn a_silent_controller_still_completes_a_long_press() {
+    let mut bench = Bench::new(false);
+    bench.press(CENTER, 100_000);
+    assert_eq!(bench.wait(600_000), [400_000]);
+    assert_eq!(bench.release(), None);
+    assert_eq!(bench.seen, [Gesture::LongPress(CENTER)]);
+}
+
+#[test]
+fn a_contact_that_wanders_inside_the_slop_still_rests() {
+    let mut bench = Bench::new(false);
+    bench.drag(CENTER, point(233 + TIMING.slop_px, 233), TAP);
+    assert_eq!(bench.release(), Some(Gesture::Tap(CENTER)));
+
+    let mut bench = Bench::new(false);
+    bench.drag(CENTER, point(233 + TIMING.slop_px + 1, 233), TAP);
+    assert_eq!(bench.release(), None);
+    assert_eq!(bench.seen, []);
+}
+
+#[test]
+fn a_swipe_names_the_axis_and_direction_that_it_travels_most() {
+    for (to, swipe) in [
+        (point(333, 243), Swipe::Right),
+        (point(133, 233), Swipe::Left),
+        (point(223, 133), Swipe::Up),
+        (point(233, 333), Swipe::Down),
+    ] {
+        let mut bench = Bench::new(false);
+        assert_eq!(bench.drag(CENTER, to, 150_000), []);
+        assert_eq!(bench.release(), Some(Gesture::Swipe(swipe)), "{to:?}");
+    }
+}
+
+#[test]
+fn a_swipe_needs_its_full_distance_along_one_axis() {
+    for (travel, swipes) in [(TIMING.swipe_px - 1, false), (TIMING.swipe_px, true)] {
+        let mut bench = Bench::new(false);
+        bench.drag(CENTER, point(233 + travel, 233), 150_000);
+        assert_eq!(bench.release().is_some(), swipes, "travel {travel}");
+    }
+    let mut bench = Bench::new(false);
+    bench.drag(CENTER, point(233 + 70, 233 + 70), 150_000);
+    assert_eq!(bench.release(), None);
+}
+
+#[test]
+fn a_moving_contact_completes_no_long_press() {
+    let mut bench = Bench::new(false);
+    assert_eq!(bench.drag(CENTER, point(333, 233), 900_000), []);
+    assert_eq!(bench.release(), Some(Gesture::Swipe(Swipe::Right)));
+}
+
+#[test]
+fn a_contact_that_begins_outside_the_round_panel_completes_nothing() {
+    let mut bench = Bench::new(false);
+    bench.press(point(5, 5), TAP);
+    assert_eq!(bench.release(), None);
+    bench.drag(point(5, 5), CENTER, 900_000);
+    assert_eq!(bench.release(), None);
+    assert_eq!(bench.seen, []);
+    assert_eq!(bench.tap(CENTER), Some(Gesture::Tap(CENTER)));
+}
+
+#[test]
+fn without_a_double_tap_binding_two_taps_complete_at_once() {
+    let mut bench = Bench::new(false);
+    assert_eq!(bench.tap(CENTER), Some(Gesture::Tap(CENTER)));
+    bench.wait(100_000);
+    assert_eq!(bench.tap(CENTER), Some(Gesture::Tap(CENTER)));
+}
+
+#[test]
+fn two_taps_inside_the_window_complete_one_double_tap() {
+    let mut bench = Bench::new(true);
+    assert_eq!(bench.tap(CENTER), None);
+    assert_eq!(bench.wait(100_000), []);
+    assert_eq!(bench.press(point(240, 230), TAP), []);
+    assert_eq!(bench.release(), Some(Gesture::DoubleTap(point(240, 230))));
+    assert_eq!(bench.wait(1_000_000), []);
+    assert_eq!(bench.seen, [Gesture::DoubleTap(point(240, 230))]);
+}
+
+#[test]
+fn a_lone_tap_completes_when_the_double_tap_window_closes() {
+    let mut bench = Bench::new(true);
+    assert_eq!(bench.tap(CENTER), None);
+    let completed = bench.wait(1_000_000);
+    assert_eq!(completed.len(), 1);
+    let waited = completed.first().copied().unwrap_or(0) + PERIOD;
+    assert!(waited > u64::from(TIMING.double_tap_longest_us), "{waited}");
+    assert!(
+        waited <= u64::from(TIMING.double_tap_longest_us) + 2 * PERIOD,
+        "{waited}"
+    );
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER)]);
+}
+
+#[test]
+fn a_second_tap_after_the_window_is_a_tap_of_its_own() {
+    let mut bench = Bench::new(true);
+    bench.tap(CENTER);
+    bench.wait(400_000);
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER)]);
+    assert_eq!(bench.tap(CENTER), None);
+    bench.wait(400_000);
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER), Gesture::Tap(CENTER)]);
+}
+
+#[test]
+fn a_second_tap_out_of_reach_completes_two_taps() {
+    let far = point(233, 233 + TIMING.double_tap_reach_px + 1);
+    let mut bench = Bench::new(true);
+    bench.tap(CENTER);
+    bench.wait(100_000);
+    assert_eq!(bench.press(far, TAP), [0]);
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER)]);
+    assert_eq!(bench.release(), None);
+    bench.wait(400_000);
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER), Gesture::Tap(far)]);
+}
+
+#[test]
+fn a_flicker_shorter_than_the_shortest_pause_stays_one_tap() {
+    let mut bench = Bench::new(true);
+    bench.press(CENTER, TAP);
+    assert_eq!(bench.release(), None);
+    assert_eq!(bench.wait(10_000), []);
+    bench.press(CENTER, TAP);
+    assert_eq!(bench.release(), None);
+    bench.wait(400_000);
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER)]);
+}
+
+#[test]
+fn a_second_contact_that_rests_becomes_a_long_press_alone() {
+    let mut bench = Bench::new(true);
+    bench.tap(CENTER);
+    bench.wait(100_000);
+    bench.press(CENTER, 900_000);
+    assert_eq!(bench.release(), None);
+    bench.wait(400_000);
+    assert_eq!(bench.seen, [Gesture::LongPress(CENTER)]);
+}
+
+#[test]
+fn a_consumed_contact_completes_nothing() {
+    let mut bench = Bench::new(true);
+    bench.press(CENTER, 100_000);
+    bench.gestures = bench.gestures.consume();
+    bench.press(CENTER, 900_000);
+    assert_eq!(bench.release(), None);
+    bench.wait(400_000);
+    assert_eq!(bench.seen, []);
+    bench.tap(CENTER);
+    bench.wait(400_000);
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER)]);
+}
+
+#[test]
+fn consuming_without_a_contact_changes_nothing() {
+    let mut bench = Bench::new(false);
+    bench.gestures = bench.gestures.consume();
+    assert_eq!(bench.tap(CENTER), Some(Gesture::Tap(CENTER)));
+}
+
+#[test]
+fn a_contact_rests_until_it_moves_or_lifts() {
+    let mut bench = Bench::new(false);
+    assert!(!bench.gestures.resting());
+    bench.press(CENTER, 50_000);
+    assert!(bench.gestures.resting());
+    bench.drag(CENTER, point(300, 233), 50_000);
+    assert!(!bench.gestures.resting());
+    bench.release();
+    assert!(!bench.gestures.resting());
+
+    bench.press(point(5, 5), 50_000);
+    assert!(!bench.gestures.resting());
+    bench.release();
+
+    bench.press(CENTER, 700_000);
+    assert!(bench.gestures.resting());
+}
+
+#[test]
+fn a_backward_timestamp_adds_no_time_to_a_long_press() {
+    let mut bench = Bench::new(false);
+    assert_eq!(bench.press(CENTER, 300_000), []);
+    bench.skip(-5_000_000);
+    assert_eq!(bench.press(CENTER, 400_000), [210_000]);
+    assert_eq!(bench.seen, [Gesture::LongPress(CENTER)]);
+}
+
+#[test]
+fn a_backward_timestamp_adds_no_time_to_the_double_tap_window() {
+    let mut bench = Bench::new(true);
+    bench.tap(CENTER);
+    bench.wait(200_000);
+    bench.skip(-5_000_000);
+    assert_eq!(bench.wait(80_000), []);
+    assert_eq!(bench.tap(CENTER), Some(Gesture::DoubleTap(CENTER)));
+}

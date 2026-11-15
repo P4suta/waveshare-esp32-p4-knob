@@ -12,6 +12,7 @@ The firmware runs on the Espressif framework because the radio stack exists ther
 Read [hardware](references/hardware.md) before changing pins, panel commands, bus devices, storage, power, or the coprocessor link.
 Read [development](references/development.md) for the workspace rules, toolchains, and commands.
 Read [verification](references/verification.md) when changing a contract or reporting verification.
+Read [interaction](references/interaction.md) before changing knob steps, gestures, bindings, or reports.
 The [source inventory](references/sources.toml) identifies source versions, licenses, dates, model scope, and open physical assumptions.
 Use the [preserved source catalog](references/source-catalog.md) to find the saved publisher files.
 Read the saved edition before following a publisher address.

@@ -1,0 +1,315 @@
+use crate::time::Micros;
+
+/// A position on the panel in pixels from its top left corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Point {
+    pub x: u16,
+    pub y: u16,
+}
+
+impl Point {
+    const fn offset_to(self, other: Self) -> (i32, i32) {
+        (
+            other.x as i32 - self.x as i32,
+            other.y as i32 - self.y as i32,
+        )
+    }
+
+    const fn within(self, other: Self, reach_px: u16) -> bool {
+        let (across, down) = self.offset_to(other);
+        let reach = reach_px as i64;
+        (across as i64) * (across as i64) + (down as i64) * (down as i64) <= reach * reach
+    }
+}
+
+/// The round panel that contacts land on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Panel {
+    pub diameter: u16,
+}
+
+impl Panel {
+    /// Reports whether the pixel lies inside the round panel.
+    #[must_use]
+    pub const fn contains(self, point: Point) -> bool {
+        if point.x >= self.diameter || point.y >= self.diameter {
+            return false;
+        }
+        let diameter = self.diameter as i64;
+        let across = 2 * point.x as i64 - (diameter - 1);
+        let down = 2 * point.y as i64 - (diameter - 1);
+        across * across + down * down <= diameter * diameter
+    }
+}
+
+/// One reading of the capacitive controller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContactSample {
+    pub at: Micros,
+    pub contact: Option<Point>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Swipe {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// A completed contact gesture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gesture {
+    Tap(Point),
+    DoubleTap(Point),
+    LongPress(Point),
+    Swipe(Swipe),
+}
+
+/// The durations and distances that separate the gestures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GestureTiming {
+    /// How long a resting contact lasts before it becomes a long press.
+    pub long_press_us: u32,
+    /// The shortest pause between the two taps of a double tap.
+    pub double_tap_shortest_us: u32,
+    /// The longest pause between the two taps of a double tap.
+    pub double_tap_longest_us: u32,
+    /// How far a contact can wander and still rest.
+    pub slop_px: u16,
+    /// How far the second tap of a double tap can land from the first.
+    pub double_tap_reach_px: u16,
+    /// How far a contact has to travel along one axis to count as a swipe.
+    pub swipe_px: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Contact {
+    origin: Point,
+    last: Point,
+    held_us: u32,
+    moved: bool,
+    long_pressed: bool,
+    consumed: bool,
+    second: bool,
+}
+
+impl Contact {
+    const fn begun(origin: Point, last: Point, second: bool) -> Self {
+        Self {
+            origin,
+            last,
+            held_us: 0,
+            moved: false,
+            long_pressed: false,
+            consumed: false,
+            second,
+        }
+    }
+
+    /// Adds resting time and reports whether the contact just became a long press.
+    const fn rest(mut self, elapsed_us: u32, long_press_us: u32) -> (Self, bool) {
+        self.held_us = self.held_us.saturating_add(elapsed_us);
+        let completes =
+            !self.moved && !self.long_pressed && !self.consumed && self.held_us >= long_press_us;
+        self.long_pressed = self.long_pressed || completes;
+        (self, completes)
+    }
+
+    const fn swipe(self, swipe_px: u16) -> Option<Swipe> {
+        let (across, down) = self.origin.offset_to(self.last);
+        if across.abs() < swipe_px as i32 && down.abs() < swipe_px as i32 {
+            None
+        } else if across.abs() >= down.abs() {
+            Some(if across > 0 {
+                Swipe::Right
+            } else {
+                Swipe::Left
+            })
+        } else {
+            Some(if down > 0 { Swipe::Down } else { Swipe::Up })
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Idle,
+    /// A contact that began outside the panel and completes nothing.
+    Outside,
+    Down(Contact),
+    /// One tap that waits for a possible second tap.
+    Waiting {
+        tap: Point,
+        waited_us: u32,
+    },
+}
+
+/// Classifies the contacts of one finger.
+///
+/// A tap completes when the finger lifts, so a contact that moves away completes nothing.
+/// Elapsed time is the sum of forward differences between inputs, so a timestamp that moves backward adds none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gestures {
+    timing: GestureTiming,
+    panel: Panel,
+    state: State,
+    previous_at: Option<Micros>,
+}
+
+impl Gestures {
+    #[must_use]
+    pub const fn new(timing: GestureTiming, panel: Panel) -> Self {
+        Self {
+            timing,
+            panel,
+            state: State::Idle,
+            previous_at: None,
+        }
+    }
+
+    fn elapse(&mut self, at: Micros) -> u32 {
+        let elapsed = self
+            .previous_at
+            .replace(at)
+            .map_or(0, |previous| at.forward_since(previous));
+        u32::try_from(elapsed).unwrap_or(u32::MAX)
+    }
+
+    /// Takes one controller reading and returns the gesture that it completes.
+    ///
+    /// With `await_double_tap`, a tap waits for a possible second tap before it completes.
+    #[must_use]
+    pub fn sample(
+        mut self,
+        sample: ContactSample,
+        await_double_tap: bool,
+    ) -> (Self, Option<Gesture>) {
+        let elapsed_us = self.elapse(sample.at);
+        let (state, gesture) = match (self.state, sample.contact) {
+            (State::Idle, None) | (State::Outside, None) => (State::Idle, None),
+            (State::Outside, Some(_)) => (State::Outside, None),
+            (State::Idle, Some(point)) => (self.begin(point, point, false), None),
+            (State::Down(contact), Some(point)) => self.hold(contact, point, elapsed_us),
+            (State::Down(contact), None) => self.lift(contact, await_double_tap),
+            (State::Waiting { tap, waited_us }, None) => {
+                self.wait(tap, waited_us.saturating_add(elapsed_us))
+            }
+            (State::Waiting { tap, waited_us }, Some(point)) => {
+                self.follow(tap, waited_us.saturating_add(elapsed_us), point)
+            }
+        };
+        self.state = state;
+        (self, gesture)
+    }
+
+    /// Lets time pass without a controller reading and returns the gesture that the wait completes.
+    #[must_use]
+    pub fn advance(mut self, at: Micros) -> (Self, Option<Gesture>) {
+        let elapsed_us = self.elapse(at);
+        let (state, gesture) = match self.state {
+            State::Idle | State::Outside => (self.state, None),
+            State::Down(contact) => self.hold(contact, contact.last, elapsed_us),
+            State::Waiting { tap, waited_us } => {
+                self.wait(tap, waited_us.saturating_add(elapsed_us))
+            }
+        };
+        self.state = state;
+        (self, gesture)
+    }
+
+    fn begin(&self, origin: Point, last: Point, second: bool) -> State {
+        if self.panel.contains(last) {
+            State::Down(Contact::begun(origin, last, second))
+        } else {
+            State::Outside
+        }
+    }
+
+    fn hold(
+        &self,
+        mut contact: Contact,
+        point: Point,
+        elapsed_us: u32,
+    ) -> (State, Option<Gesture>) {
+        contact.last = point;
+        contact.moved = contact.moved || !contact.origin.within(point, self.timing.slop_px);
+        let (contact, completes) = contact.rest(elapsed_us, self.timing.long_press_us);
+        (
+            State::Down(contact),
+            completes.then_some(Gesture::LongPress(contact.origin)),
+        )
+    }
+
+    fn lift(&self, contact: Contact, await_double_tap: bool) -> (State, Option<Gesture>) {
+        if contact.consumed || contact.long_pressed {
+            (State::Idle, None)
+        } else if contact.moved {
+            (
+                State::Idle,
+                contact.swipe(self.timing.swipe_px).map(Gesture::Swipe),
+            )
+        } else if contact.second {
+            (State::Idle, Some(Gesture::DoubleTap(contact.origin)))
+        } else if await_double_tap {
+            (
+                State::Waiting {
+                    tap: contact.origin,
+                    waited_us: 0,
+                },
+                None,
+            )
+        } else {
+            (State::Idle, Some(Gesture::Tap(contact.origin)))
+        }
+    }
+
+    fn wait(&self, tap: Point, waited_us: u32) -> (State, Option<Gesture>) {
+        if waited_us > self.timing.double_tap_longest_us {
+            (State::Idle, Some(Gesture::Tap(tap)))
+        } else {
+            (State::Waiting { tap, waited_us }, None)
+        }
+    }
+
+    /// Decides what a contact after one tap means.
+    fn follow(&self, tap: Point, waited_us: u32, point: Point) -> (State, Option<Gesture>) {
+        if waited_us < self.timing.double_tap_shortest_us && self.panel.contains(point) {
+            return (self.begin(tap, point, false), None);
+        }
+        let second = waited_us <= self.timing.double_tap_longest_us
+            && tap.within(point, self.timing.double_tap_reach_px)
+            && self.panel.contains(point);
+        if second {
+            (self.begin(point, point, true), None)
+        } else {
+            (self.begin(point, point, false), Some(Gesture::Tap(tap)))
+        }
+    }
+
+    /// Reports whether a contact rests on the panel.
+    #[must_use]
+    pub const fn resting(self) -> bool {
+        matches!(self.state, State::Down(contact) if !contact.moved)
+    }
+
+    /// Marks the present contact as a modifier, so it completes no gesture.
+    #[must_use]
+    pub const fn consume(mut self) -> Self {
+        if let State::Down(mut contact) = self.state {
+            contact.consumed = true;
+            self.state = State::Down(contact);
+        }
+        self
+    }
+
+    #[must_use]
+    pub const fn timing(self) -> GestureTiming {
+        self.timing
+    }
+
+    #[must_use]
+    pub const fn panel(self) -> Panel {
+        self.panel
+    }
+}
