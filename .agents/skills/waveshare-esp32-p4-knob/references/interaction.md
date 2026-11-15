@@ -23,7 +23,7 @@ That rule follows the up-event option of [Pointer Cancellation](https://www.w3.o
 A resting contact becomes `LongPress` after 500 ms.
 Apple's [`minimumPressDuration`](https://developer.apple.com/documentation/uikit/uilongpressgesturerecognizer/minimumpressduration) defaults to 0.5 seconds.
 The Android [`ViewConfiguration`](https://github.com/aosp-mirror/platform_frameworks_base/blob/8b948e548b782592ae280a3cd9a91798afe6df9d/core/java/android/view/ViewConfiguration.java) source defaults to 400 ms.
-`LongPress` completes while the finger still rests, so its action has to be one that the next input can dismiss.
+`LongPress` completes while the finger still rests and opens the ring menu, which the next input can dismiss.
 A contact rests while it stays within 16 pixels of its first point, which is about 1.5 mm on the panel's 266 pixels per inch.
 Apple's [`allowableMovement`](https://developer.apple.com/documentation/uikit/uilongpressgesturerecognizer/allowablemovement) defaults to 10 points, and the Android source uses 8 density-independent pixels.
 `DoubleTap` needs its second contact between 40 ms and 300 ms after the first tap and within 166 pixels of it.
@@ -42,17 +42,19 @@ The recognizer then treats the contact as consumed, and it completes no gesture 
 ## Side keys
 
 The key decoder applies the hold rule of the knob decoder to the `BOOT` key and the `PWR` key.
-A press completes when the closed level has held, so a held key runs its binding once and a bounce runs nothing.
+A press completes when the closed level has held, so a held key counts as one press and a bounce counts as none.
 The device accepts a key level after 30 ms and samples the keys every 10 ms while a level settles.
 Both durations come from the side key example that the [hardware reference](hardware.md) cites.
 Samples at edges alone never complete a hold, so the adapter keeps that period until the level counts.
 One pair of samples adds at most 20 ms to a hold, which is a project judgment of two sampling periods.
-When both keys complete in one sample, the `BOOT` binding runs first and the `PWR` binding runs in the layer that results.
+When both keys complete in one sample, the `BOOT` press counts first and the `PWR` press counts on the screen that results.
+Both keys belong to navigation, so no profile binds them.
 
 ## Layers
 
 A profile holds up to eight layers and eight macros, and one layer is active.
 A layer binds each trigger to one action and sets how many strokes a step sends, the turning direction, and the haptic tick.
+The triggers are the knob steps with and without a resting finger, `Tap`, `DoubleTap`, and the four directions of `Swipe`.
 A layer holds the icon of its view, and a stored profile keeps that icon as a code that no new icon changes.
 A layer can ask for acceleration.
 A step within 80 ms of a step in the same direction then sends twice the strokes, and a step within 40 ms sends four times the strokes.
@@ -68,7 +70,7 @@ A layer change wraps at both ends of the profile.
 A temporary layer gives way to the home layer after a quiet period without input.
 The board crate sets that period to five seconds, which is a project judgment until a device session tunes it.
 A layer that the profile lacks gives way to the home layer at the next event.
-The core names the view of the panel, which is the view of the active layer so far.
+The core names the view of the panel, which is the view of the active layer or the ring menu.
 A transition names the view where it ends once, and it names none when it ends where it began.
 
 ## Built-in profile
@@ -102,9 +104,30 @@ The Mac keyboard shortcuts page gives Command-Tab for the next most recently use
 One stroke of that chord for each step would alternate between two apps.
 App switching needs a modifier that stays down across steps, which waits for its own issue.
 A chord names key positions, so its character follows the keyboard layout that the host applies to the device.
-`Swipe` to the left or the `BOOT` key selects the next layer, and `Swipe` to the right or the `PWR` key selects the previous one.
-A test rejects a built-in layer whose `Swipe` binding has no second route.
+`Swipe` to the left selects the next layer, and `Swipe` to the right selects the previous one.
+The ring menu reaches every layer without a path and serves as the second route of both.
+A test rejects a built-in layer whose `Swipe` binding has neither the menu nor another trigger as its second route.
 A device session has to confirm each usage, each chord, and the scroll direction on the host.
+
+## Menu
+
+The `BOOT` key or `LongPress` opens the ring menu on the layer view, with the active layer highlighted.
+The ring shows the layers of the profile in their order, clockwise from the top.
+A knob step moves the highlight by one entry, wraps at both ends, ticks the motor, and sends no report.
+The `BOOT` key or a tap on the middle chooses the highlighted layer, and a tap on a ring entry chooses that entry.
+The `PWR` key closes the menu and keeps the layer.
+A tap between the entries and a finger path change nothing.
+The finger that opened the menu chooses nothing when it lifts, because the recognizer completes one gesture for one contact.
+The menu sets no time limit, so it stays until a person chooses or goes back.
+A link that drops or comes up changes nothing in the menu.
+The `PWR` key does nothing on the layer view until the system list arrives.
+The project adopts five criteria of the [Web Content Accessibility Guidelines 2.2](https://www.w3.org/TR/WCAG22/) for those rules.
+[Keyboard](https://www.w3.org/TR/WCAG22/#keyboard) asks that a keyboard operates every function, and the knob with both keys stands for the keyboard here.
+[No Keyboard Trap](https://www.w3.org/TR/WCAG22/#no-keyboard-trap) asks for a way back with the same means, which the `PWR` key gives.
+[Timing Adjustable](https://www.w3.org/TR/WCAG22/#timing-adjustable) covers each time limit, so the menu has none.
+[Consistent Navigation](https://www.w3.org/TR/WCAG22/#consistent-navigation) asks for the same relative order each time, so the ring keeps the order of the profile.
+[Consistent Identification](https://www.w3.org/TR/WCAG22/#consistent-identification) asks that one function keeps one identity, so each key keeps its role on every screen.
+The return of a temporary layer after its quiet period is a time limit too, and the settings issue has to let a person change it.
 
 ## Settings
 
@@ -181,6 +204,7 @@ The layer view shows the icon and the name of the active layer, a mark for its p
 The icon is the one that the layer holds, and a layer without its own icon shows the information icon.
 The level shows as an arc along the rim and as a percentage in digits.
 The ring menu shows up to eight choices as icons and names the chosen one in the middle.
+The choices of the ring menu are the layers of the profile.
 The key grid shows each key as an icon over its name.
 A list shows the chosen row filled between the outlines of its neighbors, and the chosen row alone shows its value.
 A chosen or held target takes white ink with black content, so the state shows without a gray level.

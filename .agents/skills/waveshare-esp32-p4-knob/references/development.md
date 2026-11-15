@@ -21,6 +21,7 @@ The USB component receives the descriptor from the core at start, and the Blueto
 `App::transition` takes one event and returns the next state with one effect record.
 The record holds one report to send, one haptic tick, and one view to show at most, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
+The view is one layer or the ring menu with its highlight, and the [navigation decision record](../../../../docs/adr/reach-every-screen-with-the-knob-and-the-two-side-keys.md) states how a person moves between views.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
 
 ## Stored records
