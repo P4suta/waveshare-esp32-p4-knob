@@ -1,0 +1,9 @@
+# The link comes up and the panel starts.
+link up
+wait 600
+# A swipe to the left and the boot key each move one layer on.
+swipe 366 233 100 233 150
+press boot
+# The knob skips to the next track on the media layer.
+turn cw
+wait 100

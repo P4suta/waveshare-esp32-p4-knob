@@ -6,6 +6,7 @@ members = [
   "crates/device-core",
   "crates/device-runtime",
   "crates/device-ui",
+  "crates/native-preview",
   "crates/p4knob-bsp",
   "crates/preview",
   "crates/vendor-trace",

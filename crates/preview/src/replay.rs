@@ -79,33 +79,75 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
     }
 }
 
-/// Writes one output as a line of the log.
-fn line(output: Output, frames: &[Vec<u8>]) -> io::Result<String> {
-    Ok(match output {
-        Output::Frame { at, index } => {
-            let frame = frames
-                .get(index)
-                .ok_or_else(|| io::Error::other("the bench holds no frame for an output"))?;
-            format!("{at} frame {}", digest(frame))
-        }
-        Output::Motor { at, drive } => {
-            let drive = match drive {
-                Drive::Coast => "coast",
-                Drive::Spin => "spin",
-                Drive::Brake => "brake",
-            };
-            format!("{at} motor {drive}")
-        }
-        Output::Report { at, report } => {
-            let bytes: String = report
-                .payload()
-                .as_bytes()
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
-            format!("{at} report {} {bytes}", report.id() as u8)
-        }
-    })
+/// What the bench gave to the outside since the last taking.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Taken {
+    /// One log line for each output in order.
+    pub lines: Vec<String>,
+    /// The last frame among the outputs.
+    pub frame: Option<Vec<u8>>,
+}
+
+/// Runs the production tasks under a profile and lends the bench to the caller for the length of the call.
+///
+/// # Errors
+///
+/// Returns an error when the tasks never go quiet or the caller returns one.
+pub fn session<T>(
+    profile: &Profile,
+    body: impl FnOnce(&mut Bench<'_>) -> io::Result<T>,
+) -> io::Result<T> {
+    crate::bench!(_rig, bench, *profile);
+    body(&mut bench)
+}
+
+/// Plays the steps of a script on the bench.
+///
+/// # Errors
+///
+/// Returns an error when the tasks never go quiet.
+pub fn play(bench: &mut Bench<'_>, steps: &[Step]) -> io::Result<()> {
+    steps.iter().try_for_each(|step| apply(bench, *step))
+}
+
+/// Takes every output that the bench gathered since the last taking, with its frames.
+///
+/// # Errors
+///
+/// Returns an error when the bench holds no frame for a frame output.
+pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
+    let mut frames = bench.frames.drain(..);
+    let mut taken = Taken::default();
+    for output in bench.outputs.drain(..) {
+        taken.lines.push(match output {
+            Output::Frame { at } => {
+                let frame = frames
+                    .next()
+                    .ok_or_else(|| io::Error::other("the bench holds no frame for an output"))?;
+                let line = format!("{at} frame {}", digest(&frame));
+                taken.frame = Some(frame);
+                line
+            }
+            Output::Motor { at, drive } => {
+                let drive = match drive {
+                    Drive::Coast => "coast",
+                    Drive::Spin => "spin",
+                    Drive::Brake => "brake",
+                };
+                format!("{at} motor {drive}")
+            }
+            Output::Report { at, report } => {
+                let bytes: String = report
+                    .payload()
+                    .as_bytes()
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                format!("{at} report {} {bytes}", report.id() as u8)
+            }
+        });
+    }
+    Ok(taken)
 }
 
 /// Runs the production tasks under a profile and plays the steps of a script.
@@ -116,17 +158,9 @@ fn line(output: Output, frames: &[Vec<u8>]) -> io::Result<String> {
 ///
 /// Returns an error when the tasks never go quiet.
 pub fn replay(profile: &Profile, steps: &[Step]) -> io::Result<Recording> {
-    crate::bench!(_rig, bench, *profile);
-    for step in steps {
-        apply(&mut bench, *step)?;
-    }
-    let lines = bench
-        .outputs
-        .iter()
-        .map(|output| line(*output, &bench.frames))
-        .collect::<io::Result<_>>()?;
-    Ok(Recording {
-        lines,
-        frame: bench.frames.pop(),
+    session(profile, |bench| {
+        play(bench, steps)?;
+        let Taken { lines, frame } = take(bench)?;
+        Ok(Recording { lines, frame })
     })
 }

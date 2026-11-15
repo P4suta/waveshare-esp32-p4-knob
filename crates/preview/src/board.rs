@@ -600,8 +600,8 @@ mod wake {
 /// One thing that the board gave to the outside, with the time of the bench clock in microseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Output {
-    /// The panel showed the frame at this place of the frame list.
-    Frame { at: u64, index: usize },
+    /// The panel showed the next frame of the frame list.
+    Frame { at: u64 },
     /// The motor took a drive.
     Motor { at: u64, drive: Drive },
     /// The host took a report.
@@ -692,10 +692,7 @@ impl<'a> Bench<'a> {
             let now = self.rig.clock.now().0;
             self.panel.extend(self.wires.panel_steps.try_iter());
             for frame in self.wires.frames.try_iter() {
-                self.outputs.push(Output::Frame {
-                    at: now,
-                    index: self.frames.len(),
-                });
+                self.outputs.push(Output::Frame { at: now });
                 self.frames.push(frame);
             }
             for (at, drive) in self.wires.drives.try_iter() {
@@ -719,6 +716,12 @@ impl<'a> Bench<'a> {
             }
         }
         Err(stuck("the tasks never went quiet"))
+    }
+
+    /// The time of the bench clock in microseconds.
+    #[must_use]
+    pub fn now_us(&self) -> u64 {
+        self.rig.clock.now().0
     }
 
     /// Lets time pass in steps of one knob sample period.

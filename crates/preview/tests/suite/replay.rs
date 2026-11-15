@@ -1,12 +1,12 @@
 use device_core::registry::DESK;
 use device_preview::{
     board::FRAME_BYTES,
-    replay::{NoFrame, OUTPUTS, Recording, digest, replay},
+    replay::{NoFrame, OUTPUTS, Recording, digest, play, replay, session, take},
     script::parse,
 };
 use std::io;
 
-fn play(script: &str) -> io::Result<Recording> {
+fn record(script: &str) -> io::Result<Recording> {
     let steps = parse(script).map_err(io::Error::other)?;
     replay(&DESK, &steps)
 }
@@ -20,7 +20,7 @@ fn lines<'a>(log: &'a str, kind: &str) -> Vec<&'a str> {
 
 #[test]
 fn the_log_holds_each_report_with_its_time_and_the_bytes_that_the_host_took() -> io::Result<()> {
-    let recording = play("link up\nwait 600\nturn cw\n")?;
+    let recording = record("link up\nwait 600\nturn cw\n")?;
     assert_eq!(
         lines(&recording.log(), "report"),
         [
@@ -36,7 +36,7 @@ fn the_log_holds_each_report_with_its_time_and_the_bytes_that_the_host_took() ->
 
 #[test]
 fn the_log_holds_each_drive_of_the_motor_with_its_time() -> io::Result<()> {
-    let recording = play("link up\nwait 600\nturn cw\nwait 100\n")?;
+    let recording = record("link up\nwait 600\nturn cw\nwait 100\n")?;
     assert_eq!(
         lines(&recording.log(), "motor"),
         [
@@ -51,7 +51,7 @@ fn the_log_holds_each_drive_of_the_motor_with_its_time() -> io::Result<()> {
 
 #[test]
 fn the_log_names_each_frame_by_its_digest() -> io::Result<()> {
-    let recording = play("wait 600\npress boot\n")?;
+    let recording = record("wait 600\npress boot\n")?;
     let log = recording.log();
     let frames = lines(&log, "frame");
     assert_eq!(frames.len(), 2);
@@ -67,7 +67,7 @@ fn the_log_names_each_frame_by_its_digest() -> io::Result<()> {
 
 #[test]
 fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()> {
-    let recording = play("link up\nwait 600\nturn cw\ntap 233 233\npress boot\nwait 100\n")?;
+    let recording = record("link up\nwait 600\nturn cw\ntap 233 233\npress boot\nwait 100\n")?;
     let log = recording.log();
     assert!(log.ends_with('\n'));
     let mut kinds: Vec<&str> = Vec::new();
@@ -94,8 +94,8 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
 #[test]
 fn two_replays_of_one_script_give_the_same_log_and_the_same_frame() -> io::Result<()> {
     let script = "link up\nwait 600\nturn cw 2\ntap 233 233\npress boot\nswipe 366 233 100 233 150\nwait 400\n";
-    let first = play(script)?;
-    let second = play(script)?;
+    let first = record(script)?;
+    let second = record(script)?;
     assert!(lines(&first.log(), "report").len() > 3);
     assert_eq!(first.log(), second.log());
     assert!(first.frame() == second.frame());
@@ -104,11 +104,38 @@ fn two_replays_of_one_script_give_the_same_log_and_the_same_frame() -> io::Resul
 }
 
 #[test]
+fn outputs_taken_from_a_session_come_once_and_leave_the_bench_empty() -> io::Result<()> {
+    let steps = |script| parse(script).map_err(io::Error::other);
+    session(&DESK, |bench| {
+        assert_eq!(bench.now_us(), 0);
+        play(bench, &steps("link up\nwait 600\n")?)?;
+        assert_eq!(bench.now_us(), 600_000);
+        let first = take(bench)?;
+        assert_eq!(lines(&first.lines.join("\n"), "report").len(), 3);
+        assert_eq!(lines(&first.lines.join("\n"), "frame").len(), 1);
+        assert_eq!(first.frame.as_ref().map(Vec::len), Some(FRAME_BYTES));
+        assert!(bench.frames.is_empty() && bench.outputs.is_empty());
+        let second = take(bench)?;
+        assert!(second.lines.is_empty() && second.frame.is_none());
+        play(bench, &steps("turn cw\npress boot\n")?)?;
+        let third = take(bench)?;
+        assert_eq!(
+            lines(&third.lines.join("\n"), "report"),
+            ["602000 report 2 e900", "602000 report 2 0000"]
+        );
+        let shown = lines(&third.lines.join("\n"), "frame").len();
+        assert_eq!((shown, third.frame.is_some()), (1, true));
+        assert!(third.frame != first.frame);
+        Ok(())
+    })
+}
+
+#[test]
 fn a_replay_that_ends_before_the_first_frame_holds_no_image() -> io::Result<()> {
-    assert_eq!(play("wait 100\n")?.frame(), Err(NoFrame));
-    assert_eq!(play("")?.frame(), Err(NoFrame));
+    assert_eq!(record("wait 100\n")?.frame(), Err(NoFrame));
+    assert_eq!(record("")?.frame(), Err(NoFrame));
     assert_eq!(
-        play("wait 600\n")?.frame().map(<[u8]>::len),
+        record("wait 600\n")?.frame().map(<[u8]>::len),
         Ok(FRAME_BYTES)
     );
     Ok(())

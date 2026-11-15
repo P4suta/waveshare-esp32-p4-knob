@@ -1,8 +1,12 @@
+use device_core::registry::DESK;
+use device_preview::{image, replay::replay, script};
 use device_ui::{canvas::SIDE, gallery::SAMPLES};
 use p4knob_bsp::{bus::DEVICES, pins::RESERVED};
 use sha2::{Digest, Sha256};
 use std::{
-    env, fmt, fs,
+    env,
+    ffi::OsStr,
+    fmt, fs,
     io::Read,
     path::{Path, PathBuf},
     process::{Command, ExitCode},
@@ -21,7 +25,7 @@ use xtask::{
 mod dependencies;
 mod device;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const ASSETS: &str = "crates/device-ui/assets";
 const FONT: &str = "upstream/roboto/Roboto.ttf";
@@ -43,6 +47,10 @@ const PERIPHERALS: &str = "verification/peripherals.toml";
 const PORTS: &str = "crates/device-runtime/src/ports.rs";
 const FAKES: &str = "crates/preview/src/board.rs";
 const CASES: &str = "crates/device-runtime/tests/suite/e2e.rs";
+/// The directory of the files that the simulator argument check writes, whose name holds a space.
+const SIMULATOR_SCRATCH: &str = "target/sim arguments";
+/// A script that raises the link, shows two layers, and turns the knob.
+const SIMULATOR_SCRIPT: &str = "link up\nwait 600\nturn cw\npress boot\nwait 100\n";
 const TRACES: &str = "verification/vendor-trace";
 const TRACE_PROGRAMS: &str = "target/vendor-trace";
 const COMPILER: &str = "cc";
@@ -132,7 +140,7 @@ fn at(path: &Path, error: impl fmt::Display) -> TaskError {
     TaskError(format!("{}: {error}", path.display()))
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Task {
     Check,
     Docs,
@@ -142,6 +150,9 @@ enum Task {
     Traces(Generated),
     Peripherals,
     Screens,
+    /// Runs the simulator with the arguments that follow the command.
+    Simulate(Vec<String>),
+    SimulatorArguments,
     Firmware(Selection),
     FirmwareClippy(Selection),
     FirmwareProbe,
@@ -183,6 +194,8 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
         Some("firmware-probe") => Task::FirmwareProbe,
         Some("peripherals") => Task::Peripherals,
         Some("screens") => Task::Screens,
+        Some("sim") => return Ok(Task::Simulate(arguments.map(str::to_owned).collect())),
+        Some("sim-arguments") => Task::SimulatorArguments,
         Some(command @ ("assets" | "traces")) => {
             let mode = match arguments.next() {
                 None => Generated::Write,
@@ -725,6 +738,128 @@ fn export_screens() -> Result<(), TaskError> {
     Ok(())
 }
 
+/// Runs the simulator program with the arguments of the caller.
+fn simulate(arguments: &[String]) -> Result<(), TaskError> {
+    let status = Command::new("cargo")
+        .args(["run", "--locked", "--quiet", "-p", "native-preview", "--"])
+        .args(arguments)
+        .status()
+        .map_err(|error| TaskError(format!("cargo: {error}")))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(TaskError(format!("the simulator failed: {status}")))
+    }
+}
+
+/// Runs the simulator through the command runner, as a person does.
+///
+/// A run that fails gives what it wrote to its error stream.
+fn through_the_runner(arguments: &[&OsStr]) -> Result<Result<(), String>, TaskError> {
+    let output = Command::new("just")
+        .arg("sim")
+        .args(arguments)
+        .output()
+        .map_err(|error| TaskError(format!("just: {error}")))?;
+    Ok(if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).into_owned())
+    })
+}
+
+/// Checks that the simulator refuses a list of arguments and names the reason.
+fn refused(arguments: &[&OsStr], reason: &str) -> Result<(), TaskError> {
+    match through_the_runner(arguments)? {
+        Ok(()) => Err(TaskError(format!("the simulator accepted {arguments:?}"))),
+        Err(diagnostic) if diagnostic.contains(reason) => Ok(()),
+        Err(diagnostic) => Err(TaskError(format!(
+            "the simulator refused {arguments:?} without the reason {reason:?}: {diagnostic}"
+        ))),
+    }
+}
+
+/// Checks that the arguments of `just sim` reach the simulator whole and that it refuses a faulty run.
+///
+/// Every path holds a space, so a recipe that splits its arguments fails the check.
+fn simulator_arguments() -> Result<(), TaskError> {
+    let fault = |fault: &dyn fmt::Display| TaskError(format!("simulator argument check: {fault}"));
+    let scratch = Path::new(SIMULATOR_SCRATCH);
+    fs::create_dir_all(scratch).map_err(|error| at(scratch, error))?;
+    let [script, faulty, png, raw, log, refused_log] = [
+        "desk steps.events",
+        "faulty steps.events",
+        "last frame.png",
+        "last frame.raw",
+        "outputs log.txt",
+        "refused log.txt",
+    ]
+    .map(|name| scratch.join(name));
+    for stale in [&png, &raw, &log, &refused_log] {
+        if stale.exists() {
+            fs::remove_file(stale).map_err(|error| at(stale, error))?;
+        }
+    }
+    fs::write(&script, SIMULATOR_SCRIPT).map_err(|error| at(&script, error))?;
+    fs::write(&faulty, "link up\nspin cw\n").map_err(|error| at(&faulty, error))?;
+    through_the_runner(&[
+        OsStr::new("--png"),
+        png.as_os_str(),
+        OsStr::new("--log"),
+        log.as_os_str(),
+        OsStr::new("--replay"),
+        script.as_os_str(),
+        OsStr::new("--raw"),
+        raw.as_os_str(),
+    ])?
+    .map_err(|diagnostic| {
+        fault(&format!(
+            "the simulator refused its arguments: {diagnostic}"
+        ))
+    })?;
+    let steps = script::parse(SIMULATOR_SCRIPT).map_err(|error| fault(&error))?;
+    let recording = replay(&DESK, &steps).map_err(|error| fault(&error))?;
+    let frame = recording.frame().map_err(|error| fault(&error))?;
+    let image = image::png(frame).map_err(|error| fault(&error))?;
+    let outputs = recording.log();
+    for (path, expected) in [
+        (&png, image.as_slice()),
+        (&raw, frame),
+        (&log, outputs.as_bytes()),
+    ] {
+        let found = fs::read(path).map_err(|error| at(path, error))?;
+        if found != expected {
+            return Err(fault(&format!(
+                "{} differs from the replay in this process",
+                path.display()
+            )));
+        }
+    }
+    let log_to = [OsStr::new("--log"), refused_log.as_os_str()];
+    fn replay_of(script: &Path) -> [&OsStr; 2] {
+        [OsStr::new("--replay"), script.as_os_str()]
+    }
+    for (arguments, reason) in [
+        (
+            [&[OsStr::new("--unknown")][..], &log_to, &replay_of(&script)].concat(),
+            "unknown option: --unknown",
+        ),
+        (
+            [&log_to[..], &replay_of(&faulty)].concat(),
+            "script line 2 names no command",
+        ),
+    ] {
+        refused(&arguments, reason)?;
+        if refused_log.exists() {
+            return Err(fault(&"a refused run wrote a log"));
+        }
+    }
+    println!(
+        "Simulator arguments with spaces reach the program whole, and it refuses an unknown option and a faulty script"
+    );
+    Ok(())
+}
+
 fn check() -> Result<(), TaskError> {
     run("cargo", &["fmt", "--all", "--check"])?;
     run(
@@ -749,6 +884,7 @@ fn check() -> Result<(), TaskError> {
     traces(Generated::Compare)?;
     bindings()?;
     peripherals()?;
+    simulator_arguments()?;
     run("actionlint", &[])?;
     run(
         "zizmor",
@@ -773,6 +909,8 @@ fn main() -> ExitCode {
         Task::Assets(mode) => tables(mode),
         Task::Traces(mode) => traces(mode),
         Task::Screens => export_screens(),
+        Task::Simulate(arguments) => simulate(&arguments),
+        Task::SimulatorArguments => simulator_arguments(),
         Task::Firmware(selection) => device::build(selection),
         Task::FirmwareClippy(selection) => device::lint(selection),
         Task::FirmwareProbe => device::probe(),

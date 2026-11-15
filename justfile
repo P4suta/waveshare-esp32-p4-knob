@@ -25,6 +25,13 @@ peripherals:
 screens:
     cargo run --locked --target-dir target/xtask -p xtask -- screens
 
+[positional-arguments]
+sim *args:
+    cargo run --locked --target-dir target/xtask -p xtask -- sim "$@"
+
+sim-arguments:
+    cargo run --locked --target-dir target/xtask -p xtask -- sim-arguments
+
 firmware variant="all":
     cargo run --locked --target-dir target/xtask -p xtask -- firmware {{ variant }}
 

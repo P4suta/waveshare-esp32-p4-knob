@@ -95,6 +95,30 @@ fn the_trace_check_fails_without_a_compiler_instead_of_passing() -> std::io::Res
 }
 
 #[test]
+fn the_simulator_argument_check_takes_no_argument() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["sim-arguments", "surplus"])
+        .output()?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected argument: surplus"));
+    Ok(())
+}
+
+#[test]
+fn the_simulator_argument_check_fails_without_the_command_runner_instead_of_passing()
+-> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .arg("sim-arguments")
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .env("PATH", "")
+        .output()?;
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(diagnostic.contains("error: just: "), "{diagnostic}");
+    Ok(())
+}
+
+#[test]
 fn surplus_arguments_are_rejected() -> std::io::Result<()> {
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(["docs", "surplus"])

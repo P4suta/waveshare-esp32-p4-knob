@@ -1,0 +1,15 @@
+[package]
+name = "native-preview"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+device-core = { path = "../device-core", version = "=0.1.0" }
+device-preview = { path = "../preview", version = "=0.1.0" }
+minifb = "=0.29.0"
+
+[lints]
+workspace = true
