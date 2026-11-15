@@ -12,6 +12,8 @@ const SAMPLE_PERIOD: u64 = 500;
 const START: u64 = 10_000_000;
 const DETENT: u64 = 5_000;
 const REST: u64 = 20_000;
+/// The spacing and one trusted gap, which the adapter samples after the last level change.
+const SETTLE: u64 = 13_000;
 const OPEN: (bool, bool) = (false, false);
 const CLOCKWISE: (bool, bool) = (true, false);
 const COUNTERCLOCKWISE: (bool, bool) = (false, true);
@@ -60,7 +62,7 @@ impl Bench {
         completed
     }
 
-    /// Moves the clock without a sample, as an idle knob or a clock fault does.
+    /// Moves the clock without a sample, which an idle knob and a clock fault both do.
     fn skip(&mut self, micros: i64) {
         self.at = self.at.saturating_add_signed(micros);
     }
@@ -293,6 +295,40 @@ fn a_backward_timestamp_opens_no_early_step_inside_the_spacing() {
     bench.hold(CLOCKWISE, 3_000);
     assert_eq!(bench.steps, [KnobStep::Clockwise]);
     assert_eq!(bench.rejections().too_soon, 1);
+}
+
+#[test]
+fn a_backward_timestamp_after_a_sampled_spacing_admits_the_next_detent() {
+    let mut bench = Bench::new();
+    bench.hold(CLOCKWISE, DETENT);
+    bench.hold(OPEN, SETTLE);
+    bench.skip(-2_000_000);
+    bench.hold(COUNTERCLOCKWISE, DETENT);
+    bench.hold(OPEN, SETTLE);
+    bench.skip(-507);
+    bench.hold(CLOCKWISE, DETENT);
+    assert_eq!(
+        bench.steps,
+        [
+            KnobStep::Clockwise,
+            KnobStep::Counterclockwise,
+            KnobStep::Clockwise
+        ]
+    );
+    assert_eq!(bench.rejections(), Rejections::default());
+}
+
+#[test]
+fn a_backward_timestamp_proves_no_spacing() {
+    for open in [1_000, 3_000] {
+        let mut bench = Bench::new();
+        bench.hold(CLOCKWISE, DETENT);
+        bench.hold(OPEN, open);
+        bench.skip(-2_000_000);
+        bench.hold(COUNTERCLOCKWISE, 3_000);
+        assert_eq!(bench.steps, [KnobStep::Clockwise], "open {open}");
+        assert_eq!(bench.rejections().too_soon, 1, "open {open}");
+    }
 }
 
 #[test]

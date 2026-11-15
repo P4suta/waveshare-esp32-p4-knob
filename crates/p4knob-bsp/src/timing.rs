@@ -6,8 +6,19 @@ use device_core::{
 
 /// The time between two knob samples while a switch level settles.
 pub const KNOB_SAMPLE_US: u32 = 500;
+/// How many samples the knob adapter takes after the last level change before it pauses.
+///
+/// The samples cover the spacing and one trusted gap, so they prove the spacing to the decoder before a pause.
+/// A count holds on a disturbed clock, where a measured duration could end early.
+pub const KNOB_SETTLE_SAMPLES: u32 =
+    (TUNING.knob.spacing_us + TUNING.knob.longest_gap_us).div_ceil(KNOB_SAMPLE_US);
 /// The time between two side key samples while a key level settles.
 pub const KEY_SAMPLE_US: u32 = 10_000;
+/// How many samples the side key adapter takes after the last level change before it pauses.
+///
+/// The samples cover the hold and one trusted gap, so a disturbed clock leaves no level unsettled at a pause.
+pub const KEY_SETTLE_SAMPLES: u32 =
+    (TUNING.keys.hold_us + TUNING.keys.longest_gap_us).div_ceil(KEY_SAMPLE_US);
 /// The time between two readings of the capacitive controller.
 pub const CONTROLLER_PERIOD_US: u32 = 10_000;
 /// The time between two ticks of the runtime.

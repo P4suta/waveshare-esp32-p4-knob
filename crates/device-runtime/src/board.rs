@@ -1,4 +1,6 @@
-use crate::ports::{ControllerIo, HidIo, KeysIo, KnobIo, PanelIo, Timebase};
+use crate::ports::{
+    ControllerIo, HidIo, KeysIo, KnobIo, MotorIo, PanelIo, SettingsStore, Timebase,
+};
 
 /// The port types of one board.
 pub trait Ports {
@@ -7,6 +9,8 @@ pub trait Ports {
     type Keys: KeysIo;
     type Controller: ControllerIo;
     type Panel: PanelIo;
+    type Motor: MotorIo;
+    type Store: SettingsStore;
     type Hid: HidIo;
 }
 
@@ -17,5 +21,7 @@ pub struct Board<P: Ports> {
     pub keys: P::Keys,
     pub controller: P::Controller,
     pub panel: P::Panel,
+    pub motor: P::Motor,
+    pub store: P::Store,
     pub hid: P::Hid,
 }

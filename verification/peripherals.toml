@@ -3,10 +3,6 @@
 # A deferral names later work, and the gate rejects one that no record uses.
 
 [[deferral]]
-name = "runtime tasks"
-reason = "The runtime issue adds the capacitive controller, the panel, the motor, and the settings store after the knob path."
-
-[[deferral]]
 name = "simulator"
 reason = "The simulator issue adds the host input and output of each peripheral."
 
@@ -26,7 +22,10 @@ reason = "The wireless issues add the coprocessor ports, the host slots, and the
 name = "system timer"
 port = "Timebase"
 fake = "FakeTime"
-cases = ["a_temporary_layer_returns_home_on_ticks_alone"]
+cases = [
+  "a_temporary_layer_returns_home_on_ticks_alone",
+  "a_clock_that_steps_back_holds_up_no_detent",
+]
 simulator = { deferred = "simulator" }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The timer has no setting." }
@@ -103,6 +102,7 @@ fake = "FakePanel"
 cases = [
   "the_panel_starts_with_the_traced_sequence_and_shows_the_home_layer",
   "a_layer_change_presents_the_frame_of_the_new_layer",
+  "a_layer_takes_its_icon_from_its_clockwise_step",
   "a_detent_inside_a_stalled_frame_steps_once",
   "a_failed_identity_read_still_starts_the_panel",
   "a_panel_that_takes_no_start_starts_again_after_a_pause",
@@ -116,7 +116,31 @@ settings = { deferred = "presets" }
 [[peripheral]]
 name = "motor"
 wires = ["motor in 1", "motor in 2"]
-deferred = "runtime tasks"
+port = "MotorIo"
+fake = "FakeMotor"
+cases = [
+  "a_detent_ticks_the_motor_once_with_the_default_strength",
+  "ticks_inside_one_pulse_join_into_the_next_pulse",
+  "haptics_that_the_settings_turn_off_drive_nothing",
+]
+simulator = { deferred = "simulator" }
+diagnostics = { deferred = "desk tools" }
+settings = { deferred = "presets" }
+
+[[peripheral]]
+name = "settings store"
+port = "SettingsStore"
+fake = "FakeStore"
+cases = [
+  "a_stored_brightness_reaches_the_panel_start",
+  "a_stored_strength_shapes_the_motor_pulse",
+  "haptics_that_the_settings_turn_off_drive_nothing",
+  "a_damaged_settings_record_yields_the_defaults",
+  "a_store_that_fails_yields_the_defaults",
+]
+simulator = { deferred = "simulator" }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "The store keeps the settings and has none of its own." }
 
 [[peripheral]]
 name = "power"

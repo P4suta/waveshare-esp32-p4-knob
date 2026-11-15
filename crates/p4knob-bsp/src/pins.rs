@@ -43,7 +43,7 @@ impl Level {
 pub const BOOT_KEY_PRESSED: Level = Level::Low;
 /// The level of the power key pin while a finger holds the key, which a device measurement has to confirm.
 pub const POWER_KEY_PRESSED: Level = Level::High;
-/// The level of a knob switch pin while its switch is closed.
+/// The level that a knob switch pin takes from its closed switch.
 pub const KNOB_SWITCH_CLOSED: Level = Level::Low;
 /// The level that holds the panel in reset.
 pub const PANEL_IN_RESET: Level = Level::Low;

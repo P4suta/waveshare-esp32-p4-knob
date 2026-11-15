@@ -28,7 +28,7 @@ pub struct Tuning {
 pub enum Event {
     Knob(KnobSample),
     Contact(ContactSample),
-    /// The capacitive controller stopped answering, so nothing is known about the finger.
+    /// The capacitive controller stopped answering, so the contact has no known state.
     ContactLost(Micros),
     Keys(KeySample),
     /// Time passed without another input.

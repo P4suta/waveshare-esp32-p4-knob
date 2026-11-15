@@ -41,6 +41,8 @@ pub struct Rejections {
 /// Elapsed time is the sum of forward differences between consecutive samples, so a timestamp that moves backward adds none.
 /// One pair of samples adds at most `longest_gap_us` to a hold, so a clock that leaps forward can't complete a bounce.
 /// The adapter has to sample faster than that gap while a level settles.
+/// It also has to keep sampling for the spacing and one such gap after the last level change.
+/// The samples then prove the spacing before a pause, so a backward timestamp across a pause loses no step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KnobDecoder {
     timing: KnobTiming,

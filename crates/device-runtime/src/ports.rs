@@ -2,10 +2,15 @@ use core::future::Future;
 use device_core::{
     hid::Report,
     input::{keys::KeySample, knob::KnobSample},
+    settings::RECORD_BYTES,
     time::Micros,
 };
 
 /// The clock that stamps every sample and paces every wait.
+///
+/// The clock never moves backward.
+/// The timer of the chip can step back while the motor spins, so the adapter has to guard it, as the hardware reference requires.
+/// Each wait ends at an instant, and a clock that stepped back would stretch every wait by its step.
 pub trait Timebase {
     /// The time since the device started.
     fn now(&self) -> Micros;
@@ -17,6 +22,8 @@ pub trait Timebase {
 /// The two knob switches behind the adapter that samples them.
 ///
 /// The adapter stamps each sample when it takes it and queues it, so a late call loses no detent.
+/// After a sample that shows a level change, it takes the settle samples of the board before it pauses.
+/// The samples then prove the spacing of two steps, so a disturbed clock across a pause loses no detent.
 /// Dropping the returned future loses no sample.
 pub trait KnobIo {
     /// Completes with the oldest queued sample.
@@ -26,6 +33,8 @@ pub trait KnobIo {
 /// The two side keys behind the adapter that samples them.
 ///
 /// The adapter stamps and queues each sample as the knob adapter does.
+/// After a sample that shows a level change, it takes the settle samples of the board before it pauses.
+/// A disturbed clock then leaves no key level unsettled at a pause.
 /// Dropping the returned future loses no sample.
 pub trait KeysIo {
     /// Completes with the oldest queued sample.
@@ -111,6 +120,37 @@ pub trait PanelIo {
     fn present(&mut self) -> impl Future<Output = Result<(), PanelFault>>;
 }
 
+/// What the motor driver does with the motor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drive {
+    /// Lets the motor run out.
+    Coast,
+    Spin,
+    Brake,
+}
+
+/// The vibration motor behind its driver.
+///
+/// The adapter guards the system timer while the motor spins, as the hardware reference requires.
+pub trait MotorIo {
+    /// Sets what the driver does until the next call.
+    fn drive(&mut self, drive: Drive);
+}
+
+/// The store gave no settings record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoreFault;
+
+/// The store that keeps the settings record across restarts.
+pub trait SettingsStore {
+    /// Reads the stored record.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store holds no record or gives none.
+    fn load(&mut self, record: &mut [u8; RECORD_BYTES]) -> Result<(), StoreFault>;
+}
+
 /// The link dropped before the host took a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkLost;
@@ -119,7 +159,7 @@ pub struct LinkLost;
 ///
 /// The link starts without a host.
 pub trait HidIo {
-    /// Completes when the link changes and tells whether a host can take reports.
+    /// Completes when the link changes, with whether a host can take reports.
     ///
     /// Dropping the returned future loses no change.
     fn changed(&mut self) -> impl Future<Output = bool>;

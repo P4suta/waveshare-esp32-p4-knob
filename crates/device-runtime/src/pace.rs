@@ -10,7 +10,7 @@ pub async fn pause(time: &impl Timebase, duration_us: u64) {
         .await;
 }
 
-/// Waits for a number of milliseconds, as the chip crates state their waits.
+/// Waits for milliseconds, the unit of the waits in the chip crates.
 pub async fn pause_ms(time: &impl Timebase, duration_ms: u16) {
     pause(time, u64::from(duration_ms) * 1_000).await;
 }

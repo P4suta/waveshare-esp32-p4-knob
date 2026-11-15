@@ -21,6 +21,8 @@ pub struct System {
     pub outbox: Channel<NoopRawMutex, Outgoing, 1>,
     /// The layer that the core entered last, for the display task to show.
     pub layer: Signal<NoopRawMutex, u8>,
+    /// A haptic tick that the motor task owes.
+    pub haptic: Signal<NoopRawMutex, ()>,
 }
 
 impl System {
@@ -29,6 +31,7 @@ impl System {
             events: Channel::new(),
             outbox: Channel::new(),
             layer: Signal::new(),
+            haptic: Signal::new(),
         }
     }
 }

@@ -1,7 +1,7 @@
 use device_core::{
     input::{
         keys::{KeySample, SideKeys},
-        knob::{KnobDecoder, KnobSample, KnobStep},
+        knob::{KnobDecoder, KnobSample, KnobStep, Rejections},
     },
     layout::PANEL,
     time::Micros,
@@ -9,7 +9,10 @@ use device_core::{
 use p4knob_bsp::{
     bus::{self, DEVICES, Device},
     display::{Blanking, LINK},
-    timing::{CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KNOB_SAMPLE_US, TICK_US, TUNING},
+    timing::{
+        CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KEY_SETTLE_SAMPLES, KNOB_SAMPLE_US,
+        KNOB_SETTLE_SAMPLES, TICK_US, TUNING,
+    },
 };
 
 #[test]
@@ -169,6 +172,88 @@ fn the_shortest_detent_that_the_publisher_measured_steps_once_at_the_knob_sample
     assert_eq!(steps(5_000, 12_000, 40), 40);
     assert_eq!(steps(5_000, 50_000, 10), 10);
     assert_eq!(steps(1_000, 12_000, 40), 0);
+}
+
+/// Feeds one detent as the knob adapter samples it, up to its pause, and returns the steps.
+fn detent(decoder: &mut KnobDecoder, at: &mut u64, clockwise: bool) -> Vec<KnobStep> {
+    let sample = u64::from(KNOB_SAMPLE_US);
+    let closed = 5_000 / sample;
+    let mut steps = Vec::new();
+    for index in 0..=closed + u64::from(KNOB_SETTLE_SAMPLES) {
+        let (next, step) = decoder.sample(KnobSample {
+            at: Micros(*at),
+            clockwise_closed: index < closed && clockwise,
+            counterclockwise_closed: index < closed && !clockwise,
+        });
+        *decoder = next;
+        steps.extend(step);
+        *at += sample;
+    }
+    steps
+}
+
+#[test]
+fn the_settle_samples_prove_the_spacing_before_the_knob_adapter_pauses() {
+    let mut at = 5_000_000;
+    let (mut decoder, _) = KnobDecoder::new(TUNING.knob).sample(KnobSample {
+        at: Micros(at),
+        clockwise_closed: false,
+        counterclockwise_closed: false,
+    });
+    at += u64::from(KNOB_SAMPLE_US);
+    let mut steps = detent(&mut decoder, &mut at, true);
+    at -= 2_000_000;
+    steps.extend(detent(&mut decoder, &mut at, false));
+    at -= 7;
+    steps.extend(detent(&mut decoder, &mut at, true));
+    assert_eq!(
+        steps,
+        [
+            KnobStep::Clockwise,
+            KnobStep::Counterclockwise,
+            KnobStep::Clockwise
+        ]
+    );
+    assert_eq!(decoder.rejections(), Rejections::default());
+    assert_eq!(KNOB_SETTLE_SAMPLES, 26);
+}
+
+/// Feeds one level of the boot key as the key adapter samples it, up to its pause, and counts the presses.
+///
+/// The clock steps back right after the sample that shows the level.
+fn key_level(keys: &mut SideKeys, at: &mut u64, closed: bool) -> usize {
+    let mut presses = 0;
+    for index in 0..=KEY_SETTLE_SAMPLES {
+        let (next, pressed) = keys.sample(KeySample {
+            at: Micros(*at),
+            boot_closed: closed,
+            power_closed: false,
+        });
+        *keys = next;
+        presses += usize::from(pressed.boot);
+        if index == 0 {
+            *at -= 3_000_000;
+        }
+        *at += u64::from(KEY_SAMPLE_US);
+    }
+    presses
+}
+
+#[test]
+fn the_settle_samples_leave_no_key_level_unsettled_when_the_key_adapter_pauses() {
+    let mut at = 60_000_000;
+    let (mut keys, _) = SideKeys::new(TUNING.keys).sample(KeySample {
+        at: Micros(at),
+        boot_closed: false,
+        power_closed: false,
+    });
+    let mut presses = 0;
+    for closed in [true, false, true, false] {
+        at += 1_000_000;
+        presses += key_level(&mut keys, &mut at, closed);
+    }
+    assert_eq!(presses, 2);
+    assert_eq!(KEY_SETTLE_SAMPLES, 5);
 }
 
 #[test]

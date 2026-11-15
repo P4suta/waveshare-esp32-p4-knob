@@ -1,13 +1,16 @@
 use crate::support::{Key, PanelStep, Turn, bench, canvas};
 use co5300::{Brightness, RESET, ResetStep, Step, start};
 use device_core::{
-    binding::{Action, Layer, LayerChange, Name, Profile, Trigger},
-    hid::{Axis, ConsumerReport, ConsumerUsage, PointerReport, Report, ReportId},
+    binding::{Action, Layer, LayerChange, Macro, Name, Profile, Trigger},
+    hid::{
+        Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
+        Report, ReportId,
+    },
     input::contact::Point,
     registry::DESK,
-    settings::Settings,
+    settings::{Haptics, KeyboardLayout, Percent, Rotation, Settings},
 };
-use device_runtime::ports::LinkLost;
+use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
@@ -688,5 +691,217 @@ fn the_knob_reaches_the_host_without_a_panel() -> io::Result<()> {
         all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_INCREMENT)])
     );
     assert_eq!(bench.frames.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_clock_that_steps_back_holds_up_no_detent() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(5_000_000)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.step_back_us(3_000_000);
+    bench.detent(Turn::Counterclockwise)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.sent,
+        all(&[
+            &RELEASES,
+            &stroke(ConsumerUsage::VOLUME_INCREMENT),
+            &stroke(ConsumerUsage::VOLUME_DECREMENT),
+            &stroke(ConsumerUsage::VOLUME_INCREMENT),
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn a_layer_takes_its_icon_from_its_clockwise_step() -> io::Result<()> {
+    let undo = KeyboardReport::chord(Modifiers::LEFT_GUI, &[KeyCode::Z])
+        .ok_or_else(|| io::Error::other("no chord"))?;
+    let macros =
+        [Macro::new(&[Report::Keyboard(undo)]).ok_or_else(|| io::Error::other("no macro"))?];
+    let next = Action::Layer(LayerChange::Next);
+    let layers = [
+        Layer::new(name("Keys"))
+            .bind(Trigger::Clockwise, Action::Keys(undo))
+            .bind(Trigger::BootKey, next),
+        Layer::new(name("Macro"))
+            .bind(Trigger::Clockwise, Action::Macro(0))
+            .bind(Trigger::BootKey, next),
+        Layer::new(name("Bare")).bind(Trigger::BootKey, next),
+        Layer::new(name("Jump"))
+            .bind(Trigger::Clockwise, next)
+            .bind(Trigger::BootKey, next),
+    ];
+    let profile = Profile::new(name("Icons"), &layers, &macros, 0)
+        .map_err(|fault| io::Error::other(format!("{fault:?}")))?;
+    bench!(_rig, bench, profile);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    for (layer, icon) in [
+        (0, Icon::Keyboard),
+        (1, Icon::Keyboard),
+        (2, Icon::Info),
+        (3, Icon::Info),
+    ] {
+        let shown = usize::from(layer);
+        assert_eq!(bench.frames.len(), shown + 1);
+        assert!(
+            bench.frames[shown] == layer_frame(&profile, layer, icon)?,
+            "layer {layer} has to show its icon"
+        );
+        bench.press(Key::Boot)?;
+    }
+    Ok(())
+}
+
+const fn settings(brightness: u8, haptics: Haptics) -> Settings {
+    let Some(brightness) = Percent::new(brightness) else {
+        unreachable!()
+    };
+    match Settings::new(
+        brightness,
+        30,
+        120,
+        haptics,
+        KeyboardLayout::Us,
+        Rotation::Upright,
+    ) {
+        Some(settings) => settings,
+        None => unreachable!(),
+    }
+}
+
+/// Settings that differ from the defaults in the brightness and turn the motor off.
+const DIM_AND_STILL: Settings = settings(30, Haptics::Off);
+const STRONG: Settings = settings(60, Haptics::Strong);
+/// The brightness command of the panel.
+const BRIGHTNESS: u8 = 0x51;
+
+/// The brightness levels that the panel took at its start.
+fn brightness_levels(steps: &[PanelStep]) -> Vec<Vec<u8>> {
+    steps
+        .iter()
+        .filter_map(|step| match step {
+            PanelStep::Write(BRIGHTNESS, level) => Some(level.clone()),
+            PanelStep::Line(_)
+            | PanelStep::Write(..)
+            | PanelStep::Read(..)
+            | PanelStep::Stream
+            | PanelStep::Present => None,
+        })
+        .collect()
+}
+
+/// The spin and brake times of each pulse in a motor log that starts and ends at rest.
+fn pulses(motor: &[(u64, Drive)]) -> io::Result<Vec<(u64, u64)>> {
+    let Some(((_, Drive::Coast), drives)) = motor.split_first() else {
+        return Err(io::Error::other("the motor has to start at rest"));
+    };
+    drives
+        .chunks(3)
+        .map(|pulse| match pulse {
+            [
+                (spun, Drive::Spin),
+                (braked, Drive::Brake),
+                (rested, Drive::Coast),
+            ] => Ok((braked - spun, rested - braked)),
+            _ => Err(io::Error::other(format!("no whole pulse: {pulse:?}"))),
+        })
+        .collect()
+}
+
+#[test]
+fn a_detent_ticks_the_motor_once_with_the_default_strength() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    assert_eq!(bench.motor, [(0, Drive::Coast)]);
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(pulses(&bench.motor)?, [(35_000, 15_000)]);
+    bench.advance_us(2_000_000)?;
+    assert_eq!(bench.motor.len(), 4, "the motor moved without a tick");
+    Ok(())
+}
+
+#[test]
+fn ticks_inside_one_pulse_join_into_the_next_pulse() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    for _ in 0..3 {
+        bench.detent(Turn::Clockwise)?;
+    }
+    bench.advance_us(500_000)?;
+    assert_eq!(
+        pulses(&bench.motor)?,
+        [(35_000, 15_000), (35_000, 15_000)],
+        "three ticks within one pulse have to end in two whole pulses"
+    );
+    assert_eq!(
+        bench.sent.len(),
+        RELEASES.len() + 6,
+        "every detent still reaches the host"
+    );
+    Ok(())
+}
+
+#[test]
+fn haptics_that_the_settings_turn_off_drive_nothing() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&DIM_AND_STILL));
+    bench.link(true)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Counterclockwise)?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(bench.motor, [(0, Drive::Coast)]);
+    assert_eq!(bench.sent.len(), RELEASES.len() + 4);
+    Ok(())
+}
+
+#[test]
+fn a_stored_brightness_reaches_the_panel_start() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&DIM_AND_STILL));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(brightness_levels(&bench.panel), [[76]]);
+    assert_eq!(bench.frames.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_stored_strength_shapes_the_motor_pulse() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&STRONG));
+    bench.link(true)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(pulses(&bench.motor)?, [(50_000, 18_000)]);
+    Ok(())
+}
+
+#[test]
+fn a_damaged_settings_record_yields_the_defaults() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| {
+        rig.store.keep(&DIM_AND_STILL);
+        rig.store.damage();
+    });
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(brightness_levels(&bench.panel), [[153]]);
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(pulses(&bench.motor)?, [(35_000, 15_000)]);
+    Ok(())
+}
+
+#[test]
+fn a_store_that_fails_yields_the_defaults() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| {
+        rig.store.keep(&DIM_AND_STILL);
+        rig.store.break_reads();
+    });
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(brightness_levels(&bench.panel), [[153]]);
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(pulses(&bench.motor)?, [(35_000, 15_000)]);
     Ok(())
 }

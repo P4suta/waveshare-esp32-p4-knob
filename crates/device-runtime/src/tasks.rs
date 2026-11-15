@@ -2,6 +2,7 @@ use crate::{
     board::{Board, Ports},
     controller::controller_task,
     display::display_task,
+    motor::{motor_task, stored},
     ports::{HidIo, KeysIo, KnobIo, Timebase},
     state::{Outgoing, System},
 };
@@ -10,12 +11,11 @@ use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition},
     binding::Profile,
-    settings::Settings,
     time::Micros,
 };
 use device_ui::canvas::PIXELS;
 use embassy_futures::{
-    join::{join, join3, join4},
+    join::{join3, join4},
     select::{Either, select},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
@@ -35,20 +35,23 @@ pub async fn run<P: Ports>(
         keys,
         controller,
         panel,
+        motor,
+        mut store,
         hid,
     } = board;
     let system = System::new();
-    let brightness =
-        Brightness::percent(Settings::DEFAULT.brightness().value()).unwrap_or(Brightness::FULL);
+    let settings = stored(&mut store);
+    let brightness = Brightness::percent(settings.brightness().value()).unwrap_or(Brightness::FULL);
     let inputs = join4(
         knob_task(&system, knob),
         keys_task(&system, keys),
         controller_task(&system, &time, controller),
         tick_task(&system, &time),
     );
-    let outputs = join(
+    let outputs = join3(
         hid_task(&system, hid),
         display_task(&system, &time, panel, pixels, profile, brightness),
+        motor_task(&system, &time, motor, settings.haptics()),
     );
     let ((never, ..), ..) = join3(inputs, app_task(&system, profile), outputs).await;
     never
@@ -70,7 +73,7 @@ async fn keys_task(system: &System, mut keys: impl KeysIo) -> Infallible {
     }
 }
 
-/// Tells the core that time passed, so a wait completes without another input.
+/// Passes the time to the core, so a wait completes without another input.
 async fn tick_task(system: &System, time: &impl Timebase) -> Infallible {
     let mut next = time.now();
     loop {
@@ -96,6 +99,9 @@ async fn app_task(system: &System, profile: &Profile) -> Infallible {
         }
         let Transition { state, effects } = app.transition(profile, event);
         app = state;
+        if effects.haptic {
+            system.haptic.signal(());
+        }
         if let Some(layer) = effects.layer {
             system.layer.signal(layer);
         }

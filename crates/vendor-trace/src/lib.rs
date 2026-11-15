@@ -122,7 +122,7 @@ impl<'a> Trace<'a> {
     ///
     /// # Errors
     ///
-    /// Returns the first section that is absent or out of place.
+    /// Returns the first absent or misplaced section.
     pub fn require(&self, names: &[&str]) -> Result<(), TraceFault> {
         for (index, expected) in names.iter().enumerate() {
             match self.sections.get(index) {

@@ -67,7 +67,7 @@ const fn write<const N: usize>(opcode: u8, parameters: [u8; N]) -> Step {
     Step::Write(Command::new(opcode, parameters))
 }
 
-/// A panel brightness in percent of the full level.
+/// A panel brightness as a percentage of the full level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Brightness(u8);
 

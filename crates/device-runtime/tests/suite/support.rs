@@ -3,17 +3,20 @@ use device_core::{
     hid::Report,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
+    settings::{RECORD_BYTES, Settings, encode},
     time::Micros,
 };
 use device_runtime::{
     board::{Board, Ports},
     ports::{
-        ControllerFault, ControllerIo, HidIo, KeysIo, KnobIo, LinkLost, PanelFault, PanelIo,
-        Timebase,
+        ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo, LinkLost, MotorIo, PanelFault,
+        PanelIo, SettingsStore, StoreFault, Timebase,
     },
 };
 use device_ui::canvas::PIXELS;
-use p4knob_bsp::timing::{CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KNOB_SAMPLE_US, TUNING};
+use p4knob_bsp::timing::{
+    CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KEY_SETTLE_SAMPLES, KNOB_SAMPLE_US, KNOB_SETTLE_SAMPLES,
+};
 use std::{
     cell::Cell,
     future::{Future, poll_fn},
@@ -28,12 +31,6 @@ use std::{
 const POLL_LIMIT: usize = 10_000;
 /// How long a knob switch stays closed in one detent, which is the shortest closure that the publisher measured.
 const DETENT_CLOSED_US: u64 = 5_000;
-/// How long the bench samples an open switch after a detent, which exceeds the hold of the decoder.
-const DETENT_OPEN_US: u64 = 3_000;
-/// How long the bench rests after a detent, so two detents keep the publisher's shortest spacing.
-const DETENT_REST_US: u64 = 10_000;
-/// How long a finger holds a side key.
-const KEY_HELD_US: u64 = 60_000;
 
 /// The clock of one bench, in microseconds.
 pub struct Clock(Cell<u64>);
@@ -59,7 +56,7 @@ const ANSWER_BYTES: usize = 4;
 /// The bytes of one frame as the panel takes it, two per pixel.
 pub const FRAME_BYTES: usize = 2 * PIXELS;
 
-/// The capacitive controller as its port sees it, with the finger that the bench moves.
+/// The capacitive controller behind its port, with the finger that the bench moves.
 pub struct Controller {
     /// The finger position in the controller's own axes.
     finger: Cell<Option<(u16, u16)>>,
@@ -168,7 +165,7 @@ pub enum PanelStep {
     Present,
 }
 
-/// The panel as its port sees it, with the faults that the bench sets.
+/// The panel behind its port, with the faults that the bench sets.
 pub struct Panel {
     broken: Cell<bool>,
     blind: Cell<bool>,
@@ -283,12 +280,73 @@ impl PanelIo for FakePanel<'_> {
     }
 }
 
+/// The settings store behind its port, with the record that the bench keeps there.
+pub struct Store {
+    record: Cell<Option<[u8; RECORD_BYTES]>>,
+    broken: Cell<bool>,
+}
+
+impl Store {
+    const fn new() -> Self {
+        Self {
+            record: Cell::new(None),
+            broken: Cell::new(false),
+        }
+    }
+
+    /// Stores the record of the settings.
+    pub fn keep(&self, settings: &Settings) {
+        let mut record = [0; RECORD_BYTES];
+        self.record
+            .set(encode(settings, &mut record).ok().map(|_| record));
+    }
+
+    /// Changes one byte of the stored record, so its check fails.
+    pub fn damage(&self) {
+        self.record.set(self.record.get().map(|mut record| {
+            record[RECORD_BYTES / 2] ^= 0x01;
+            record
+        }));
+    }
+
+    /// Makes the store give no record.
+    pub fn break_reads(&self) {
+        self.broken.set(true);
+    }
+}
+
+pub struct FakeStore<'a>(&'a Store);
+
+impl SettingsStore for FakeStore<'_> {
+    fn load(&mut self, record: &mut [u8; RECORD_BYTES]) -> Result<(), StoreFault> {
+        if self.0.broken.get() {
+            return Err(StoreFault);
+        }
+        *record = self.0.record.get().ok_or(StoreFault)?;
+        Ok(())
+    }
+}
+
+/// A motor that notes each drive with the time of the call.
+pub struct FakeMotor<'a> {
+    clock: &'a Clock,
+    drives: Sender<(u64, Drive)>,
+}
+
+impl MotorIo for FakeMotor<'_> {
+    fn drive(&mut self, drive: Drive) {
+        // A dropped bench needs no note.
+        let _ = self.drives.send((self.clock.now().0, drive));
+    }
+}
+
 /// The samples that the knob adapter takes during one detent that starts at the given time.
+///
+/// The adapter samples the closure and the release, and then takes the settle samples of the board.
 fn detent_samples(start: Micros, turn: Turn) -> impl Iterator<Item = KnobSample> {
     let period = u64::from(KNOB_SAMPLE_US);
     let closed = DETENT_CLOSED_US / period;
-    let open = DETENT_OPEN_US / period;
-    (0..=closed + open).map(move |index| KnobSample {
+    (0..=closed + u64::from(KNOB_SETTLE_SAMPLES)).map(move |index| KnobSample {
         at: Micros(start.0 + index * period),
         clockwise_closed: index < closed && turn == Turn::Clockwise,
         counterclockwise_closed: index < closed && turn == Turn::Counterclockwise,
@@ -300,6 +358,7 @@ pub struct Rig {
     clock: Clock,
     pub controller: Controller,
     pub panel: Panel,
+    pub store: Store,
 }
 
 impl Rig {
@@ -308,6 +367,7 @@ impl Rig {
             clock: Clock::new(),
             controller: Controller::new(),
             panel: Panel::new(),
+            store: Store::new(),
         }
     }
 }
@@ -418,6 +478,8 @@ impl<'a> Ports for Fakes<'a> {
     type Keys = FakeKeys;
     type Controller = FakeController<'a>;
     type Panel = FakePanel<'a>;
+    type Motor = FakeMotor<'a>;
+    type Store = FakeStore<'a>;
     type Hid = FakeHid;
 }
 
@@ -430,6 +492,7 @@ pub struct Wires {
     answers: Sender<Result<(), LinkLost>>,
     panel_steps: Receiver<PanelStep>,
     frames: Receiver<Vec<u8>>,
+    drives: Receiver<(u64, Drive)>,
 }
 
 /// Builds a board of fakes on the given rig with the wires that drive it.
@@ -441,6 +504,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (answers, link_answers) = channel();
     let (steps, panel_steps) = channel();
     let (shown_frames, frames) = channel();
+    let (motor_drives, drives) = channel();
     (
         Board {
             time: FakeTime(&rig.clock),
@@ -459,6 +523,11 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 knob: knob.clone(),
                 frame: vec![0; FRAME_BYTES],
             },
+            motor: FakeMotor {
+                clock: &rig.clock,
+                drives: motor_drives,
+            },
+            store: FakeStore(&rig.store),
             hid: FakeHid {
                 changes,
                 taken: taken_reports,
@@ -473,6 +542,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             answers,
             panel_steps,
             frames,
+            drives,
         },
     )
 }
@@ -498,7 +568,7 @@ mod wake {
         }
     }
 
-    /// Tells whether a task asked for another poll.
+    /// Reports whether a task asked for another poll.
     pub struct Woken(Arc<Flag>);
 
     impl Woken {
@@ -545,7 +615,9 @@ pub struct Bench<'a> {
     pub panel: Vec<PanelStep>,
     /// Every frame that the panel showed, in order.
     pub frames: Vec<Vec<u8>>,
-    /// Whether the host takes each report as soon as the link has it.
+    /// Every drive of the motor with the time of its call, in order.
+    pub motor: Vec<(u64, Drive)>,
+    /// Whether the host takes each report when the link has it.
     pub prompt: bool,
 }
 
@@ -570,6 +642,7 @@ impl<'a> Bench<'a> {
             sent: Vec::new(),
             panel: Vec::new(),
             frames: Vec::new(),
+            motor: Vec::new(),
             prompt: true,
         };
         bench.knob(None)?;
@@ -591,6 +664,7 @@ impl<'a> Bench<'a> {
             }
             self.panel.extend(self.wires.panel_steps.try_iter());
             self.frames.extend(self.wires.frames.try_iter());
+            self.motor.extend(self.wires.drives.try_iter());
             let mut answered = false;
             while let Ok(report) = self.wires.taken.try_recv() {
                 self.sent.push(report);
@@ -624,6 +698,14 @@ impl<'a> Bench<'a> {
             self.settle()?;
         }
         Ok(())
+    }
+
+    /// Moves the clock back, as a spinning motor can move the timer of the chip back.
+    pub fn step_back_us(&self, duration_us: u64) {
+        self.rig
+            .clock
+            .0
+            .set(self.rig.clock.0.get().saturating_sub(duration_us));
     }
 
     fn queue_knob(&self, closed: Option<Turn>) -> io::Result<()> {
@@ -661,14 +743,12 @@ impl<'a> Bench<'a> {
     /// Returns an error when the tasks never go quiet.
     pub fn detent(&mut self, turn: Turn) -> io::Result<()> {
         let period = u64::from(KNOB_SAMPLE_US);
-        for (closed, duration) in [(Some(turn), DETENT_CLOSED_US), (None, DETENT_OPEN_US)] {
-            for _ in 0..duration / period {
-                self.knob(closed)?;
-                self.advance_us(period)?;
-            }
+        let closed = DETENT_CLOSED_US / period;
+        for index in 0..=closed + u64::from(KNOB_SETTLE_SAMPLES) {
+            self.knob((index < closed).then_some(turn))?;
+            self.advance_us(period)?;
         }
-        self.knob(None)?;
-        self.advance_us(DETENT_REST_US)
+        Ok(())
     }
 
     /// Turns the knob by one detent while no task runs, as during a stalled frame.
@@ -677,7 +757,7 @@ impl<'a> Bench<'a> {
     ///
     /// # Errors
     ///
-    /// Returns an error when the knob port is gone.
+    /// Returns an error when the tasks dropped the knob port.
     pub fn detent_during_a_stall(&mut self, turn: Turn) -> io::Result<()> {
         for sample in detent_samples(self.rig.clock.now(), turn) {
             self.rig.clock.0.set(sample.at.0);
@@ -695,22 +775,20 @@ impl<'a> Bench<'a> {
     ///
     /// Returns an error when the tasks never go quiet.
     pub fn press(&mut self, key: Key) -> io::Result<()> {
-        let period = u64::from(KEY_SAMPLE_US);
-        let settled = u64::from(TUNING.keys.hold_us) + period;
-        for (closed, duration) in [(Some(key), KEY_HELD_US), (None, settled)] {
-            for _ in 0..duration / period {
+        for closed in [Some(key), None] {
+            for _ in 0..=KEY_SETTLE_SAMPLES {
                 self.keys(closed)?;
-                self.advance_us(period)?;
+                self.advance_us(u64::from(KEY_SAMPLE_US))?;
             }
         }
-        self.keys(None)
+        Ok(())
     }
 
     /// Changes the link without letting a task run.
     ///
     /// # Errors
     ///
-    /// Returns an error when the link port is gone.
+    /// Returns an error when the tasks dropped the link port.
     pub fn queue_link(&self, up: bool) -> io::Result<()> {
         self.wires
             .link

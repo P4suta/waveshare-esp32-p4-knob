@@ -6,6 +6,7 @@
 pub mod board;
 mod controller;
 mod display;
+mod motor;
 mod pace;
 pub mod ports;
 mod state;
