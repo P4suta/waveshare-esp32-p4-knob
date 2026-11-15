@@ -19,6 +19,9 @@ assets *check:
 traces *check:
     cargo run --locked --target-dir target/xtask -p xtask -- traces {{ check }}
 
+peripherals:
+    cargo run --locked --target-dir target/xtask -p xtask -- peripherals
+
 screens:
     cargo run --locked --target-dir target/xtask -p xtask -- screens
 

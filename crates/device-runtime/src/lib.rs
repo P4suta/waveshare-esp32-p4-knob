@@ -1,0 +1,11 @@
+//! The tasks that the device runs, behind the ports of its peripherals.
+//!
+//! The firmware and the host tests call the same [`run`], so the tests execute the production composition.
+#![no_std]
+
+pub mod board;
+pub mod ports;
+mod state;
+mod tasks;
+
+pub use tasks::run;

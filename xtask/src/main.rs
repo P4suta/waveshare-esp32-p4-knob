@@ -1,4 +1,5 @@
 use device_ui::{canvas::SIDE, gallery::SAMPLES};
+use p4knob_bsp::{bus::DEVICES, pins::RESERVED};
 use sha2::{Digest, Sha256};
 use std::{
     env, fmt, fs,
@@ -11,6 +12,7 @@ use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     decisions,
     firmware::{Selection, unbound_pins},
+    registry::{self, Board, Sources},
     screens,
     sources::{Inventory, ObservedFile, PRESERVED_DIRECTORY},
     vendor::{Content, Entry, RECORD_FILE, Record, check_tree},
@@ -19,7 +21,7 @@ use xtask::{
 mod dependencies;
 mod device;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], screens, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const ASSETS: &str = "crates/device-ui/assets";
 const FONT: &str = "upstream/roboto/Roboto.ttf";
@@ -37,6 +39,10 @@ enum Records {
 }
 
 const FIRMWARE_SOURCES: &str = "firmware/src";
+const PERIPHERALS: &str = "verification/peripherals.toml";
+const PORTS: &str = "crates/device-runtime/src/ports.rs";
+const FAKES: &str = "crates/device-runtime/tests/suite/support.rs";
+const CASES: &str = "crates/device-runtime/tests/suite/e2e.rs";
 const TRACES: &str = "verification/vendor-trace";
 const TRACE_PROGRAMS: &str = "target/vendor-trace";
 const COMPILER: &str = "cc";
@@ -134,6 +140,7 @@ enum Task {
     FetchSources,
     Assets(Generated),
     Traces(Generated),
+    Peripherals,
     Screens,
     Firmware(Selection),
     FirmwareClippy(Selection),
@@ -174,6 +181,7 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
             }
         }
         Some("firmware-probe") => Task::FirmwareProbe,
+        Some("peripherals") => Task::Peripherals,
         Some("screens") => Task::Screens,
         Some(command @ ("assets" | "traces")) => {
             let mode = match arguments.next() {
@@ -639,6 +647,35 @@ fn rust_sources(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), TaskEr
     Ok(())
 }
 
+/// Compares the peripheral registry with the runtime ports, the fakes, the end-to-end cases, and the board crate.
+fn peripherals() -> Result<(), TaskError> {
+    let read = |path: &str| {
+        let path = Path::new(path);
+        fs::read_to_string(path).map_err(|error| at(path, error))
+    };
+    let (ports, fakes, cases) = (read(PORTS)?, read(FAKES)?, read(CASES)?);
+    let bus_devices = DEVICES.map(|device| device.name);
+    let wires = RESERVED.map(|wire| wire.name);
+    let coverage = registry::check(
+        &read(PERIPHERALS)?,
+        &Sources {
+            ports: &ports,
+            fakes: &fakes,
+            cases: &cases,
+        },
+        &Board {
+            bus_devices: &bus_devices,
+            wires: &wires,
+        },
+    )
+    .map_err(|fault| at(Path::new(PERIPHERALS), fault))?;
+    println!(
+        "Peripheral registry covers {} ports with {} end-to-end cases and defers {} peripherals",
+        coverage.implemented, coverage.cases, coverage.deferred
+    );
+    Ok(())
+}
+
 /// Rejects firmware source that takes a pin without binding it to a wire of the board crate.
 fn bindings() -> Result<(), TaskError> {
     let mut files = Vec::new();
@@ -711,6 +748,7 @@ fn check() -> Result<(), TaskError> {
     tables(Generated::Compare)?;
     traces(Generated::Compare)?;
     bindings()?;
+    peripherals()?;
     run("actionlint", &[])?;
     run(
         "zizmor",
@@ -738,6 +776,7 @@ fn main() -> ExitCode {
         Task::Firmware(selection) => device::build(selection),
         Task::FirmwareClippy(selection) => device::lint(selection),
         Task::FirmwareProbe => device::probe(),
+        Task::Peripherals => peripherals(),
     });
     match outcome {
         Ok(()) => ExitCode::SUCCESS,

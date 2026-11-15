@@ -1,0 +1,446 @@
+use std::fmt;
+
+/// The facets of a peripheral that later issues fill beside its port.
+pub const FACETS: [&str; 3] = ["simulator", "diagnostics", "settings"];
+
+/// The names that the board crate gives its bus devices and its wires.
+#[derive(Debug, Clone, Copy)]
+pub struct Board<'a> {
+    pub bus_devices: &'a [&'a str],
+    pub wires: &'a [&'a str],
+}
+
+/// The Rust sources that the registry names items of.
+#[derive(Debug, Clone, Copy)]
+pub struct Sources<'a> {
+    /// The source that declares the port traits.
+    pub ports: &'a str,
+    /// The source that implements the fakes.
+    pub fakes: &'a str,
+    /// The source that holds the end-to-end cases.
+    pub cases: &'a str,
+}
+
+/// Why the registry doesn't describe the peripherals of the board.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegistryFault {
+    Syntax(String),
+    NoPeripheral,
+    MissingField {
+        peripheral: String,
+        field: &'static str,
+    },
+    RepeatedPeripheral(String),
+    /// A record defers to work that the registry doesn't list.
+    UnknownDeferral {
+        peripheral: String,
+        deferral: String,
+    },
+    /// The registry lists deferred work that no record names.
+    UnusedDeferral(String),
+    /// A facet states neither deferred work nor a reason for its absence.
+    Facet {
+        peripheral: String,
+        facet: &'static str,
+    },
+    UnknownPort {
+        peripheral: String,
+        port: String,
+    },
+    UnknownFake {
+        peripheral: String,
+        fake: String,
+    },
+    /// The fake exists without an implementation of the port that its record names.
+    FakeWithoutPort {
+        fake: String,
+        port: String,
+    },
+    NoCase(String),
+    UnknownCase {
+        peripheral: String,
+        case: String,
+    },
+    /// A port trait exists without a record.
+    UnlistedPort(String),
+    /// An end-to-end case exists without a record.
+    UnlistedCase(String),
+    /// A record names a bus device that the board crate lacks.
+    UnknownBusDevice {
+        peripheral: String,
+        device: String,
+    },
+    /// A bus device of the board crate has no record.
+    UnlistedBusDevice(String),
+    /// A record names a wire that the board crate lacks.
+    UnknownWire {
+        peripheral: String,
+        wire: String,
+    },
+    /// Two records name one wire.
+    RepeatedWire(String),
+    /// A wire of the board crate belongs to no record.
+    UnlistedWire(String),
+}
+
+impl fmt::Display for RegistryFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Syntax(detail) => write!(formatter, "the registry isn't valid: {detail}"),
+            Self::NoPeripheral => formatter.write_str("the registry holds no peripheral"),
+            Self::MissingField { peripheral, field } => {
+                write!(formatter, "peripheral {peripheral} lacks {field}")
+            }
+            Self::RepeatedPeripheral(name) => write!(formatter, "peripheral {name} appears twice"),
+            Self::UnknownDeferral {
+                peripheral,
+                deferral,
+            } => write!(
+                formatter,
+                "peripheral {peripheral} defers to {deferral}, which the registry doesn't list"
+            ),
+            Self::UnusedDeferral(name) => {
+                write!(
+                    formatter,
+                    "no record defers to {name}, so the entry is stale"
+                )
+            }
+            Self::Facet { peripheral, facet } => write!(
+                formatter,
+                "peripheral {peripheral} states neither deferred work nor a reason for its {facet}"
+            ),
+            Self::UnknownPort { peripheral, port } => {
+                write!(
+                    formatter,
+                    "peripheral {peripheral} names the port {port}, which doesn't exist"
+                )
+            }
+            Self::UnknownFake { peripheral, fake } => {
+                write!(
+                    formatter,
+                    "peripheral {peripheral} names the fake {fake}, which doesn't exist"
+                )
+            }
+            Self::FakeWithoutPort { fake, port } => {
+                write!(
+                    formatter,
+                    "the fake {fake} doesn't implement the port {port}"
+                )
+            }
+            Self::NoCase(peripheral) => {
+                write!(
+                    formatter,
+                    "peripheral {peripheral} names no end-to-end case"
+                )
+            }
+            Self::UnknownCase { peripheral, case } => {
+                write!(
+                    formatter,
+                    "peripheral {peripheral} names the case {case}, which doesn't exist"
+                )
+            }
+            Self::UnlistedPort(port) => write!(formatter, "no record names the port {port}"),
+            Self::UnlistedCase(case) => write!(formatter, "no record names the case {case}"),
+            Self::UnknownBusDevice { peripheral, device } => write!(
+                formatter,
+                "peripheral {peripheral} names the bus device {device}, which the board lacks"
+            ),
+            Self::UnlistedBusDevice(device) => {
+                write!(formatter, "no record names the bus device {device}")
+            }
+            Self::UnknownWire { peripheral, wire } => write!(
+                formatter,
+                "peripheral {peripheral} names the wire {wire}, which the board lacks"
+            ),
+            Self::RepeatedWire(wire) => write!(formatter, "two records name the wire {wire}"),
+            Self::UnlistedWire(wire) => write!(formatter, "no record names the wire {wire}"),
+        }
+    }
+}
+
+impl std::error::Error for RegistryFault {}
+
+/// What a passing registry covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Coverage {
+    /// The records with a port, a fake, and cases.
+    pub implemented: usize,
+    /// The records that defer the whole peripheral.
+    pub deferred: usize,
+    pub cases: usize,
+}
+
+/// Checks the registry and the sources in both directions.
+///
+/// # Errors
+///
+/// Returns the first record that names a missing item and the first item that lacks a record.
+pub fn check(
+    registry: &str,
+    sources: &Sources<'_>,
+    board: &Board<'_>,
+) -> Result<Coverage, RegistryFault> {
+    let bus_devices = board.bus_devices;
+    let table = registry
+        .parse::<toml::Table>()
+        .map_err(|error| RegistryFault::Syntax(error.to_string()))?;
+    let deferrals = deferrals(&table)?;
+    let records = table
+        .get("peripheral")
+        .and_then(toml::Value::as_array)
+        .filter(|records| !records.is_empty())
+        .ok_or(RegistryFault::NoPeripheral)?;
+    let ports = declared(sources.ports, "pub trait ");
+    let fakes = declared(sources.fakes, "pub struct ");
+    let implementations = implementations(sources.fakes);
+    let cases = cases(sources.cases);
+
+    let mut names: Vec<&str> = Vec::new();
+    let mut deferred_to: Vec<&str> = Vec::new();
+    let mut named_ports: Vec<&str> = Vec::new();
+    let mut named_cases: Vec<&str> = Vec::new();
+    let mut named_devices: Vec<&str> = Vec::new();
+    let mut named_wires: Vec<&str> = Vec::new();
+    let mut coverage = Coverage {
+        implemented: 0,
+        deferred: 0,
+        cases: 0,
+    };
+    for (index, record) in records.iter().enumerate() {
+        let name = text(record, "name").ok_or_else(|| RegistryFault::MissingField {
+            peripheral: format!("record {}", index + 1),
+            field: "name",
+        })?;
+        if names.contains(&name) {
+            return Err(RegistryFault::RepeatedPeripheral(name.to_owned()));
+        }
+        names.push(name);
+        let missing = |field| RegistryFault::MissingField {
+            peripheral: name.to_owned(),
+            field,
+        };
+        let mut defer =
+            |deferral: &'_ str| match deferrals.iter().find(|listed| **listed == deferral) {
+                Some(listed) => {
+                    deferred_to.push(listed);
+                    Ok(())
+                }
+                None => Err(RegistryFault::UnknownDeferral {
+                    peripheral: name.to_owned(),
+                    deferral: deferral.to_owned(),
+                }),
+            };
+        if let Some(device) = text(record, "bus_device") {
+            if !bus_devices.contains(&device) {
+                return Err(RegistryFault::UnknownBusDevice {
+                    peripheral: name.to_owned(),
+                    device: device.to_owned(),
+                });
+            }
+            named_devices.push(device);
+        }
+        for wire in record
+            .get("wires")
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let wire = wire.as_str().unwrap_or_default();
+            if !board.wires.contains(&wire) {
+                return Err(RegistryFault::UnknownWire {
+                    peripheral: name.to_owned(),
+                    wire: wire.to_owned(),
+                });
+            }
+            if named_wires.contains(&wire) {
+                return Err(RegistryFault::RepeatedWire(wire.to_owned()));
+            }
+            named_wires.push(wire);
+        }
+        if let Some(deferral) = text(record, "deferred") {
+            defer(deferral)?;
+            coverage.deferred += 1;
+            continue;
+        }
+
+        let port = text(record, "port").ok_or_else(|| missing("port"))?;
+        let fake = text(record, "fake").ok_or_else(|| missing("fake"))?;
+        let record_cases = record
+            .get("cases")
+            .and_then(toml::Value::as_array)
+            .ok_or_else(|| missing("cases"))?;
+        for facet in FACETS {
+            let value = record.get(facet).ok_or_else(|| missing(facet))?;
+            let entry = value
+                .as_table()
+                .filter(|entry| entry.len() == 1)
+                .and_then(|entry| entry.iter().next())
+                .and_then(|(key, value)| Some((key.as_str(), value.as_str()?)))
+                .filter(|(_, value)| !value.is_empty());
+            match entry {
+                Some(("deferred", deferral)) => defer(deferral)?,
+                Some(("none", _)) => {}
+                Some(_) | None => {
+                    return Err(RegistryFault::Facet {
+                        peripheral: name.to_owned(),
+                        facet,
+                    });
+                }
+            }
+        }
+        if !ports.contains(&port) {
+            return Err(RegistryFault::UnknownPort {
+                peripheral: name.to_owned(),
+                port: port.to_owned(),
+            });
+        }
+        if !fakes.contains(&fake) {
+            return Err(RegistryFault::UnknownFake {
+                peripheral: name.to_owned(),
+                fake: fake.to_owned(),
+            });
+        }
+        if !implementations.contains(&(port, fake)) {
+            return Err(RegistryFault::FakeWithoutPort {
+                fake: fake.to_owned(),
+                port: port.to_owned(),
+            });
+        }
+        if record_cases.is_empty() {
+            return Err(RegistryFault::NoCase(name.to_owned()));
+        }
+        for case in record_cases {
+            let case = case.as_str().unwrap_or_default();
+            if !cases.contains(&case) {
+                return Err(RegistryFault::UnknownCase {
+                    peripheral: name.to_owned(),
+                    case: case.to_owned(),
+                });
+            }
+            if !named_cases.contains(&case) {
+                named_cases.push(case);
+            }
+        }
+        named_ports.push(port);
+        coverage.implemented += 1;
+    }
+
+    if let Some(port) = ports.iter().find(|port| !named_ports.contains(port)) {
+        return Err(RegistryFault::UnlistedPort((*port).to_owned()));
+    }
+    if let Some(case) = cases.iter().find(|case| !named_cases.contains(case)) {
+        return Err(RegistryFault::UnlistedCase((*case).to_owned()));
+    }
+    if let Some(device) = bus_devices
+        .iter()
+        .find(|device| !named_devices.contains(device))
+    {
+        return Err(RegistryFault::UnlistedBusDevice((*device).to_owned()));
+    }
+    if let Some(wire) = board.wires.iter().find(|wire| !named_wires.contains(wire)) {
+        return Err(RegistryFault::UnlistedWire((*wire).to_owned()));
+    }
+    if let Some(unused) = deferrals
+        .iter()
+        .find(|deferral| !deferred_to.contains(deferral))
+    {
+        return Err(RegistryFault::UnusedDeferral((*unused).to_owned()));
+    }
+    coverage.cases = named_cases.len();
+    Ok(coverage)
+}
+
+fn text<'a>(record: &'a toml::Value, field: &str) -> Option<&'a str> {
+    record
+        .get(field)
+        .and_then(toml::Value::as_str)
+        .filter(|text| !text.is_empty())
+}
+
+/// Reads the names of the deferred work that the registry lists with a reason.
+fn deferrals(table: &toml::Table) -> Result<Vec<&str>, RegistryFault> {
+    let Some(entries) = table.get("deferral").and_then(toml::Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    let mut names = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.iter().enumerate() {
+        let name = text(entry, "name").ok_or_else(|| RegistryFault::MissingField {
+            peripheral: format!("deferral {}", index + 1),
+            field: "name",
+        })?;
+        if text(entry, "reason").is_none() {
+            return Err(RegistryFault::MissingField {
+                peripheral: name.to_owned(),
+                field: "reason",
+            });
+        }
+        names.push(name);
+    }
+    Ok(names)
+}
+
+fn is_name(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
+}
+
+/// Reads the leading name of a text.
+fn leading_name(text: &str) -> &str {
+    let end = text
+        .find(|character| !is_name(character))
+        .unwrap_or(text.len());
+    &text[..end]
+}
+
+/// Finds the names that lines with the given start declare.
+fn declared<'a>(source: &'a str, start: &str) -> Vec<&'a str> {
+    source
+        .lines()
+        .filter_map(|line| line.strip_prefix(start))
+        .map(leading_name)
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// Finds each pair of a trait and the type that implements it.
+fn implementations(source: &str) -> Vec<(&str, &str)> {
+    source
+        .lines()
+        .filter_map(|line| line.strip_prefix("impl"))
+        .filter_map(|rest| {
+            let rest = match rest.strip_prefix('<') {
+                Some(generics) => {
+                    let mut depth = 1_usize;
+                    let end = generics.find(|character| {
+                        match character {
+                            '<' => depth += 1,
+                            '>' => depth -= 1,
+                            _ => {}
+                        }
+                        depth == 0
+                    })?;
+                    &generics[end + 1..]
+                }
+                None => rest,
+            };
+            let (port, fake) = rest.trim_start().split_once(" for ")?;
+            Some((leading_name(port), leading_name(fake)))
+        })
+        .collect()
+}
+
+/// Finds the functions that carry the test attribute.
+fn cases(source: &str) -> Vec<&str> {
+    let mut cases = Vec::new();
+    let mut marked = false;
+    for line in source.lines().map(str::trim) {
+        if line == "#[test]" {
+            marked = true;
+        } else if marked && !line.starts_with("#[") {
+            if let Some(function) = line.strip_prefix("fn ") {
+                cases.push(leading_name(function));
+            }
+            marked = false;
+        }
+    }
+    cases
+}

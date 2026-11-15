@@ -4,6 +4,7 @@ members = [
   "crates/co5300",
   "crates/cst9217",
   "crates/device-core",
+  "crates/device-runtime",
   "crates/device-ui",
   "crates/p4knob-bsp",
   "crates/vendor-trace",

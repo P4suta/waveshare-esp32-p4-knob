@@ -1,0 +1,153 @@
+# Each peripheral of the board with its port, its fake, and its end-to-end cases.
+# A record names the wires and the bus device of the board crate that belong to it.
+# A deferral names later work, and the gate rejects one that no record uses.
+
+[[deferral]]
+name = "runtime tasks"
+reason = "The runtime issue adds the capacitive controller, the panel, the motor, and the settings store after the knob path."
+
+[[deferral]]
+name = "simulator"
+reason = "The simulator issue adds the host input and output of each peripheral."
+
+[[deferral]]
+name = "desk tools"
+reason = "The desk tools issue adds the power, clock, motion, audio, and card ports with the diagnostics pages."
+
+[[deferral]]
+name = "wireless"
+reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
+
+[[peripheral]]
+name = "system timer"
+port = "Timebase"
+fake = "FakeTime"
+cases = ["a_temporary_layer_returns_home_on_ticks_alone"]
+simulator = { deferred = "simulator" }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "The timer has no setting." }
+
+[[peripheral]]
+name = "knob"
+wires = ["knob clockwise", "knob counterclockwise"]
+port = "KnobIo"
+fake = "FakeKnob"
+cases = [
+  "a_detent_reaches_the_host_as_one_stroke",
+  "a_detent_queued_during_a_stall_steps_once",
+]
+simulator = { deferred = "simulator" }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "The layer of a profile holds the knob's feel." }
+
+[[peripheral]]
+name = "side keys"
+wires = ["boot key", "power key"]
+port = "KeysIo"
+fake = "FakeKeys"
+cases = ["a_side_key_changes_the_layer_that_the_knob_turns"]
+simulator = { deferred = "simulator" }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "A profile binds both keys." }
+
+[[peripheral]]
+name = "host link"
+port = "HidIo"
+fake = "FakeHid"
+cases = [
+  "a_detent_reaches_the_host_as_one_stroke",
+  "a_detent_without_a_link_sends_nothing",
+  "a_report_waits_for_the_acknowledgement_of_the_one_before",
+  "a_link_lost_with_a_report_in_flight_releases_first_on_the_next_link",
+  "a_report_from_before_a_link_loss_never_reaches_the_next_link",
+]
+simulator = { deferred = "simulator" }
+diagnostics = { deferred = "desk tools" }
+settings = { deferred = "wireless" }
+
+[[peripheral]]
+name = "shared bus"
+wires = ["bus data", "bus clock"]
+deferred = "runtime tasks"
+
+[[peripheral]]
+name = "capacitive controller"
+bus_device = "capacitive controller"
+wires = ["controller interrupt", "controller reset"]
+deferred = "runtime tasks"
+
+[[peripheral]]
+name = "panel"
+wires = ["panel reset"]
+deferred = "runtime tasks"
+
+[[peripheral]]
+name = "motor"
+wires = ["motor in 1", "motor in 2"]
+deferred = "runtime tasks"
+
+[[peripheral]]
+name = "power"
+bus_device = "power"
+deferred = "desk tools"
+
+[[peripheral]]
+name = "clock"
+bus_device = "clock"
+wires = ["clock interrupt"]
+deferred = "desk tools"
+
+[[peripheral]]
+name = "motion sensor"
+bus_device = "motion sensor"
+wires = ["motion interrupt 1", "motion interrupt 2"]
+deferred = "desk tools"
+
+[[peripheral]]
+name = "audio output"
+bus_device = "audio output"
+wires = [
+  "audio data out",
+  "audio word select",
+  "audio bit clock",
+  "audio master clock",
+  "amplifier enable",
+]
+deferred = "desk tools"
+
+[[peripheral]]
+name = "audio input"
+bus_device = "audio input"
+wires = ["audio data in"]
+deferred = "desk tools"
+
+[[peripheral]]
+name = "card"
+wires = [
+  "card data 0",
+  "card data 1",
+  "card data 2",
+  "card data 3",
+  "card clock",
+  "card command",
+]
+deferred = "desk tools"
+
+[[peripheral]]
+name = "coprocessor"
+wires = [
+  "radio data 0",
+  "radio data 1",
+  "radio data 2",
+  "radio data 3",
+  "radio clock",
+  "radio command",
+  "radio enable",
+  "radio boot strap",
+]
+deferred = "wireless"
+
+[[peripheral]]
+name = "console"
+wires = ["console transmit", "console receive"]
+deferred = "wireless"
