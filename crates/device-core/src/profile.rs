@@ -30,7 +30,8 @@ pub const RECORD_CAPACITY: usize = HEADER_BYTES
 const FLAG_INVERTED: u8 = 0b001;
 const FLAG_HAPTIC: u8 = 0b010;
 const FLAG_TEMPORARY: u8 = 0b100;
-const FLAGS: u8 = FLAG_INVERTED | FLAG_HAPTIC | FLAG_TEMPORARY;
+const FLAG_ACCELERATES: u8 = 0b1000;
+const FLAGS: u8 = FLAG_INVERTED | FLAG_HAPTIC | FLAG_TEMPORARY | FLAG_ACCELERATES;
 
 const ACTION_NONE: u8 = 0;
 const ACTION_CONSUMER: u8 = 1;
@@ -82,6 +83,7 @@ fn write_layer(writer: &mut Writer<'_>, layer: &Layer) {
         (feel.inverted(), FLAG_INVERTED),
         (feel.haptic(), FLAG_HAPTIC),
         (layer.is_temporary(), FLAG_TEMPORARY),
+        (feel.accelerates(), FLAG_ACCELERATES),
     ]
     .into_iter()
     .filter(|(set, _)| *set)
@@ -179,6 +181,11 @@ fn read_layer(reader: &mut Reader<'_>) -> Result<Layer, RecordFault> {
         flags & FLAG_HAPTIC != 0,
     )
     .ok_or(RecordFault::Usage)?;
+    let feel = if flags & FLAG_ACCELERATES != 0 {
+        feel.accelerated()
+    } else {
+        feel
+    };
     let mut layer = Layer::new(name).with_icon(icon).with_feel(feel);
     if flags & FLAG_TEMPORARY != 0 {
         layer = layer.temporary();

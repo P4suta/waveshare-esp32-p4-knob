@@ -1,5 +1,5 @@
 use device_core::{
-    app::Tuning,
+    app::{Acceleration, Tuning},
     input::{contact::GestureTiming, keys::KeyTiming, knob::KnobTiming},
     layout::PANEL,
 };
@@ -48,4 +48,8 @@ pub const TUNING: Tuning = Tuning {
     },
     longest_run: 8,
     layer_return_us: 5_000_000,
+    acceleration: Acceleration {
+        fast_us: 80_000,
+        fastest_us: 40_000,
+    },
 };

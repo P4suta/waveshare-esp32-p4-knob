@@ -283,8 +283,25 @@ fn a_key_code_names_a_key_and_no_modifier_or_error_code() {
         );
     }
     assert_eq!(
-        [KeyCode::A, KeyCode::Z, KeyCode::F13, KeyCode::F24].map(KeyCode::usage),
-        [0x04, 0x1D, 0x68, 0x73]
+        [
+            KeyCode::A,
+            KeyCode::Z,
+            KeyCode::TAB,
+            KeyCode::MINUS,
+            KeyCode::EQUAL,
+            KeyCode::RIGHT_ARROW,
+            KeyCode::LEFT_ARROW,
+            KeyCode::DOWN_ARROW,
+            KeyCode::UP_ARROW,
+            KeyCode::F13,
+            KeyCode::F14,
+            KeyCode::F15,
+            KeyCode::F24
+        ]
+        .map(KeyCode::usage),
+        [
+            0x04, 0x1D, 0x2B, 0x2D, 0x2E, 0x4F, 0x50, 0x51, 0x52, 0x68, 0x69, 0x6A, 0x73
+        ]
     );
 }
 
@@ -357,9 +374,13 @@ fn a_consumer_usage_stays_inside_the_declared_range() {
             ConsumerUsage::PLAY_PAUSE,
             ConsumerUsage::SCAN_NEXT_TRACK,
             ConsumerUsage::SCAN_PREVIOUS_TRACK,
+            ConsumerUsage::DISPLAY_BRIGHTNESS_INCREMENT,
+            ConsumerUsage::DISPLAY_BRIGHTNESS_DECREMENT,
         ]
         .map(ConsumerUsage::usage),
-        [0x00E9, 0x00EA, 0x00E2, 0x00CD, 0x00B5, 0x00B6]
+        [
+            0x00E9, 0x00EA, 0x00E2, 0x00CD, 0x00B5, 0x00B6, 0x006F, 0x0070
+        ]
     );
 }
 

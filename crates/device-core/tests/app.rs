@@ -1,5 +1,5 @@
 use device_core::{
-    app::{App, Effects, Event, Tuning, View},
+    app::{Acceleration, App, Effects, Event, Tuning, View},
     binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, Trigger},
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -34,6 +34,10 @@ const TUNING: Tuning = Tuning {
     },
     longest_run: 8,
     layer_return_us: 5_000_000,
+    acceleration: Acceleration {
+        fast_us: 80_000,
+        fastest_us: 40_000,
+    },
 };
 const START: u64 = 100_000_000;
 const KNOB_PERIOD: u64 = 500;
@@ -142,6 +146,28 @@ fn ring() -> Profile {
         .unwrap_or_else(|fault| unreachable!("the ring profile is valid: {fault:?}"))
 }
 
+const RAPID: u8 = 0;
+const BURST: u8 = 1;
+const STEADY: u8 = 2;
+
+/// Three scrolling layers: one that accelerates, one that accelerates from eight strokes, and one that keeps its pace.
+fn rapid() -> Profile {
+    let scrolling = |text: &str, feel: KnobFeel| {
+        Layer::new(name(text))
+            .with_feel(feel)
+            .bind(Trigger::Clockwise, Action::Pointer(wheel(-1)))
+            .bind(Trigger::Counterclockwise, Action::Pointer(wheel(1)))
+    };
+    let eight = KnobFeel::new(false, 8, false).unwrap_or(KnobFeel::PLAIN);
+    let layers = [
+        scrolling("Rapid", KnobFeel::PLAIN.accelerated()),
+        scrolling("Burst", eight.accelerated()),
+        scrolling("Steady", KnobFeel::PLAIN),
+    ];
+    Profile::new(name("Rapid"), &layers, &[], RAPID)
+        .unwrap_or_else(|fault| unreachable!("the rapid profile is valid: {fault:?}"))
+}
+
 /// One effect of a transition in the bench's log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Logged {
@@ -186,6 +212,24 @@ impl Bench {
 
     fn new() -> Self {
         Self::in_layer(VOLUME)
+    }
+
+    /// Starts in a layer of the rapid profile with a link whose first releases already left.
+    fn rapid(layer: u8) -> Self {
+        let mut bench = Self::in_layer(layer);
+        bench.profile = rapid();
+        bench
+    }
+
+    /// Leaves the knob open for a time, closes one switch for a detent, and counts the strokes that leave.
+    fn strokes_after(&mut self, open_us: u64, clockwise: bool) -> usize {
+        self.knob(false, false, open_us);
+        let before = self.sent().len();
+        self.knob(clockwise, !clockwise, 5_000);
+        self.settle();
+        let reports = self.sent().len() - before;
+        assert_eq!(reports % 2, 0, "a press left without its release");
+        reports / 2
     }
 
     fn dispatch(&mut self, event: Event) -> Vec<Logged> {
@@ -276,7 +320,7 @@ impl Bench {
         self.contact(None);
     }
 
-    /// Tells the app that the controller stopped answering.
+    /// Reports to the app that the controller stopped answering.
     fn lose_contact(&mut self) {
         self.dispatch(Event::ContactLost(Micros(self.at)));
         self.at += CONTACT_PERIOD;
@@ -633,6 +677,92 @@ fn a_lost_contact_passes_the_time_that_returns_a_temporary_layer() {
     bench.at += 20_000;
     bench.lose_contact();
     assert_eq!(bench.layers(), [VOLUME]);
+}
+
+#[test]
+fn quick_steps_in_one_direction_send_two_and_four_times_the_strokes() {
+    let mut bench = Bench::rapid(RAPID);
+    assert_eq!(bench.strokes_after(195_000, true), 1);
+    assert_eq!(bench.strokes_after(195_000, true), 1);
+    assert_eq!(bench.strokes_after(55_000, true), 2);
+    assert_eq!(bench.strokes_after(15_000, true), 4);
+    assert_eq!(bench.strokes_after(7_500, true), 4);
+    assert_eq!(bench.strokes_after(195_000, true), 1);
+}
+
+#[test]
+fn each_acceleration_limit_counts_a_step_at_the_limit_as_the_slower_one() {
+    let (fast, fastest) = (
+        u64::from(TUNING.acceleration.fast_us),
+        u64::from(TUNING.acceleration.fastest_us),
+    );
+    for (open_us, strokes) in [
+        (fast - 5_000, 1),
+        (fast - 5_000 - KNOB_PERIOD, 2),
+        (fastest - 5_000, 2),
+        (fastest - 5_000 - KNOB_PERIOD, 4),
+    ] {
+        let mut bench = Bench::rapid(RAPID);
+        bench.strokes_after(195_000, true);
+        assert_eq!(bench.strokes_after(open_us, true), strokes, "{open_us}");
+    }
+}
+
+#[test]
+fn a_turn_back_starts_slow_and_gathers_speed_again() {
+    let mut bench = Bench::rapid(RAPID);
+    bench.strokes_after(195_000, true);
+    assert_eq!(bench.strokes_after(15_000, true), 4);
+    assert_eq!(bench.strokes_after(15_000, false), 1);
+    assert_eq!(bench.strokes_after(15_000, false), 4);
+    assert_eq!(bench.strokes_after(15_000, true), 1);
+}
+
+#[test]
+fn a_layer_without_acceleration_keeps_its_strokes_at_any_spacing() {
+    let mut bench = Bench::rapid(STEADY);
+    for open_us in [195_000, 55_000, 15_000, 7_500] {
+        assert_eq!(bench.strokes_after(open_us, true), 1, "{open_us}");
+    }
+    let mut bench = Bench::in_layer(SCROLL);
+    for open_us in [195_000, 55_000, 15_000, 7_500] {
+        assert_eq!(bench.strokes_after(open_us, true), 3, "{open_us}");
+    }
+}
+
+#[test]
+fn one_step_sends_at_most_the_longest_run_at_any_spacing_and_loses_no_stroke() {
+    let longest = usize::from(TUNING.longest_run);
+    let mut bench = Bench::rapid(BURST);
+    let mut open_us = 7_500;
+    while open_us < 300_000 {
+        assert_eq!(bench.strokes_after(open_us, true), longest, "{open_us}");
+        open_us += 7_500;
+    }
+    assert_eq!(bench.app.dropped(), 0);
+    let mut bench = Bench::rapid(RAPID);
+    let mut open_us = 7_500;
+    while open_us < 300_000 {
+        assert!(bench.strokes_after(open_us, true) <= 4, "{open_us}");
+        open_us += 7_500;
+    }
+}
+
+#[test]
+fn a_backward_timestamp_between_two_steps_counts_as_a_slow_step() {
+    let mut bench = Bench::rapid(RAPID);
+    bench.strokes_after(195_000, true);
+    assert_eq!(bench.strokes_after(15_000, true), 4);
+    bench.knob(false, false, 7_500);
+    bench.at -= 2_000_000;
+    assert_eq!(bench.strokes_after(7_500, true), 1);
+    assert_eq!(bench.strokes_after(15_000, true), 4);
+    bench.knob(false, false, 15_000);
+    bench.at -= 2_000_000;
+    assert_eq!(bench.strokes_after(0, true), 1);
+    bench.knob(false, false, 15_000);
+    bench.at += 2_000_000;
+    assert_eq!(bench.strokes_after(0, true), 1);
 }
 
 #[test]

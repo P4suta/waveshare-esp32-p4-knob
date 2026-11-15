@@ -572,13 +572,9 @@ fn the_panel_starts_with_the_traced_sequence_and_shows_the_home_layer() -> io::R
 fn a_layer_change_presents_the_frame_of_the_new_layer() -> io::Result<()> {
     bench!(_rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    for (shown, (layer, icon)) in [
-        (1, Icon::SwapVert),
-        (2, Icon::PlayPause),
-        (0, Icon::VolumeUp),
-    ]
-    .into_iter()
-    .enumerate()
+    for (shown, (layer, icon)) in [(1, Icon::SwapVert), (2, Icon::PlayPause), (3, Icon::ZoomIn)]
+        .into_iter()
+        .enumerate()
     {
         bench.press(Key::Boot)?;
         assert_eq!(bench.frames.len(), shown + 2);
@@ -682,7 +678,7 @@ fn the_knob_reaches_the_host_without_a_panel() -> io::Result<()> {
     bench!(_rig, bench, DESK, |rig| rig.panel.break_commands(true));
     bench.link(true)?;
     bench.advance_us(3_000_000)?;
-    for _ in 0..3 {
+    for _ in 0..DESK.layer_count() {
         bench.press(Key::Boot)?;
     }
     bench.detent(Turn::Clockwise)?;

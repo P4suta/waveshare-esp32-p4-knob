@@ -1,5 +1,5 @@
 use crate::{
-    binding::{Action, Profile, Trigger},
+    binding::{Action, KnobFeel, Profile, Trigger},
     hid::{ConsumerReport, Report},
     input::{
         contact::{ContactSample, Gesture, GestureTiming, Gestures, Panel, Swipe},
@@ -9,6 +9,15 @@ use crate::{
     pump::ReportPump,
     time::Micros,
 };
+
+/// The spacing of two steps in one direction below which an accelerating layer sends more strokes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Acceleration {
+    /// Steps closer than this send twice the strokes.
+    pub fast_us: u32,
+    /// Steps closer than this send four times the strokes.
+    pub fastest_us: u32,
+}
 
 /// The limits that the decoders and the report pump work with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +30,7 @@ pub struct Tuning {
     pub longest_run: u8,
     /// How long a temporary layer stays without input before the home layer returns.
     pub layer_return_us: u32,
+    pub acceleration: Acceleration,
 }
 
 /// One input to the device.
@@ -93,6 +103,11 @@ pub struct App {
     link: Link,
     quiet_us: u32,
     previous_at: Option<Micros>,
+    /// The forward time since the last step and its direction.
+    since_step_us: u32,
+    last_step: Option<KnobStep>,
+    /// A timestamp moved backward since the last step, so the time since that step is unknown.
+    disturbed: bool,
 }
 
 impl App {
@@ -109,6 +124,9 @@ impl App {
             link: Link::Down,
             quiet_us: 0,
             previous_at: None,
+            since_step_us: u32::MAX,
+            last_step: None,
+            disturbed: false,
         }
     }
 
@@ -200,13 +218,14 @@ impl App {
 
     /// Adds the forward time since the previous timestamp to the quiet period.
     fn pass(&mut self, at: Micros) {
-        let elapsed = self
-            .previous_at
-            .replace(at)
-            .map_or(0, |previous| at.forward_since(previous));
-        self.quiet_us = self
-            .quiet_us
-            .saturating_add(u32::try_from(elapsed).unwrap_or(u32::MAX));
+        let previous = self.previous_at.replace(at);
+        if previous.is_some_and(|previous| at < previous) {
+            self.disturbed = true;
+        }
+        let elapsed = previous.map_or(0, |previous| at.forward_since(previous));
+        let elapsed = u32::try_from(elapsed).unwrap_or(u32::MAX);
+        self.quiet_us = self.quiet_us.saturating_add(elapsed);
+        self.since_step_us = self.since_step_us.saturating_add(elapsed);
     }
 
     const fn enter(&mut self, layer: u8) {
@@ -239,9 +258,24 @@ impl App {
                 action = layer.action(held);
             }
         }
+        let limits = self.tuning.acceleration;
+        let quick = feel.accelerates() && !self.disturbed && self.last_step == Some(step);
+        let factor = if !quick || self.since_step_us >= limits.fast_us {
+            1
+        } else if self.since_step_us >= limits.fastest_us {
+            2
+        } else {
+            4
+        };
+        self.since_step_us = 0;
+        self.disturbed = false;
+        self.last_step = Some(step);
+        let most = KnobFeel::MOST_STROKES_PER_STEP
+            .min(self.tuning.longest_run)
+            .max(1);
         let repeats = match action {
             Action::Consumer(_) | Action::Keys(_) | Action::Pointer(_) | Action::Macro(_) => {
-                feel.strokes_per_step()
+                feel.strokes_per_step().saturating_mul(factor).min(most)
             }
             Action::None | Action::Layer(_) => 1,
         };
@@ -313,5 +347,11 @@ impl App {
     #[must_use]
     pub const fn tuning(self) -> Tuning {
         self.tuning
+    }
+
+    /// How many strokes the report pump dropped for lack of room.
+    #[must_use]
+    pub const fn dropped(self) -> u32 {
+        self.pump.dropped()
     }
 }

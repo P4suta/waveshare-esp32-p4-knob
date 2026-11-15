@@ -76,7 +76,11 @@ fn rich() -> Profile {
         .bind(Trigger::LongPress, Action::Layer(LayerChange::To(2)))
         .bind(Trigger::BootKey, Action::Macro(1));
     let scroll = Layer::new(name("Scroll"))
-        .with_feel(KnobFeel::new(true, 3, false).unwrap_or(KnobFeel::PLAIN))
+        .with_feel(
+            KnobFeel::new(true, 3, false)
+                .unwrap_or(KnobFeel::PLAIN)
+                .accelerated(),
+        )
         .bind(
             Trigger::Clockwise,
             Action::Pointer(pointer(Buttons::NONE, 0, 0, -1, 0)),
@@ -243,9 +247,14 @@ fn the_feel_flags_mark_direction_tick_and_duration() {
     assert_eq!(layer(KnobFeel::new(true, 1, false), false)[FLAGS], 0b001);
     assert_eq!(layer(KnobFeel::new(false, 1, true), false)[FLAGS], 0b010);
     assert_eq!(layer(KnobFeel::new(false, 1, false), true)[FLAGS], 0b100);
+    let accelerated = |feel: Option<KnobFeel>| feel.map(KnobFeel::accelerated);
     assert_eq!(
-        layer(KnobFeel::new(true, 8, true), true)[FLAGS..=STROKES],
-        [0b111, 8]
+        layer(accelerated(KnobFeel::new(false, 1, false)), false)[FLAGS],
+        0b1000
+    );
+    assert_eq!(
+        layer(accelerated(KnobFeel::new(true, 8, true)), true)[FLAGS..=STROKES],
+        [0b1111, 8]
     );
 }
 
@@ -431,7 +440,7 @@ fn a_name_with_a_byte_outside_printable_ascii_is_rejected() {
 #[test]
 fn reserved_feel_flags_and_a_stroke_count_out_of_range_are_rejected() {
     let plain = tiny(Action::None, &[]);
-    for flags in [0b1000, 0b1_0000, 0x80, 0xFF] {
+    for flags in [0b1_0000, 0b10_0000, 0x80, 0xFF] {
         assert_eq!(
             rejected(&plain, &[(FLAGS, flags)]),
             Some(RecordFault::Flags(flags))
@@ -449,7 +458,7 @@ fn reserved_feel_flags_and_a_stroke_count_out_of_range_are_rejected() {
 #[test]
 fn an_icon_code_without_an_icon_is_rejected_with_its_value() {
     let plain = tiny(Action::None, &[]);
-    for code in [0, 24, 200, 255] {
+    for code in [0, 27, 200, 255] {
         assert_eq!(
             rejected(&plain, &[(LAYER_ICON, code)]),
             Some(RecordFault::Icon(code))

@@ -1,0 +1,12 @@
+# The link comes up and the panel starts.
+link up
+wait 600
+# Four presses of the boot key move to the history layer.
+press boot
+press boot
+press boot
+press boot
+# The knob undoes twice and redoes once.
+turn ccw 2
+turn cw
+wait 100

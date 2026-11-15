@@ -120,6 +120,7 @@ pub struct KnobFeel {
     inverted: bool,
     strokes_per_step: u8,
     haptic: bool,
+    accelerates: bool,
 }
 
 impl KnobFeel {
@@ -129,6 +130,7 @@ impl KnobFeel {
         inverted: false,
         strokes_per_step: 1,
         haptic: true,
+        accelerates: false,
     };
 
     /// Accepts between one and eight strokes per step.
@@ -139,6 +141,7 @@ impl KnobFeel {
                 inverted,
                 strokes_per_step,
                 haptic,
+                accelerates: false,
             })
         } else {
             None
@@ -158,6 +161,18 @@ impl KnobFeel {
     #[must_use]
     pub const fn haptic(self) -> bool {
         self.haptic
+    }
+
+    /// Makes quick steps in one direction send more strokes, up to the most strokes of one step.
+    #[must_use]
+    pub const fn accelerated(mut self) -> Self {
+        self.accelerates = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn accelerates(self) -> bool {
+        self.accelerates
     }
 }
 

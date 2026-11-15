@@ -203,21 +203,22 @@ fn text(canvas: &mut Canvas<'_>) {
 }
 
 fn icons(canvas: &mut Canvas<'_>) {
-    const COLUMNS: i32 = 5;
-    const PITCH: i32 = 68;
+    const COLUMNS: i32 = 6;
+    const COLUMN_PITCH: i32 = 58;
+    const ROW_PITCH: i32 = 56;
     for (index, icon) in (0_i32..).zip(Icon::ALL) {
         let (column, row) = (index % COLUMNS, index / COLUMNS);
         canvas.icon(
             icon,
             IconSize::Small,
-            Position::px(97 + column * PITCH, 80 + row * PITCH),
+            Position::px(88 + column * COLUMN_PITCH, 120 + row * ROW_PITCH),
             Ink::White,
         );
     }
     canvas.icon(
         Icon::VolumeUp,
         IconSize::Large,
-        Position::px(330, 372),
+        Position::px(300, 374),
         Ink::White,
     );
 }

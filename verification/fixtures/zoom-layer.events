@@ -1,0 +1,11 @@
+# The link comes up and the panel starts.
+link up
+wait 600
+# Three presses of the boot key move to the zoom layer.
+press boot
+press boot
+press boot
+# The knob zooms in once and out once.
+turn cw
+turn ccw
+wait 100

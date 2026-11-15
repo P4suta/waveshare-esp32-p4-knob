@@ -109,7 +109,16 @@ impl KeyCode {
 
     pub const A: Self = Self(0x04);
     pub const Z: Self = Self(0x1D);
+    pub const TAB: Self = Self(0x2B);
+    pub const MINUS: Self = Self(0x2D);
+    pub const EQUAL: Self = Self(0x2E);
+    pub const RIGHT_ARROW: Self = Self(0x4F);
+    pub const LEFT_ARROW: Self = Self(0x50);
+    pub const DOWN_ARROW: Self = Self(0x51);
+    pub const UP_ARROW: Self = Self(0x52);
     pub const F13: Self = Self(0x68);
+    pub const F14: Self = Self(0x69);
+    pub const F15: Self = Self(0x6A);
     pub const F24: Self = Self(0x73);
 
     /// Accepts a usage that names a key, and rejects the error codes, the reserved range, and the modifier keys.
@@ -205,6 +214,8 @@ impl ConsumerUsage {
     pub const PLAY_PAUSE: Self = Self(0x00CD);
     pub const SCAN_NEXT_TRACK: Self = Self(0x00B5);
     pub const SCAN_PREVIOUS_TRACK: Self = Self(0x00B6);
+    pub const DISPLAY_BRIGHTNESS_INCREMENT: Self = Self(0x006F);
+    pub const DISPLAY_BRIGHTNESS_DECREMENT: Self = Self(0x0070);
 
     #[must_use]
     pub const fn new(usage: u16) -> Option<Self> {
@@ -221,7 +232,7 @@ impl ConsumerUsage {
     }
 }
 
-/// One consumer control that is down, or none.
+/// One pressed consumer control, or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConsumerReport(Option<ConsumerUsage>);
 
@@ -234,7 +245,7 @@ impl ConsumerReport {
         Self(Some(usage))
     }
 
-    /// The control that is down.
+    /// The pressed control.
     #[must_use]
     pub const fn usage(self) -> Option<ConsumerUsage> {
         self.0

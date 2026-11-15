@@ -1,0 +1,14 @@
+# The link comes up and the panel starts.
+link up
+wait 600
+# Two presses of the power key move back to the jog layer.
+press power
+press power
+# The knob sends the right and the left arrow, and a resting finger selects the down arrow.
+turn cw
+turn ccw
+touch 233 233
+wait 100
+turn cw
+lift
+wait 100

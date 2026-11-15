@@ -1,0 +1,15 @@
+# The link comes up and the panel starts.
+link up
+wait 600
+# Three presses of the power key move back to the brightness layer.
+press power
+press power
+press power
+# The knob sends the display usages, and a resting finger selects the function keys.
+turn cw
+turn ccw
+touch 233 233
+wait 100
+turn cw
+lift
+wait 100

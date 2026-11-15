@@ -1,9 +1,40 @@
 use device_core::{
     binding::{Action, KnobFeel, Layer, LayerChange, Macro, Profile, Trigger},
-    hid::{Axis, ConsumerUsage, PointerReport},
+    hid::{Axis, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport, Report},
+    icon::Icon,
     profile::{RECORD_CAPACITY, decode, encode},
     registry::DESK,
 };
+
+/// The bindings that every built-in layer shares, in trigger order.
+const SWITCHING: [(Trigger, Action); 4] = [
+    (Trigger::SwipeLeft, NEXT_LAYER),
+    (Trigger::SwipeRight, PREVIOUS_LAYER),
+    (Trigger::BootKey, NEXT_LAYER),
+    (Trigger::PowerKey, PREVIOUS_LAYER),
+];
+
+fn chord(modifiers: Modifiers, key: KeyCode) -> Action {
+    Action::Keys(KeyboardReport::chord(modifiers, &[key]).unwrap_or(KeyboardReport::RELEASED))
+}
+
+/// The bindings of a built-in layer whose knob bindings are the given ones.
+fn turning(knob: &[(Trigger, Action)]) -> Option<Vec<(Trigger, Action)>> {
+    Some(knob.iter().chain(&SWITCHING).copied().collect())
+}
+
+/// The payload bytes that one binding of a built-in layer sends.
+fn sent(layer: u8, trigger: Trigger) -> Option<Vec<u8>> {
+    let report = match DESK.layer(layer)?.action(trigger) {
+        Action::Consumer(usage) => {
+            Report::Consumer(device_core::hid::ConsumerReport::pressed(usage))
+        }
+        Action::Keys(report) => Report::Keyboard(report),
+        Action::Pointer(report) => Report::Pointer(report),
+        Action::None | Action::Macro(_) | Action::Layer(_) => return None,
+    };
+    Some(report.payload().as_bytes().to_vec())
+}
 
 const NEXT_LAYER: Action = Action::Layer(LayerChange::Next);
 const PREVIOUS_LAYER: Action = Action::Layer(LayerChange::Previous);
@@ -58,14 +89,30 @@ fn the_desk_profile_survives_its_record() {
 }
 
 #[test]
-fn the_desk_profile_starts_with_volume_scroll_and_media() {
-    let names: Vec<String> = layers(&DESK)
+fn the_desk_profile_holds_eight_layers_with_their_icons() {
+    let shown: Vec<(String, Icon)> = layers(&DESK)
         .iter()
-        .map(|layer| layer.name().as_str().to_owned())
+        .map(|layer| (layer.name().as_str().to_owned(), layer.icon()))
         .collect();
-    assert_eq!(names, ["Volume", "Scroll", "Media"]);
+    let expected = [
+        ("Volume", Icon::VolumeUp),
+        ("Scroll", Icon::SwapVert),
+        ("Media", Icon::PlayPause),
+        ("Zoom", Icon::ZoomIn),
+        ("History", Icon::Undo),
+        ("Brightness", Icon::LightMode),
+        ("Jog", Icon::SwapHoriz),
+        ("Switch", Icon::Tab),
+    ]
+    .map(|(name, icon)| (name.to_owned(), icon));
+    assert_eq!(shown, expected);
     for layer in layers(&DESK) {
-        assert_eq!(layer.feel(), KnobFeel::PLAIN, "{}", layer.name().as_str());
+        let feel = if layer.name().as_str() == "Scroll" {
+            KnobFeel::PLAIN.accelerated()
+        } else {
+            KnobFeel::PLAIN
+        };
+        assert_eq!(layer.feel(), feel, "{}", layer.name().as_str());
         assert!(!layer.is_temporary());
     }
 }
@@ -149,6 +196,170 @@ fn the_media_layer_skips_tracks_and_holds_the_volume_keys() {
             (Trigger::PowerKey, PREVIOUS_LAYER),
         ]))
     );
+}
+
+#[test]
+fn the_zoom_layer_sends_command_with_the_plus_and_the_minus_key() {
+    assert_eq!(
+        DESK.layer(3).map(bound),
+        turning(&[
+            (
+                Trigger::Clockwise,
+                chord(Modifiers::LEFT_GUI, KeyCode::EQUAL)
+            ),
+            (
+                Trigger::Counterclockwise,
+                chord(Modifiers::LEFT_GUI, KeyCode::MINUS)
+            ),
+        ])
+    );
+}
+
+#[test]
+fn the_history_layer_redoes_clockwise_and_undoes_counterclockwise() {
+    assert_eq!(
+        DESK.layer(4).map(bound),
+        turning(&[
+            (
+                Trigger::Clockwise,
+                chord(Modifiers::LEFT_GUI.with(Modifiers::LEFT_SHIFT), KeyCode::Z)
+            ),
+            (
+                Trigger::Counterclockwise,
+                chord(Modifiers::LEFT_GUI, KeyCode::Z)
+            ),
+        ])
+    );
+}
+
+#[test]
+fn the_brightness_layer_sends_the_display_usages_and_holds_the_function_keys() {
+    assert_eq!(
+        DESK.layer(5).map(bound),
+        turning(&[
+            (
+                Trigger::Clockwise,
+                Action::Consumer(ConsumerUsage::DISPLAY_BRIGHTNESS_INCREMENT)
+            ),
+            (
+                Trigger::Counterclockwise,
+                Action::Consumer(ConsumerUsage::DISPLAY_BRIGHTNESS_DECREMENT)
+            ),
+            (Trigger::HeldClockwise, chord(Modifiers::NONE, KeyCode::F15)),
+            (
+                Trigger::HeldCounterclockwise,
+                chord(Modifiers::NONE, KeyCode::F14)
+            ),
+        ])
+    );
+}
+
+#[test]
+fn the_jog_layer_sends_the_arrow_keys() {
+    assert_eq!(
+        DESK.layer(6).map(bound),
+        turning(&[
+            (
+                Trigger::Clockwise,
+                chord(Modifiers::NONE, KeyCode::RIGHT_ARROW)
+            ),
+            (
+                Trigger::Counterclockwise,
+                chord(Modifiers::NONE, KeyCode::LEFT_ARROW)
+            ),
+            (
+                Trigger::HeldClockwise,
+                chord(Modifiers::NONE, KeyCode::DOWN_ARROW)
+            ),
+            (
+                Trigger::HeldCounterclockwise,
+                chord(Modifiers::NONE, KeyCode::UP_ARROW)
+            ),
+        ])
+    );
+}
+
+#[test]
+fn the_switch_layer_moves_between_tabs_and_holds_the_desktops() {
+    let control = Modifiers::LEFT_CONTROL;
+    assert_eq!(
+        DESK.layer(7).map(bound),
+        turning(&[
+            (Trigger::Clockwise, chord(control, KeyCode::TAB)),
+            (
+                Trigger::Counterclockwise,
+                chord(control.with(Modifiers::LEFT_SHIFT), KeyCode::TAB)
+            ),
+            (Trigger::HeldClockwise, chord(control, KeyCode::RIGHT_ARROW)),
+            (
+                Trigger::HeldCounterclockwise,
+                chord(control, KeyCode::LEFT_ARROW)
+            ),
+        ])
+    );
+}
+
+#[test]
+fn each_preset_sends_the_bytes_of_its_cited_usage_or_chord() {
+    let cases: &[(u8, Trigger, &[u8])] = &[
+        (0, Trigger::Clockwise, &[0xE9, 0x00]),
+        (0, Trigger::Counterclockwise, &[0xEA, 0x00]),
+        (0, Trigger::Tap, &[0xE2, 0x00]),
+        (2, Trigger::Clockwise, &[0xB5, 0x00]),
+        (2, Trigger::Counterclockwise, &[0xB6, 0x00]),
+        (2, Trigger::Tap, &[0xCD, 0x00]),
+        (3, Trigger::Clockwise, &[0x08, 0, 0x2E, 0, 0, 0, 0, 0]),
+        (
+            3,
+            Trigger::Counterclockwise,
+            &[0x08, 0, 0x2D, 0, 0, 0, 0, 0],
+        ),
+        (4, Trigger::Clockwise, &[0x0A, 0, 0x1D, 0, 0, 0, 0, 0]),
+        (
+            4,
+            Trigger::Counterclockwise,
+            &[0x08, 0, 0x1D, 0, 0, 0, 0, 0],
+        ),
+        (5, Trigger::Clockwise, &[0x6F, 0x00]),
+        (5, Trigger::Counterclockwise, &[0x70, 0x00]),
+        (5, Trigger::HeldClockwise, &[0x00, 0, 0x6A, 0, 0, 0, 0, 0]),
+        (
+            5,
+            Trigger::HeldCounterclockwise,
+            &[0x00, 0, 0x69, 0, 0, 0, 0, 0],
+        ),
+        (6, Trigger::Clockwise, &[0x00, 0, 0x4F, 0, 0, 0, 0, 0]),
+        (
+            6,
+            Trigger::Counterclockwise,
+            &[0x00, 0, 0x50, 0, 0, 0, 0, 0],
+        ),
+        (6, Trigger::HeldClockwise, &[0x00, 0, 0x51, 0, 0, 0, 0, 0]),
+        (
+            6,
+            Trigger::HeldCounterclockwise,
+            &[0x00, 0, 0x52, 0, 0, 0, 0, 0],
+        ),
+        (7, Trigger::Clockwise, &[0x01, 0, 0x2B, 0, 0, 0, 0, 0]),
+        (
+            7,
+            Trigger::Counterclockwise,
+            &[0x03, 0, 0x2B, 0, 0, 0, 0, 0],
+        ),
+        (7, Trigger::HeldClockwise, &[0x01, 0, 0x4F, 0, 0, 0, 0, 0]),
+        (
+            7,
+            Trigger::HeldCounterclockwise,
+            &[0x01, 0, 0x50, 0, 0, 0, 0, 0],
+        ),
+    ];
+    for (layer, trigger, bytes) in cases {
+        assert_eq!(
+            sent(*layer, *trigger).as_deref(),
+            Some(*bytes),
+            "layer {layer} {trigger:?}"
+        );
+    }
 }
 
 #[test]

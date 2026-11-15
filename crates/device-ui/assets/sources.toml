@@ -215,6 +215,17 @@ local_file = "upstream/material-symbols/settings.svg"
 sha256 = "57c311da27e3991ae90ba91884db3e6cd66aa4344868f47876430e4b796abd49"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/swap_horiz/materialsymbolsrounded/swap_horiz_fill1_48px.svg"
+title = "Material Symbols Rounded: swap_horiz"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the jog layer"
+local_file = "upstream/material-symbols/swap_horiz.svg"
+sha256 = "9818a500bf82e3aecb5ffd0e5db9457c3b19574df26fe09bbb8c607c2a74dd87"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/swap_vert/materialsymbolsrounded/swap_vert_fill1_48px.svg"
 title = "Material Symbols Rounded: swap_vert"
 publisher = "Google"
@@ -224,6 +235,17 @@ license = "Apache-2.0"
 role = "Outline of the icon for the scroll layer"
 local_file = "upstream/material-symbols/swap_vert.svg"
 sha256 = "e4e1b8a9e5e262860acb594101274838809622d6159f77ba7588a4ece0477852"
+
+[[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/tab/materialsymbolsrounded/tab_fill1_48px.svg"
+title = "Material Symbols Rounded: tab"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the switch layer"
+local_file = "upstream/material-symbols/tab.svg"
+sha256 = "a9a46ffdadc01c99cf1317ecc9cb1947a34cf5099c654f47bf8f48f7f3aa0c76"
 
 [[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/timer/materialsymbolsrounded/timer_fill1_48px.svg"
@@ -290,3 +312,14 @@ license = "Apache-2.0"
 role = "Outline of the icon for the wireless network link"
 local_file = "upstream/material-symbols/wifi.svg"
 sha256 = "edf5e2a3444a90acf8648a453b0a4b82faad7ad711c0360324611f20d1ff2d42"
+
+[[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/zoom_in/materialsymbolsrounded/zoom_in_fill1_48px.svg"
+title = "Material Symbols Rounded: zoom_in"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the zoom layer"
+local_file = "upstream/material-symbols/zoom_in.svg"
+sha256 = "b993d353c49d7bbfecc947a294bf279c1724fafe3c2ba1a3a1037fcf96809941"

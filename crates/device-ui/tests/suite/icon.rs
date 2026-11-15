@@ -35,13 +35,16 @@ fn the_icons_keep_the_order_and_the_names_of_the_pinned_files() {
             "Redo",
             "ScreenRotation",
             "Settings",
+            "SwapHoriz",
             "SwapVert",
+            "Tab",
             "Timer",
             "Undo",
             "Usb",
             "Vibration",
             "VolumeUp",
             "Wifi",
+            "ZoomIn",
         ]
     );
     assert_eq!(IconSize::ALL.map(IconSize::px), [56, 112]);

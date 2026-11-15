@@ -140,6 +140,10 @@ fn the_tuning_follows_the_interaction_rules() {
     );
     assert_eq!((TUNING.longest_run, TUNING.layer_return_us), (8, 5_000_000));
     assert_eq!(
+        (TUNING.acceleration.fast_us, TUNING.acceleration.fastest_us),
+        (80_000, 40_000)
+    );
+    assert_eq!(
         (KNOB_SAMPLE_US, KEY_SAMPLE_US, TICK_US, CONTROLLER_PERIOD_US),
         (500, 10_000, 10_000, 10_000)
     );

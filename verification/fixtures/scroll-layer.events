@@ -3,8 +3,8 @@ link up
 wait 600
 # The boot key moves one layer on, to the scroll layer.
 press boot
-# The knob scrolls one line each way.
-turn cw
+# Three quick steps scroll one line and then four lines each, and one step back scrolls one line.
+turn cw 3
 turn ccw
 # A resting finger turns the next step into a pan.
 touch 233 233
