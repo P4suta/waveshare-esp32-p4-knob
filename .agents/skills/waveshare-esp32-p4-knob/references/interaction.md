@@ -25,7 +25,7 @@ The Android source uses 40 ms, 300 ms, and 100 density-independent pixels for th
 A tap waits for that window when the active layer binds `DoubleTap`, and it completes at once otherwise.
 `Swipe` needs 80 pixels of travel along one axis.
 No primary source gives that distance, so it stays a project judgment until a device session tunes it.
-[Pointer Gestures](https://www.w3.org/TR/WCAG22/#pointer-gestures) asks for an alternative to every path gesture, so each `Swipe` binding needs a second route through a tap or the menu.
+[Pointer Gestures](https://www.w3.org/TR/WCAG22/#pointer-gestures) asks for an alternative to every path gesture, so each `Swipe` binding needs a second route through a tap, a side key, or the menu.
 
 ## Modifier contact
 
@@ -80,7 +80,11 @@ A stroke is one press report that the report pump follows at once with the relea
 Equal strokes in a row share one queue slot up to a limit, and the pump drops and counts a stroke without room.
 One report is in flight at a time, and the next one leaves after the link acknowledges the previous one.
 The app drops strokes without a link, and a lost link forgets the waiting reports, so no stale input reaches a host later.
-A link lost between a press and its release leaves that press down on the host, so a link that comes up releases every report identifier before any stroke.
+A link that comes up releases every report identifier before any stroke.
+The project judges that a host can keep a press whose release a lost link forgot, as after a suspended bus.
+A device session has to observe a host that suspends between a press and its release.
+The adapter raises a link after every report of the earlier link has left or failed.
+An acknowledgement that arrived later would count for the first report of the next link.
 
 ## Elapsed time
 

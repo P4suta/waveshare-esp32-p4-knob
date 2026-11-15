@@ -31,11 +31,13 @@ pub enum Event {
     Keys(KeySample),
     /// Time passed without another input.
     Tick(Micros),
-    /// A host can take reports.
+    /// A host can take reports, and no report of an earlier link is pending.
     LinkUp,
     /// No host can take reports.
     LinkDown,
-    /// The link sent the report of the last `Send` effect.
+    /// The link sent the report of the last transition that asked to send one.
+    ///
+    /// The adapter answers each report once, and it answers none after `LinkDown`.
     Sent,
 }
 
