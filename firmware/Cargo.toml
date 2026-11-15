@@ -9,7 +9,12 @@ publish = false
 
 [[bin]]
 name = "bringup"
-path = "src/bin/bringup.rs"
+path = "src/bin/bringup/main.rs"
+harness = false
+
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"
 harness = false
 
 [dependencies]

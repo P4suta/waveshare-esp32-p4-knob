@@ -1,12 +1,36 @@
+use sha2::{Digest, Sha256};
+
+const DIGEST_CHARACTERS: usize = 16;
 const BOARD_DEFAULTS: &str = "sdkconfig.defaults";
 const NEWLIB_DEFAULTS: &str = "sdkconfig.defaults.newlib";
+const EMULATOR_DEFAULTS: &str = "sdkconfig.defaults.emulator";
 const REGISTRY_COMPONENT: &str = "espressif/esp-extconn";
 const REGISTRY_RELEASE: &str = "0.4.0";
+const MESSAGE_CLIENT: RegistryComponent = RegistryComponent {
+    name: "espressif/mqtt",
+    version: "1.1.0",
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RadioComponent {
     Vendored,
     Registry { version: &'static str },
+}
+
+/// A component that a framework release takes from the component registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegistryComponent {
+    pub name: &'static str,
+    pub version: &'static str,
+}
+
+impl RegistryComponent {
+    fn entry(self) -> String {
+        format!(
+            "[[extra_components]]\nremote_component = {{ name = {:?}, version = {:?} }}\n\n",
+            self.name, self.version
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -16,17 +40,45 @@ pub struct ComponentInputs<'a> {
     pub bindings: &'a str,
 }
 
-pub fn components_manifest(radio: RadioComponent, inputs: &ComponentInputs<'_>) -> String {
-    let source = match radio {
-        RadioComponent::Vendored => format!("component_dirs = [{:?}]", inputs.vendored_radio),
-        RadioComponent::Registry { version } => {
-            format!("remote_component = {{ name = {REGISTRY_COMPONENT:?}, version = {version:?} }}")
+pub fn components_manifest(
+    radio: RadioComponent,
+    registry: &[RegistryComponent],
+    inputs: &ComponentInputs<'_>,
+) -> String {
+    let radio = match radio {
+        RadioComponent::Vendored => format!(
+            "[[extra_components]]\ncomponent_dirs = [{:?}]\n\n",
+            inputs.vendored_radio
+        ),
+        RadioComponent::Registry { version } => RegistryComponent {
+            name: REGISTRY_COMPONENT,
+            version,
         }
+        .entry(),
     };
+    let registry: String = registry.iter().map(|component| component.entry()).collect();
     format!(
-        "[[extra_components]]\n{source}\n\n[[extra_components]]\ncomponent_dirs = [{:?}]\nbindings_header = {:?}\n",
+        "{radio}{registry}[[extra_components]]\ncomponent_dirs = [{:?}]\nbindings_header = {:?}\n",
         inputs.local, inputs.bindings
     )
+}
+
+/// Names the manifest file after the digest of every component input.
+///
+/// The framework build reruns when the manifest path changes, and it tracks no component source by itself.
+pub fn manifest_file_name(inputs: &[(&str, &[u8])]) -> String {
+    let mut ordered = inputs.to_vec();
+    ordered.sort_unstable();
+    let mut digest = Sha256::new();
+    for (path, content) in ordered {
+        for field in [path.as_bytes(), content] {
+            digest.update(u64::try_from(field.len()).unwrap_or(u64::MAX).to_le_bytes());
+            digest.update(field);
+        }
+    }
+    let digest = format!("{:x}", digest.finalize());
+    let short = digest.get(..DIGEST_CHARACTERS).unwrap_or(&digest);
+    format!("components-{short}.toml")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,9 +86,12 @@ pub enum Variant {
     RadioA,
     RadioB,
     Idf61,
+    /// The first device variant with the settings that the emulated chip needs.
+    Emulator,
 }
 
 impl Variant {
+    /// The variants that produce device images.
     pub const ALL: [Self; 3] = [Self::RadioA, Self::RadioB, Self::Idf61];
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -48,22 +103,31 @@ impl Variant {
             Self::RadioA => "radio-a",
             Self::RadioB => "radio-b",
             Self::Idf61 => "idf61",
+            Self::Emulator => "emulator",
         }
     }
 
     pub fn framework(self) -> &'static str {
         match self {
-            Self::RadioA | Self::RadioB => "v5.5.6",
+            Self::RadioA | Self::RadioB | Self::Emulator => "v5.5.6",
             Self::Idf61 => "v6.1",
         }
     }
 
     pub fn radio(self) -> RadioComponent {
         match self {
-            Self::RadioA | Self::Idf61 => RadioComponent::Vendored,
+            Self::RadioA | Self::Idf61 | Self::Emulator => RadioComponent::Vendored,
             Self::RadioB => RadioComponent::Registry {
                 version: REGISTRY_RELEASE,
             },
+        }
+    }
+
+    /// Components that left the framework tree before the variant's release.
+    pub fn registry_components(self) -> &'static [RegistryComponent] {
+        match self {
+            Self::RadioA | Self::RadioB | Self::Emulator => &[],
+            Self::Idf61 => &[MESSAGE_CLIENT],
         }
     }
 
@@ -71,6 +135,7 @@ impl Variant {
         match self {
             Self::RadioA | Self::RadioB => &[BOARD_DEFAULTS],
             Self::Idf61 => &[BOARD_DEFAULTS, NEWLIB_DEFAULTS],
+            Self::Emulator => &[BOARD_DEFAULTS, EMULATOR_DEFAULTS],
         }
     }
 }
@@ -110,11 +175,12 @@ pub fn unmet_setting<'a>(
     })
 }
 
-pub fn missing_symbol<'a>(symbols: &[&str], required: &[&'a str]) -> Option<&'a str> {
+pub fn missing_symbols<'a>(symbols: &[&str], required: &[&'a str]) -> Vec<&'a str> {
     required
         .iter()
         .copied()
-        .find(|name| !symbols.contains(name))
+        .filter(|name| !symbols.contains(name))
+        .collect()
 }
 
 pub fn forbidden_symbol<'a>(

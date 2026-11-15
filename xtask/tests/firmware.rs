@@ -1,6 +1,6 @@
 use xtask::firmware::{
-    ComponentInputs, RadioComponent, Selection, Variant, components_manifest, forbidden_symbol,
-    missing_symbol, unmet_setting,
+    ComponentInputs, RadioComponent, RegistryComponent, Selection, Variant, components_manifest,
+    forbidden_symbol, manifest_file_name, missing_symbols, unmet_setting,
 };
 
 const INPUTS: ComponentInputs<'static> = ComponentInputs {
@@ -11,7 +11,8 @@ const INPUTS: ComponentInputs<'static> = ComponentInputs {
 
 #[test]
 fn the_components_manifest_names_absolute_inputs() -> Result<(), toml::de::Error> {
-    let vendored = components_manifest(RadioComponent::Vendored, &INPUTS).parse::<toml::Table>()?;
+    let vendored =
+        components_manifest(RadioComponent::Vendored, &[], &INPUTS).parse::<toml::Table>()?;
     let radio = &vendored["extra_components"][0];
     assert_eq!(
         radio["component_dirs"][0].as_str(),
@@ -20,7 +21,7 @@ fn the_components_manifest_names_absolute_inputs() -> Result<(), toml::de::Error
     assert!(radio.get("remote_component").is_none());
     assert!(radio.get("bindings_header").is_none());
 
-    let registry = components_manifest(RadioComponent::Registry { version: "0.4.0" }, &INPUTS)
+    let registry = components_manifest(RadioComponent::Registry { version: "0.4.0" }, &[], &INPUTS)
         .parse::<toml::Table>()?;
     let radio = &registry["extra_components"][0];
     assert_eq!(
@@ -47,6 +48,35 @@ fn the_components_manifest_names_absolute_inputs() -> Result<(), toml::de::Error
 }
 
 #[test]
+fn the_manifest_name_changes_with_any_component_input() {
+    let source: (&str, &[u8]) = ("knob_usb/knob_usb.c", b"start");
+    let header: (&str, &[u8]) = ("bindings.h", b"include");
+    let name = manifest_file_name(&[source, header]);
+    assert!(name.starts_with("components-"));
+    assert!(name.ends_with(".toml"));
+    assert_eq!(manifest_file_name(&[source, header]), name);
+    assert_eq!(manifest_file_name(&[header, source]), name);
+
+    assert_ne!(
+        manifest_file_name(&[("knob_usb/knob_usb.c", b"stop".as_slice()), header]),
+        name
+    );
+    assert_ne!(
+        manifest_file_name(&[("knob_usb/renamed.c", b"start".as_slice()), header]),
+        name
+    );
+    assert_ne!(manifest_file_name(&[source]), name);
+    assert_ne!(
+        manifest_file_name(&[("ab", b"c".as_slice())]),
+        manifest_file_name(&[("a", b"bc".as_slice())])
+    );
+    assert_ne!(
+        manifest_file_name(&[("a", b"b".as_slice()), ("c", b"".as_slice())]),
+        manifest_file_name(&[("a", b"".as_slice()), ("c", b"b".as_slice())])
+    );
+}
+
+#[test]
 fn every_variant_round_trips_through_its_name() {
     for variant in Variant::ALL {
         assert_eq!(Variant::parse(variant.name()), Some(variant));
@@ -67,6 +97,25 @@ fn a_selection_names_one_variant_or_all_of_them() {
     assert_eq!(
         Selection::One(Variant::RadioB).variants(),
         [Variant::RadioB]
+    );
+}
+
+#[test]
+fn the_emulator_variant_stays_out_of_device_selections() {
+    assert!(!Variant::ALL.contains(&Variant::Emulator));
+    assert_eq!(Variant::parse("emulator"), None);
+    assert_eq!(Selection::parse("emulator"), None);
+    assert_eq!(Variant::Emulator.name(), "emulator");
+    assert_eq!(Variant::Emulator.framework(), Variant::RadioA.framework());
+    assert_eq!(Variant::Emulator.radio(), Variant::RadioA.radio());
+    assert_eq!(Variant::Emulator.registry_components(), []);
+
+    let device = Variant::RadioA.sdkconfig_defaults();
+    let emulator = Variant::Emulator.sdkconfig_defaults();
+    assert!(emulator.starts_with(device));
+    assert_eq!(
+        emulator.get(device.len()..),
+        Some(["sdkconfig.defaults.emulator"].as_slice())
     );
 }
 
@@ -142,19 +191,64 @@ fn a_forbidden_symbol_is_reported_by_name() {
 }
 
 #[test]
-fn a_required_symbol_must_be_linked() {
-    let required = ["esp_extconn_init", "knob_usb_start"];
+fn every_missing_required_symbol_is_reported_in_order() {
+    let required = ["esp_extconn_init", "knob_usb_start", "esp_wifi_init"];
     assert_eq!(
-        missing_symbol(&["main", "knob_usb_start", "esp_extconn_init"], &required),
-        None
+        missing_symbols(
+            &[
+                "main",
+                "esp_wifi_init",
+                "knob_usb_start",
+                "esp_extconn_init"
+            ],
+            &required
+        ),
+        Vec::<&str>::new()
     );
     assert_eq!(
-        missing_symbol(&["esp_extconn_init"], &required),
-        Some("knob_usb_start")
+        missing_symbols(&["esp_extconn_init"], &required),
+        ["knob_usb_start", "esp_wifi_init"]
     );
     assert_eq!(
-        missing_symbol(&["knob_usb_start_extra", "esp_extconn_init"], &required),
-        Some("knob_usb_start")
+        missing_symbols(
+            &["knob_usb_start_extra", "esp_extconn_init", "esp_wifi_init"],
+            &required
+        ),
+        ["knob_usb_start"]
     );
-    assert_eq!(missing_symbol(&[], &required), Some("esp_extconn_init"));
+    assert_eq!(missing_symbols(&[], &required), required);
+}
+
+#[test]
+fn the_newer_framework_takes_the_message_client_from_the_registry() -> Result<(), toml::de::Error> {
+    let client = RegistryComponent {
+        name: "espressif/mqtt",
+        version: "1.1.0",
+    };
+    assert_eq!(Variant::RadioA.registry_components(), []);
+    assert_eq!(Variant::RadioB.registry_components(), []);
+    assert_eq!(Variant::Idf61.registry_components(), [client]);
+
+    let manifest =
+        components_manifest(RadioComponent::Vendored, &[client], &INPUTS).parse::<toml::Table>()?;
+    assert_eq!(
+        manifest["extra_components"].as_array().map(Vec::len),
+        Some(3)
+    );
+    let remote = &manifest["extra_components"][1];
+    assert_eq!(
+        remote["remote_component"]["name"].as_str(),
+        Some("espressif/mqtt")
+    );
+    assert_eq!(
+        remote["remote_component"]["version"].as_str(),
+        Some("1.1.0")
+    );
+    assert!(remote.get("component_dirs").is_none());
+    assert!(remote.get("bindings_header").is_none());
+    assert_eq!(
+        manifest["extra_components"][2]["bindings_header"].as_str(),
+        Some("/repo/firmware/components/bindings.h")
+    );
+    Ok(())
 }

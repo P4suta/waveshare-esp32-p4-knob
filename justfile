@@ -18,3 +18,6 @@ firmware variant="all":
 
 firmware-clippy variant="all":
     cargo run --locked --target-dir target/xtask -p xtask -- firmware-clippy {{ variant }}
+
+firmware-probe:
+    cargo run --locked --target-dir target/xtask -p xtask -- firmware-probe

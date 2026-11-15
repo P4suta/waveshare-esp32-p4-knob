@@ -6,7 +6,7 @@ date: 2026-11-16
 
 ## Status
 
-Proposed.
+Accepted.
 
 ## Context
 
@@ -19,6 +19,7 @@ The publisher patches `esp-extconn` 0.3.3 so that a station join succeeds on fra
 Vendor both crates from their crates.io archives and record each change in `UPSTREAM.toml`.
 Extend the gates with the `esp_idf_esp_host_wifi_enabled` and `esp_idf_bt_controller_disabled` flags.
 Start Bluedroid without the controller calls that the host-only build lacks.
+Carry the peer address on the pairing request event and answer it.
 Vendor `esp-extconn` 0.3.3 with the publisher's patch enabled.
 
 ## Alternatives
@@ -30,9 +31,9 @@ Waiting for upstream leaves the radio unavailable on arrival.
 ## Consequences
 
 Each crate update needs the changes reapplied.
-Link compatibility with the closed host libraries stays unproven until the spike.
+Radio behavior stays unproven until a device session.
 
 ## Confirmation
 
-The toolchain spike links the patched `EspWifi` and `BtDriver` and fails when a controller symbol appears.
+The firmware gate links the patched wrappers for three variants and fails when a controller symbol appears.
 Reconsider when an upstream release admits the host radio.

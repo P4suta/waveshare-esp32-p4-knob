@@ -1,0 +1,2 @@
+# The emulated chip models no external RAM part, so startup continues without it.
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y

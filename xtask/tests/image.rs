@@ -4,7 +4,9 @@ const TABLE: usize = 0x8000;
 const APP: usize = 0x11_0000;
 const ESP32P4: u16 = 0x0012;
 const ESP32S3: u16 = 0x0009;
+const EMULATED_FLASH_BYTES: usize = 16 * 1024 * 1024;
 const EXPECTATION: Expectation<'static> = Expectation {
+    flash_bytes: FLASH_BYTES,
     partition_table_offset: TABLE,
     lowest_revision: 300,
     framework: "v5.5.6",
@@ -85,16 +87,39 @@ fn a_consistent_image_is_accepted() {
 
 #[test]
 fn the_image_fills_the_flash_exactly() {
-    for bytes in [FLASH_BYTES - 1, FLASH_BYTES + 1, 16 * 1024 * 1024] {
+    for bytes in [FLASH_BYTES - 1, FLASH_BYTES + 1, EMULATED_FLASH_BYTES] {
         let layout = Layout {
             bytes,
             ..Layout::valid()
         };
         assert_eq!(
             check(&layout.build(), &EXPECTATION),
-            Err(ImageFault::Size { actual: bytes })
+            Err(ImageFault::Size {
+                actual: bytes,
+                expected: FLASH_BYTES
+            })
         );
     }
+}
+
+#[test]
+fn the_expected_flash_size_follows_the_target() {
+    let emulated = Expectation {
+        flash_bytes: EMULATED_FLASH_BYTES,
+        ..EXPECTATION
+    };
+    let layout = Layout {
+        bytes: EMULATED_FLASH_BYTES,
+        ..Layout::valid()
+    };
+    assert_eq!(check(&layout.build(), &emulated), Ok(()));
+    assert_eq!(
+        check(&Layout::valid().build(), &emulated),
+        Err(ImageFault::Size {
+            actual: FLASH_BYTES,
+            expected: EMULATED_FLASH_BYTES
+        })
+    );
 }
 
 #[test]

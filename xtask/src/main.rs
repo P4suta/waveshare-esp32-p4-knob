@@ -15,7 +15,7 @@ use xtask::{
 mod dependencies;
 mod device;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61]";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const DECISIONS: &str = "docs/adr";
 const VENDORED: &str = "vendor";
@@ -53,6 +53,7 @@ enum Task {
     FetchSources,
     Firmware(Selection),
     FirmwareClippy(Selection),
+    FirmwareProbe,
 }
 
 fn parse(arguments: &[String]) -> Result<Task, TaskError> {
@@ -81,6 +82,7 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
                 Task::FirmwareClippy(selection)
             }
         }
+        Some("firmware-probe") => Task::FirmwareProbe,
         Some("sources") => match arguments.next() {
             Some("fetch") => Task::FetchSources,
             Some(other) => {
@@ -375,6 +377,7 @@ fn main() -> ExitCode {
         Task::FetchSources => fetch_sources(),
         Task::Firmware(selection) => device::build(selection),
         Task::FirmwareClippy(selection) => device::lint(selection),
+        Task::FirmwareProbe => device::probe(),
     });
     match outcome {
         Ok(()) => ExitCode::SUCCESS,

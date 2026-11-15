@@ -38,7 +38,19 @@ The `idf61` variant uses framework release `v6.1` with the vendored component an
 `xtask` passes the toolchain name to Cargo and sets `RUSTUP_TOOLCHAIN`, because a child process otherwise inherits the host toolchain.
 Each variant builds in its own directory under `firmware/target`.
 `xtask` writes the component manifest of each variant with absolute paths, because the framework build resolves relative paths from its own crate.
+The manifest name carries a digest of every component file, because the framework build tracks no component source and would otherwise reuse a stale C build.
+`mise x -- just firmware-clippy` runs strict Clippy on the firmware for every variant.
 The firmware keeps `unsafe` inside `firmware/src/ffi`, where each module states why it needs a foreign call.
+
+## Emulator probe
+
+`mise x -- just firmware-probe` builds the probe program for the `emulator` variant and runs it on an emulated ESP32-P4.
+The variant adds `firmware/sdkconfig.defaults.emulator` to the `radio-a` settings, because the emulator models no external RAM part.
+The command merges an 8 MB image, because the emulator's 16 MB flash part needs a vendor driver that the ESP32-P4 build leaves out.
+It writes a fuse image with block version 1, because startup otherwise calibrates the analog converter, which the emulator doesn't model.
+The command needs `qemu-system-riscv32` from Espressif release `esp-develop-9.2.2-20261109` or a later one, which adds the `esp32p4` machine.
+Set `P4KNOB_EMULATOR` to the executable when the search path lacks it.
+The command writes the serial transcript to `target/firmware/probe.log` and stops the emulator after the probe finishes, crashes, or runs for 60 seconds.
 
 ## Vendored sources
 

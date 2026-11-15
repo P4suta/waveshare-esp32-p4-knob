@@ -24,6 +24,26 @@ fn a_missing_command_fails_instead_of_succeeding_silently() -> std::io::Result<(
 }
 
 #[test]
+fn the_probe_fails_before_building_without_an_emulator() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .arg("firmware-probe")
+        .env("P4KNOB_EMULATOR", "/nonexistent/qemu-system-riscv32")
+        .output()?;
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        diagnostic.contains("/nonexistent/qemu-system-riscv32"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("P4KNOB_EMULATOR"), "{diagnostic}");
+    assert!(
+        !String::from_utf8_lossy(&output.stdout).contains("phase=firmware"),
+        "the probe built firmware before it checked the emulator"
+    );
+    Ok(())
+}
+
+#[test]
 fn surplus_arguments_are_rejected() -> std::io::Result<()> {
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(["docs", "surplus"])

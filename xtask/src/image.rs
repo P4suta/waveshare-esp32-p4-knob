@@ -37,6 +37,7 @@ impl fmt::Display for Part {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Expectation<'a> {
+    pub flash_bytes: usize,
     pub partition_table_offset: usize,
     pub lowest_revision: u16,
     pub framework: &'a str,
@@ -44,7 +45,7 @@ pub struct Expectation<'a> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ImageFault {
-    Size { actual: usize },
+    Size { actual: usize, expected: usize },
     Truncated { part: Part },
     Magic { part: Part },
     Chip { part: Part, actual: u16 },
@@ -59,11 +60,8 @@ pub enum ImageFault {
 impl fmt::Display for ImageFault {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Size { actual } => {
-                write!(
-                    formatter,
-                    "image has {actual} bytes instead of {FLASH_BYTES}"
-                )
+            Self::Size { actual, expected } => {
+                write!(formatter, "image has {actual} bytes instead of {expected}")
             }
             Self::Truncated { part } => write!(formatter, "{part} image runs past the flash"),
             Self::Magic { part } => write!(formatter, "{part} image lacks its header magic"),
@@ -184,9 +182,10 @@ fn first_app(image: &[u8], table: usize) -> Result<usize, ImageFault> {
 }
 
 pub fn check(image: &[u8], expectation: &Expectation<'_>) -> Result<(), ImageFault> {
-    if image.len() != FLASH_BYTES {
+    if image.len() != expectation.flash_bytes {
         return Err(ImageFault::Size {
             actual: image.len(),
+            expected: expectation.flash_bytes,
         });
     }
     let bootloader = Firmware::at(image, BOOTLOADER_OFFSET, Part::Bootloader)?;

@@ -1,0 +1,302 @@
+use xtask::probe::{
+    Direction, Observation, ProbeFault, REQUIRED_REPORTS, Report, TIMER_SLACK_MILLISECONDS,
+    emulated_fuses, emulator_arguments, settled, verdict,
+};
+
+const LOWEST_REVISION: u16 = 300;
+
+const COMPLETE: &str = "\
+ESP-ROM:esp32p4-eco5-20250219
+I (23) boot: ESP-IDF v5.5.6 2nd stage bootloader
+I (391) main_task: Calling app_main()
+probe started
+probe chip cores=2 revision=301
+probe timer requested_ms=100 elapsed_ms=103
+probe display clock accepted
+probe report id=1 type=1 protocol=0 bytes=8
+probe report id=1 type=1 protocol=1 bytes=8
+probe report id=1 type=2 protocol=1 bytes=1
+probe report id=2 type=1 protocol=1 bytes=2
+probe report id=3 type=1 protocol=1 bytes=5
+probe report id=3 type=3 protocol=1 bytes=1
+probe finished
+I (512) main_task: Returned from app_main()
+";
+
+fn without(line: &str) -> String {
+    COMPLETE
+        .lines()
+        .filter(|candidate| *candidate != line)
+        .map(|kept| format!("{kept}\n"))
+        .collect()
+}
+
+fn replacing(line: &str, replacement: &str) -> String {
+    COMPLETE.replace(line, replacement)
+}
+
+#[test]
+fn a_complete_transcript_yields_the_observation() {
+    assert_eq!(
+        verdict(COMPLETE, LOWEST_REVISION),
+        Ok(Observation {
+            cores: 2,
+            revision: 301,
+            elapsed_ms: 103,
+            reports: Vec::from(REQUIRED_REPORTS),
+        })
+    );
+}
+
+#[test]
+fn the_required_reports_match_the_shared_descriptor() {
+    assert_eq!(
+        REQUIRED_REPORTS,
+        [
+            Report {
+                identifier: 1,
+                direction: Direction::Input,
+                bytes: 8
+            },
+            Report {
+                identifier: 1,
+                direction: Direction::Output,
+                bytes: 1
+            },
+            Report {
+                identifier: 2,
+                direction: Direction::Input,
+                bytes: 2
+            },
+            Report {
+                identifier: 3,
+                direction: Direction::Input,
+                bytes: 5
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_crash_is_reported_with_its_line() {
+    let crash =
+        "Guru Meditation Error: Core  0 panic'ed (Load access fault). Exception was unhandled.";
+    let transcript = replacing("probe finished", crash);
+    assert_eq!(
+        verdict(&transcript, LOWEST_REVISION),
+        Err(ProbeFault::Crashed(crash.to_owned()))
+    );
+    for line in [
+        "abort() was called at PC 0x4ff00000 on core 0",
+        "thread 'main' panicked at src/bin/probe.rs:9:5:",
+        "assert failed: __esp_system_init_fn_init_flash startup_funcs.c:118 (flash_ret == ESP_OK)",
+        "E (301) boot: Factory app partition is not bootable",
+    ] {
+        let transcript = format!("{line}\n{COMPLETE}");
+        assert_eq!(
+            verdict(&transcript, LOWEST_REVISION),
+            Err(ProbeFault::Crashed(line.to_owned()))
+        );
+    }
+}
+
+#[test]
+fn each_missing_observation_is_named() {
+    assert_eq!(
+        verdict(&without("probe started"), LOWEST_REVISION),
+        Err(ProbeFault::NeverStarted)
+    );
+    assert_eq!(
+        verdict(&without("probe display clock accepted"), LOWEST_REVISION),
+        Err(ProbeFault::NoDisplayClock)
+    );
+    assert_eq!(
+        verdict(&without("probe chip cores=2 revision=301"), LOWEST_REVISION),
+        Err(ProbeFault::NoChip)
+    );
+    assert_eq!(
+        verdict(
+            &without("probe timer requested_ms=100 elapsed_ms=103"),
+            LOWEST_REVISION
+        ),
+        Err(ProbeFault::NoTimer)
+    );
+    assert_eq!(
+        verdict(&without("probe finished"), LOWEST_REVISION),
+        Err(ProbeFault::Unfinished)
+    );
+    assert_eq!(verdict("", LOWEST_REVISION), Err(ProbeFault::NeverStarted));
+}
+
+#[test]
+fn a_malformed_observation_counts_as_missing() {
+    assert_eq!(
+        verdict(
+            &replacing("probe chip cores=2 revision=301", "probe chip cores=two"),
+            LOWEST_REVISION
+        ),
+        Err(ProbeFault::NoChip)
+    );
+    assert_eq!(
+        verdict(
+            &replacing(
+                "probe timer requested_ms=100 elapsed_ms=103",
+                "probe timer requested_ms=100"
+            ),
+            LOWEST_REVISION
+        ),
+        Err(ProbeFault::NoTimer)
+    );
+}
+
+#[test]
+fn a_chip_older_than_the_lowest_revision_is_rejected() {
+    let transcript = replacing("revision=301", "revision=100");
+    assert_eq!(
+        verdict(&transcript, LOWEST_REVISION),
+        Err(ProbeFault::Revision {
+            found: 100,
+            lowest: 300
+        })
+    );
+    assert!(verdict(&replacing("revision=301", "revision=300"), LOWEST_REVISION).is_ok());
+}
+
+#[test]
+fn a_timer_outside_its_window_is_rejected() {
+    let latest = 100 + TIMER_SLACK_MILLISECONDS;
+    for (elapsed, accepted) in [
+        (99, false),
+        (100, true),
+        (latest, true),
+        (latest + 1, false),
+    ] {
+        let transcript = replacing("elapsed_ms=103", &format!("elapsed_ms={elapsed}"));
+        let outcome = verdict(&transcript, LOWEST_REVISION);
+        if accepted {
+            assert_eq!(outcome.map(|seen| seen.elapsed_ms), Ok(elapsed));
+        } else {
+            assert_eq!(
+                outcome,
+                Err(ProbeFault::Timer {
+                    requested_ms: 100,
+                    elapsed_ms: elapsed
+                })
+            );
+        }
+    }
+}
+
+#[test]
+fn a_rejected_report_map_is_reported() {
+    let transcript = replacing(
+        "probe report id=1 type=1 protocol=1 bytes=8",
+        "probe report map rejected",
+    );
+    assert_eq!(
+        verdict(&transcript, LOWEST_REVISION),
+        Err(ProbeFault::ReportMapRejected)
+    );
+}
+
+#[test]
+fn each_required_report_must_appear_in_report_protocol() {
+    let consumer = REQUIRED_REPORTS[2];
+    assert_eq!(
+        verdict(
+            &without("probe report id=2 type=1 protocol=1 bytes=2"),
+            LOWEST_REVISION
+        ),
+        Err(ProbeFault::MissingReport(consumer))
+    );
+    assert_eq!(
+        verdict(
+            &replacing(
+                "probe report id=2 type=1 protocol=1 bytes=2",
+                "probe report id=2 type=1 protocol=1 bytes=3"
+            ),
+            LOWEST_REVISION
+        ),
+        Err(ProbeFault::MissingReport(consumer))
+    );
+    assert_eq!(
+        verdict(
+            &replacing(
+                "probe report id=2 type=1 protocol=1 bytes=2",
+                "probe report id=2 type=1 protocol=0 bytes=2"
+            ),
+            LOWEST_REVISION
+        ),
+        Err(ProbeFault::MissingReport(consumer))
+    );
+    assert_eq!(
+        verdict(
+            &without("probe report id=1 type=2 protocol=1 bytes=1"),
+            LOWEST_REVISION
+        ),
+        Err(ProbeFault::MissingReport(REQUIRED_REPORTS[1]))
+    );
+}
+
+#[test]
+fn a_transcript_settles_on_the_finish_marker_or_a_crash() {
+    assert!(settled(COMPLETE));
+    assert!(!settled(&without("probe finished")));
+    assert!(settled("abort() was called at PC 0x4ff00000 on core 0\n"));
+    assert!(!settled(""));
+    assert!(!settled("probe finishe"));
+}
+
+#[test]
+fn the_emulated_fuses_describe_a_calibrated_chip_of_revision_3_1() {
+    const WORD: usize = 32;
+    let fuses = emulated_fuses();
+    assert_eq!(fuses.len(), 1024);
+    let word = u32::from_le_bytes([
+        fuses[WORD],
+        fuses[WORD + 1],
+        fuses[WORD + 2],
+        fuses[WORD + 3],
+    ]);
+    let wafer_minor = word & 0xF;
+    let wafer_major = ((word >> 4) & 0x3) | (((word >> 23) & 0x1) << 2);
+    let block_minor = (word >> 8) & 0x7;
+    let block_major = (word >> 11) & 0x3;
+    assert_eq!((wafer_major, wafer_minor), (3, 1));
+    assert_eq!((block_major, block_minor), (0, 1));
+    assert_eq!(word, 0x0000_0131);
+    for (offset, byte) in fuses.iter().enumerate() {
+        if !(WORD..WORD + 4).contains(&offset) {
+            assert_eq!(*byte, 0, "byte {offset}");
+        }
+    }
+}
+
+#[test]
+fn the_emulator_runs_headless_with_the_image_as_flash() {
+    let arguments = emulator_arguments(
+        "target/firmware/probe.bin",
+        "target/firmware/probe-fuses.bin",
+        "target/firmware/probe.log",
+    );
+    let joined = arguments.join(" ");
+    assert!(joined.contains("-machine esp32p4"), "{joined}");
+    assert!(
+        joined.contains("-drive file=target/firmware/probe.bin,if=mtd,format=raw"),
+        "{joined}"
+    );
+    assert!(
+        joined.contains("-drive file=target/firmware/probe-fuses.bin,if=none,format=raw,id=efuse"),
+        "{joined}"
+    );
+    assert!(
+        joined.contains("-global driver=nvram.esp32p4.efuse,property=drive,value=efuse"),
+        "{joined}"
+    );
+    assert!(
+        joined.contains("-serial file:target/firmware/probe.log"),
+        "{joined}"
+    );
+    assert!(joined.contains("-display none"), "{joined}");
+    assert!(joined.contains("-monitor none"), "{joined}");
+}

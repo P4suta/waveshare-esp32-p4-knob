@@ -432,8 +432,9 @@ pub enum BleGapEvent<'a> {
     },
     // TODO: Parameters
     Key,
-    // TODO: Parameters
-    SecurityRequest,
+    SecurityRequest {
+        bd_addr: BdAddr,
+    },
     PasskeyNotification {
         addr: BdAddr,
         passkey: u32,
@@ -637,7 +638,9 @@ impl<'a> From<(esp_gap_ble_cb_event_t, &'a esp_ble_gap_cb_param_t)> for BleGapEv
                     },
                 },
                 esp_gap_ble_cb_event_t_ESP_GAP_BLE_KEY_EVT => Self::Key,
-                esp_gap_ble_cb_event_t_ESP_GAP_BLE_SEC_REQ_EVT => Self::SecurityRequest,
+                esp_gap_ble_cb_event_t_ESP_GAP_BLE_SEC_REQ_EVT => Self::SecurityRequest {
+                    bd_addr: param.ble_security.ble_req.bd_addr.into(),
+                },
                 esp_gap_ble_cb_event_t_ESP_GAP_BLE_PASSKEY_NOTIF_EVT => Self::PasskeyNotification {
                     addr: param.ble_security.key_notif.bd_addr.into(),
                     passkey: param.ble_security.key_notif.passkey,
@@ -1051,6 +1054,10 @@ where
         esp!(unsafe {
             esp_ble_gap_config_scan_rsp_data_raw(conf.as_ptr() as *mut _, conf.len() as _)
         })
+    }
+
+    pub fn security_rsp(&self, addr: BdAddr, accept: bool) -> Result<(), EspError> {
+        esp!(unsafe { esp_ble_gap_security_rsp(&addr.0 as *const _ as *mut _, accept) })
     }
 
     pub fn set_encryption(&self, addr: BdAddr, encryption: BleEncryption) -> Result<(), EspError> {

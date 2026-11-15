@@ -35,3 +35,5 @@ jobs:
         run: rustup toolchain install
       - name: Build and check firmware images
         run: mise x -- just firmware
+      - name: Lint firmware for every variant
+        run: mise x -- just firmware-clippy

@@ -1,40 +1,87 @@
 use crate::{TaskError, at, digest, run};
 use object::{Object, ObjectSymbol};
 use std::{
-    fs,
+    env, fs, io,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 use xtask::{
     firmware::{
-        ComponentInputs, Selection, Variant, components_manifest, forbidden_symbol, missing_symbol,
-        unmet_setting,
+        ComponentInputs, Selection, Variant, components_manifest, forbidden_symbol,
+        manifest_file_name, missing_symbols, unmet_setting,
     },
     image::{self, Expectation},
+    probe::{emulated_fuses, emulator_arguments, settled, verdict},
 };
+
+/// One flash part that a merged image has to fill.
+struct Flash {
+    size: &'static str,
+    bytes: usize,
+    partition_table: &'static str,
+}
 
 const WORKSPACE: &str = "firmware";
 const TARGET: &str = "riscv32imafc-esp-espidf";
 const BINARY: &str = "bringup";
 const IMAGES: &str = "target/firmware";
-const PARTITION_TABLE: &str = "firmware/partitions.csv";
+const VENDORED_RADIO: &str = "vendor/esp-extconn";
+const COMPONENTS: &str = "components";
+const LOCAL_COMPONENT: &str = "knob_usb";
+const BINDINGS_HEADER: &str = "bindings.h";
+const MANIFEST_INPUT: &str = "manifest";
+const PROBE_BINARY: &str = "probe";
+const EMULATOR: &str = "qemu-system-riscv32";
+const EMULATOR_VARIABLE: &str = "P4KNOB_EMULATOR";
+const EMULATED_MACHINE: &str = "esp32p4";
+const EMULATION_LIMIT: Duration = Duration::from_secs(60);
+const EMULATION_POLL: Duration = Duration::from_millis(200);
+const DEVICE_FLASH: Flash = Flash {
+    size: "32mb",
+    bytes: image::FLASH_BYTES,
+    partition_table: "firmware/partitions.csv",
+};
+const EMULATED_FLASH: Flash = Flash {
+    size: "8mb",
+    bytes: 8 * 1024 * 1024,
+    partition_table: "firmware/partitions-emulator.csv",
+};
 const PARTITION_TABLE_OFFSET: usize = 0x8000;
 const LOWEST_REVISION: u16 = 300;
 const FORBIDDEN_SYMBOLS: [&str; 2] = ["i2c_acquire_bus_handle", "esp_bt_controller_init"];
-const REQUIRED_SYMBOLS: [&str; 11] = [
+const REQUIRED_SYMBOLS: [&str; 25] = [
+    "knob_usb_hid_report_descriptor",
     "esp_extconn_init",
     "esp_wifi_init",
     "esp_wifi_scan_start",
     "esp_wifi_connect",
     "esp_bluedroid_init",
     "esp_ble_gap_start_scanning",
+    "esp_ble_gap_start_advertising",
+    "esp_ble_gap_security_rsp",
+    "esp_hidd_gatts_event_handler",
+    "esp_ble_hidd_dev_init",
+    "esp_bt_hidd_dev_init",
+    "esp_bt_gap_set_scan_mode",
     "knob_usb_start",
     "usb_new_phy",
     "tud_hid_n_report",
     "cdcd_init",
     "midid_init",
+    "esp_ldo_acquire_channel",
+    "esp_lcd_new_dsi_bus",
+    "esp_lcd_new_panel_dpi",
+    "ff_diskio_register_sdmmc",
+    "i2s_channel_init_std_mode",
+    "esp_ota_get_running_partition",
+    "esp_mqtt_client_init",
 ];
-const REQUIRED_SETTINGS: [(&str, &str); 22] = [
+const REQUIRED_SETTINGS: [(&str, &str); 25] = [
+    ("CONFIG_BT_BLE_SMP_ENABLE", "y"),
+    ("CONFIG_BT_CLASSIC_ENABLED", "y"),
+    ("CONFIG_BT_HID_DEVICE_ENABLED", "y"),
     ("CONFIG_IDF_TARGET", "\"esp32p4\""),
     ("CONFIG_ESP32P4_REV_MIN_FULL", "300"),
     ("CONFIG_ESPTOOLPY_FLASHSIZE", "\"32MB\""),
@@ -79,6 +126,20 @@ fn find(directory: &Path, name: &str, found: &mut Vec<PathBuf>) -> Result<(), Ta
         if kind.is_dir() {
             find(&path, name, found)?;
         } else if kind.is_file() && entry.file_name() == name {
+            found.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn files(directory: &Path, found: &mut Vec<PathBuf>) -> Result<(), TaskError> {
+    for entry in fs::read_dir(directory).map_err(|error| at(directory, error))? {
+        let entry = entry.map_err(|error| at(directory, error))?;
+        let path = entry.path();
+        let kind = entry.file_type().map_err(|error| at(&path, error))?;
+        if kind.is_dir() {
+            files(&path, found)?;
+        } else if kind.is_file() {
             found.push(path);
         }
     }
@@ -134,20 +195,36 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
     let repository = workspace
         .parent()
         .ok_or_else(|| at(&workspace, "firmware workspace has no parent"))?;
-    let manifest = target_directory.join("components.toml");
+    let vendored_radio = repository.join(VENDORED_RADIO);
+    let components = workspace.join(COMPONENTS);
+    let description = components_manifest(
+        variant.radio(),
+        variant.registry_components(),
+        &ComponentInputs {
+            vendored_radio: text(&vendored_radio)?,
+            local: text(&components.join(LOCAL_COMPONENT))?,
+            bindings: text(&components.join(BINDINGS_HEADER))?,
+        },
+    );
+    let mut sources = Vec::new();
+    files(&vendored_radio, &mut sources)?;
+    files(&components, &mut sources)?;
+    let mut inputs = Vec::from([(
+        String::from(MANIFEST_INPUT),
+        description.clone().into_bytes(),
+    )]);
+    for path in sources {
+        let content = fs::read(&path).map_err(|error| at(&path, error))?;
+        let name = path.strip_prefix(repository).unwrap_or(&path);
+        inputs.push((text(name)?.to_owned(), content));
+    }
+    let borrowed: Vec<(&str, &[u8])> = inputs
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_slice()))
+        .collect();
+    let manifest = target_directory.join(manifest_file_name(&borrowed));
     fs::create_dir_all(&target_directory).map_err(|error| at(&target_directory, error))?;
-    fs::write(
-        &manifest,
-        components_manifest(
-            variant.radio(),
-            &ComponentInputs {
-                vendored_radio: text(&repository.join("vendor/esp-extconn"))?,
-                local: text(&workspace.join("components/knob_usb"))?,
-                bindings: text(&workspace.join("components/bindings.h"))?,
-            },
-        ),
-    )
-    .map_err(|error| at(&manifest, error))?;
+    fs::write(&manifest, description).map_err(|error| at(&manifest, error))?;
     let (subcommand, rest) = operation
         .split_first()
         .ok_or_else(|| TaskError("firmware operation names no Cargo subcommand".to_owned()))?;
@@ -178,12 +255,14 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
     Ok(target_directory)
 }
 
-fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
-    let target_directory = cargo(variant, toolchain, &["build", "--bin", BINARY])?;
-    let release = target_directory.join(TARGET).join("release");
-    let build = release.join("build");
-    let executable = release.join(BINARY);
-    let output = Path::new(IMAGES).join(format!("{}.bin", variant.name()));
+/// Merges one program into a flash image for the given flash part and checks the result.
+fn merged(
+    variant: Variant,
+    release: &Path,
+    binary: &str,
+    flash: &Flash,
+    output: &Path,
+) -> Result<(), TaskError> {
     fs::create_dir_all(IMAGES).map_err(|error| at(Path::new(IMAGES), error))?;
     run(
         "espflash",
@@ -193,7 +272,7 @@ fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
             "esp32p4",
             "--merge",
             "--flash-size",
-            "32mb",
+            flash.size,
             "--flash-mode",
             "dio",
             "--flash-freq",
@@ -201,24 +280,34 @@ fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
             "--min-chip-rev",
             &format!("{}.{}", LOWEST_REVISION / 100, LOWEST_REVISION % 100),
             "--bootloader",
-            text(&bootloader(&build)?)?,
+            text(&bootloader(&release.join("build"))?)?,
             "--partition-table",
-            PARTITION_TABLE,
+            flash.partition_table,
             "--skip-update-check",
-            text(&executable)?,
-            text(&output)?,
+            text(&release.join(binary))?,
+            text(output)?,
         ],
     )?;
-    let bytes = fs::read(&output).map_err(|error| at(&output, error))?;
+    let bytes = fs::read(output).map_err(|error| at(output, error))?;
     image::check(
         &bytes,
         &Expectation {
+            flash_bytes: flash.bytes,
             partition_table_offset: PARTITION_TABLE_OFFSET,
             lowest_revision: LOWEST_REVISION,
             framework: variant.framework(),
         },
     )
-    .map_err(|fault| at(&output, fault))?;
+    .map_err(|fault| at(output, fault))
+}
+
+fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
+    let target_directory = cargo(variant, toolchain, &["build", "--bin", BINARY])?;
+    let release = target_directory.join(TARGET).join("release");
+    let build = release.join("build");
+    let executable = release.join(BINARY);
+    let output = Path::new(IMAGES).join(format!("{}.bin", variant.name()));
+    merged(variant, &release, BINARY, &DEVICE_FLASH, &output)?;
     if let Some((key, value)) = unmet_setting(&generated_settings(&build)?, &REQUIRED_SETTINGS) {
         return Err(at(
             &build,
@@ -231,10 +320,14 @@ fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
         .symbols()
         .filter_map(|symbol| symbol.name().ok())
         .collect();
-    if let Some(symbol) = missing_symbol(&symbols, &REQUIRED_SYMBOLS) {
+    let missing = missing_symbols(&symbols, &REQUIRED_SYMBOLS);
+    if !missing.is_empty() {
         return Err(at(
             &executable,
-            format!("program doesn't link the required symbol {symbol}"),
+            format!(
+                "program doesn't link the required symbols {}",
+                missing.join(", ")
+            ),
         ));
     }
     if let Some(symbol) = forbidden_symbol(symbols.iter().copied(), &FORBIDDEN_SYMBOLS) {
@@ -256,6 +349,100 @@ pub fn build(selection: Selection) -> Result<(), TaskError> {
     for variant in selection.variants() {
         one(*variant, &toolchain)?;
     }
+    Ok(())
+}
+
+fn emulator() -> Result<PathBuf, TaskError> {
+    let path =
+        env::var_os(EMULATOR_VARIABLE).map_or_else(|| PathBuf::from(EMULATOR), PathBuf::from);
+    let refusal = |reason: String| {
+        TaskError(format!(
+            "emulator {} {reason}; set {EMULATOR_VARIABLE} to the Espressif {EMULATOR}",
+            path.display()
+        ))
+    };
+    let machines = Command::new(&path)
+        .args(["-machine", "help"])
+        .output()
+        .map_err(|error| refusal(format!("failed to start: {error}")))?;
+    if String::from_utf8_lossy(&machines.stdout)
+        .lines()
+        .any(|line| line.split_whitespace().next() == Some(EMULATED_MACHINE))
+    {
+        Ok(path)
+    } else {
+        Err(refusal(format!("lacks the {EMULATED_MACHINE} machine")))
+    }
+}
+
+fn emulate(
+    emulator: &Path,
+    image: &Path,
+    fuses: &Path,
+    transcript: &Path,
+) -> Result<String, TaskError> {
+    fs::write(fuses, emulated_fuses()).map_err(|error| at(fuses, error))?;
+    match fs::remove_file(transcript) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(at(transcript, error)),
+    }
+    let mut child = Command::new(emulator)
+        .args(emulator_arguments(
+            text(image)?,
+            text(fuses)?,
+            text(transcript)?,
+        ))
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|error| at(emulator, error))?;
+    let started = Instant::now();
+    let mut seen = String::new();
+    while started.elapsed() < EMULATION_LIMIT && !settled(&seen) {
+        thread::sleep(EMULATION_POLL);
+        seen = match fs::read(transcript) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(at(transcript, error)),
+        };
+        if child
+            .try_wait()
+            .map_err(|error| at(emulator, error))?
+            .is_some()
+        {
+            break;
+        }
+    }
+    match child.kill() {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+        Err(error) => return Err(at(emulator, error)),
+    }
+    child.wait().map_err(|error| at(emulator, error))?;
+    Ok(seen)
+}
+
+/// Runs the probe program on the emulated chip and judges what it printed.
+pub fn probe() -> Result<(), TaskError> {
+    let emulator = emulator()?;
+    let toolchain = toolchain()?;
+    let variant = Variant::Emulator;
+    let target_directory = cargo(variant, &toolchain, &["build", "--bin", PROBE_BINARY])?;
+    let release = target_directory.join(TARGET).join("release");
+    let image = Path::new(IMAGES).join("probe.bin");
+    let transcript = Path::new(IMAGES).join("probe.log");
+    merged(variant, &release, PROBE_BINARY, &EMULATED_FLASH, &image)?;
+    let fuses = Path::new(IMAGES).join("probe-fuses.bin");
+    let seen = emulate(&emulator, &image, &fuses, &transcript)?;
+    let observation = verdict(&seen, LOWEST_REVISION).map_err(|fault| at(&transcript, fault))?;
+    println!(
+        "phase=probe cores={} revision={} timer_ms={} reports={} transcript={} verdict=passed",
+        observation.cores,
+        observation.revision,
+        observation.elapsed_ms,
+        observation.reports.len(),
+        transcript.display()
+    );
     Ok(())
 }
 

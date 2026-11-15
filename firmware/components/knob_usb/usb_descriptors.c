@@ -94,6 +94,14 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance)
     return s_hid_report;
 }
 
+const uint8_t *knob_usb_hid_report_descriptor(size_t *length)
+{
+    if (length != NULL) {
+        *length = sizeof(s_hid_report);
+    }
+    return s_hid_report;
+}
+
 const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t language)
 {
     static uint16_t s_buffer[STRING_CAPACITY + 1];
