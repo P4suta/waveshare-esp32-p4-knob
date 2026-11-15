@@ -10,29 +10,29 @@ Proposed.
 
 ## Context
 
-The [hardware reference](../../.agents/skills/waveshare-esp32-p4-knob/references/hardware.md) describes two direction switches that pulse once per detent.
-The publisher measured closures of 5 ms or more, detents at least 12 ms apart, and bounce under 1 ms.
+The [hardware reference](../../.agents/skills/waveshare-esp32-p4-knob/references/hardware.md) describes two switches that pulse once per detent.
+The publisher measured closures of 5 ms or more, detents 12 ms apart or more, and bounce under 1 ms.
 The vibration motor can make the system timer jump backward.
 
 ## Decision
 
 The adapter timestamps both switch levels in microseconds.
-A pure core decoder accepts a level after it holds for 2 ms and emits one step per accepted closure.
-It rejects a step within 12 ms of the previous one and a closure while the other switch holds closed.
-Elapsed time sums forward differences between samples, and one pair of samples adds at most 1 ms to a hold.
+A core decoder accepts a level held for 2 ms and emits one step per accepted closure.
+It rejects a step within 12 ms of the last one and a closure while the other switch holds closed.
+Elapsed time sums forward differences, and one sample pair adds at most 1 ms to a hold.
+After a level change, the adapter takes 26 more samples at 500 µs, which prove the spacing before a pause.
 
 ## Alternatives
 
 A pulse counter would count bounce as steps.
-Decoding in the adapter would leave the rule outside host tests.
-A quadrature decoder doesn't fit independent switches.
+Adapter decoding would escape host tests.
+Assuming a pause at each backward timestamp would admit early steps.
 
 ## Consequences
 
-The adapter samples every 500 µs while a level settles.
-The decoder drops and counts detents faster than one per 12 ms.
+The decoder drops detents faster than one per 12 ms.
 
 ## Confirmation
 
-Tests check that bounce emits nothing, one closure emits one step, and no clock fault adds a step.
+Tests check that bounce emits nothing, each closure steps once, and a backward timestamp adds or loses no step.
 Reconsider the durations after measuring the knob.

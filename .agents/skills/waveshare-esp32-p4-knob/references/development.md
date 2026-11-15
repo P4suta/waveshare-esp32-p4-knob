@@ -80,6 +80,35 @@ The crates perform no effect, so an adapter walks the steps and stops at the fir
 The controller crate reads ten report bytes as a contact, a release, or a fault that states neither.
 `crates/vendor-trace` reads the driver traces that the [verification reference](verification.md) describes.
 
+## Runtime
+
+`crates/device-runtime` is a `no_std` crate whose `run` joins every task of the device behind peripheral ports.
+The firmware and the host tests call the same `run`.
+Its return type has no value, so the compiler rejects a set of tasks that ends.
+A port is a trait in `ports.rs`, and one `Ports` implementation names the port types of a board.
+Time is a port too, so the runtime names no timer of the framework and each host test owns its clock.
+The clock of that port never moves backward, and each wait ends at an instant of it.
+The plan named a mock time driver, and the time port replaces that choice.
+An adapter stamps each knob and key sample when it takes it and queues it, and the runtime drains the queue.
+A full adapter queue has to count its loss and never block the sampler.
+After a level change, an adapter has to take the settle samples of the board before it pauses, as the interaction reference explains.
+A task that draws or talks to a chip can hold the thread without losing a detent.
+The core runs in one task and hands each report to the link task with the number of link changes that it has taken.
+The link task drops a report from before a change that the core hasn't taken yet, so no press from an earlier link reaches the next one.
+`HidIo::send` completes when the host took the report or the link dropped, so an acknowledgement belongs to its report.
+The controller task starts the capacitive controller and reads it every 10 ms.
+An unreadable report changes no contact, and five of them in a row cancel the contact and start the controller again.
+The display task starts the panel, draws the layer view into a canvas that the caller lends, and presents one frame per layer change.
+It keeps starting when the identity read fails, where the publisher's driver stops, because those bytes serve diagnostics alone.
+The runtime reads the settings once at its start and takes the defaults when the store gives no valid record.
+The motor task spins and brakes the motor once per haptic tick, and ticks inside one pulse share the next pulse.
+A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
+A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
+The future measures 2,720 bytes on the development host with the fake ports, and no test measures it on the target.
+The firmware build type-checks `run` for the target and instantiates it with no board yet.
+The firmware holds one adapter so far, a clock over the framework's timer, and no guard keeps that timer from stepping back yet.
+The settings store port reads alone, and the issue that changes settings adds the write.
+
 ## Commands
 
 Install the tools before running a command.
@@ -89,8 +118,10 @@ mise install
 mise x -- just check
 ```
 
-`mise x -- just check` runs formatting, strict Clippy, the tests, the documentation gate, the table and trace comparisons, the pin binding check, and the workflow linters.
+`mise x -- just check` runs formatting, strict Clippy, the tests, the documentation gate, and the table and trace comparisons.
+It also runs the pin binding check, the peripheral registry gate, and the workflow linters.
 `mise x -- just traces` writes the driver traces again after a preserved driver, a stub, or a harness changes.
+`mise x -- just peripherals` runs the peripheral registry gate alone.
 `mise x -- just docs` checks the references, the source inventory, the preserved files, and the decision records.
 `mise x -- just dependencies` checks advisories, licenses, bans, package sources, and secrets.
 `mise x -- just sources` retrieves preserved files that are absent or altered and refuses bytes whose digest differs from the inventory.

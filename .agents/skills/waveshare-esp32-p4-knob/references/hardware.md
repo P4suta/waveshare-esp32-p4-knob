@@ -120,7 +120,10 @@ The driver never leaves command mode before it reads reports, and a device sessi
 It tries an exchange five times with 3 ms after each failed transfer, and it then resets the controller and reports a failure.
 A report with another acknowledge byte leaves the driver's stored contact in place, and so does a failed exchange.
 The controller codec states neither a contact nor a release for such a report, so a fault never lifts a finger.
-The runtime has to cancel a contact when the controller stops answering.
+The runtime cancels a contact after five unreadable reports in a row and then starts the controller again.
+The Arduino bring-up sets the interrupt pin as an input and attaches no interrupt to it.
+It reads the controller from the polled input callback of its interface library, and a read that fails counts as a release there.
+The runtime reads on a period too, and the interrupt line stays unused until a device session shows what it does.
 The 2 ms and 3 ms waits last no time at the framework's default tick, as the panel sequences describe.
 
 The [saved generic layer](upstream/esp_lcd_touch/esp_lcd_touch.c) mirrors a position by subtracting it from the configured side of 466.

@@ -18,7 +18,7 @@ The earlier terminal project found target emulation insufficient and ran its pro
 
 Put the production Embassy futures in `device-runtime` behind peripheral ports.
 The firmware entry point and the host tests call the same tasks.
-Host ports model delayed protocols, faults, and cleanup with virtual time.
+Time is a port too, so each host test owns a clock and models delays, faults, and cleanup.
 A registry names each peripheral's port, fake, simulator input, diagnostics page, settings page, and end-to-end case.
 A gate rejects a missing entry.
 

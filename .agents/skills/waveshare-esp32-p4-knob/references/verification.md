@@ -2,7 +2,8 @@
 
 ## Fast gate
 
-Run `mise x -- just check` for formatting, strict Clippy, host tests, the documentation gate, the coverage table comparison, the driver trace comparison, the pin binding check, and workflow linting.
+Run `mise x -- just check` for formatting, strict Clippy, host tests, the documentation gate, and the coverage table comparison.
+The same command runs the driver trace comparison, the pin binding check, the peripheral registry gate, and workflow linting.
 Run `mise x -- just dependencies` to check the lockfile, the license and source policy, and secrets.
 The dependency task clones an isolated RustSec snapshot and prints its commit.
 Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and maintenance advisories stay visible as warnings.
@@ -28,6 +29,33 @@ It rejects a trace that lacks a section, holds a section out of place, or differ
 The codec tests write each step in the format of the trace and compare both line by line.
 A trace shows what the publisher's source does on a host compiler, and it shows nothing about the delivered chips.
 The driver writes the controller's identity answers to its log alone, so the identity reading follows the source without a trace.
+
+## Runtime bench
+
+The tests of `crates/device-runtime` run the production `run` on a board of fakes.
+A rig holds a clock in microseconds, a model of the capacitive controller, a model of the panel, and the stored settings record.
+The bench polls the one future of `run` until no task asks for another poll, and it fails when the tasks never go quiet.
+The bench advances the clock in steps of one knob sample period and plays the knob, the keys, the finger, and the host.
+It takes the settle samples of the board after each knob or key level change, as an adapter has to.
+One case moves the clock back by seconds and still expects each detent at the host.
+A fake takes its input from a queue and registers no waker, so the bench polls after each change that it makes.
+The fake panel can block the thread for a time with a detent inside, as a slow display link does.
+The controller model writes the reports of the publisher trace, and a test holds it to them.
+Each case compares what the host, the panel, and the motor took with the whole expected sequence.
+A frame comparison uses the interface crate with the icon that the case names.
+The fakes model no electrical timing, so a case shows the order and the timing that the runtime asks for and nothing about the chips.
+
+## Peripheral registry
+
+`verification/peripherals.toml` names each peripheral of the board with its port, its fake, and its end-to-end cases.
+A record also names the wires and the bus device of the board crate that belong to the peripheral.
+`mise x -- just peripherals` runs the gate alone, and the fast gate runs it too.
+The gate rejects a record that names a port, a fake, a case, a wire, or a bus device that doesn't exist.
+It rejects a fake without the named port.
+It also rejects a port, a type that fills a port, a case, a wire, or a bus device without a record.
+A record can defer its peripheral or one of its three later facets to work that the registry lists with a reason.
+The gate rejects a deferral that no record uses, so a finished piece of work has to leave the list.
+A record can leave wires to the firmware adapters with a reason, as the shared bus does.
 
 ## Firmware gate
 
@@ -67,6 +95,11 @@ They also fix the fuse image that marks the emulated chip as revision 3.1 with a
 The vendor tests reject an unlisted change, a listed file without a change, a missing file, and an extra file.
 
 The knob tests reject a detent without a step, a detent with two steps, and a pulse shorter than the hold.
+They reject an early step after a backward timestamp inside the spacing and a lost detent after one across a pause.
+The board tests reject a settle sample count that leaves the spacing or a key hold unproven on a clock that steps back.
+A knob adapter that paused before its samples covered the spacing lost the next detent to a backward timestamp.
+No statement gave the adapters a stop rule, and each bench paused after 3 ms of open samples on a forward clock.
+An end-to-end case that sets the bench clock back found the loss.
 They reject a step inside the spacing and a step from a clock fault.
 The side key tests reject a second press from a held key, a press from a bounce, and an early press from a clock fault.
 The gesture tests reject a contact outside the round panel, a tap after the finger moved away, and a gesture from a consumed contact.
@@ -104,6 +137,20 @@ The console tests reject a line that exceeds the buffer, a line that isn't text,
 They reject a changed network name or password, a name or a password of a wrong length, and an unknown command.
 They reject a debug form that shows a password, a broker address, or a typed byte.
 The binding tests reject a pin field outside the wire macro, and the fast gate applies them to the firmware source.
+The runtime cases reject a detent that sends no stroke or two, also when its samples wait out a stalled frame.
+They reject a report that leaves before the host took the one before, and a report without a link.
+They reject a press from before a link loss on the next link, and a new link that starts with anything but the releases.
+They reject a contact that an unreadable report lifts, and a contact that outlives a silent controller.
+They reject a held knob binding or a gesture from a cancelled contact and from a position past the panel.
+They reject a panel start that differs from the codec, a frame that differs from the layer of that time, and a second frame for an unchanged layer.
+They reject a knob that stops without a controller or without a panel.
+They reject a motor pulse of another length, a spin without its brake, and a pulse when the settings turn the motor off.
+They reject a damaged or missing settings record that changes the defaults.
+The size test rejects a future of `run` beyond 4 KiB.
+The registry tests reject each missing field, each name that doesn't exist, and each item without a record.
+Three temporary changes showed the runtime cases fail for their reason.
+The changes were a link task without the link change check, a fault that lifts the finger, and a core that waits for the display.
+
 Temporary changes showed each build gate fail once.
 The changes were two wires on one pin, a pin field with another wire, and a coprocessor wire that the generated configuration lacks.
 They were also a drifted trace and a harness without a required section.

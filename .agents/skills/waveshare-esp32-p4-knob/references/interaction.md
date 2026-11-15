@@ -14,6 +14,10 @@ The gesture recognizer classifies the contacts of one finger on the round panel.
 A contact that begins outside the round panel completes nothing.
 The board crate turns each position of the capacitive controller into a panel point and yields none for a position past the panel.
 A report that the controller codec can't read states neither a contact nor a release, so a fault never lifts a finger.
+The runtime reads the controller every 10 ms, and the period is a project judgment.
+Five unreadable reports in a row cancel the contact, and the number is the publisher's count of attempts.
+A cancelled contact completes no gesture, and the knob then runs its plain bindings.
+A tap that already waits for a second tap still completes, because its finger lifted before the loss.
 `Tap` completes when the finger lifts, and a contact that moves away first completes nothing.
 That rule follows the up-event option of [Pointer Cancellation](https://www.w3.org/TR/WCAG22/#pointer-cancellation).
 A resting contact becomes `LongPress` after 500 ms.
@@ -93,9 +97,22 @@ An acknowledgement that arrived later would count for the first report of the ne
 ## Elapsed time
 
 Elapsed time is the sum of forward differences between timestamps, so a timestamp that moves backward adds none.
+A backward timestamp adds no time to the spacing of two steps, so no early step passes the spacing.
+After a sample that shows a level change, the knob adapter takes 26 more samples before it pauses.
+The samples cover the spacing and one trusted gap, so a backward timestamp across a pause loses no detent.
+The side key adapter takes 5 more samples, which cover the hold and one trusted gap.
+An adapter counts samples, because a duration that it measures on a disturbed clock can end early.
+A forward leap counts toward the spacing, because no sample separates a leap from a pause.
 `LongPress`, a tap that waited for a second tap, and the return from a temporary layer complete on elapsed time alone.
 The runtime sends a tick every 10 ms so that those three complete without another input.
 That period is a project judgment, and it bounds how late they complete.
+
+## Haptics
+
+A step ticks the motor when its layer asks for a tick.
+The settings choose one of the publisher's three pulses or none.
+A tick inside a pulse waits for its end, and the ticks that wait share the next pulse.
+Every spin ends in a brake and a rest.
 
 ## Targets
 
@@ -127,6 +144,9 @@ The tables hold the printable characters from the space to the tilde, and any ot
 
 Every authored pixel takes black or white ink, and a gray level arises at a faded edge alone.
 The layer view shows the icon and the name of the active layer, a mark for its place among the layers, and the level that a host reports.
+The icon of a layer follows what its clockwise step does.
+A volume usage takes the volume icon, another consumer usage the play icon, and a pointer movement the scroll icon.
+Keys and a macro take the keyboard icon, and every other layer takes the information icon.
 The level shows as an arc along the rim and as a percentage in digits.
 The ring menu shows up to eight choices as icons and names the chosen one in the middle.
 The key grid shows each key as an icon over its name.
