@@ -1,0 +1,317 @@
+use crate::{
+    binding::{Action, Profile, Trigger},
+    hid::{ConsumerReport, Report},
+    input::{
+        contact::{ContactSample, Gesture, GestureTiming, Gestures, Panel, Swipe},
+        knob::{KnobDecoder, KnobSample, KnobStep, KnobTiming},
+    },
+    pump::ReportPump,
+    time::Micros,
+};
+
+/// The most effects that one transition returns.
+pub const EFFECTS: usize = 4;
+
+/// The limits that the decoders and the report pump work with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tuning {
+    pub knob: KnobTiming,
+    pub gestures: GestureTiming,
+    pub panel: Panel,
+    /// The most equal strokes that wait for the link in a row.
+    pub longest_run: u8,
+    /// How long a temporary layer stays without input before the home layer returns.
+    pub layer_return_us: u32,
+}
+
+/// A key on the side of the case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SideKey {
+    Boot,
+    Power,
+}
+
+/// One input to the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    Knob(KnobSample),
+    Contact(ContactSample),
+    /// A side key closed.
+    Key(SideKey),
+    /// Time passed without another input.
+    Tick(Micros),
+    /// A host can take reports.
+    LinkUp,
+    /// No host can take reports.
+    LinkDown,
+    /// The link sent the report of the last `Send` effect.
+    Sent,
+}
+
+/// One thing that the adapters have to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    None,
+    /// Send one report and answer with [`Event::Sent`].
+    Send(Report),
+    /// Tick the vibration motor once.
+    Haptic,
+    /// The active layer changed to the given index.
+    Layer(u8),
+}
+
+/// The effects of one transition in the order that they arose.
+#[derive(Debug, Clone, Copy)]
+struct Effects {
+    list: [Effect; EFFECTS],
+    count: usize,
+}
+
+impl Effects {
+    const fn new() -> Self {
+        Self {
+            list: [Effect::None; EFFECTS],
+            count: 0,
+        }
+    }
+
+    fn push(&mut self, effect: Effect) {
+        if let Some(slot) = self.list.get_mut(self.count) {
+            *slot = effect;
+            self.count += 1;
+        }
+    }
+}
+
+/// The next state with the effects of one event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Transition {
+    pub state: App,
+    pub effects: [Effect; EFFECTS],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Link {
+    Down,
+    Idle,
+    /// A report left and its acknowledgement hasn't arrived.
+    Busy,
+}
+
+/// The device's decisions between its inputs and its adapters.
+///
+/// One report is in flight at a time, and a lost link forgets the reports that wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct App {
+    tuning: Tuning,
+    layer: u8,
+    knob: KnobDecoder,
+    gestures: Gestures,
+    pump: ReportPump,
+    link: Link,
+    quiet_us: u32,
+    previous_at: Option<Micros>,
+}
+
+impl App {
+    /// Starts in the given layer without a link.
+    #[must_use]
+    pub const fn new(tuning: Tuning, layer: u8) -> Self {
+        Self {
+            tuning,
+            layer,
+            knob: KnobDecoder::new(tuning.knob),
+            gestures: Gestures::new(tuning.gestures, tuning.panel),
+            pump: ReportPump::new(tuning.longest_run),
+            link: Link::Down,
+            quiet_us: 0,
+            previous_at: None,
+        }
+    }
+
+    /// Takes one event under the given profile.
+    #[must_use]
+    pub fn transition(mut self, profile: &Profile, event: Event) -> Transition {
+        let mut effects = Effects::new();
+        if profile.layer(self.layer).is_none() {
+            self.enter(profile.home(), &mut effects);
+        }
+        match event {
+            Event::Knob(sample) => {
+                self.pass(sample.at);
+                let (knob, step) = self.knob.sample(sample);
+                self.knob = knob;
+                if let Some(step) = step {
+                    self.turn(profile, step, &mut effects);
+                }
+            }
+            Event::Contact(sample) => {
+                self.pass(sample.at);
+                let awaits_double_tap = self.binding(profile, Trigger::DoubleTap) != Action::None;
+                let (gestures, gesture) = self.gestures.sample(sample, awaits_double_tap);
+                self.gestures = gestures;
+                self.complete(profile, gesture, &mut effects);
+            }
+            Event::Tick(at) => {
+                self.pass(at);
+                let (gestures, gesture) = self.gestures.advance(at);
+                self.gestures = gestures;
+                self.complete(profile, gesture, &mut effects);
+            }
+            Event::Key(key) => {
+                let trigger = match key {
+                    SideKey::Boot => Trigger::BootKey,
+                    SideKey::Power => Trigger::PowerKey,
+                };
+                self.fire(profile, trigger, &mut effects);
+            }
+            Event::LinkUp => {
+                if self.link == Link::Down {
+                    self.link = Link::Idle;
+                }
+            }
+            Event::LinkDown => {
+                self.link = Link::Down;
+                self.pump = self.pump.reset();
+            }
+            Event::Sent => {
+                if self.link == Link::Busy {
+                    self.link = Link::Idle;
+                }
+            }
+        }
+        let temporary = profile
+            .layer(self.layer)
+            .is_some_and(|layer| layer.is_temporary());
+        if temporary && self.quiet_us >= self.tuning.layer_return_us {
+            self.enter(profile.home(), &mut effects);
+        }
+        if self.link == Link::Idle {
+            let (pump, report) = self.pump.next();
+            self.pump = pump;
+            if let Some(report) = report {
+                self.link = Link::Busy;
+                effects.push(Effect::Send(report));
+            }
+        }
+        Transition {
+            state: self,
+            effects: effects.list,
+        }
+    }
+
+    /// Adds the forward time since the previous timestamp to the quiet period.
+    fn pass(&mut self, at: Micros) {
+        let elapsed = self
+            .previous_at
+            .replace(at)
+            .map_or(0, |previous| at.forward_since(previous));
+        self.quiet_us = self
+            .quiet_us
+            .saturating_add(u32::try_from(elapsed).unwrap_or(u32::MAX));
+    }
+
+    fn enter(&mut self, layer: u8, effects: &mut Effects) {
+        self.quiet_us = 0;
+        if layer != self.layer {
+            self.layer = layer;
+            effects.push(Effect::Layer(layer));
+        }
+    }
+
+    fn binding(&self, profile: &Profile, trigger: Trigger) -> Action {
+        profile
+            .layer(self.layer)
+            .map_or(Action::None, |layer| layer.action(trigger))
+    }
+
+    fn turn(&mut self, profile: &Profile, step: KnobStep, effects: &mut Effects) {
+        let Some(layer) = profile.layer(self.layer) else {
+            return;
+        };
+        let feel = layer.feel();
+        let clockwise = (step == KnobStep::Clockwise) != feel.inverted();
+        let (plain, held) = if clockwise {
+            (Trigger::Clockwise, Trigger::HeldClockwise)
+        } else {
+            (Trigger::Counterclockwise, Trigger::HeldCounterclockwise)
+        };
+        let mut action = layer.action(plain);
+        if self.gestures.resting() {
+            self.gestures = self.gestures.consume();
+            if layer.action(held) != Action::None {
+                action = layer.action(held);
+            }
+        }
+        if feel.haptic() {
+            effects.push(Effect::Haptic);
+        }
+        let repeats = match action {
+            Action::Consumer(_) | Action::Keys(_) | Action::Pointer(_) | Action::Macro(_) => {
+                feel.strokes_per_step()
+            }
+            Action::None | Action::Layer(_) => 1,
+        };
+        for _ in 0..repeats {
+            self.run(profile, action, effects);
+        }
+        self.quiet_us = 0;
+    }
+
+    fn complete(&mut self, profile: &Profile, gesture: Option<Gesture>, effects: &mut Effects) {
+        let trigger = match gesture {
+            None => return,
+            Some(Gesture::Tap(_)) => Trigger::Tap,
+            Some(Gesture::DoubleTap(_)) => Trigger::DoubleTap,
+            Some(Gesture::LongPress(_)) => Trigger::LongPress,
+            Some(Gesture::Swipe(Swipe::Up)) => Trigger::SwipeUp,
+            Some(Gesture::Swipe(Swipe::Down)) => Trigger::SwipeDown,
+            Some(Gesture::Swipe(Swipe::Left)) => Trigger::SwipeLeft,
+            Some(Gesture::Swipe(Swipe::Right)) => Trigger::SwipeRight,
+        };
+        self.fire(profile, trigger, effects);
+    }
+
+    fn fire(&mut self, profile: &Profile, trigger: Trigger, effects: &mut Effects) {
+        let action = self.binding(profile, trigger);
+        self.run(profile, action, effects);
+        self.quiet_us = 0;
+    }
+
+    fn run(&mut self, profile: &Profile, action: Action, effects: &mut Effects) {
+        match action {
+            Action::None => {}
+            Action::Consumer(usage) => {
+                self.stroke(Report::Consumer(ConsumerReport::pressed(usage)))
+            }
+            Action::Keys(report) => self.stroke(Report::Keyboard(report)),
+            Action::Pointer(report) => self.stroke(Report::Pointer(report)),
+            Action::Macro(index) => {
+                if let Some(steps) = profile.macro_at(index) {
+                    for press in steps.presses() {
+                        self.stroke(press);
+                    }
+                }
+            }
+            Action::Layer(change) => self.enter(profile.changed(self.layer, change), effects),
+        }
+    }
+
+    /// Queues one stroke, or drops it while no host can take reports.
+    fn stroke(&mut self, press: Report) {
+        if self.link != Link::Down {
+            self.pump = self.pump.stroke(press);
+        }
+    }
+
+    /// The index of the active layer.
+    #[must_use]
+    pub const fn layer(self) -> u8 {
+        self.layer
+    }
+
+    #[must_use]
+    pub const fn tuning(self) -> Tuning {
+        self.tuning
+    }
+}

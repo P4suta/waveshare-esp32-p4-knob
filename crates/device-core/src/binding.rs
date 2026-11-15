@@ -1,0 +1,397 @@
+use crate::hid::{ConsumerUsage, KeyboardReport, PointerReport, Report};
+
+/// An input that a layer binds to an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trigger {
+    Clockwise,
+    Counterclockwise,
+    /// A clockwise step while a contact rests on the panel.
+    HeldClockwise,
+    /// A counterclockwise step while a contact rests on the panel.
+    HeldCounterclockwise,
+    Tap,
+    DoubleTap,
+    LongPress,
+    SwipeUp,
+    SwipeDown,
+    SwipeLeft,
+    SwipeRight,
+    BootKey,
+    PowerKey,
+}
+
+impl Trigger {
+    pub const COUNT: usize = 13;
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Clockwise,
+        Self::Counterclockwise,
+        Self::HeldClockwise,
+        Self::HeldCounterclockwise,
+        Self::Tap,
+        Self::DoubleTap,
+        Self::LongPress,
+        Self::SwipeUp,
+        Self::SwipeDown,
+        Self::SwipeLeft,
+        Self::SwipeRight,
+        Self::BootKey,
+        Self::PowerKey,
+    ];
+
+    /// The position of the trigger in [`Trigger::ALL`] and in a layer's bindings.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// A move from the active layer to another one of the profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerChange {
+    Next,
+    Previous,
+    To(u8),
+}
+
+/// What a trigger does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    None,
+    Consumer(ConsumerUsage),
+    Keys(KeyboardReport),
+    Pointer(PointerReport),
+    /// The strokes of one macro of the profile, in order.
+    Macro(u8),
+    Layer(LayerChange),
+}
+
+/// A label of printable ASCII.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Name {
+    bytes: [u8; Name::CAPACITY],
+    length: u8,
+}
+
+impl Name {
+    pub const CAPACITY: usize = 12;
+    const FIRST_PRINTABLE: u8 = 0x20;
+    const LAST_PRINTABLE: u8 = 0x7E;
+
+    /// Accepts between one and twelve printable ASCII characters.
+    #[must_use]
+    pub const fn new(text: &str) -> Option<Self> {
+        let text = text.as_bytes();
+        if text.is_empty() || text.len() > Self::CAPACITY {
+            return None;
+        }
+        let mut bytes = [0; Self::CAPACITY];
+        let mut index = 0;
+        while index < text.len() {
+            if text[index] < Self::FIRST_PRINTABLE || text[index] > Self::LAST_PRINTABLE {
+                return None;
+            }
+            bytes[index] = text[index];
+            index += 1;
+        }
+        Some(Self {
+            bytes,
+            length: index as u8,
+        })
+    }
+
+    #[must_use]
+    pub const fn as_str(&self) -> &str {
+        match self.bytes.split_at_checked(self.length as usize) {
+            Some((text, _)) => match core::str::from_utf8(text) {
+                Ok(text) => text,
+                Err(_) => "",
+            },
+            None => "",
+        }
+    }
+}
+
+/// How the knob counts and feels in one layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KnobFeel {
+    inverted: bool,
+    strokes_per_step: u8,
+    haptic: bool,
+}
+
+impl KnobFeel {
+    pub const MOST_STROKES_PER_STEP: u8 = 8;
+    /// One stroke per step in the turned direction, with a haptic tick.
+    pub const PLAIN: Self = Self {
+        inverted: false,
+        strokes_per_step: 1,
+        haptic: true,
+    };
+
+    /// Accepts between one and eight strokes per step.
+    #[must_use]
+    pub const fn new(inverted: bool, strokes_per_step: u8, haptic: bool) -> Option<Self> {
+        if strokes_per_step >= 1 && strokes_per_step <= Self::MOST_STROKES_PER_STEP {
+            Some(Self {
+                inverted,
+                strokes_per_step,
+                haptic,
+            })
+        } else {
+            None
+        }
+    }
+
+    #[must_use]
+    pub const fn inverted(self) -> bool {
+        self.inverted
+    }
+
+    #[must_use]
+    pub const fn strokes_per_step(self) -> u8 {
+        self.strokes_per_step
+    }
+
+    #[must_use]
+    pub const fn haptic(self) -> bool {
+        self.haptic
+    }
+}
+
+/// One mode of the knob with its bindings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layer {
+    name: Name,
+    feel: KnobFeel,
+    temporary: bool,
+    bindings: [Action; Trigger::COUNT],
+}
+
+impl Layer {
+    /// A lasting layer that binds nothing and feels plain.
+    #[must_use]
+    pub const fn new(name: Name) -> Self {
+        Self {
+            name,
+            feel: KnobFeel::PLAIN,
+            temporary: false,
+            bindings: [Action::None; Trigger::COUNT],
+        }
+    }
+
+    #[must_use]
+    pub const fn bind(mut self, trigger: Trigger, action: Action) -> Self {
+        self.bindings[trigger.index()] = action;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_feel(mut self, feel: KnobFeel) -> Self {
+        self.feel = feel;
+        self
+    }
+
+    /// Makes the profile return from this layer to its home layer after a quiet period.
+    #[must_use]
+    pub const fn temporary(mut self) -> Self {
+        self.temporary = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn action(&self, trigger: Trigger) -> Action {
+        self.bindings[trigger.index()]
+    }
+
+    #[must_use]
+    pub const fn name(&self) -> Name {
+        self.name
+    }
+
+    #[must_use]
+    pub const fn feel(&self) -> KnobFeel {
+        self.feel
+    }
+
+    #[must_use]
+    pub const fn is_temporary(&self) -> bool {
+        self.temporary
+    }
+}
+
+/// Up to eight presses that one action sends in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Macro {
+    steps: [Option<Report>; Macro::STEPS],
+}
+
+impl Macro {
+    pub const STEPS: usize = 8;
+
+    /// Accepts between one and eight presses, and rejects a release report.
+    #[must_use]
+    pub fn new(presses: &[Report]) -> Option<Self> {
+        if presses.is_empty() || presses.iter().any(|press| press.is_released()) {
+            return None;
+        }
+        let mut steps = [None; Self::STEPS];
+        if presses.len() > steps.len() {
+            return None;
+        }
+        for (step, press) in steps.iter_mut().zip(presses) {
+            *step = Some(*press);
+        }
+        Some(Self { steps })
+    }
+
+    pub fn presses(&self) -> impl Iterator<Item = Report> + '_ {
+        self.steps.iter().flatten().copied()
+    }
+}
+
+/// Why a set of layers and macros is no profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileFault {
+    NoLayer,
+    TooManyLayers,
+    TooManyMacros,
+    HomeLayer {
+        home: u8,
+    },
+    LayerReference {
+        layer: u8,
+        trigger: Trigger,
+        target: u8,
+    },
+    MacroReference {
+        layer: u8,
+        trigger: Trigger,
+        target: u8,
+    },
+}
+
+/// The layers and macros that the knob runs, with every reference checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Profile {
+    name: Name,
+    layers: [Option<Layer>; Profile::LAYERS],
+    macros: [Option<Macro>; Profile::MACROS],
+    home: u8,
+}
+
+impl Profile {
+    pub const LAYERS: usize = 8;
+    pub const MACROS: usize = 8;
+
+    /// Checks the capacities and every layer and macro reference.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first fault in layer order and then trigger order.
+    pub fn new(
+        name: Name,
+        layers: &[Layer],
+        macros: &[Macro],
+        home: u8,
+    ) -> Result<Self, ProfileFault> {
+        if layers.is_empty() {
+            return Err(ProfileFault::NoLayer);
+        }
+        let mut held_layers = [None; Self::LAYERS];
+        if layers.len() > held_layers.len() {
+            return Err(ProfileFault::TooManyLayers);
+        }
+        let mut held_macros = [None; Self::MACROS];
+        if macros.len() > held_macros.len() {
+            return Err(ProfileFault::TooManyMacros);
+        }
+        if usize::from(home) >= layers.len() {
+            return Err(ProfileFault::HomeLayer { home });
+        }
+        for (index, layer) in (0_u8..).zip(layers) {
+            for trigger in Trigger::ALL {
+                match layer.action(trigger) {
+                    Action::Layer(LayerChange::To(target))
+                        if usize::from(target) >= layers.len() =>
+                    {
+                        return Err(ProfileFault::LayerReference {
+                            layer: index,
+                            trigger,
+                            target,
+                        });
+                    }
+                    Action::Macro(target) if usize::from(target) >= macros.len() => {
+                        return Err(ProfileFault::MacroReference {
+                            layer: index,
+                            trigger,
+                            target,
+                        });
+                    }
+                    Action::None
+                    | Action::Consumer(_)
+                    | Action::Keys(_)
+                    | Action::Pointer(_)
+                    | Action::Macro(_)
+                    | Action::Layer(_) => {}
+                }
+            }
+        }
+        for (held, layer) in held_layers.iter_mut().zip(layers) {
+            *held = Some(*layer);
+        }
+        for (held, steps) in held_macros.iter_mut().zip(macros) {
+            *held = Some(*steps);
+        }
+        Ok(Self {
+            name,
+            layers: held_layers,
+            macros: held_macros,
+            home,
+        })
+    }
+
+    #[must_use]
+    pub const fn name(&self) -> Name {
+        self.name
+    }
+
+    #[must_use]
+    pub fn layer(&self, index: u8) -> Option<&Layer> {
+        self.layers.get(usize::from(index))?.as_ref()
+    }
+
+    #[must_use]
+    pub fn layer_count(&self) -> u8 {
+        u8::try_from(self.layers.iter().flatten().count()).unwrap_or(u8::MAX)
+    }
+
+    #[must_use]
+    pub const fn home(&self) -> u8 {
+        self.home
+    }
+
+    #[must_use]
+    pub fn macro_at(&self, index: u8) -> Option<&Macro> {
+        self.macros.get(usize::from(index))?.as_ref()
+    }
+
+    #[must_use]
+    pub fn macro_count(&self) -> u8 {
+        u8::try_from(self.macros.iter().flatten().count()).unwrap_or(u8::MAX)
+    }
+
+    /// The layer that a change leads to from `current`, with wrapping at both ends.
+    ///
+    /// A change from or to a layer that the profile lacks leads to the home layer.
+    #[must_use]
+    pub fn changed(&self, current: u8, change: LayerChange) -> u8 {
+        let count = self.layer_count();
+        let target = match change {
+            LayerChange::To(target) => target,
+            LayerChange::Next | LayerChange::Previous if current >= count => self.home,
+            LayerChange::Next => current.wrapping_add(1) % count.max(1),
+            LayerChange::Previous => current.checked_sub(1).unwrap_or(count.saturating_sub(1)),
+        };
+        if target < count { target } else { self.home }
+    }
+}

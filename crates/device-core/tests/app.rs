@@ -1,0 +1,631 @@
+use device_core::{
+    app::{App, EFFECTS, Effect, Event, SideKey, Tuning},
+    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, Trigger},
+    hid::{
+        Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
+        Report, ReportId,
+    },
+    input::{
+        contact::{ContactSample, GestureTiming, Panel, Point},
+        knob::{KnobSample, KnobTiming},
+    },
+    time::Micros,
+};
+
+const TUNING: Tuning = Tuning {
+    knob: KnobTiming {
+        hold_us: 2_000,
+        spacing_us: 12_000,
+        longest_gap_us: 1_000,
+    },
+    gestures: GestureTiming {
+        long_press_us: 500_000,
+        double_tap_shortest_us: 40_000,
+        double_tap_longest_us: 300_000,
+        slop_px: 16,
+        double_tap_reach_px: 166,
+        swipe_px: 80,
+    },
+    panel: Panel { diameter: 466 },
+    longest_run: 8,
+    layer_return_us: 5_000_000,
+};
+const START: u64 = 100_000_000;
+const KNOB_PERIOD: u64 = 500;
+const CONTACT_PERIOD: u64 = 10_000;
+const CENTER: Point = Point { x: 233, y: 233 };
+const VOLUME: u8 = 0;
+const SCROLL: u8 = 1;
+const QUICK: u8 = 2;
+
+const CONSUMER_RELEASE: Report = Report::released(ReportId::Consumer);
+const KEYBOARD_RELEASE: Report = Report::released(ReportId::Keyboard);
+const POINTER_RELEASE: Report = Report::released(ReportId::Pointer);
+
+const fn consumer(usage: ConsumerUsage) -> Report {
+    Report::Consumer(ConsumerReport::pressed(usage))
+}
+
+fn undo() -> KeyboardReport {
+    KeyboardReport::chord(Modifiers::LEFT_GUI, &[KeyCode::Z]).unwrap_or(KeyboardReport::RELEASED)
+}
+
+fn wheel(lines: i32) -> PointerReport {
+    PointerReport {
+        wheel: Axis::clamped(lines),
+        ..PointerReport::RELEASED
+    }
+}
+
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap_or_else(|| unreachable!("test names are valid"))
+}
+
+fn profile() -> Profile {
+    let volume = Layer::new(name("Volume"))
+        .bind(
+            Trigger::Clockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+        )
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_DECREMENT),
+        )
+        .bind(
+            Trigger::HeldClockwise,
+            Action::Consumer(ConsumerUsage::SCAN_NEXT_TRACK),
+        )
+        .bind(
+            Trigger::HeldCounterclockwise,
+            Action::Consumer(ConsumerUsage::SCAN_PREVIOUS_TRACK),
+        )
+        .bind(Trigger::Tap, Action::Consumer(ConsumerUsage::MUTE))
+        .bind(
+            Trigger::DoubleTap,
+            Action::Consumer(ConsumerUsage::PLAY_PAUSE),
+        )
+        .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
+        .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous))
+        .bind(Trigger::LongPress, Action::Layer(LayerChange::To(QUICK)))
+        .bind(Trigger::BootKey, Action::Macro(0));
+    let scroll = Layer::new(name("Scroll"))
+        .with_feel(KnobFeel::new(false, 3, false).unwrap_or(KnobFeel::PLAIN))
+        .bind(Trigger::Clockwise, Action::Pointer(wheel(-1)))
+        .bind(Trigger::Counterclockwise, Action::Pointer(wheel(1)))
+        .bind(Trigger::Tap, Action::Keys(undo()))
+        .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
+        .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous));
+    let quick = Layer::new(name("Quick"))
+        .temporary()
+        .with_feel(KnobFeel::new(true, 1, true).unwrap_or(KnobFeel::PLAIN))
+        .bind(
+            Trigger::Clockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+        )
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_DECREMENT),
+        )
+        .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next));
+    let macros: Vec<Macro> = Macro::new(&[
+        Report::Keyboard(undo()),
+        consumer(ConsumerUsage::PLAY_PAUSE),
+    ])
+    .into_iter()
+    .collect();
+    Profile::new(name("Test"), &[volume, scroll, quick], &macros, VOLUME)
+        .unwrap_or_else(|fault| unreachable!("the test profile is valid: {fault:?}"))
+}
+
+/// Drives the app the way the adapters do and keeps every effect in order.
+struct Bench {
+    app: App,
+    profile: Profile,
+    at: u64,
+    effects: Vec<Effect>,
+    in_flight: bool,
+    most_effects: usize,
+}
+
+impl Bench {
+    fn offline(layer: u8) -> Self {
+        let mut bench = Self {
+            app: App::new(TUNING, layer),
+            profile: profile(),
+            at: START,
+            effects: Vec::new(),
+            in_flight: false,
+            most_effects: 0,
+        };
+        bench.knob(false, false, KNOB_PERIOD);
+        bench
+    }
+
+    fn in_layer(layer: u8) -> Self {
+        let mut bench = Self::offline(layer);
+        bench.dispatch(Event::LinkUp);
+        bench
+    }
+
+    fn new() -> Self {
+        Self::in_layer(VOLUME)
+    }
+
+    fn dispatch(&mut self, event: Event) -> Vec<Effect> {
+        if event == Event::Sent || event == Event::LinkDown {
+            self.in_flight = false;
+        }
+        let transition = self.app.transition(&self.profile, event);
+        self.app = transition.state;
+        let effects: Vec<Effect> = transition
+            .effects
+            .into_iter()
+            .filter(|effect| *effect != Effect::None)
+            .collect();
+        self.most_effects = self.most_effects.max(effects.len());
+        for effect in &effects {
+            if matches!(effect, Effect::Send(_)) {
+                assert!(!self.in_flight, "a report left while another was in flight");
+                self.in_flight = true;
+            }
+        }
+        self.effects.extend(&effects);
+        effects
+    }
+
+    /// Acknowledges reports until none is in flight.
+    fn settle(&mut self) {
+        for _ in 0..1_000 {
+            if !self.in_flight {
+                return;
+            }
+            self.dispatch(Event::Sent);
+        }
+        unreachable!("the app kept sending reports");
+    }
+
+    fn knob(&mut self, clockwise_closed: bool, counterclockwise_closed: bool, micros: u64) {
+        let mut offset = 0;
+        while offset < micros {
+            self.dispatch(Event::Knob(KnobSample {
+                at: Micros(self.at),
+                clockwise_closed,
+                counterclockwise_closed,
+            }));
+            offset += KNOB_PERIOD;
+            self.at += KNOB_PERIOD;
+        }
+    }
+
+    fn detent(&mut self, clockwise: bool) {
+        self.knob(clockwise, !clockwise, 5_000);
+        self.knob(false, false, 20_000);
+    }
+
+    fn contact(&mut self, contact: Option<Point>) {
+        self.dispatch(Event::Contact(ContactSample {
+            at: Micros(self.at),
+            contact,
+        }));
+        self.at += CONTACT_PERIOD;
+    }
+
+    fn press(&mut self, point: Point, micros: u64) {
+        for _ in 0..(micros / CONTACT_PERIOD).max(1) {
+            self.contact(Some(point));
+        }
+    }
+
+    fn lift(&mut self) {
+        self.contact(None);
+    }
+
+    fn tap(&mut self) {
+        self.press(CENTER, 80_000);
+        self.lift();
+    }
+
+    fn swipe(&mut self, across: i32) {
+        for step in 0..=10 {
+            let x = u16::try_from(233 + across * step / 10).unwrap_or(233);
+            self.contact(Some(Point { x, y: 233 }));
+        }
+        self.lift();
+    }
+
+    fn tick(&mut self, micros: u64) {
+        let mut offset = 0;
+        while offset < micros {
+            offset += CONTACT_PERIOD;
+            self.at += CONTACT_PERIOD;
+            self.dispatch(Event::Tick(Micros(self.at)));
+        }
+    }
+
+    fn sent(&self) -> Vec<Report> {
+        self.effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Send(report) => Some(*report),
+                Effect::None | Effect::Haptic | Effect::Layer(_) => None,
+            })
+            .collect()
+    }
+
+    fn layers(&self) -> Vec<u8> {
+        self.effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Layer(layer) => Some(*layer),
+                Effect::None | Effect::Haptic | Effect::Send(_) => None,
+            })
+            .collect()
+    }
+
+    fn haptics(&self) -> usize {
+        self.effects
+            .iter()
+            .filter(|effect| **effect == Effect::Haptic)
+            .count()
+    }
+}
+
+#[test]
+fn a_detent_ticks_and_sends_the_press_then_the_release() {
+    let mut bench = Bench::new();
+    bench.detent(true);
+    assert_eq!(
+        bench.effects,
+        [
+            Effect::Haptic,
+            Effect::Send(consumer(ConsumerUsage::VOLUME_INCREMENT))
+        ]
+    );
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::VOLUME_INCREMENT), CONSUMER_RELEASE]
+    );
+    bench.tick(1_000_000);
+    assert_eq!(bench.effects.len(), 3);
+}
+
+#[test]
+fn each_direction_runs_its_own_binding() {
+    let mut bench = Bench::new();
+    bench.detent(false);
+    bench.settle();
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [
+            consumer(ConsumerUsage::VOLUME_DECREMENT),
+            CONSUMER_RELEASE,
+            consumer(ConsumerUsage::VOLUME_INCREMENT),
+            CONSUMER_RELEASE
+        ]
+    );
+    assert_eq!(bench.haptics(), 2);
+}
+
+#[test]
+fn one_report_is_in_flight_at_a_time() {
+    let mut bench = Bench::new();
+    bench.detent(true);
+    bench.detent(true);
+    assert_eq!(bench.sent(), [consumer(ConsumerUsage::VOLUME_INCREMENT)]);
+    assert_eq!(bench.haptics(), 2);
+    for expected in [
+        Some(CONSUMER_RELEASE),
+        Some(consumer(ConsumerUsage::VOLUME_INCREMENT)),
+        Some(CONSUMER_RELEASE),
+        None,
+    ] {
+        let effects = bench.dispatch(Event::Sent);
+        assert_eq!(
+            effects,
+            expected.map(Effect::Send).into_iter().collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn an_acknowledgement_without_a_report_in_flight_changes_nothing() {
+    let mut bench = Bench::new();
+    let before = bench.app;
+    assert_eq!(bench.dispatch(Event::Sent), []);
+    assert_eq!(bench.app, before);
+}
+
+#[test]
+fn steps_without_a_link_tick_and_send_nothing_later() {
+    let mut bench = Bench::offline(VOLUME);
+    bench.detent(true);
+    bench.detent(true);
+    assert_eq!(bench.effects, [Effect::Haptic, Effect::Haptic]);
+    bench.dispatch(Event::LinkUp);
+    bench.settle();
+    bench.tick(1_000_000);
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn a_lost_link_forgets_the_waiting_reports() {
+    let mut bench = Bench::new();
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    assert_eq!(bench.sent().len(), 1);
+    bench.dispatch(Event::LinkDown);
+    assert_eq!(bench.dispatch(Event::Sent), []);
+    bench.dispatch(Event::LinkUp);
+    bench.settle();
+    assert_eq!(bench.sent().len(), 1);
+    bench.detent(false);
+    bench.settle();
+    assert_eq!(
+        bench.sent()[1..],
+        [consumer(ConsumerUsage::VOLUME_DECREMENT), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn a_resting_contact_routes_steps_to_the_held_bindings() {
+    let mut bench = Bench::new();
+    bench.press(CENTER, 50_000);
+    bench.detent(true);
+    bench.detent(false);
+    bench.settle();
+    bench.lift();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [
+            consumer(ConsumerUsage::SCAN_NEXT_TRACK),
+            CONSUMER_RELEASE,
+            consumer(ConsumerUsage::SCAN_PREVIOUS_TRACK),
+            CONSUMER_RELEASE
+        ]
+    );
+}
+
+#[test]
+fn a_held_step_without_a_held_binding_runs_the_plain_one_and_consumes_the_contact() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.press(CENTER, 50_000);
+    bench.detent(true);
+    bench.settle();
+    bench.lift();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [
+            Report::Pointer(wheel(-1)),
+            POINTER_RELEASE,
+            Report::Pointer(wheel(-1)),
+            POINTER_RELEASE,
+            Report::Pointer(wheel(-1)),
+            POINTER_RELEASE
+        ]
+    );
+}
+
+#[test]
+fn a_layer_repeats_each_step_by_its_stroke_count_without_a_tick() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.detent(false);
+    bench.settle();
+    assert_eq!(bench.sent().len(), 6);
+    assert_eq!(bench.sent().first(), Some(&Report::Pointer(wheel(1))));
+    assert_eq!(bench.haptics(), 0);
+}
+
+#[test]
+fn an_inverted_layer_swaps_the_directions() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::VOLUME_DECREMENT), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn a_tap_runs_its_binding_when_the_finger_lifts() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.press(CENTER, 80_000);
+    assert_eq!(bench.sent(), []);
+    bench.lift();
+    bench.settle();
+    assert_eq!(bench.sent(), [Report::Keyboard(undo()), KEYBOARD_RELEASE]);
+}
+
+#[test]
+fn a_tap_waits_for_the_double_tap_window_in_a_layer_that_binds_one() {
+    let mut bench = Bench::new();
+    bench.tap();
+    bench.tick(200_000);
+    assert_eq!(bench.sent(), []);
+    bench.tick(200_000);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn a_double_tap_runs_its_binding_alone() {
+    let mut bench = Bench::new();
+    bench.tap();
+    bench.tick(100_000);
+    bench.tap();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::PLAY_PAUSE), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn a_layer_change_wraps_and_switches_the_bindings() {
+    let mut bench = Bench::new();
+    bench.swipe(-100);
+    assert_eq!(bench.app.layer(), SCROLL);
+    bench.swipe(-100);
+    bench.swipe(-100);
+    assert_eq!(bench.layers(), [SCROLL, QUICK, VOLUME]);
+    bench.swipe(100);
+    assert_eq!(bench.layers(), [SCROLL, QUICK, VOLUME, QUICK]);
+    assert_eq!(bench.app.layer(), QUICK);
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::VOLUME_DECREMENT), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn a_long_press_runs_its_binding_while_the_finger_rests() {
+    let mut bench = Bench::new();
+    bench.press(CENTER, 490_000);
+    assert_eq!(bench.layers(), []);
+    bench.press(CENTER, 100_000);
+    assert_eq!(bench.layers(), [QUICK]);
+    bench.lift();
+    bench.tick(1_000_000);
+    assert_eq!(bench.layers(), [QUICK]);
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn a_temporary_layer_returns_home_after_its_quiet_period() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.tick(4_900_000);
+    assert_eq!(bench.layers(), []);
+    bench.tick(200_000);
+    assert_eq!(bench.layers(), [VOLUME]);
+    assert_eq!(bench.app.layer(), VOLUME);
+    bench.tick(10_000_000);
+    assert_eq!(bench.layers(), [VOLUME]);
+}
+
+#[test]
+fn input_restarts_the_quiet_period_of_a_temporary_layer() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.tick(4_000_000);
+    bench.detent(true);
+    bench.tick(4_000_000);
+    assert_eq!(bench.layers(), []);
+    bench.tick(1_100_000);
+    assert_eq!(bench.layers(), [VOLUME]);
+}
+
+#[test]
+fn a_lasting_layer_stays_without_input() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.tick(20_000_000);
+    assert_eq!(bench.layers(), []);
+    assert_eq!(bench.app.layer(), SCROLL);
+}
+
+#[test]
+fn a_side_key_runs_the_presses_of_its_macro_in_order() {
+    let mut bench = Bench::new();
+    bench.dispatch(Event::Key(SideKey::Boot));
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [
+            Report::Keyboard(undo()),
+            KEYBOARD_RELEASE,
+            consumer(ConsumerUsage::PLAY_PAUSE),
+            CONSUMER_RELEASE
+        ]
+    );
+    bench.dispatch(Event::Key(SideKey::Power));
+    bench.settle();
+    assert_eq!(bench.sent().len(), 4);
+}
+
+#[test]
+fn a_layer_that_the_profile_lacks_gives_way_to_the_home_layer() {
+    let mut bench = Bench::in_layer(7);
+    assert_eq!(bench.layers(), [VOLUME]);
+    assert_eq!(bench.app.layer(), VOLUME);
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent().first(),
+        Some(&consumer(ConsumerUsage::VOLUME_INCREMENT))
+    );
+}
+
+#[test]
+fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
+    let mut bench = Bench::new();
+    let mut state = 0x9E37_79B9_u32;
+    let mut online = true;
+    let mut session = Vec::new();
+    let mut sessions = Vec::new();
+    for _ in 0..3_000 {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let seen = bench.effects.len();
+        match (state >> 24) % 12 {
+            0 | 1 => bench.detent(true),
+            2 => bench.detent(false),
+            3 => bench.tap(),
+            4 => bench.swipe(-100),
+            5 => bench.tick(100_000),
+            6 => {
+                bench.dispatch(Event::Key(SideKey::Boot));
+            }
+            7 if online => {
+                online = false;
+                bench.dispatch(Event::LinkDown);
+                sessions.push(std::mem::take(&mut session));
+            }
+            8 if !online => {
+                online = true;
+                bench.dispatch(Event::LinkUp);
+            }
+            _ => {
+                bench.dispatch(Event::Sent);
+            }
+        }
+        for effect in &bench.effects[seen..] {
+            if let Effect::Send(report) = effect {
+                assert!(online, "a report left without a link");
+                session.push(*report);
+            }
+        }
+    }
+    if online {
+        let seen = bench.effects.len();
+        bench.settle();
+        for effect in &bench.effects[seen..] {
+            if let Effect::Send(report) = effect {
+                session.push(*report);
+            }
+        }
+    }
+    sessions.push(session);
+    assert!(bench.most_effects < EFFECTS);
+    let mut pairs = 0;
+    for reports in &sessions {
+        for pair in reports.chunks(2) {
+            if let [press, release] = pair {
+                assert!(!press.is_released());
+                assert_eq!(*release, Report::released(press.id()));
+                pairs += 1;
+            }
+        }
+    }
+    assert!(pairs > 100, "{pairs}");
+}

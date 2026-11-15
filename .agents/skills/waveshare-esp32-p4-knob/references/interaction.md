@@ -29,10 +29,21 @@ No primary source gives that distance, so it stays a project judgment until a de
 
 ## Modifier contact
 
-A contact that rests while the knob turns selects the second set of knob bindings of the layer.
+A contact that rests while the knob turns selects the held knob bindings of the layer.
+A layer without a held binding for the direction runs its plain binding.
 The recognizer then treats the contact as consumed, and it completes no gesture when the finger lifts.
+
+## Layers
+
+A profile holds up to eight layers and eight macros, and one layer is active.
+A layer binds each trigger to one action and sets how many strokes a step sends, the turning direction, and the haptic tick.
+A layer change wraps at both ends of the profile.
+A temporary layer gives way to the home layer after a quiet period without input.
+A layer that the profile lacks gives way to the home layer at the next event.
 
 ## Reports
 
 A stroke is one press report that the report pump follows at once with the release of the same identifier.
 Equal strokes in a row share one queue slot up to a limit, and the pump drops and counts a stroke without room.
+One report is in flight at a time, and the next one leaves after the link acknowledges the previous one.
+The app drops strokes without a link, and a lost link forgets the waiting reports, so no stale input reaches a host later.
