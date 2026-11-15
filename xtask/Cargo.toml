@@ -16,12 +16,14 @@ ab_glyph_rasterizer = { version = "=0.1.10", default-features = false, features 
   "libm",
 ] }
 device-core = { path = "../crates/device-core", version = "=0.1.0" }
+device-ui = { path = "../crates/device-ui", version = "=0.1.0" }
 object = { version = "=0.41.0", default-features = false, features = [
   "elf",
   "read_core",
   "std",
 ] }
 flate2 = "=1.1.11"
+png = "=0.18.1"
 sha2 = "=0.10.9"
 svgtypes = "=0.16.2"
 tar = { version = "=0.4.46", default-features = false }

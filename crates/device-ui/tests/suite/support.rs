@@ -53,6 +53,37 @@ pub fn assert_matches(canvas: &Canvas<'_>, slack: f64, distance: impl Fn(f64, f6
     }
 }
 
+/// The columns and rows that hold a pixel other than `ground`, as half-open ranges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Painted {
+    pub left: u16,
+    pub top: u16,
+    pub right: u16,
+    pub bottom: u16,
+}
+
+/// The box around every pixel that differs from `ground`, or `None` when no pixel does.
+pub fn painted(canvas: &Canvas<'_>, ground: u8) -> Option<Painted> {
+    every_pixel()
+        .filter(|(x, y, inside)| *inside && at(canvas, *x, *y) != ground)
+        .fold(None, |found: Option<Painted>, (x, y, _)| {
+            Some(found.map_or(
+                Painted {
+                    left: x,
+                    top: y,
+                    right: x + 1,
+                    bottom: y + 1,
+                },
+                |found| Painted {
+                    left: found.left.min(x),
+                    top: found.top.min(y),
+                    right: found.right.max(x + 1),
+                    bottom: found.bottom.max(y + 1),
+                },
+            ))
+        })
+}
+
 /// The painted area in pixels.
 pub fn area(canvas: &Canvas<'_>) -> f64 {
     canvas

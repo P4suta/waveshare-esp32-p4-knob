@@ -16,6 +16,9 @@ sources:
 assets *check:
     cargo run --locked --target-dir target/xtask -p xtask -- assets {{ check }}
 
+screens:
+    cargo run --locked --target-dir target/xtask -p xtask -- screens
+
 firmware variant="all":
     cargo run --locked --target-dir target/xtask -p xtask -- firmware {{ variant }}
 

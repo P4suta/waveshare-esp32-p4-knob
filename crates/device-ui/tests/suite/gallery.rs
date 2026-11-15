@@ -1,0 +1,56 @@
+use device_ui::gallery::SAMPLES;
+use sha2::{Digest, Sha256};
+
+use crate::support::{Frame, at, every_pixel};
+
+/// The digest of each sample frame, recorded after a person viewed its exported image.
+///
+/// `mise x -- just screens` exports the images and prints the digests.
+const RECORDED: [(&str, &str); 3] = [
+    (
+        "shapes",
+        "c29a4e1ea14e2dc2ade6ffdc7f6b7c28b9ea61170aded9838b4d7f666c0e1f2d",
+    ),
+    (
+        "text",
+        "493d0a7f26e51fcfc5ad58174025d308348419db50c470e557794a44a573686d",
+    ),
+    (
+        "icons",
+        "436ba54ae7d863ce06beccaaf12d176ead50036fbcfefb64f4d4be66e5587d52",
+    ),
+];
+
+#[test]
+fn every_sample_matches_its_recorded_digest() {
+    let names: Vec<&str> = SAMPLES.iter().map(|sample| sample.name).collect();
+    let recorded: Vec<&str> = RECORDED.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, recorded);
+    for (sample, (_, digest)) in SAMPLES.iter().zip(RECORDED) {
+        let mut frame = Frame::new();
+        let mut canvas = frame.canvas();
+        (sample.draw)(&mut canvas);
+        assert_eq!(
+            format!("{:x}", Sha256::digest(canvas.pixels())),
+            digest,
+            "{}",
+            sample.name
+        );
+    }
+}
+
+#[test]
+fn every_sample_stays_on_the_round_panel_and_draws_something() {
+    for sample in SAMPLES {
+        let mut frame = Frame::new();
+        let mut canvas = frame.canvas();
+        (sample.draw)(&mut canvas);
+        let mut lit = 0_u32;
+        for (x, y, inside) in every_pixel() {
+            let pixel = at(&canvas, x, y);
+            assert!(pixel == 0 || inside, "{} at {x}, {y}", sample.name);
+            lit += u32::from(pixel == 255);
+        }
+        assert!(lit > 2_000, "{} lights {lit} pixels", sample.name);
+    }
+}

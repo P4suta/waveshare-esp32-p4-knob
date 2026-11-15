@@ -1,3 +1,4 @@
+use device_ui::{canvas::SIDE, gallery::SAMPLES};
 use sha2::{Digest, Sha256};
 use std::{
     env, fmt, fs,
@@ -9,6 +10,7 @@ use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     decisions,
     firmware::Selection,
+    screens,
     sources::{Inventory, ObservedFile, PRESERVED_DIRECTORY},
     vendor::{Content, Entry, RECORD_FILE, Record, check_tree},
 };
@@ -16,12 +18,13 @@ use xtask::{
 mod dependencies;
 mod device;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], screens, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const ASSETS: &str = "crates/device-ui/assets";
 const FONT: &str = "upstream/roboto/Roboto.ttf";
 const ICONS: &str = "upstream/material-symbols";
 const GENERATED: &str = "generated";
+const SCREENS: &str = "target/screens";
 /// Each directory that holds a `sources.toml` beside its preserved files.
 const INVENTORIES: [(&str, Records); 2] =
     [(REFERENCES, Records::Hardware), (ASSETS, Records::Assets)];
@@ -67,6 +70,7 @@ enum Task {
     Dependencies,
     FetchSources,
     Assets(Tables),
+    Screens,
     Firmware(Selection),
     FirmwareClippy(Selection),
     FirmwareProbe,
@@ -106,6 +110,7 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
             }
         }
         Some("firmware-probe") => Task::FirmwareProbe,
+        Some("screens") => Task::Screens,
         Some("assets") => match arguments.next() {
             None => Task::Assets(Tables::Write),
             Some("check") => Task::Assets(Tables::Compare),
@@ -458,6 +463,25 @@ fn tables(tables: Tables) -> Result<(), TaskError> {
     Ok(())
 }
 
+/// Writes one image per sample frame and prints the digest that the frame tests record.
+fn export_screens() -> Result<(), TaskError> {
+    let directory = Path::new(SCREENS);
+    fs::create_dir_all(directory).map_err(|error| at(directory, error))?;
+    for sample in SAMPLES {
+        let frame = screens::render(&sample);
+        let path = directory.join(format!("{}.png", sample.name));
+        let image = screens::encode(u32::from(SIDE), &frame).map_err(|fault| at(&path, fault))?;
+        fs::write(&path, image).map_err(|error| at(&path, error))?;
+        println!(
+            "screen={} sha256={:x} image={}",
+            sample.name,
+            Sha256::digest(&frame),
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 fn check() -> Result<(), TaskError> {
     run("cargo", &["fmt", "--all", "--check"])?;
     run(
@@ -501,6 +525,7 @@ fn main() -> ExitCode {
         Task::Dependencies => dependencies::check(),
         Task::FetchSources => fetch_sources(),
         Task::Assets(mode) => tables(mode),
+        Task::Screens => export_screens(),
         Task::Firmware(selection) => device::build(selection),
         Task::FirmwareClippy(selection) => device::lint(selection),
         Task::FirmwareProbe => device::probe(),
