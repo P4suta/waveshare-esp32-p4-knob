@@ -24,6 +24,8 @@ Derive knob steps from timestamped switch samples, and never assume that timesta
 Take pins, active levels, bus addresses, and timings from `crates/p4knob-bsp`, and bind each firmware pin with its `wire!`.
 Take panel and controller sequences from `crates/co5300` and `crates/cst9217`, and write the driver traces again after changing a preserved driver, a stub, or a harness.
 Run device behavior through the ports of `crates/device-runtime`, and give each new peripheral a port, a fake, an end-to-end case, and a registry record.
+Give each new input a script command and each new output a log line in `crates/preview`, and name both in the registry.
+Replay an event script with `mise x -- just sim` to see a change, and keep a fixture log after viewing its exported image.
 Keep one owner of the shared bus, of regulator channel 4, and of the card and coprocessor host.
 Guard the system timer while the vibration motor runs.
 Use black and white for authored screens.

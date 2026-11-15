@@ -3,7 +3,7 @@
 ## Fast gate
 
 Run `mise x -- just check` for formatting, strict Clippy, host tests, the documentation gate, and the coverage table comparison.
-The same command runs the driver trace comparison, the pin binding check, the peripheral registry gate, and workflow linting.
+The same command runs the driver trace comparison, the pin binding check, the peripheral registry gate, the simulator argument check, and workflow linting.
 Run `mise x -- just dependencies` to check the lockfile, the license and source policy, and secrets.
 The dependency task clones an isolated RustSec snapshot and prints its commit.
 Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and maintenance advisories stay visible as warnings.
@@ -33,6 +33,7 @@ The driver writes the controller's identity answers to its log alone, so the ide
 ## Runtime bench
 
 The tests of `crates/device-runtime` run the production `run` on a board of fakes.
+The board and its bench live in `crates/preview`, so the simulator runs on the same fakes.
 A rig holds a clock in microseconds, a model of the capacitive controller, a model of the panel, and the stored settings record.
 The bench polls the one future of `run` until no task asks for another poll, and it fails when the tasks never go quiet.
 The bench advances the clock in steps of one knob sample period and plays the knob, the keys, the finger, and the host.
@@ -56,6 +57,24 @@ It also rejects a port, a type that fills a port, a case, a wire, or a bus devic
 A record can defer its peripheral or one of its three later facets to work that the registry lists with a reason.
 The gate rejects a deferral that no record uses, so a finished piece of work has to leave the list.
 A record can leave wires to the firmware adapters with a reason, as the shared bus does.
+A simulator facet names the script commands and the log outputs of its peripheral.
+The gate rejects a name that the simulator lacks, and a command or an output that no record names.
+
+## Simulator fixtures
+
+`verification/fixtures` holds event scripts, each with the log that its replay gave.
+A test replays every script of the directory and compares the whole log, so no script can lack its log.
+A log names each frame by its digest, so a changed frame fails the test of its script.
+Whoever changes a frame exports it with `mise x -- just sim --replay SCRIPT --png IMAGE --log LOG`.
+The log stays only after a person has viewed the image.
+`volume-layer` shows the volume layer after two steps up, one step down, and a tap that mutes.
+`scroll-layer` shows the scroll layer after a side key, one line each way, and a pan under a resting finger.
+`media-layer` shows the media layer after a finger path to the left, a side key, and a step that skips a track.
+A replay of `volume-layer` in a Linux container gave the log of the development host.
+The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
+It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
+The window ran for five updates on the development host without a fault, and nobody has viewed it.
+No host test opens the window.
 
 ## Firmware gate
 
@@ -148,8 +167,15 @@ They reject a motor pulse of another length, a spin without its brake, and a pul
 They reject a damaged or missing settings record that changes the defaults.
 The size test rejects a future of `run` beyond 4 KiB.
 The registry tests reject each missing field, each name that doesn't exist, and each item without a record.
+The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
+The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
+They reject an image from a replay that showed no frame.
+The plan tests reject an unknown option, a missing value, a repeated option, a file to write without a script, and a frame count without a window.
+The input tests reject a turn from a wheel movement that holds no number and a panel point from a position past the panel.
 Three temporary changes showed the runtime cases fail for their reason.
+A stray log, a help rule for the first argument alone, and a plan that skips unknown options each failed their check once.
 The changes were a link task without the link change check, a fault that lifts the finger, and a core that waits for the display.
+A recipe that splits its arguments failed the simulator argument check, and a registry without one command failed the registry gate.
 
 Temporary changes showed each build gate fail once.
 The changes were two wires on one pin, a pin field with another wire, and a coprocessor wire that the generated configuration lacks.
@@ -161,4 +187,6 @@ Separate published requirements, executed software checks, and measurements from
 Keep unrun, failed, inconclusive, and physically unverified checks distinct.
 The hosted workflows haven't run, because the repository has no remote.
 The trace gate ran on the development host alone, so its compiler and sanitizer run on the hosted Linux runner stays unrun.
+The simulator program built and linked in a Linux container without window system packages.
+Its window found no display there, so the window stays untried on Linux.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.

@@ -11,7 +11,7 @@ mise install
 ## Usage
 
 ```sh
-mise x -- just check
+mise x -- just sim
 ```
 
 ## License

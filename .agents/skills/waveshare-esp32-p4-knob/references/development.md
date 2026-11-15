@@ -109,6 +109,31 @@ The firmware build type-checks `run` for the target and instantiates it with no 
 The firmware holds one adapter so far, a clock over the framework's timer, and no guard keeps that timer from stepping back yet.
 The settings store port reads alone, and the issue that changes settings adds the write.
 
+## Simulator
+
+`crates/preview` is the library `device-preview`, which owns the host board that the runtime tests and the simulator share.
+The board holds one fake for each port, and a bench runs the production `run` on it under a clock that the bench moves.
+The [simulator decision record](../../../../docs/adr/simulate-the-device-with-the-production-tasks-on-a-host-board.md) states why the simulator runs the tasks.
+An event script holds one command on each line, and a line that starts with `#` is a comment.
+`wait` lets milliseconds pass, `turn` turns the knob by detents, and `press` presses the `boot` or the `power` key.
+`link` raises or drops the host link, and `touch`, `lift`, `tap`, and `swipe` move a finger over panel pixels.
+A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
+A replay gives a log with one line for each output, which starts with the bench time in microseconds.
+A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.
+A replay reads no wall clock and takes every time from the bench clock, so one script gives one log.
+A script reaches no fault hook of the bench, so it can break no peripheral and move no clock back.
+`crates/native-preview` is the program behind `mise x -- just sim`, and it reads all its arguments into one plan before it acts.
+With `--png`, `--raw`, or `--log` it replays the script of `--replay` and writes the files without a window.
+An image or a frame file needs a frame, so a script that ends before the panel started writes no file.
+Without a file to write, the program opens a window that shows one panel pixel in each window pixel.
+The mouse wheel and the left and right arrow keys turn the knob, and a held left mouse button is a finger.
+`B` and `P` press the side keys, `L` drops or raises the host link, and `Esc` closes the window.
+The window starts with the link raised and prints each log line when its output occurs.
+The bench clock follows the wall clock in the window by at most 100 ms in one update.
+One wheel unit of the window library turns one detent, and one update turns at most four detents.
+The wheel units of a mouse and of a trackpad are a guess, because nobody has turned either at the simulator.
+The simulator shows the layer view alone until the menu and settings screens arrive.
+
 ## Commands
 
 Install the tools before running a command.
@@ -119,7 +144,9 @@ mise x -- just check
 ```
 
 `mise x -- just check` runs formatting, strict Clippy, the tests, the documentation gate, and the table and trace comparisons.
-It also runs the pin binding check, the peripheral registry gate, and the workflow linters.
+It also runs the pin binding check, the peripheral registry gate, the simulator argument check, and the workflow linters.
+`mise x -- just sim` opens the simulator window, and `mise x -- just sim --help` lists its options.
+`mise x -- just sim-arguments` runs the simulator argument check alone.
 `mise x -- just traces` writes the driver traces again after a preserved driver, a stub, or a harness changes.
 `mise x -- just peripherals` runs the peripheral registry gate alone.
 `mise x -- just docs` checks the references, the source inventory, the preserved files, and the decision records.
