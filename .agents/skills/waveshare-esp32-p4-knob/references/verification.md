@@ -67,9 +67,11 @@ A test replays every script of the directory and compares the whole log, so no s
 A log names each frame by its digest, so a changed frame fails the test of its script.
 Whoever changes a frame exports it with `mise x -- just sim --replay SCRIPT --png IMAGE --log LOG`.
 The log stays only after a person has viewed the image.
-`volume-layer` shows the volume layer after two steps up, one step down, and a tap that mutes.
-`scroll-layer` shows the scroll layer after a side key, one line each way, and a pan under a resting finger.
-`media-layer` shows the media layer after a finger path to the left, a side key, and a step that skips a track.
+One script ends on each layer of the built-in profile and sends the reports of that layer.
+`volume-layer` turns the volume and mutes with a tap, and `media-layer` skips a track after a finger path and a side key.
+`scroll-layer` takes three quick steps, so its log shows one line and then four lines for each step.
+`zoom-layer`, `history-layer`, `brightness-layer`, `jog-layer`, and `switch-layer` send their chords and usages in both directions.
+The last three also turn one step under a resting finger.
 A replay of `volume-layer` in a Linux container gave the log of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
@@ -167,6 +169,10 @@ They reject a motor pulse of another length, a spin without its brake, and a pul
 They reject a damaged or missing settings record that changes the defaults.
 The size test rejects a future of `run` beyond 4 KiB.
 The registry tests reject each missing field, each name that doesn't exist, and each item without a record.
+The built-in profile tests reject a preset that sends other bytes than its cited usage or chord.
+The app tests reject more strokes in one step than the longest run of the pump and a stroke that the pump drops.
+They reject a faster step after a turn back, after a backward timestamp, and in a layer without acceleration.
+The icon tests reject a changed icon code, and the profile tests reject a record that loses an icon or holds a code without one.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
 They reject an image from a replay that showed no frame.

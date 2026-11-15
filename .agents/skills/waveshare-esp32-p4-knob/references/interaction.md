@@ -53,24 +53,54 @@ When both keys complete in one sample, the `BOOT` binding runs first and the `PW
 
 A profile holds up to eight layers and eight macros, and one layer is active.
 A layer binds each trigger to one action and sets how many strokes a step sends, the turning direction, and the haptic tick.
+A layer holds the icon of its view, and a stored profile keeps that icon as a code that no new icon changes.
+A layer can ask for acceleration.
+A step within 80 ms of a step in the same direction then sends twice the strokes, and a step within 40 ms sends four times the strokes.
+One step never sends more strokes than the longest run of the report pump, so acceleration drops no stroke.
+A step after a turn back sends the plain strokes of its layer.
+A backward timestamp between two steps hides their spacing, so the later step counts as slow.
+Both spacings are project judgments until a device session tunes them.
 A binding that sends a report has to press a key, a modifier, a control, or a button, or it has to move the pointer.
 A layer change wraps at both ends of the profile.
 A temporary layer gives way to the home layer after a quiet period without input.
 The board crate sets that period to five seconds, which is a project judgment until a device session tunes it.
 A layer that the profile lacks gives way to the home layer at the next event.
-A transition names the layer where it ends once, and it names none when it ends where it began.
+The core names the view of the panel, which is the view of the active layer so far.
+A transition names the view where it ends once, and it names none when it ends where it began.
 
 ## Built-in profile
 
 The device runs the `Desk` profile until a host or a card supplies another one.
+The profile holds the layers `Volume`, `Scroll`, `Media`, `Zoom`, `History`, `Brightness`, `Jog`, and `Switch`.
+Each usage comes from version 1.5 of the [USB usage tables for human interface devices](https://usb.org/sites/default/files/hut1_5.pdf).
+Section 10 of that document holds the keyboard page, and section 15 holds the consumer page.
 Its `Volume` layer turns the volume, mutes on a tap, and plays or pauses on `DoubleTap`.
 A held contact turns that layer to the next or the previous track.
+The layer sends the usages `Volume Increment` at `0xE9`, `Volume Decrement` at `0xEA`, `Mute` at `0xE2`, and `Play/Pause` at `0xCD`.
 Its `Scroll` layer scrolls down on a clockwise step, and a held contact pans right on a clockwise step.
+The `Scroll` layer alone accelerates.
 Its `Media` layer turns to the next or the previous track and plays or pauses on a tap.
 A held contact turns that layer to the volume.
+The layer sends the usages `Scan Next Track` at `0xB5` and `Scan Previous Track` at `0xB6`.
+Its `Zoom` layer sends Command with the key `= and +` clockwise and with the key `- and (underscore)` counterclockwise.
+Apple's [Safari shortcuts](https://support.apple.com/guide/safari/keyboard-shortcuts-and-gestures-cpsh003/mac) give Command-Plus Sign and Command-Minus Sign for the zoom of a page.
+Its `History` layer sends Shift-Command-Z clockwise and Command-Z counterclockwise.
+Apple's [Mac keyboard shortcuts](https://support.apple.com/en-us/102650) give those chords for redo and undo.
+Its `Brightness` layer sends the usages `Display Brightness Increment` at `0x6F` and `Display Brightness Decrement` at `0x70`.
+A held contact turns that layer to the keys F15 and F14 as a second encoding of the same request.
+No Apple page that the project read states those two keys, so the pair stays a guess.
+A device session has to choose between both encodings.
+Its `Jog` layer sends the right and the left arrow key, and a held contact turns it to the down and the up arrow key.
+Its `Switch` layer sends Control-Tab and Control-Shift-Tab, which the Safari page gives for the next and the previous tab.
+A held contact turns that layer to Control with the right or the left arrow key.
+Apple's [spaces page](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac) gives those chords for the move between spaces.
+The Mac keyboard shortcuts page gives Command-Tab for the next most recently used app.
+One stroke of that chord for each step would alternate between two apps.
+App switching needs a modifier that stays down across steps, which waits for its own issue.
+A chord names key positions, so its character follows the keyboard layout that the host applies to the device.
 `Swipe` to the left or the `BOOT` key selects the next layer, and `Swipe` to the right or the `PWR` key selects the previous one.
 A test rejects a built-in layer whose `Swipe` binding has no second route.
-A device session has to confirm the scroll direction that each host applies.
+A device session has to confirm each usage, each chord, and the scroll direction on the host.
 
 ## Settings
 
@@ -144,9 +174,7 @@ The tables hold the printable characters from the space to the tilde, and any ot
 
 Every authored pixel takes black or white ink, and a gray level arises at a faded edge alone.
 The layer view shows the icon and the name of the active layer, a mark for its place among the layers, and the level that a host reports.
-The icon of a layer follows what its clockwise step does.
-A volume usage takes the volume icon, another consumer usage the play icon, and a pointer movement the scroll icon.
-Keys and a macro take the keyboard icon, and every other layer takes the information icon.
+The icon is the one that the layer holds, and a layer without its own icon shows the information icon.
 The level shows as an arc along the rim and as a percentage in digits.
 The ring menu shows up to eight choices as icons and names the chosen one in the middle.
 The key grid shows each key as an icon over its name.

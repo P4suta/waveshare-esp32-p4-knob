@@ -19,7 +19,8 @@ Its report model owns the report descriptor, the report identifiers, and the rep
 The USB component receives the descriptor from the core at start, and the Bluetooth profile and the emulator probe read the same bytes.
 `xtask` derives the probe's expected reports from the core's layouts.
 `App::transition` takes one event and returns the next state with one effect record.
-The record holds one report to send, one haptic tick, and one layer to show at most, so a transition allocates nothing and can't exceed it.
+The record holds one report to send, one haptic tick, and one view to show at most, so a transition allocates nothing and can't exceed it.
+The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
 
 ## Stored records
@@ -30,7 +31,10 @@ The `crc32` function of the record module computes that check with the reflected
 A decoder rejects a short record, another magic, another format, surplus bytes, and a failed check before it reads the body.
 The profile record uses the magic `P4KP`, and the settings record uses the magic `P4KS`.
 Both records use format 1, and a layout change takes a new format number beside the code that reads it.
+The profile layout still changes under format 1, because no device and no host has stored a profile yet.
+The first stored profile ends that, and each later change takes a new number.
 The profile decoder also rejects a count beyond the capacity, a name outside its character set, an unknown flag, an unknown tag, and a usage out of range.
+It rejects an icon code without an icon.
 It rejects a release inside a macro, bytes left over, and a reference to a layer or a macro that the profile lacks.
 It rejects a binding whose report presses nothing, as the profile constructor does.
 An accepted profile record encodes back to the same bytes.
@@ -58,7 +62,9 @@ The [asset inventory](../../../../crates/device-ui/assets/sources.toml) pins the
 The generator uses the scalar path of its rasterizer and one rounding rule.
 Both processor architectures of the development host gave equal table bytes.
 The interface crate reads both tables while it compiles, so a table that the code can't follow stops the build.
-To add an icon, add its record to the inventory, retrieve the file, generate the tables, and add its variant in the order of the file names.
+To add an icon, add its record to the inventory, retrieve the file, generate the tables, and then add its variant in the order of the file names.
+The variant comes last, because the generator needs the interface crate and that crate refuses a table of another size.
+The core owns the icon list, and each icon has a code that a stored profile keeps, so a new icon takes a new code.
 
 ## Board and chip crates
 
@@ -98,7 +104,7 @@ The link task drops a report from before a change that the core hasn't taken yet
 `HidIo::send` completes when the host took the report or the link dropped, so an acknowledgement belongs to its report.
 The controller task starts the capacitive controller and reads it every 10 ms.
 An unreadable report changes no contact, and five of them in a row cancel the contact and start the controller again.
-The display task starts the panel, draws the layer view into a canvas that the caller lends, and presents one frame per layer change.
+The display task starts the panel, draws the view that the core names into a canvas that the caller lends, and presents one frame per change of view.
 It keeps starting when the identity read fails, where the publisher's driver stops, because those bytes serve diagnostics alone.
 The runtime reads the settings once at its start and takes the defaults when the store gives no valid record.
 The motor task spins and brakes the motor once per haptic tick, and ticks inside one pulse share the next pulse.
