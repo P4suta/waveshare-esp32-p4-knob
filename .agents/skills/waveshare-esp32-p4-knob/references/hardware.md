@@ -38,7 +38,8 @@ The card slot uses GPIO43 for `CLK`, GPIO44 for `CMD`, and GPIO39 through GPIO42
 The [saved transport configuration](upstream/knob/examples/esp-idf/common/knob_wireless/sdkconfig.defaults.wireless) assigns the coprocessor link to GPIO18 for `CLK`, GPIO19 for `CMD`, and GPIO14 through GPIO17 for the four data lines.
 GPIO54 enables the coprocessor at a high level, and GPIO6 drives its boot strap.
 The product documentation assigns GPIO37 to console output and GPIO38 to console input.
-The board crate's reserved-pin inventory rejects duplicate assignments at compile time.
+The board crate `p4knob-bsp` lists each of those wires, and it stops the build when two wires share a pin.
+The firmware takes each pin through that crate's `wire!`, which stops the build when a pin field and its wire differ.
 
 ## The `PWR` key level
 
@@ -46,7 +47,7 @@ The saved pin configuration defines the active level as 1 and notes that the swi
 The product documentation states that GPIO2 reads high while a finger holds the key and low after release.
 The saved peripheral definition instead declares the key as an active-low input with a pull-up.
 The [saved side key example](upstream/knob/examples/esp-idf/02_buttons/main/main.c) also counts a press at the low level for both keys.
-The firmware follows the pin configuration and the documentation, and it keeps the level in one board constant.
+The firmware follows the pin configuration and the documentation, and the board crate keeps the level in `POWER_KEY_PRESSED`.
 The product documentation also connects the key to the power-on input of the AXP2101.
 A measurement on the delivered unit decides the constant.
 The key decoder takes its first sample as the resting level, so a wrong constant moves the key's action from the press to the release.
@@ -79,6 +80,27 @@ The panel has no backlight pin.
 The [saved board helper](upstream/knob/examples/esp-idf/common/knob_board/knob_board.c) sets brightness by sending command `0x51` with one byte through the panel command channel while the panel streams.
 The [saved display bring-up](upstream/knob/examples/arduino/libraries/board_display/src/board_display.cpp) repeats the same lane rate and timing.
 
+## Panel sequences
+
+The [saved panel driver](upstream/esp_lcd_co5300/esp_lcd_co5300_mipi.c) is release 2.0.2 of the component that the saved panel setup calls.
+It resets the panel by holding the reset line high for 5 ms, low for 10 ms, and high for 120 ms.
+Its start reads three identity bytes with command `0x04` and writes them to its log alone.
+It then writes `0x00` to the address mode `0x36` and `0x55` to the pixel format `0x3A`.
+Its default table follows with 14 commands, and the saved panel setup supplies no other table.
+The table sets the brightness `0x51` to `0xFF`, the column range `0x2A` to 6 through 471, and the row range `0x2B` to 0 through 465.
+The table ends with sleep out `0x11`, a wait of 400 ms, and display on `0x29`.
+The driver starts the pixel stream after the last command, and it stops at the first command that fails.
+Its brightness call accepts 0 through 100 percent and writes the percentage times 255 divided by 100, rounded down, to command `0x51`.
+The panel codec sends the stored brightness in the table's place for `0x51`, so the panel never starts at a level that the settings exclude.
+The driver sends display on `0x29` and display off `0x28` on its [serial transport](upstream/esp_lcd_co5300/esp_lcd_co5300_spi.c) alone.
+The trace shows that the driver adds no display switch on the display link.
+The [saved pixel stream panel](upstream/esp-idf/components/esp_lcd/dsi/esp_lcd_panel_dpi.c) of framework release `v5.5.6` sets none either, so a build on that release can't turn this panel off.
+The panel codec sends the same two commands over the display link, and a device session has to confirm that the panel accepts them there.
+The driver has no sleep sequence.
+The framework counts a wait in ticks and rounds down, so the 5 ms wait lasts no time at its default tick of 10 ms.
+No saved file of the publisher's framework examples sets another tick, and the notice of its Arduino archive states a tick of 1 ms.
+The codec states each wait in milliseconds, and the firmware waits at least that long.
+
 ## Capacitive controller
 
 The saved display bring-up holds the reset line low for 10 ms and then high for 50 ms.
@@ -87,7 +109,25 @@ Each read writes the bytes `D0 00` and then reads 10 bytes.
 A report carries a contact when byte 6 equals `0xAB`, the low seven bits of byte 5 are nonzero, and the low four bits of byte 0 equal `0x06`.
 The horizontal position is byte 1 shifted left by four bits plus the high four bits of byte 3.
 The vertical position is byte 2 shifted left by four bits plus the low four bits of byte 3.
-The bring-up subtracts each position from 465, and the saved device definition mirrors both axes in the same way.
+The bring-up subtracts each position from 465, and the saved device definition mirrors both axes.
+
+The [saved controller driver](upstream/esp_lcd_touch_cst9217/esp_lcd_touch_cst9217.c) is release 2.0.0 of the component that the saved panel setup calls.
+It selects a register by writing two bytes, waits 2 ms, and transfers the content in a second bus transaction.
+Its start holds reset low for 10 ms and high for 50 ms, writes `D1 01` twice to enter command mode, and waits 10 ms.
+It then reads four bytes each from `D1 FC`, `D1 F8`, and `D2 04`, and it writes them to its log alone.
+The log reads them as a check code, a width and a height in little-endian order, and a project number before a chip number.
+The driver never leaves command mode before it reads reports, and a device session has to confirm that reports arrive in that mode.
+It tries an exchange five times with 3 ms after each failed transfer, and it then resets the controller and reports a failure.
+A report with another acknowledge byte leaves the driver's stored contact in place, and so does a failed exchange.
+The controller codec states neither a contact nor a release for such a report, so a fault never lifts a finger.
+The runtime has to cancel a contact when the controller stops answering.
+The 2 ms and 3 ms waits last no time at the framework's default tick, as the panel sequences describe.
+
+The [saved generic layer](upstream/esp_lcd_touch/esp_lcd_touch.c) mirrors a position by subtracting it from the configured side of 466.
+That layer returns 466 for position 0, which lies off the panel, and it wraps around for a position past 466.
+The Arduino bring-up subtracts from 465 instead, so the two publisher sources differ by one pixel.
+The board crate subtracts from 465 and yields no point for a position past 465, which keeps every point on the panel.
+A device session has to confirm both mirrored axes and the resolution that the controller states.
 
 ## Knob
 

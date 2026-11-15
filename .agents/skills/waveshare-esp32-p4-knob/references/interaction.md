@@ -12,6 +12,8 @@ The knob has no push switch, so a tap on the panel takes the role that a push ha
 
 The gesture recognizer classifies the contacts of one finger on the round panel.
 A contact that begins outside the round panel completes nothing.
+The board crate turns each position of the capacitive controller into a panel point and yields none for a position past the panel.
+A report that the controller codec can't read states neither a contact nor a release, so a fault never lifts a finger.
 `Tap` completes when the finger lifts, and a contact that moves away first completes nothing.
 That rule follows the up-event option of [Pointer Cancellation](https://www.w3.org/TR/WCAG22/#pointer-cancellation).
 A resting contact becomes `LongPress` after 500 ms.
@@ -50,6 +52,7 @@ A layer binds each trigger to one action and sets how many strokes a step sends,
 A binding that sends a report has to press a key, a modifier, a control, or a button, or it has to move the pointer.
 A layer change wraps at both ends of the profile.
 A temporary layer gives way to the home layer after a quiet period without input.
+The board crate sets that period to five seconds, which is a project judgment until a device session tunes it.
 A layer that the profile lacks gives way to the home layer at the next event.
 A transition names the layer where it ends once, and it names none when it ends where it began.
 
@@ -78,6 +81,7 @@ No primary source gives those limits and defaults, so they stay project judgment
 
 A stroke is one press report that the report pump follows at once with the release of the same identifier.
 Equal strokes in a row share one queue slot up to a limit, and the pump drops and counts a stroke without room.
+The board crate sets that limit to eight strokes, which is a project judgment until a device session tunes it.
 One report is in flight at a time, and the next one leaves after the link acknowledges the previous one.
 The app drops strokes without a link, and a lost link forgets the waiting reports, so no stale input reaches a host later.
 A link that comes up releases every report identifier before any stroke.

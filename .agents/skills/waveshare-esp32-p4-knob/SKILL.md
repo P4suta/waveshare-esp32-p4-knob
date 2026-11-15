@@ -21,6 +21,8 @@ Keep saved source bytes intact and record interpretations in the authored refere
 Keep the decision core dependency-free and `no_std`.
 Convert external input into validated values before dispatching an event.
 Derive knob steps from timestamped switch samples, and never assume that timestamps increase.
+Take pins, active levels, bus addresses, and timings from `crates/p4knob-bsp`, and bind each firmware pin with its `wire!`.
+Take panel and controller sequences from `crates/co5300` and `crates/cst9217`, and write the driver traces again after changing a preserved driver, a stub, or a harness.
 Keep one owner of the shared bus, of regulator channel 4, and of the card and coprocessor host.
 Guard the system timer while the vibration motor runs.
 Use black and white for authored screens.

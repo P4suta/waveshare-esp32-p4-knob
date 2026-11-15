@@ -60,6 +60,26 @@ Both processor architectures of the development host gave equal table bytes.
 The interface crate reads both tables while it compiles, so a table that the code can't follow stops the build.
 To add an icon, add its record to the inventory, retrieve the file, generate the tables, and add its variant in the order of the file names.
 
+## Board and chip crates
+
+`crates/p4knob-bsp` is a `no_std` crate that owns the pins, the active levels, the bus addresses, and the display link values of the board.
+It also owns the sample periods and the limits that the decoders of the core take on this board.
+It stops the build when two wires share a pin or two devices share a bus address.
+Its `wire!` takes a pin field of the framework crates and stops the build unless the field is the pin of the named wire.
+The fast gate rejects firmware source that takes a pin field outside `wire!`.
+`xtask` takes the coprocessor pins of the required configuration from the same wires.
+Its contact module turns a position of the capacitive controller into a point of the panel, as the [hardware reference](hardware.md) describes.
+Its console module collects bytes into lines and reads a line as a command.
+The console drops a whole line that exceeds its buffer, that isn't UTF-8 text, or that holds a control character other than a tab.
+A join passes the network name and the password unchanged, and a tab separates the two.
+The debug forms of a command and of the line buffer show no password and no broker address.
+
+`crates/co5300` and `crates/cst9217` are `no_std` crates without dependencies that hold the sequences of the panel and of the capacitive controller.
+A reset sequence holds line levels and waits, and every other sequence holds waits with commands or bus transfers.
+The crates perform no effect, so an adapter walks the steps and stops at the first one that fails.
+The controller crate reads ten report bytes as a contact, a release, or a fault that states neither.
+`crates/vendor-trace` reads the driver traces that the [verification reference](verification.md) describes.
+
 ## Commands
 
 Install the tools before running a command.
@@ -69,7 +89,8 @@ mise install
 mise x -- just check
 ```
 
-`mise x -- just check` runs formatting, strict Clippy, the tests, the documentation gate, and the workflow linters.
+`mise x -- just check` runs formatting, strict Clippy, the tests, the documentation gate, the table and trace comparisons, the pin binding check, and the workflow linters.
+`mise x -- just traces` writes the driver traces again after a preserved driver, a stub, or a harness changes.
 `mise x -- just docs` checks the references, the source inventory, the preserved files, and the decision records.
 `mise x -- just dependencies` checks advisories, licenses, bans, package sources, and secrets.
 `mise x -- just sources` retrieves preserved files that are absent or altered and refuses bytes whose digest differs from the inventory.
