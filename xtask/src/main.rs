@@ -1,19 +1,24 @@
 use sha2::{Digest, Sha256};
 use std::{
     env, fmt, fs,
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
 use xtask::{
     decisions,
+    firmware::Selection,
     sources::{Inventory, ObservedFile, PRESERVED_DIRECTORY},
+    vendor::{Content, Entry, RECORD_FILE, Record, check_tree},
 };
 
 mod dependencies;
+mod device;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61]";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const DECISIONS: &str = "docs/adr";
+const VENDORED: &str = "vendor";
 const REQUIRED_DOCUMENTS: [&str; 8] = [
     "AGENTS.md",
     "NOTICE",
@@ -46,6 +51,8 @@ enum Task {
     Docs,
     Dependencies,
     FetchSources,
+    Firmware(Selection),
+    FirmwareClippy(Selection),
 }
 
 fn parse(arguments: &[String]) -> Result<Task, TaskError> {
@@ -59,6 +66,21 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
         Some("check") => Task::Check,
         Some("docs") => Task::Docs,
         Some("dependencies") => Task::Dependencies,
+        Some(command @ ("firmware" | "firmware-clippy")) => {
+            let selection = match arguments.next() {
+                None => Selection::All,
+                Some(name) => Selection::parse(name).ok_or_else(|| {
+                    TaskError(format!(
+                        "unknown firmware variant: {name}; expected one of: {COMMANDS}"
+                    ))
+                })?,
+            };
+            if command == "firmware" {
+                Task::Firmware(selection)
+            } else {
+                Task::FirmwareClippy(selection)
+            }
+        }
         Some("sources") => match arguments.next() {
             Some("fetch") => Task::FetchSources,
             Some(other) => {
@@ -180,12 +202,83 @@ fn docs() -> Result<(), TaskError> {
         let text = fs::read_to_string(record).map_err(|error| at(record, error))?;
         decisions::check(&text).map_err(|fault| at(record, fault))?;
     }
+    let vendored = vendored()?;
     println!(
-        "Development references, {} sources, and {} decision records passed",
+        "Development references, {} sources, {} decision records, and {vendored} vendored trees passed",
         inventory.sources().len(),
         records.len()
     );
     Ok(())
+}
+
+fn archive_entries(path: &Path) -> Result<Vec<Entry>, TaskError> {
+    let file = fs::File::open(path).map_err(|error| at(path, error))?;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    let mut entries = Vec::new();
+    for entry in archive.entries().map_err(|error| at(path, error))? {
+        let mut entry = entry.map_err(|error| at(path, error))?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        let relative: PathBuf = entry
+            .path()
+            .map_err(|error| at(path, error))?
+            .components()
+            .skip(1)
+            .collect();
+        let mut bytes = Vec::new();
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|error| at(path, error))?;
+        entries.push(Entry {
+            path: relative
+                .to_str()
+                .ok_or_else(|| at(path, "archive path is not UTF-8"))?
+                .to_owned(),
+            sha256: format!("{:x}", Sha256::digest(bytes)),
+        });
+    }
+    Ok(entries)
+}
+
+fn vendored() -> Result<usize, TaskError> {
+    let root = Path::new(VENDORED);
+    let mut trees: Vec<PathBuf> = fs::read_dir(root)
+        .map_err(|error| at(root, error))?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<_, _>>()
+        .map_err(|error| at(root, error))?;
+    trees.retain(|path| path.is_dir());
+    trees.sort();
+    for tree in &trees {
+        let record_path = tree.join(RECORD_FILE);
+        let text = fs::read_to_string(&record_path).map_err(|error| at(&record_path, error))?;
+        let record = Record::parse(&text).map_err(|fault| at(&record_path, fault))?;
+        let (upstream, archive) = match record.content() {
+            Content::Archive { file, sha256 } => {
+                let archive = tree.join(file);
+                if digest(&archive)? != *sha256 {
+                    return Err(at(&archive, "archive differs from its recorded sha256"));
+                }
+                (archive_entries(&archive)?, Some(file.as_str()))
+            }
+            Content::Files(files) => (files.clone(), None),
+        };
+        let mut observed = Vec::new();
+        observe(tree, ".", &mut observed)?;
+        let files: Vec<Entry> = observed
+            .into_iter()
+            .filter_map(|file| {
+                let path = file.local_file.strip_prefix("./")?;
+                (path != RECORD_FILE && Some(path) != archive).then(|| Entry {
+                    path: path.to_owned(),
+                    sha256: file.sha256,
+                })
+            })
+            .collect();
+        check_tree(record.modified_files(), &upstream, &files).map_err(|fault| at(tree, fault))?;
+    }
+    Ok(trees.len())
 }
 
 fn fetch_sources() -> Result<(), TaskError> {
@@ -280,6 +373,8 @@ fn main() -> ExitCode {
         Task::Docs => docs(),
         Task::Dependencies => dependencies::check(),
         Task::FetchSources => fetch_sources(),
+        Task::Firmware(selection) => device::build(selection),
+        Task::FirmwareClippy(selection) => device::lint(selection),
     });
     match outcome {
         Ok(()) => ExitCode::SUCCESS,

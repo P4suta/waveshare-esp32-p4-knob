@@ -1,0 +1,2 @@
+# The Rust standard library targets newlib, which framework release 6 no longer selects by default.
+CONFIG_LIBC_NEWLIB=y

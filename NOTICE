@@ -11,5 +11,10 @@ The preserved coprocessor boot sequence comes from `esp-extconn` 0.3.3 as that r
 Copyright 2024 `Espressif Systems (Shanghai) CO LTD`.
 The component uses the Apache License 2.0.
 
+The vendored `esp-idf-hal` 0.47.0 and `esp-idf-svc` 0.53.0 crates keep their contributor notices and their `MIT` or `Apache-2.0` licenses.
+The provenance records for [`esp-idf-hal`](vendor/esp-idf-hal/UPSTREAM.toml) and [`esp-idf-svc`](vendor/esp-idf-svc/UPSTREAM.toml) identify the original archives and the modified files.
+The vendored `esp-extconn` 0.3.3 component keeps its [Apache License 2.0](vendor/esp-extconn/LICENSE.txt) and carries radio firmware from Espressif Systems in binary form.
+Espressif read-only memory, bootloader, and radio binary components keep their upstream licenses.
+
 The preserved board definitions come from the [Waveshare board definition repository](https://github.com/waveshareteam/waveshare_boards/tree/0740b975b0fa5c9706b2f898856673be9298c2a6).
 The repository uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/boards/LICENSE).

@@ -1,0 +1,66 @@
+[workspace]
+
+[package]
+name = "p4knob-firmware"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "bringup"
+path = "src/bin/bringup.rs"
+harness = false
+
+[dependencies]
+esp-idf-svc = { version = "=0.53.0", features = [
+  "critical-section",
+  "embassy-time-driver",
+  "embassy-sync",
+] }
+embassy-time = { version = "=0.5.1", features = ["generic-queue-8"] }
+log = "=0.4.35"
+
+[build-dependencies]
+embuild = "=0.33.7"
+
+[package.metadata.esp-idf-sys]
+esp_idf_version = "tag:v5.5.6"
+esp_idf_tools_install_dir = "workspace"
+esp_idf_sdkconfig_defaults = ["sdkconfig.defaults"]
+mcu = "esp32p4"
+
+[[package.metadata.esp-idf-sys.extra_components]]
+component_dirs = ["../vendor/esp-extconn", "components/knob_usb"]
+bindings_header = "components/bindings.h"
+
+[patch.crates-io]
+esp-idf-hal = { path = "../vendor/esp-idf-hal" }
+esp-idf-svc = { path = "../vendor/esp-idf-svc" }
+
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+unfulfilled_lint_expectations = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+wildcard_enum_match_arm = "deny"
+mem_forget = "deny"
+
+[profile.release]
+opt-level = "s"
+debug = 2
+overflow-checks = true
+
+[profile.dev]
+opt-level = "z"
+debug = true

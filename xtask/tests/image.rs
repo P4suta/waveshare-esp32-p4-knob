@@ -1,0 +1,201 @@
+use xtask::image::{BOOTLOADER_OFFSET, Expectation, FLASH_BYTES, ImageFault, Part, check};
+
+const TABLE: usize = 0x8000;
+const APP: usize = 0x11_0000;
+const ESP32P4: u16 = 0x0012;
+const ESP32S3: u16 = 0x0009;
+const EXPECTATION: Expectation<'static> = Expectation {
+    partition_table_offset: TABLE,
+    lowest_revision: 300,
+    framework: "v5.5.6",
+};
+
+fn firmware_image(chip: u16, revision: u16, segments: &[Vec<u8>]) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 24];
+    bytes[0] = 0xE9;
+    bytes[1] = u8::try_from(segments.len()).unwrap_or(u8::MAX);
+    bytes[12..14].copy_from_slice(&chip.to_le_bytes());
+    bytes[15..17].copy_from_slice(&revision.to_le_bytes());
+    for segment in segments {
+        bytes.extend_from_slice(&0x4000_0000_u32.to_le_bytes());
+        bytes.extend_from_slice(
+            &u32::try_from(segment.len())
+                .unwrap_or(u32::MAX)
+                .to_le_bytes(),
+        );
+        bytes.extend_from_slice(segment);
+    }
+    bytes
+}
+
+fn descriptor(framework: &str) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 256];
+    bytes[..4].copy_from_slice(&0xABCD_5432_u32.to_le_bytes());
+    bytes[112..112 + framework.len()].copy_from_slice(framework.as_bytes());
+    bytes
+}
+
+fn partition(kind: u8, offset: usize) -> [u8; 32] {
+    let mut entry = [0_u8; 32];
+    entry[0] = 0xAA;
+    entry[1] = 0x50;
+    entry[2] = kind;
+    entry[4..8].copy_from_slice(&u32::try_from(offset).unwrap_or(u32::MAX).to_le_bytes());
+    entry
+}
+
+struct Layout {
+    bytes: usize,
+    bootloader: Vec<u8>,
+    table: Vec<[u8; 32]>,
+    app: Vec<u8>,
+}
+
+impl Layout {
+    fn valid() -> Self {
+        Self {
+            bytes: FLASH_BYTES,
+            bootloader: firmware_image(ESP32P4, 300, &[vec![0; 64]]),
+            table: Vec::from([partition(1, 0x9000), partition(0, APP)]),
+            app: firmware_image(ESP32P4, 300, &[descriptor("v5.5.6")]),
+        }
+    }
+
+    fn build(&self) -> Vec<u8> {
+        let mut image = vec![0xFF_u8; self.bytes];
+        place(&mut image, BOOTLOADER_OFFSET, &self.bootloader);
+        for (index, entry) in self.table.iter().enumerate() {
+            place(&mut image, TABLE + index * 32, entry);
+        }
+        place(&mut image, APP, &self.app);
+        image
+    }
+}
+
+fn place(image: &mut [u8], offset: usize, bytes: &[u8]) {
+    if let Some(target) = image.get_mut(offset..offset + bytes.len()) {
+        target.copy_from_slice(bytes);
+    }
+}
+
+#[test]
+fn a_consistent_image_is_accepted() {
+    assert_eq!(check(&Layout::valid().build(), &EXPECTATION), Ok(()));
+}
+
+#[test]
+fn the_image_fills_the_flash_exactly() {
+    for bytes in [FLASH_BYTES - 1, FLASH_BYTES + 1, 16 * 1024 * 1024] {
+        let layout = Layout {
+            bytes,
+            ..Layout::valid()
+        };
+        assert_eq!(
+            check(&layout.build(), &EXPECTATION),
+            Err(ImageFault::Size { actual: bytes })
+        );
+    }
+}
+
+#[test]
+fn the_bootloader_targets_the_chip() {
+    let mut layout = Layout::valid();
+    layout.bootloader = firmware_image(ESP32S3, 300, &[vec![0; 64]]);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::Chip {
+            part: Part::Bootloader,
+            actual: ESP32S3
+        })
+    );
+    layout.bootloader[0] = 0x00;
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::Magic {
+            part: Part::Bootloader
+        })
+    );
+}
+
+#[test]
+fn the_bootloader_ends_before_the_partition_table() {
+    let mut layout = Layout::valid();
+    layout.bootloader = firmware_image(ESP32P4, 300, &[vec![0; TABLE - BOOTLOADER_OFFSET]]);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::BootloaderOverlapsTable {
+            end: BOOTLOADER_OFFSET + 24 + 8 + (TABLE - BOOTLOADER_OFFSET)
+        })
+    );
+}
+
+#[test]
+fn the_partition_table_names_an_app() {
+    let mut layout = Layout::valid();
+    layout.table = Vec::from([partition(1, 0x9000)]);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::NoAppPartition)
+    );
+    layout.table = Vec::new();
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::NoPartitionTable)
+    );
+}
+
+#[test]
+fn the_app_targets_the_chip_and_the_lowest_revision() {
+    let mut layout = Layout::valid();
+    layout.app = firmware_image(ESP32S3, 300, &[descriptor("v5.5.6")]);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::Chip {
+            part: Part::App,
+            actual: ESP32S3
+        })
+    );
+    for revision in [0, 299, 301] {
+        layout.app = firmware_image(ESP32P4, revision, &[descriptor("v5.5.6")]);
+        assert_eq!(
+            check(&layout.build(), &EXPECTATION),
+            Err(ImageFault::Revision { actual: revision }),
+            "{revision}"
+        );
+    }
+    layout.app = vec![0xFF; 64];
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::Magic { part: Part::App })
+    );
+}
+
+#[test]
+fn the_app_names_the_expected_framework_release() {
+    let mut layout = Layout::valid();
+    for framework in ["v6.1", "v5.5.6-dirty", "v5.5.5", ""] {
+        layout.app = firmware_image(ESP32P4, 300, &[descriptor(framework)]);
+        assert_eq!(
+            check(&layout.build(), &EXPECTATION),
+            Err(ImageFault::Framework {
+                actual: framework.to_owned()
+            }),
+            "{framework}"
+        );
+    }
+    layout.app = firmware_image(ESP32P4, 300, &[vec![0; 256]]);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::NoAppDescriptor)
+    );
+}
+
+#[test]
+fn an_app_partition_beyond_the_flash_is_rejected() {
+    let mut layout = Layout::valid();
+    layout.table = Vec::from([partition(0, FLASH_BYTES)]);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::Truncated { part: Part::App })
+    );
+}

@@ -1,0 +1,97 @@
+name = "esp-extconn"
+version = "0.3.3"
+source = "https://github.com/waveshareteam/ESP32-P4-Knob-Touch-AMOLED-1.75/tree/7671170de4f5fe04ae9c9a9273f6b6119eb7fb0b/examples/factory/components/esp-extconn"
+commit = "7671170de4f5fe04ae9c9a9273f6b6119eb7fb0b"
+origin_commit = "4a6d93f6be91e68366360f49df11dd0d0eb81451"
+retrieved = "2026-11-16"
+license = "Apache-2.0"
+modified_files = []
+change = "None; the tree keeps the publisher's copy, which carries the station join patch for framework release 6."
+
+[[file]]
+path = "CMakeLists.txt"
+sha256 = "6dbf37c67d2faa7fd182be073b0ab6d02993c30c6bac6c1f5a574b81b6342f70"
+
+[[file]]
+path = "Kconfig"
+sha256 = "c5cac0e36961a116db2f0ec393e36006c0f524fe3e7d4bcb0eba0ff33253110b"
+
+[[file]]
+path = "LICENSE.txt"
+sha256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+[[file]]
+path = "README.md"
+sha256 = "431fa3118287d0ebfe7faf2a70fc81f6c9c43ae1c5efa7a639595c9b579bdfd3"
+
+[[file]]
+path = "idf_component.yml"
+sha256 = "810019af232b213a907907c084a4eea9add1963e7bd44db57bb9fc0e78f67f1d"
+
+[[file]]
+path = "include/esp_extconn.h"
+sha256 = "ce4c603f599e772b35cf3cfd551bfcb7cbe438e4feafb9d841f63d030e6a9a0a"
+
+[[file]]
+path = "priv_include/esp_extconn_sdmmc.h"
+sha256 = "b3fbb484a5375f18fc07ea96e66aa19fa2edf779744f5aa2d3a4e8dba0cfa62b"
+
+[[file]]
+path = "priv_include/esp_sip.h"
+sha256 = "f99fec69017765db2794d9fafd380257424e49ef203294e0b8c938dad7993870"
+
+[[file]]
+path = "priv_include/ext_default.h"
+sha256 = "6563b2823bc7c9e03eec4f67dafeb58d1de08640f3bd1f347d979e5a343fcb51"
+
+[[file]]
+path = "priv_include/ext_sdio_adapter.h"
+sha256 = "426645f87ae3d9154786ae8410feeb3fb1304f88fbd2e332c3a2f5b354814ee1"
+
+[[file]]
+path = "priv_include/sip2_common.h"
+sha256 = "edde43de48e72d2863fe2d67b1fe7b42c41efbc2641e183b57feede573557f10"
+
+[[file]]
+path = "priv_include/target/esp32/eagle_fw.h"
+sha256 = "db95ff361d9b386f3afbf601b98450fcc395445ea549c6865d6a1bead1238f0a"
+
+[[file]]
+path = "priv_include/target/esp32/eagle_init_data.h"
+sha256 = "dbbc7ce16830da581add2971d6538f8769b357ec18bb04ab7aee2a7308a65683"
+
+[[file]]
+path = "priv_include/target/esp32/if_ebuf.h"
+sha256 = "428895c7076351ee3c5b4d6735d746fd02a25754881dedbe08c2fc377c44c4a2"
+
+[[file]]
+path = "priv_include/target/esp32/sdio_host_reg.h"
+sha256 = "aa25292245486ea2f761ff1aef6477ad4c86754d8d2dd318ac466ffae4d88c73"
+
+[[file]]
+path = "src/esp_sip.c"
+sha256 = "d13627d9694f62904092aba596eaa8742a1298beb7ab57f51e96033e255c9587"
+
+[[file]]
+path = "src/ext_boot.c"
+sha256 = "cc29412f29fc71958c53638d0d2c87954c57e7a8487e36fd8136416143838043"
+
+[[file]]
+path = "src/ext_sdio_adapter.c"
+sha256 = "0de80a3db01a186a3fcf4b6abdb4ac72c8b31d0de7d39467b8a3dc3fecb9c09c"
+
+[[file]]
+path = "src/extconn.c"
+sha256 = "fdd6624dbc1ff6dd8965aeb5b0cd775fdbe69f0cfa81452425d5442493158086"
+
+[[file]]
+path = "src/trans_bt.c"
+sha256 = "891a1da748163f5e14de2a44f799fc9ce083806307ccc0e4b64c96ab4d86082e"
+
+[[file]]
+path = "src/trans_recv.c"
+sha256 = "c417fef65c3fc59cf9c44b9470589353366ed8e0f5bd63af0ec280c4507ae1f0"
+
+[[file]]
+path = "src/trans_wifi.c"
+sha256 = "aa199b333d8db0dc067ee2552c25b1dac262fc20b23f6eb5f47a03b6a625f28f"

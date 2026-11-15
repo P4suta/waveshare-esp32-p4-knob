@@ -12,3 +12,9 @@ dependencies:
 
 sources:
     cargo run --locked --target-dir target/xtask -p xtask -- sources fetch
+
+firmware variant="all":
+    cargo run --locked --target-dir target/xtask -p xtask -- firmware {{ variant }}
+
+firmware-clippy variant="all":
+    cargo run --locked --target-dir target/xtask -p xtask -- firmware-clippy {{ variant }}

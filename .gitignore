@@ -1,6 +1,7 @@
 /target/
 /firmware/target/
 /firmware/.embuild/
+/firmware/components_esp32p4.lock
 /fuzz/target/
 /fuzz/artifacts/
 /verification/results/

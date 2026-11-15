@@ -10,3 +10,13 @@ paths = [
   '''^fuzz/target/''',
   '''^verification/results/''',
 ]
+
+[[allowlists]]
+description = "Example server key that the public esp-idf-svc 0.53.0 archive carries"
+targetRules = ["private-key"]
+paths = ['''^vendor/esp-idf-svc/examples/tls_server_key\.pem$''']
+
+[[allowlists]]
+description = "Bluetooth security flag names in the public esp-idf-svc 0.53.0 archive"
+targetRules = ["generic-api-key"]
+paths = ['''^vendor/esp-idf-svc/src/bt/spp\.rs$''']

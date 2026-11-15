@@ -1,0 +1,37 @@
+name: Verify candidate
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: candidate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Candidate verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned tools
+        uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
+        with:
+          version: 2026.11.2
+          cache: false
+      - name: Verify software contracts
+        run: mise x -- just check
+      - name: Check dependencies and sources for secrets
+        run: mise x -- just dependencies
+      - name: Install the firmware compiler from its toolchain file
+        working-directory: firmware
+        run: rustup toolchain install
+      - name: Build and check firmware images
+        run: mise x -- just firmware

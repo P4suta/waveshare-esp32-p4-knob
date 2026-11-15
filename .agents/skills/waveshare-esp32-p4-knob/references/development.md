@@ -26,6 +26,28 @@ mise x -- just check
 `mise x -- just sources` retrieves preserved files that are absent or altered and refuses bytes whose digest differs from the inventory.
 Each recipe runs `xtask` from its own build directory so that the checks can rebuild the workspace.
 
+## Firmware workspace
+
+The firmware lives in `firmware/`, a separate Cargo workspace on the Espressif framework.
+It targets `riscv32imafc-esp-espidf` with the dated nightly in `firmware/rust-toolchain.toml` and rebuilds the standard library.
+The first build downloads the framework and its C toolchain into `firmware/.embuild`.
+`mise x -- just firmware` builds the bring-up image for three variants and writes merged 32 MB images under `target/firmware`.
+The `radio-a` variant uses framework release `v5.5.6` with the vendored `esp-extconn` component.
+The `radio-b` variant uses the same release with registry release 0.4.0 of the component.
+The `idf61` variant uses framework release `v6.1` with the vendored component and the newlib C library.
+`xtask` passes the toolchain name to Cargo and sets `RUSTUP_TOOLCHAIN`, because a child process otherwise inherits the host toolchain.
+Each variant builds in its own directory under `firmware/target`.
+`xtask` writes the component manifest of each variant with absolute paths, because the framework build resolves relative paths from its own crate.
+The firmware keeps `unsafe` inside `firmware/src/ffi`, where each module states why it needs a foreign call.
+
+## Vendored sources
+
+`vendor/esp-idf-hal` and `vendor/esp-idf-svc` hold the crates.io archives of both crates with the changes that `UPSTREAM.toml` names.
+`vendor/esp-extconn` holds the publisher's copy of the component without changes.
+The documentation gate compares every vendored tree with its archive or its recorded digests.
+It rejects a changed file that `modified_files` omits, a listed file that equals upstream, a missing file, and an extra file.
+`.ocomment.toml` excludes vendored and preserved trees from comment rewriting.
+
 ## Source inventory
 
 Each `[[source]]` record names its `url`, `retrieved`, `model`, `revision`, `license`, and `unverified` fields.

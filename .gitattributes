@@ -1,1 +1,2 @@
 .agents/skills/waveshare-esp32-p4-knob/references/upstream/** -text -whitespace linguist-vendored dotguard-lang=off
+vendor/** -text -whitespace linguist-vendored dotguard-lang=off
