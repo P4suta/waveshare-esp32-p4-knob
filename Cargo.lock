@@ -129,12 +129,23 @@ name = "device-core"
 version = "0.1.0"
 
 [[package]]
+name = "device-preview"
+version = "0.1.0"
+dependencies = [
+ "device-core",
+ "device-runtime",
+ "device-ui",
+ "p4knob-bsp",
+]
+
+[[package]]
 name = "device-runtime"
 version = "0.1.0"
 dependencies = [
  "co5300",
  "cst9217",
  "device-core",
+ "device-preview",
  "device-ui",
  "embassy-futures",
  "embassy-sync",

@@ -41,7 +41,7 @@ enum Records {
 const FIRMWARE_SOURCES: &str = "firmware/src";
 const PERIPHERALS: &str = "verification/peripherals.toml";
 const PORTS: &str = "crates/device-runtime/src/ports.rs";
-const FAKES: &str = "crates/device-runtime/tests/suite/support.rs";
+const FAKES: &str = "crates/preview/src/board.rs";
 const CASES: &str = "crates/device-runtime/tests/suite/e2e.rs";
 const TRACES: &str = "verification/vendor-trace";
 const TRACE_PROGRAMS: &str = "target/vendor-trace";

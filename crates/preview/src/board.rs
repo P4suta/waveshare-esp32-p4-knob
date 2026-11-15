@@ -6,6 +6,7 @@ use device_core::{
     settings::{RECORD_BYTES, Settings, encode},
     time::Micros,
 };
+pub use device_runtime::run;
 use device_runtime::{
     board::{Board, Ports},
     ports::{
@@ -13,7 +14,7 @@ use device_runtime::{
         PanelIo, SettingsStore, StoreFault, Timebase,
     },
 };
-use device_ui::canvas::PIXELS;
+pub use device_ui::canvas::PIXELS;
 use p4knob_bsp::timing::{
     CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KEY_SETTLE_SAMPLES, KNOB_SAMPLE_US, KNOB_SETTLE_SAMPLES,
 };
@@ -42,6 +43,12 @@ impl Clock {
 
     fn now(&self) -> Micros {
         Micros(self.0.get())
+    }
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -372,6 +379,12 @@ impl Rig {
     }
 }
 
+impl Default for Rig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Borrows a frame of the right size from a buffer.
 ///
 /// # Errors
@@ -384,25 +397,25 @@ pub fn canvas(buffer: &mut [u8]) -> io::Result<&mut [u8; PIXELS]> {
 /// Declares a rig and a bench that runs the tasks on it under a profile.
 ///
 /// The optional last argument prepares the rig before the tasks start.
+#[macro_export]
 macro_rules! bench {
     ($rig:ident, $bench:ident, $profile:expr) => {
-        $crate::support::bench!($rig, $bench, $profile, |_| {});
+        $crate::bench!($rig, $bench, $profile, |_| {});
     };
     ($rig:ident, $bench:ident, $profile:expr, $prepare:expr) => {
-        let $rig = $crate::support::Rig::new();
-        let prepare: fn(&$crate::support::Rig) = $prepare;
+        let $rig = $crate::board::Rig::new();
+        let prepare: fn(&$crate::board::Rig) = $prepare;
         prepare(&$rig);
-        let (board, wires) = $crate::support::fakes(&$rig);
-        let mut pixels = ::std::vec![0; ::device_ui::canvas::PIXELS];
-        let root = ::std::pin::pin!(::device_runtime::run(
+        let (board, wires) = $crate::board::fakes(&$rig);
+        let mut pixels = ::std::vec![0; $crate::board::PIXELS];
+        let root = ::std::pin::pin!($crate::board::run(
             board,
             &$profile,
-            $crate::support::canvas(&mut pixels)?
+            $crate::board::canvas(&mut pixels)?
         ));
-        let mut $bench = $crate::support::Bench::new(root, &$rig, wires)?;
+        let mut $bench = $crate::board::Bench::new(root, &$rig, wires)?;
     };
 }
-pub(crate) use bench;
 
 /// Takes the oldest entry of a queue once the bench has put one there.
 ///

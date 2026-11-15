@@ -1,5 +1,5 @@
-use crate::support::{Rig, canvas, fakes};
 use device_core::registry::DESK;
+use device_preview::board::{Rig, canvas, fakes};
 use device_runtime::run;
 use device_ui::canvas::PIXELS;
 use std::io;

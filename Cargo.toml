@@ -7,6 +7,7 @@ members = [
   "crates/device-runtime",
   "crates/device-ui",
   "crates/p4knob-bsp",
+  "crates/preview",
   "crates/vendor-trace",
   "xtask",
 ]

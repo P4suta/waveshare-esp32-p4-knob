@@ -1,4 +1,3 @@
-use crate::support::{Key, PanelStep, Turn, bench, canvas};
 use co5300::{Brightness, RESET, ResetStep, Step, start};
 use device_core::{
     binding::{Action, Layer, LayerChange, Macro, Name, Profile, Trigger},
@@ -9,6 +8,10 @@ use device_core::{
     input::contact::Point,
     registry::DESK,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Settings},
+};
+use device_preview::{
+    bench,
+    board::{Key, PanelStep, Turn, canvas},
 };
 use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
