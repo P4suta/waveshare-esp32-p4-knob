@@ -1,5 +1,6 @@
 use crate::{
     board::{Board, Ports},
+    controller::controller_task,
     ports::{HidIo, KeysIo, KnobIo, Timebase},
     state::{Outgoing, System},
 };
@@ -10,7 +11,7 @@ use device_core::{
     time::Micros,
 };
 use embassy_futures::{
-    join::join5,
+    join::{join3, join4},
     select::{Either, select},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
@@ -23,17 +24,17 @@ pub async fn run<P: Ports>(board: Board<P>, profile: &Profile) -> Infallible {
         time,
         knob,
         keys,
+        controller,
         hid,
     } = board;
     let system = System::new();
-    let (never, ..) = join5(
+    let inputs = join4(
         knob_task(&system, knob),
         keys_task(&system, keys),
+        controller_task(&system, &time, controller),
         tick_task(&system, &time),
-        app_task(&system, profile),
-        hid_task(&system, hid),
-    )
-    .await;
+    );
+    let ((never, ..), ..) = join3(inputs, app_task(&system, profile), hid_task(&system, hid)).await;
     never
 }
 

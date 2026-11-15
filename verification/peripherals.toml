@@ -68,13 +68,27 @@ settings = { deferred = "wireless" }
 [[peripheral]]
 name = "shared bus"
 wires = ["bus data", "bus clock"]
-deferred = "runtime tasks"
+adapter = "Each bus device port shares the bus inside the firmware adapters, which run every transfer on one thread."
 
 [[peripheral]]
 name = "capacitive controller"
 bus_device = "capacitive controller"
 wires = ["controller interrupt", "controller reset"]
-deferred = "runtime tasks"
+port = "ControllerIo"
+fake = "FakeController"
+cases = [
+  "a_tap_on_the_panel_reaches_the_host_as_its_binding",
+  "a_resting_finger_selects_the_held_knob_binding",
+  "a_swipe_toward_the_left_edge_enters_the_next_layer",
+  "a_faulted_report_at_the_lift_still_lifts_the_finger",
+  "a_controller_fault_never_lifts_the_finger",
+  "a_silent_controller_cancels_the_contact_and_starts_again",
+  "a_position_past_the_panel_reaches_no_binding",
+  "the_knob_reaches_the_host_without_a_controller",
+]
+simulator = { deferred = "simulator" }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "The controller has no setting." }
 
 [[peripheral]]
 name = "panel"

@@ -670,8 +670,8 @@ fn peripherals() -> Result<(), TaskError> {
     )
     .map_err(|fault| at(Path::new(PERIPHERALS), fault))?;
     println!(
-        "Peripheral registry covers {} ports with {} end-to-end cases and defers {} peripherals",
-        coverage.implemented, coverage.cases, coverage.deferred
+        "Peripheral registry covers {} ports and {} end-to-end cases, with {} adapter records and {} deferred records",
+        coverage.implemented, coverage.cases, coverage.adapters, coverage.deferred
     );
     Ok(())
 }

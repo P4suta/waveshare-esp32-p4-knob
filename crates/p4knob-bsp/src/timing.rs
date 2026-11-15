@@ -8,6 +8,8 @@ use device_core::{
 pub const KNOB_SAMPLE_US: u32 = 500;
 /// The time between two side key samples while a key level settles.
 pub const KEY_SAMPLE_US: u32 = 10_000;
+/// The time between two readings of the capacitive controller.
+pub const CONTROLLER_PERIOD_US: u32 = 10_000;
 /// The time between two ticks of the runtime.
 pub const TICK_US: u32 = 10_000;
 

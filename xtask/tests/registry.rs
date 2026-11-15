@@ -53,7 +53,12 @@ const SOURCES: Sources<'static> = Sources {
 
 const BOARD: Board<'static> = Board {
     bus_devices: &["power", "clock"],
-    wires: &["knob clockwise", "knob counterclockwise", "clock interrupt"],
+    wires: &[
+        "knob clockwise",
+        "knob counterclockwise",
+        "clock interrupt",
+        "bus data",
+    ],
 };
 
 const REGISTRY: &str = r#"
@@ -94,6 +99,11 @@ name = "clock"
 bus_device = "clock"
 deferred = "desk tools"
 wires = ["clock interrupt"]
+
+[[peripheral]]
+name = "shared bus"
+wires = ["bus data"]
+adapter = "Each bus device port shares the bus inside the firmware adapters."
 "#;
 
 fn with(from: &str, to: &str) -> String {
@@ -116,7 +126,34 @@ fn a_registry_that_matches_its_sources_passes() {
         Ok(Coverage {
             implemented: 2,
             deferred: 2,
+            adapters: 1,
             cases: 2,
+        })
+    );
+}
+
+#[test]
+fn a_record_of_the_adapters_alone_states_its_reason() {
+    let reason = "adapter = \"Each bus device port shares the bus inside the firmware adapters.\"";
+    assert_eq!(
+        checked(&with(reason, "adapter = \"\"")),
+        Err(RegistryFault::MissingField {
+            peripheral: text("shared bus"),
+            field: "port",
+        })
+    );
+    assert_eq!(
+        checked(&with(reason, "adapter = true")),
+        Err(RegistryFault::MissingField {
+            peripheral: text("shared bus"),
+            field: "port",
+        })
+    );
+    assert_eq!(
+        checked(&with(&format!("{reason}\n"), "")),
+        Err(RegistryFault::MissingField {
+            peripheral: text("shared bus"),
+            field: "port",
         })
     );
 }
@@ -421,6 +458,7 @@ fn every_wire_of_the_board_belongs_to_one_record() {
                     "knob clockwise",
                     "knob counterclockwise",
                     "clock interrupt",
+                    "bus data",
                     "boot key"
                 ],
                 ..BOARD

@@ -4,6 +4,7 @@
 #![no_std]
 
 pub mod board;
+mod controller;
 pub mod ports;
 mod state;
 mod tasks;

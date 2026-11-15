@@ -110,6 +110,65 @@ impl Bench {
     fn skip(&mut self, micros: i64) {
         self.at = self.at.saturating_add_signed(micros);
     }
+
+    /// Forgets the contact as the app does when the controller stops answering.
+    fn cancel(&mut self) {
+        self.gestures = self.gestures.cancel();
+    }
+}
+
+#[test]
+fn a_cancelled_contact_completes_nothing_when_its_finger_lifts() {
+    let mut bench = Bench::new(false);
+    bench.press(CENTER, TAP);
+    assert!(bench.gestures.resting());
+    bench.cancel();
+    assert!(!bench.gestures.resting());
+    assert_eq!(bench.release(), None);
+    assert_eq!(bench.wait(1_000_000), []);
+
+    bench.drag(point(300, 233), point(150, 233), 100_000);
+    bench.cancel();
+    assert_eq!(bench.release(), None);
+    assert_eq!(bench.seen, []);
+}
+
+#[test]
+fn a_cancelled_contact_never_becomes_a_long_press() {
+    let mut bench = Bench::new(false);
+    bench.press(CENTER, 400_000);
+    bench.cancel();
+    assert_eq!(bench.wait(1_000_000), []);
+    assert_eq!(bench.seen, []);
+}
+
+#[test]
+fn a_cancel_keeps_a_tap_that_waits_for_a_second_tap() {
+    let mut bench = Bench::new(true);
+    assert_eq!(bench.tap(CENTER), None);
+    bench.cancel();
+    assert_eq!(bench.wait(400_000).len(), 1);
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER)]);
+}
+
+#[test]
+fn a_contact_begins_right_after_a_cancel() {
+    let mut bench = Bench::new(false);
+    bench.press(CENTER, TAP);
+    bench.cancel();
+    assert_eq!(bench.tap(CENTER), Some(Gesture::Tap(CENTER)));
+
+    bench.press(point(5, 5), TAP);
+    bench.cancel();
+    assert_eq!(
+        bench.tap(CENTER),
+        Some(Gesture::Tap(CENTER)),
+        "a contact off the panel outlived its cancel"
+    );
+
+    let mut bench = Bench::new(false);
+    bench.cancel();
+    assert_eq!(bench.tap(CENTER), Some(Gesture::Tap(CENTER)));
 }
 
 #[test]

@@ -280,6 +280,12 @@ impl Bench {
         self.contact(None);
     }
 
+    /// Tells the app that the controller stopped answering.
+    fn lose_contact(&mut self) {
+        self.dispatch(Event::ContactLost(Micros(self.at)));
+        self.at += CONTACT_PERIOD;
+    }
+
     fn tap(&mut self) {
         self.press(CENTER, 80_000);
         self.lift();
@@ -557,6 +563,83 @@ fn a_double_tap_runs_its_binding_alone() {
 }
 
 #[test]
+fn a_lost_contact_completes_no_gesture() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.press(CENTER, 80_000);
+    bench.lose_contact();
+    bench.lift();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(bench.sent(), [], "a lost contact completed a tap");
+
+    let mut bench = Bench::new();
+    bench.press(CENTER, 80_000);
+    bench.lose_contact();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(bench.layers(), [], "a lost contact completed a rest");
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn a_knob_step_after_a_lost_contact_runs_the_plain_binding() {
+    let mut bench = Bench::new();
+    bench.press(CENTER, 50_000);
+    bench.lose_contact();
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::VOLUME_INCREMENT), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn a_tap_that_waits_for_a_second_tap_survives_a_lost_contact() {
+    let mut bench = Bench::new();
+    bench.tap();
+    bench.lose_contact();
+    bench.tick(400_000);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn a_contact_after_a_lost_one_begins_anew() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.press(CENTER, 80_000);
+    bench.lose_contact();
+    bench.tap();
+    bench.settle();
+    assert_eq!(bench.sent(), [Report::Keyboard(undo()), KEYBOARD_RELEASE]);
+
+    let mut bench = Bench::new();
+    bench.press(CENTER, 400_000);
+    bench.lose_contact();
+    bench.press(CENTER, 400_000);
+    assert_eq!(
+        bench.layers(),
+        [],
+        "the rest before the loss counted toward a long rest after it"
+    );
+    bench.press(CENTER, 200_000);
+    assert_eq!(bench.layers(), [QUICK]);
+}
+
+#[test]
+fn a_lost_contact_passes_the_time_that_returns_a_temporary_layer() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.tick(4_990_000);
+    assert_eq!(bench.layers(), []);
+    bench.at += 20_000;
+    bench.lose_contact();
+    assert_eq!(bench.layers(), [VOLUME]);
+}
+
+#[test]
 fn a_layer_change_wraps_and_switches_the_bindings() {
     let mut bench = Bench::new();
     bench.swipe(-100);
@@ -736,7 +819,7 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
     for _ in 0..3_000 {
         state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let seen = bench.effects.len();
-        match (state >> 24) % 12 {
+        match (state >> 24) % 13 {
             0 | 1 => bench.detent(true),
             2 => bench.detent(false),
             3 => bench.tap(),
@@ -753,6 +836,10 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
             8 if !online => {
                 online = true;
                 bench.dispatch(Event::LinkUp);
+            }
+            9 => {
+                bench.press(CENTER, 30_000);
+                bench.lose_contact();
             }
             _ => {
                 bench.dispatch(Event::Sent);

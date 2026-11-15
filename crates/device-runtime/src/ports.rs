@@ -32,6 +32,36 @@ pub trait KeysIo {
     fn next(&mut self) -> impl Future<Output = KeySample>;
 }
 
+/// The capacitive controller took no level or no bus transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ControllerFault;
+
+/// The capacitive controller behind its reset line and its bus address.
+///
+/// Each call returns after the level holds or the transfer ends, so the runtime owns every wait between two calls.
+pub trait ControllerIo {
+    /// Holds the controller in reset or lets it run.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the line takes no level.
+    fn reset(&mut self, asserted: bool) -> Result<(), ControllerFault>;
+
+    /// Writes the bytes in one bus transfer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the controller takes no transfer.
+    fn write(&mut self, bytes: &[u8]) -> Result<(), ControllerFault>;
+
+    /// Reads the bytes in one bus transfer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the controller gives no transfer.
+    fn read(&mut self, bytes: &mut [u8]) -> Result<(), ControllerFault>;
+}
+
 /// The link dropped before the host took a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkLost;

@@ -293,6 +293,17 @@ impl Gestures {
         matches!(self.state, State::Down(contact) if !contact.moved)
     }
 
+    /// Forgets a contact that the controller can no longer follow.
+    ///
+    /// A tap that already waits for a second tap stays, because its finger lifted before the loss.
+    #[must_use]
+    pub const fn cancel(mut self) -> Self {
+        if matches!(self.state, State::Down(_) | State::Outside) {
+            self.state = State::Idle;
+        }
+        self
+    }
+
     /// Marks the present contact as a modifier, so it completes no gesture.
     #[must_use]
     pub const fn consume(mut self) -> Self {

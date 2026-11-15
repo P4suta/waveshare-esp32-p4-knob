@@ -167,6 +167,8 @@ pub struct Coverage {
     pub implemented: usize,
     /// The records that defer the whole peripheral.
     pub deferred: usize,
+    /// The records of wires that the firmware adapters own without a port.
+    pub adapters: usize,
     pub cases: usize,
 }
 
@@ -204,6 +206,7 @@ pub fn check(
     let mut coverage = Coverage {
         implemented: 0,
         deferred: 0,
+        adapters: 0,
         cases: 0,
     };
     for (index, record) in records.iter().enumerate() {
@@ -260,6 +263,10 @@ pub fn check(
         if let Some(deferral) = text(record, "deferred") {
             defer(deferral)?;
             coverage.deferred += 1;
+            continue;
+        }
+        if text(record, "adapter").is_some() {
+            coverage.adapters += 1;
             continue;
         }
 

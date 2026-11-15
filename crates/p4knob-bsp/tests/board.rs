@@ -9,7 +9,7 @@ use device_core::{
 use p4knob_bsp::{
     bus::{self, DEVICES, Device},
     display::{Blanking, LINK},
-    timing::{KEY_SAMPLE_US, KNOB_SAMPLE_US, TICK_US, TUNING},
+    timing::{CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KNOB_SAMPLE_US, TICK_US, TUNING},
 };
 
 #[test]
@@ -137,8 +137,8 @@ fn the_tuning_follows_the_interaction_rules() {
     );
     assert_eq!((TUNING.longest_run, TUNING.layer_return_us), (8, 5_000_000));
     assert_eq!(
-        (KNOB_SAMPLE_US, KEY_SAMPLE_US, TICK_US),
-        (500, 10_000, 10_000)
+        (KNOB_SAMPLE_US, KEY_SAMPLE_US, TICK_US, CONTROLLER_PERIOD_US),
+        (500, 10_000, 10_000, 10_000)
     );
 }
 

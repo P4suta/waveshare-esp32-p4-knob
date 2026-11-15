@@ -28,6 +28,8 @@ pub struct Tuning {
 pub enum Event {
     Knob(KnobSample),
     Contact(ContactSample),
+    /// The capacitive controller stopped answering, so nothing is known about the finger.
+    ContactLost(Micros),
     Keys(KeySample),
     /// Time passed without another input.
     Tick(Micros),
@@ -126,6 +128,10 @@ impl App {
                 let (gestures, gesture) = self.gestures.sample(sample, awaits_double_tap);
                 self.gestures = gestures;
                 self.complete(profile, gesture);
+            }
+            Event::ContactLost(at) => {
+                self.pass(at);
+                self.gestures = self.gestures.cancel();
             }
             Event::Tick(at) => {
                 self.pass(at);

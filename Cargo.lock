@@ -132,6 +132,7 @@ version = "0.1.0"
 name = "device-runtime"
 version = "0.1.0"
 dependencies = [
+ "cst9217",
  "device-core",
  "embassy-futures",
  "embassy-sync",

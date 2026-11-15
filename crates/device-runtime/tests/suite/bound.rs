@@ -1,4 +1,4 @@
-use crate::support::{Clock, fakes};
+use crate::support::{Rig, fakes};
 use device_core::registry::DESK;
 use device_runtime::run;
 
@@ -9,8 +9,8 @@ const RUN_BYTES: usize = 4096;
 
 #[test]
 fn the_run_future_stays_within_its_size_bound() {
-    let clock = Clock::new();
-    let (board, _wires) = fakes(&clock);
+    let rig = Rig::new();
+    let (board, _wires) = fakes(&rig);
     let future = run(board, &DESK);
     let bytes = size_of_val(&future);
     assert!(bytes <= RUN_BYTES, "{bytes}");
