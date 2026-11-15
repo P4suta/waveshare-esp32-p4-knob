@@ -1,5 +1,5 @@
 use device_core::{
-    app::{App, EFFECTS, Effect, Event, Tuning},
+    app::{App, Effects, Event, Tuning},
     binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, Trigger},
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -130,14 +130,32 @@ fn profile() -> Profile {
         .unwrap_or_else(|fault| unreachable!("the test profile is valid: {fault:?}"))
 }
 
+/// Three layers whose side keys lead from the first through the second to the third.
+fn ring() -> Profile {
+    let layers = [
+        Layer::new(name("First")).bind(Trigger::BootKey, Action::Layer(LayerChange::Next)),
+        Layer::new(name("Second")).bind(Trigger::PowerKey, Action::Layer(LayerChange::Next)),
+        Layer::new(name("Third")).bind(Trigger::BootKey, Action::Layer(LayerChange::Previous)),
+    ];
+    Profile::new(name("Ring"), &layers, &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the ring profile is valid: {fault:?}"))
+}
+
+/// One effect of a transition in the bench's log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Logged {
+    Haptic,
+    Layer(u8),
+    Send(Report),
+}
+
 /// Drives the app the way the adapters do and keeps every effect in order.
 struct Bench {
     app: App,
     profile: Profile,
     at: u64,
-    effects: Vec<Effect>,
+    effects: Vec<Logged>,
     in_flight: bool,
-    most_effects: usize,
 }
 
 impl Bench {
@@ -148,7 +166,6 @@ impl Bench {
             at: START,
             effects: Vec::new(),
             in_flight: false,
-            most_effects: 0,
         };
         bench.knob(false, false, KNOB_PERIOD);
         bench.keys(NO_KEY, KEY_PERIOD);
@@ -165,23 +182,26 @@ impl Bench {
         Self::in_layer(VOLUME)
     }
 
-    fn dispatch(&mut self, event: Event) -> Vec<Effect> {
+    fn dispatch(&mut self, event: Event) -> Vec<Logged> {
         if event == Event::Sent || event == Event::LinkDown {
             self.in_flight = false;
         }
         let transition = self.app.transition(&self.profile, event);
         self.app = transition.state;
-        let effects: Vec<Effect> = transition
-            .effects
-            .into_iter()
-            .filter(|effect| *effect != Effect::None)
-            .collect();
-        self.most_effects = self.most_effects.max(effects.len());
-        for effect in &effects {
-            if matches!(effect, Effect::Send(_)) {
-                assert!(!self.in_flight, "a report left while another was in flight");
-                self.in_flight = true;
-            }
+        let Effects {
+            haptic,
+            layer,
+            send,
+        } = transition.effects;
+        let mut effects = Vec::new();
+        if haptic {
+            effects.push(Logged::Haptic);
+        }
+        effects.extend(layer.map(Logged::Layer));
+        if let Some(report) = send {
+            assert!(!self.in_flight, "a report left while another was in flight");
+            self.in_flight = true;
+            effects.push(Logged::Send(report));
         }
         self.effects.extend(&effects);
         effects
@@ -280,8 +300,8 @@ impl Bench {
         self.effects
             .iter()
             .filter_map(|effect| match effect {
-                Effect::Send(report) => Some(*report),
-                Effect::None | Effect::Haptic | Effect::Layer(_) => None,
+                Logged::Send(report) => Some(*report),
+                Logged::Haptic | Logged::Layer(_) => None,
             })
             .collect()
     }
@@ -290,8 +310,8 @@ impl Bench {
         self.effects
             .iter()
             .filter_map(|effect| match effect {
-                Effect::Layer(layer) => Some(*layer),
-                Effect::None | Effect::Haptic | Effect::Send(_) => None,
+                Logged::Layer(layer) => Some(*layer),
+                Logged::Haptic | Logged::Send(_) => None,
             })
             .collect()
     }
@@ -299,7 +319,7 @@ impl Bench {
     fn haptics(&self) -> usize {
         self.effects
             .iter()
-            .filter(|effect| **effect == Effect::Haptic)
+            .filter(|effect| **effect == Logged::Haptic)
             .count()
     }
 }
@@ -311,8 +331,8 @@ fn a_detent_ticks_and_sends_the_press_then_the_release() {
     assert_eq!(
         bench.effects,
         [
-            Effect::Haptic,
-            Effect::Send(consumer(ConsumerUsage::VOLUME_INCREMENT))
+            Logged::Haptic,
+            Logged::Send(consumer(ConsumerUsage::VOLUME_INCREMENT))
         ]
     );
     bench.settle();
@@ -359,7 +379,7 @@ fn one_report_is_in_flight_at_a_time() {
         let effects = bench.dispatch(Event::Sent);
         assert_eq!(
             effects,
-            expected.map(Effect::Send).into_iter().collect::<Vec<_>>()
+            expected.map(Logged::Send).into_iter().collect::<Vec<_>>()
         );
     }
 }
@@ -377,7 +397,7 @@ fn steps_without_a_link_tick_and_send_nothing_later() {
     let mut bench = Bench::offline(VOLUME);
     bench.detent(true);
     bench.detent(true);
-    assert_eq!(bench.effects, [Effect::Haptic, Effect::Haptic]);
+    assert_eq!(bench.effects, [Logged::Haptic, Logged::Haptic]);
     bench.dispatch(Event::LinkUp);
     bench.settle();
     bench.tick(1_000_000);
@@ -624,6 +644,24 @@ fn both_side_keys_of_one_sample_run_boot_first_and_power_in_the_layer_that_boot_
 }
 
 #[test]
+fn one_transition_names_the_layer_that_it_ends_in_once() {
+    let mut bench = Bench::in_layer(0);
+    bench.profile = ring();
+    bench.key(BOTH_KEYS);
+    assert_eq!(bench.app.layer(), 2);
+    assert_eq!(bench.effects, [Logged::Layer(2)]);
+}
+
+#[test]
+fn a_transition_that_ends_in_the_layer_where_it_began_names_none() {
+    let mut bench = Bench::in_layer(2);
+    bench.profile = ring();
+    bench.key(BOTH_KEYS);
+    assert_eq!(bench.app.layer(), 2);
+    assert_eq!(bench.effects, []);
+}
+
+#[test]
 fn key_samples_pass_the_time_that_returns_a_temporary_layer() {
     let mut bench = Bench::in_layer(QUICK);
     bench.keys(NO_KEY, u64::from(TUNING.layer_return_us) - 2 * KEY_PERIOD);
@@ -690,7 +728,7 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
             }
         }
         for effect in &bench.effects[seen..] {
-            if let Effect::Send(report) = effect {
+            if let Logged::Send(report) = effect {
                 assert!(online, "a report left without a link");
                 session.push(*report);
             }
@@ -700,13 +738,12 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
         let seen = bench.effects.len();
         bench.settle();
         for effect in &bench.effects[seen..] {
-            if let Effect::Send(report) = effect {
+            if let Logged::Send(report) = effect {
                 session.push(*report);
             }
         }
     }
     sessions.push(session);
-    assert!(bench.most_effects < EFFECTS);
     let mut pairs = 0;
     for reports in &sessions {
         for pair in reports.chunks(2) {

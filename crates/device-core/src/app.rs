@@ -10,9 +10,6 @@ use crate::{
     time::Micros,
 };
 
-/// The most effects that one transition returns.
-pub const EFFECTS: usize = 4;
-
 /// The limits that the decoders and the report pump work with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tuning {
@@ -42,46 +39,24 @@ pub enum Event {
     Sent,
 }
 
-/// One thing that the adapters have to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Effect {
-    None,
-    /// Send one report and answer with [`Event::Sent`].
-    Send(Report),
+/// What the adapters have to do after one transition.
+///
+/// Each kind arises once at most, so no transition can exceed the record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Effects {
     /// Tick the vibration motor once.
-    Haptic,
-    /// The active layer changed to the given index.
-    Layer(u8),
-}
-
-/// The effects of one transition in the order that they arose.
-#[derive(Debug, Clone, Copy)]
-struct Effects {
-    list: [Effect; EFFECTS],
-    count: usize,
-}
-
-impl Effects {
-    const fn new() -> Self {
-        Self {
-            list: [Effect::None; EFFECTS],
-            count: 0,
-        }
-    }
-
-    fn push(&mut self, effect: Effect) {
-        if let Some(slot) = self.list.get_mut(self.count) {
-            *slot = effect;
-            self.count += 1;
-        }
-    }
+    pub haptic: bool,
+    /// The transition ended in this layer and began in another.
+    pub layer: Option<u8>,
+    /// Send this report and answer with [`Event::Sent`].
+    pub send: Option<Report>,
 }
 
 /// The next state with the effects of one event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transition {
     pub state: App,
-    pub effects: [Effect; EFFECTS],
+    pub effects: Effects,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,9 +103,10 @@ impl App {
     /// Takes one event under the given profile.
     #[must_use]
     pub fn transition(mut self, profile: &Profile, event: Event) -> Transition {
-        let mut effects = Effects::new();
+        let began_in = self.layer;
+        let mut haptic = false;
         if profile.layer(self.layer).is_none() {
-            self.enter(profile.home(), &mut effects);
+            self.enter(profile.home());
         }
         match event {
             Event::Knob(sample) => {
@@ -138,7 +114,7 @@ impl App {
                 let (knob, step) = self.knob.sample(sample);
                 self.knob = knob;
                 if let Some(step) = step {
-                    self.turn(profile, step, &mut effects);
+                    haptic = self.turn(profile, step);
                 }
             }
             Event::Contact(sample) => {
@@ -146,23 +122,23 @@ impl App {
                 let awaits_double_tap = self.binding(profile, Trigger::DoubleTap) != Action::None;
                 let (gestures, gesture) = self.gestures.sample(sample, awaits_double_tap);
                 self.gestures = gestures;
-                self.complete(profile, gesture, &mut effects);
+                self.complete(profile, gesture);
             }
             Event::Tick(at) => {
                 self.pass(at);
                 let (gestures, gesture) = self.gestures.advance(at);
                 self.gestures = gestures;
-                self.complete(profile, gesture, &mut effects);
+                self.complete(profile, gesture);
             }
             Event::Keys(sample) => {
                 self.pass(sample.at);
                 let (keys, presses) = self.keys.sample(sample);
                 self.keys = keys;
                 if presses.boot {
-                    self.fire(profile, Trigger::BootKey, &mut effects);
+                    self.fire(profile, Trigger::BootKey);
                 }
                 if presses.power {
-                    self.fire(profile, Trigger::PowerKey, &mut effects);
+                    self.fire(profile, Trigger::PowerKey);
                 }
             }
             Event::LinkUp => {
@@ -184,19 +160,24 @@ impl App {
             .layer(self.layer)
             .is_some_and(|layer| layer.is_temporary());
         if temporary && self.quiet_us >= self.tuning.layer_return_us {
-            self.enter(profile.home(), &mut effects);
+            self.enter(profile.home());
         }
+        let mut send = None;
         if self.link == Link::Idle {
             let (pump, report) = self.pump.next();
             self.pump = pump;
-            if let Some(report) = report {
+            if report.is_some() {
                 self.link = Link::Busy;
-                effects.push(Effect::Send(report));
             }
+            send = report;
         }
         Transition {
             state: self,
-            effects: effects.list,
+            effects: Effects {
+                haptic,
+                layer: (self.layer != began_in).then_some(self.layer),
+                send,
+            },
         }
     }
 
@@ -211,12 +192,9 @@ impl App {
             .saturating_add(u32::try_from(elapsed).unwrap_or(u32::MAX));
     }
 
-    fn enter(&mut self, layer: u8, effects: &mut Effects) {
+    const fn enter(&mut self, layer: u8) {
         self.quiet_us = 0;
-        if layer != self.layer {
-            self.layer = layer;
-            effects.push(Effect::Layer(layer));
-        }
+        self.layer = layer;
     }
 
     fn binding(&self, profile: &Profile, trigger: Trigger) -> Action {
@@ -225,9 +203,10 @@ impl App {
             .map_or(Action::None, |layer| layer.action(trigger))
     }
 
-    fn turn(&mut self, profile: &Profile, step: KnobStep, effects: &mut Effects) {
+    /// Runs the binding of one step and reports whether the layer asks for a tick.
+    fn turn(&mut self, profile: &Profile, step: KnobStep) -> bool {
         let Some(layer) = profile.layer(self.layer) else {
-            return;
+            return false;
         };
         let feel = layer.feel();
         let clockwise = (step == KnobStep::Clockwise) != feel.inverted();
@@ -243,9 +222,6 @@ impl App {
                 action = layer.action(held);
             }
         }
-        if feel.haptic() {
-            effects.push(Effect::Haptic);
-        }
         let repeats = match action {
             Action::Consumer(_) | Action::Keys(_) | Action::Pointer(_) | Action::Macro(_) => {
                 feel.strokes_per_step()
@@ -253,12 +229,13 @@ impl App {
             Action::None | Action::Layer(_) => 1,
         };
         for _ in 0..repeats {
-            self.run(profile, action, effects);
+            self.run(profile, action);
         }
         self.quiet_us = 0;
+        feel.haptic()
     }
 
-    fn complete(&mut self, profile: &Profile, gesture: Option<Gesture>, effects: &mut Effects) {
+    fn complete(&mut self, profile: &Profile, gesture: Option<Gesture>) {
         let trigger = match gesture {
             None => return,
             Some(Gesture::Tap(_)) => Trigger::Tap,
@@ -269,16 +246,16 @@ impl App {
             Some(Gesture::Swipe(Swipe::Left)) => Trigger::SwipeLeft,
             Some(Gesture::Swipe(Swipe::Right)) => Trigger::SwipeRight,
         };
-        self.fire(profile, trigger, effects);
+        self.fire(profile, trigger);
     }
 
-    fn fire(&mut self, profile: &Profile, trigger: Trigger, effects: &mut Effects) {
+    fn fire(&mut self, profile: &Profile, trigger: Trigger) {
         let action = self.binding(profile, trigger);
-        self.run(profile, action, effects);
+        self.run(profile, action);
         self.quiet_us = 0;
     }
 
-    fn run(&mut self, profile: &Profile, action: Action, effects: &mut Effects) {
+    fn run(&mut self, profile: &Profile, action: Action) {
         match action {
             Action::None => {}
             Action::Consumer(usage) => {
@@ -293,7 +270,7 @@ impl App {
                     }
                 }
             }
-            Action::Layer(change) => self.enter(profile.changed(self.layer, change), effects),
+            Action::Layer(change) => self.enter(profile.changed(self.layer, change)),
         }
     }
 
