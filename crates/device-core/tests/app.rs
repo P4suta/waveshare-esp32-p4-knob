@@ -51,6 +51,7 @@ const QUICK: u8 = 2;
 const CONSUMER_RELEASE: Report = Report::released(ReportId::Consumer);
 const KEYBOARD_RELEASE: Report = Report::released(ReportId::Keyboard);
 const POINTER_RELEASE: Report = Report::released(ReportId::Pointer);
+const LINK_UP_RELEASES: [Report; 3] = [KEYBOARD_RELEASE, CONSUMER_RELEASE, POINTER_RELEASE];
 
 const fn consumer(usage: ConsumerUsage) -> Report {
     Report::Consumer(ConsumerReport::pressed(usage))
@@ -172,9 +173,14 @@ impl Bench {
         bench
     }
 
+    /// Starts with a link whose first releases already left, so `sent` lists what follows.
     fn in_layer(layer: u8) -> Self {
         let mut bench = Self::offline(layer);
         bench.dispatch(Event::LinkUp);
+        bench.settle();
+        bench
+            .effects
+            .retain(|effect| !matches!(effect, Logged::Send(_)));
         bench
     }
 
@@ -393,7 +399,7 @@ fn an_acknowledgement_without_a_report_in_flight_changes_nothing() {
 }
 
 #[test]
-fn steps_without_a_link_tick_and_send_nothing_later() {
+fn steps_without_a_link_tick_and_reach_no_host_later() {
     let mut bench = Bench::offline(VOLUME);
     bench.detent(true);
     bench.detent(true);
@@ -401,25 +407,49 @@ fn steps_without_a_link_tick_and_send_nothing_later() {
     bench.dispatch(Event::LinkUp);
     bench.settle();
     bench.tick(1_000_000);
-    assert_eq!(bench.sent(), []);
+    assert_eq!(bench.sent(), LINK_UP_RELEASES);
 }
 
 #[test]
-fn a_lost_link_forgets_the_waiting_reports() {
+fn a_link_that_comes_up_releases_every_identifier_before_any_stroke() {
+    let mut bench = Bench::offline(VOLUME);
+    assert_eq!(
+        bench.dispatch(Event::LinkUp),
+        [Logged::Send(KEYBOARD_RELEASE)]
+    );
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [
+            KEYBOARD_RELEASE,
+            CONSUMER_RELEASE,
+            POINTER_RELEASE,
+            consumer(ConsumerUsage::VOLUME_INCREMENT),
+            CONSUMER_RELEASE
+        ]
+    );
+    assert_eq!(bench.dispatch(Event::LinkUp), []);
+    bench.settle();
+    assert_eq!(bench.sent().len(), 5);
+}
+
+#[test]
+fn a_lost_link_forgets_the_waiting_reports_and_the_next_link_releases_the_press() {
     let mut bench = Bench::new();
     for _ in 0..3 {
         bench.detent(true);
     }
-    assert_eq!(bench.sent().len(), 1);
+    assert_eq!(bench.sent(), [consumer(ConsumerUsage::VOLUME_INCREMENT)]);
     bench.dispatch(Event::LinkDown);
     assert_eq!(bench.dispatch(Event::Sent), []);
     bench.dispatch(Event::LinkUp);
     bench.settle();
-    assert_eq!(bench.sent().len(), 1);
+    assert_eq!(bench.sent()[1..], LINK_UP_RELEASES);
     bench.detent(false);
     bench.settle();
     assert_eq!(
-        bench.sent()[1..],
+        bench.sent()[4..],
         [consumer(ConsumerUsage::VOLUME_DECREMENT), CONSUMER_RELEASE]
     );
 }
@@ -697,10 +727,11 @@ fn a_layer_that_the_profile_lacks_gives_way_to_the_home_layer() {
 
 #[test]
 fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
-    let mut bench = Bench::new();
+    let mut bench = Bench::offline(VOLUME);
+    bench.dispatch(Event::LinkUp);
     let mut state = 0x9E37_79B9_u32;
     let mut online = true;
-    let mut session = Vec::new();
+    let mut session = bench.sent();
     let mut sessions = Vec::new();
     for _ in 0..3_000 {
         state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -744,9 +775,19 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
         }
     }
     sessions.push(session);
+    assert!(sessions.len() > 10, "{}", sessions.len());
     let mut pairs = 0;
     for reports in &sessions {
-        for pair in reports.chunks(2) {
+        let lead = reports
+            .iter()
+            .zip(LINK_UP_RELEASES)
+            .take_while(|(report, release)| **report == *release)
+            .count();
+        assert!(
+            lead == LINK_UP_RELEASES.len() || lead == reports.len(),
+            "a stroke left before the releases of a new link: {reports:?}"
+        );
+        for pair in reports[lead..].chunks(2) {
             if let [press, release] = pair {
                 assert!(!press.is_released());
                 assert_eq!(*release, Report::released(press.id()));

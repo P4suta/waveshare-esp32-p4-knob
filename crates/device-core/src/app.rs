@@ -70,6 +70,7 @@ enum Link {
 /// The device's decisions between its inputs and its adapters.
 ///
 /// One report is in flight at a time, and a lost link forgets the reports that wait.
+/// A link that comes up first releases every report identifier, so no press from before the loss stays down.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct App {
     tuning: Tuning,
@@ -144,6 +145,7 @@ impl App {
             Event::LinkUp => {
                 if self.link == Link::Down {
                     self.link = Link::Idle;
+                    self.pump = self.pump.release_all();
                 }
             }
             Event::LinkDown => {

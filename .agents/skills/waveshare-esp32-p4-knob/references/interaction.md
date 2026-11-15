@@ -80,3 +80,11 @@ A stroke is one press report that the report pump follows at once with the relea
 Equal strokes in a row share one queue slot up to a limit, and the pump drops and counts a stroke without room.
 One report is in flight at a time, and the next one leaves after the link acknowledges the previous one.
 The app drops strokes without a link, and a lost link forgets the waiting reports, so no stale input reaches a host later.
+A link lost between a press and its release leaves that press down on the host, so a link that comes up releases every report identifier before any stroke.
+
+## Elapsed time
+
+Elapsed time is the sum of forward differences between timestamps, so a timestamp that moves backward adds none.
+`LongPress`, a tap that waited for a second tap, and the return from a temporary layer complete on elapsed time alone.
+The runtime sends a tick every 10 ms so that those three complete without another input.
+That period is a project judgment, and it bounds how late they complete.

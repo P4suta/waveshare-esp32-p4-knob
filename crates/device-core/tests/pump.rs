@@ -199,6 +199,48 @@ fn a_reset_forgets_waiting_strokes_and_the_owed_release() {
 }
 
 #[test]
+fn owing_every_release_sends_each_identifier_before_any_stroke() {
+    let pump = pump().stroke(VOLUME_UP).release_all();
+    assert!(!pump.is_idle());
+    let (pump, sent) = drain(pump);
+    assert_eq!(
+        sent,
+        [
+            KEYBOARD_RELEASE,
+            CONSUMER_RELEASE,
+            POINTER_RELEASE,
+            VOLUME_UP,
+            CONSUMER_RELEASE
+        ]
+    );
+    assert!(pump.is_idle());
+}
+
+#[test]
+fn owing_every_release_twice_sends_each_identifier_once() {
+    let (pump, sent) = drain(pump().release_all().release_all());
+    assert_eq!(sent, [KEYBOARD_RELEASE, CONSUMER_RELEASE, POINTER_RELEASE]);
+    assert!(pump.is_idle());
+}
+
+#[test]
+fn a_press_before_every_release_is_owed_keeps_one_release_of_its_identifier() {
+    let (pump, press) = pump().stroke(scroll(2)).next();
+    assert_eq!(press, Some(scroll(2)));
+    let (_, sent) = drain(pump.release_all());
+    assert_eq!(sent, [KEYBOARD_RELEASE, CONSUMER_RELEASE, POINTER_RELEASE]);
+}
+
+#[test]
+fn a_reset_forgets_every_owed_release() {
+    let (pump, first) = pump().release_all().next();
+    assert_eq!(first, Some(KEYBOARD_RELEASE));
+    let pump = pump.reset();
+    assert!(pump.is_idle());
+    assert_eq!(pump.next().1, None);
+}
+
+#[test]
 fn every_press_is_followed_at_once_by_the_release_of_its_identifier() {
     let strokes = [VOLUME_UP, VOLUME_DOWN, MUTE, undo(), scroll(1), scroll(-1)];
     let mut state = 0x2545_F491_u32;

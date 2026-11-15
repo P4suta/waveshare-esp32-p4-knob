@@ -24,6 +24,11 @@ pub enum ReportId {
     Pointer = 3,
 }
 
+impl ReportId {
+    /// Every identifier in ascending order.
+    pub const ALL: [Self; 3] = [Self::Keyboard, Self::Consumer, Self::Pointer];
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Input,

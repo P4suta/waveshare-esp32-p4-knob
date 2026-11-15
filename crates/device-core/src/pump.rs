@@ -7,6 +7,49 @@ struct Run {
     strokes: u8,
 }
 
+/// The report identifiers whose release goes out before any press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Owed(u8);
+
+impl Owed {
+    const NONE: Self = Self(0);
+
+    const fn bit(id: ReportId) -> u8 {
+        1 << id as u8
+    }
+
+    const fn with(self, id: ReportId) -> Self {
+        Self(self.0 | Self::bit(id))
+    }
+
+    const fn every() -> Self {
+        let mut owed = Self::NONE;
+        let mut index = 0;
+        while index < ReportId::ALL.len() {
+            owed = owed.with(ReportId::ALL[index]);
+            index += 1;
+        }
+        owed
+    }
+
+    /// Takes the lowest owed identifier.
+    const fn take(self) -> (Self, Option<ReportId>) {
+        let mut index = 0;
+        while index < ReportId::ALL.len() {
+            let id = ReportId::ALL[index];
+            if self.0 & Self::bit(id) != 0 {
+                return (Self(self.0 & !Self::bit(id)), Some(id));
+            }
+            index += 1;
+        }
+        (self, None)
+    }
+
+    const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
 /// Paces the press and release reports of one link.
 ///
 /// A stroke is one press that the pump follows at once with the release of the same identifier.
@@ -15,7 +58,7 @@ struct Run {
 pub struct ReportPump {
     longest_run: u8,
     runs: [Option<Run>; ReportPump::SLOTS],
-    owed: Option<ReportId>,
+    owed: Owed,
     dropped: u32,
 }
 
@@ -29,7 +72,7 @@ impl ReportPump {
         Self {
             longest_run,
             runs: [None; Self::SLOTS],
-            owed: None,
+            owed: Owed::NONE,
             dropped: 0,
         }
     }
@@ -71,7 +114,9 @@ impl ReportPump {
     /// Takes the next report for a link that is ready to send.
     #[must_use]
     pub fn next(mut self) -> (Self, Option<Report>) {
-        if let Some(id) = self.owed.take() {
+        let (owed, id) = self.owed.take();
+        self.owed = owed;
+        if let Some(id) = id {
             return (self, Some(Report::released(id)));
         }
         let Some(run) = self.runs[0] else {
@@ -84,14 +129,14 @@ impl ReportPump {
             }
             Some(strokes) => self.runs[0] = Some(Run { strokes, ..run }),
         }
-        self.owed = Some(run.press.id());
+        self.owed = self.owed.with(run.press.id());
         (self, Some(run.press))
     }
 
     /// Reports whether no stroke waits and no release is owed.
     #[must_use]
     pub const fn is_idle(self) -> bool {
-        self.owed.is_none() && self.runs[0].is_none()
+        self.owed.is_empty() && self.runs[0].is_none()
     }
 
     /// The strokes that found no room.
@@ -100,11 +145,18 @@ impl ReportPump {
         self.dropped
     }
 
-    /// Forgets every waiting stroke and an owed release, as a lost link does.
+    /// Owes the release of every report identifier ahead of the waiting strokes.
+    #[must_use]
+    pub const fn release_all(mut self) -> Self {
+        self.owed = Owed::every();
+        self
+    }
+
+    /// Forgets every waiting stroke and every owed release, as a lost link does.
     #[must_use]
     pub const fn reset(mut self) -> Self {
         self.runs = [None; Self::SLOTS];
-        self.owed = None;
+        self.owed = Owed::NONE;
         self
     }
 

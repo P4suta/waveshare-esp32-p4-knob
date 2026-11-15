@@ -50,7 +50,7 @@ The side key tests reject a second press from a held key, a press from a bounce,
 The gesture tests reject a contact outside the round panel, a tap after the finger moved away, and a gesture from a consumed contact.
 The pump tests reject a press without its release and a queue beyond its slots.
 The app tests reject a second report in flight, a report without a link, and a stale report after a lost link.
-They reject a second name for the layer of one transition.
+They reject a second name for the layer of one transition and a stroke ahead of the releases of a new link.
 The record tests reject every truncated prefix, each envelope fault, each invalid field while the other fields hold, and arbitrary bytes.
 The built-in profile tests reject an invalid profile, a record that doesn't decode back, and a path gesture without a second route.
 
