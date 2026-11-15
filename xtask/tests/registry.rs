@@ -1,4 +1,4 @@
-use xtask::registry::{Board, Coverage, RegistryFault, Sources, check};
+use xtask::registry::{Board, Coverage, RegistryFault, Simulator, Sources, check};
 
 const PORTS: &str = "\
 /// Delivers knob samples.
@@ -53,7 +53,37 @@ const SOURCES: Sources<'static> = Sources {
     ports: PORTS,
     fakes: FAKES,
     cases: CASES,
+    simulator: Simulator {
+        commands: &[],
+        outputs: &[],
+    },
 };
+
+/// The names of a simulator that the registry with filled simulator facets covers.
+const SIMULATOR: Simulator<'static> = Simulator {
+    commands: &["turn", "link"],
+    outputs: &["report"],
+};
+
+const SIMULATED: Sources<'static> = Sources {
+    simulator: SIMULATOR,
+    ..SOURCES
+};
+
+/// The registry with each simulator facet filled and without the deferral that the facets used.
+fn simulated() -> String {
+    let deferred = "simulator = { deferred = \"simulator\" }";
+    let deferral = "[[deferral]]\nname = \"simulator\"\nreason = \"The simulator issue adds the host input of each peripheral.\"\n";
+    assert!(REGISTRY.contains(deferral));
+    REGISTRY
+        .replacen(deferred, "simulator = { commands = [\"turn\"] }", 1)
+        .replacen(
+            deferred,
+            "simulator = { commands = [\"link\"], outputs = [\"report\"] }",
+            1,
+        )
+        .replacen(deferral, "", 1)
+}
 
 const BOARD: Board<'static> = Board {
     bus_devices: &["power", "clock"],
@@ -132,6 +162,105 @@ fn a_registry_that_matches_its_sources_passes() {
             deferred: 2,
             adapters: 1,
             cases: 2,
+            simulated: 0,
+        })
+    );
+}
+
+#[test]
+fn a_simulator_facet_names_script_commands_and_log_outputs() {
+    assert_eq!(
+        check(&simulated(), &SIMULATED, &BOARD),
+        Ok(Coverage {
+            implemented: 2,
+            deferred: 2,
+            adapters: 1,
+            cases: 2,
+            simulated: 3,
+        })
+    );
+}
+
+#[test]
+fn a_simulator_facet_names_commands_and_outputs_that_exist() {
+    let registry = simulated().replacen("commands = [\"turn\"]", "commands = [\"spin\"]", 1);
+    assert_eq!(
+        check(&registry, &SIMULATED, &BOARD),
+        Err(RegistryFault::UnknownCommand {
+            peripheral: text("knob"),
+            command: text("spin")
+        })
+    );
+    let registry = simulated().replacen("outputs = [\"report\"]", "outputs = [\"sound\"]", 1);
+    assert_eq!(
+        check(&registry, &SIMULATED, &BOARD),
+        Err(RegistryFault::UnknownOutput {
+            peripheral: text("host link"),
+            output: text("sound")
+        })
+    );
+}
+
+#[test]
+fn every_script_command_and_every_log_output_has_a_record() {
+    let more_commands = Sources {
+        simulator: Simulator {
+            commands: &["turn", "link", "press"],
+            ..SIMULATOR
+        },
+        ..SOURCES
+    };
+    assert_eq!(
+        check(&simulated(), &more_commands, &BOARD),
+        Err(RegistryFault::UnlistedCommand(text("press")))
+    );
+    let more_outputs = Sources {
+        simulator: Simulator {
+            outputs: &["report", "frame"],
+            ..SIMULATOR
+        },
+        ..SOURCES
+    };
+    assert_eq!(
+        check(&simulated(), &more_outputs, &BOARD),
+        Err(RegistryFault::UnlistedOutput(text("frame")))
+    );
+    assert_eq!(
+        check(REGISTRY, &SIMULATED, &BOARD),
+        Err(RegistryFault::UnlistedCommand(text("turn")))
+    );
+}
+
+#[test]
+fn a_simulator_facet_holds_a_name_and_no_other_key() {
+    for facet in [
+        "{ commands = [] }",
+        "{ commands = [\"\"] }",
+        "{ commands = \"turn\" }",
+        "{ outputs = [1] }",
+        "{ commands = [\"turn\"], deferred = \"simulator\" }",
+        "{ commands = [\"turn\"], inputs = [\"turn\"] }",
+    ] {
+        let registry = simulated().replacen("{ commands = [\"turn\"] }", facet, 1);
+        assert_eq!(
+            check(&registry, &SIMULATED, &BOARD),
+            Err(RegistryFault::Facet {
+                peripheral: text("knob"),
+                facet: "simulator"
+            }),
+            "{facet}"
+        );
+    }
+    let registry = simulated().replacen(
+        "diagnostics = { deferred = \"desk tools\" }",
+        "diagnostics = { commands = [\"turn\"] }",
+        1,
+    );
+    assert_eq!(
+        check(&registry, &SIMULATED, &BOARD),
+        Err(RegistryFault::Facet {
+            peripheral: text("knob"),
+            facet: "diagnostics"
         })
     );
 }

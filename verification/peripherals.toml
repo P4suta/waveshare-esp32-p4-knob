@@ -1,14 +1,11 @@
 # Each peripheral of the board with its port, its fake, and its end-to-end cases.
 # A record names the wires and the bus device of the board crate that belong to it.
+# A simulator facet names the script commands and the log outputs that drive and show the peripheral.
 # A deferral names later work, and the gate rejects one that no record uses.
 
 [[deferral]]
-name = "simulator"
-reason = "The simulator issue adds the host input and output of each peripheral."
-
-[[deferral]]
 name = "presets"
-reason = "The preset issue adds the settings pages."
+reason = "The preset issue adds the settings pages and the stored settings of the simulator."
 
 [[deferral]]
 name = "desk tools"
@@ -26,7 +23,7 @@ cases = [
   "a_temporary_layer_returns_home_on_ticks_alone",
   "a_clock_that_steps_back_holds_up_no_detent",
 ]
-simulator = { deferred = "simulator" }
+simulator = { commands = ["wait"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The timer has no setting." }
 
@@ -40,7 +37,7 @@ cases = [
   "a_detent_queued_during_a_stall_steps_once",
   "a_detent_inside_a_stalled_frame_steps_once",
 ]
-simulator = { deferred = "simulator" }
+simulator = { commands = ["turn"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The layer of a profile holds the knob's feel." }
 
@@ -50,7 +47,7 @@ wires = ["boot key", "power key"]
 port = "KeysIo"
 fake = "FakeKeys"
 cases = ["a_side_key_changes_the_layer_that_the_knob_turns"]
-simulator = { deferred = "simulator" }
+simulator = { commands = ["press"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "A profile binds both keys." }
 
@@ -65,7 +62,7 @@ cases = [
   "a_link_lost_with_a_report_in_flight_releases_first_on_the_next_link",
   "a_report_from_before_a_link_loss_never_reaches_the_next_link",
 ]
-simulator = { deferred = "simulator" }
+simulator = { commands = ["link"], outputs = ["report"] }
 diagnostics = { deferred = "desk tools" }
 settings = { deferred = "wireless" }
 
@@ -90,7 +87,7 @@ cases = [
   "a_position_past_the_panel_reaches_no_binding",
   "the_knob_reaches_the_host_without_a_controller",
 ]
-simulator = { deferred = "simulator" }
+simulator = { commands = ["touch", "lift", "tap", "swipe"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The controller has no setting." }
 
@@ -109,7 +106,7 @@ cases = [
   "a_frame_that_the_panel_refuses_starts_the_panel_again",
   "the_knob_reaches_the_host_without_a_panel",
 ]
-simulator = { deferred = "simulator" }
+simulator = { outputs = ["frame"] }
 diagnostics = { deferred = "desk tools" }
 settings = { deferred = "presets" }
 
@@ -123,7 +120,7 @@ cases = [
   "ticks_inside_one_pulse_join_into_the_next_pulse",
   "haptics_that_the_settings_turn_off_drive_nothing",
 ]
-simulator = { deferred = "simulator" }
+simulator = { outputs = ["motor"] }
 diagnostics = { deferred = "desk tools" }
 settings = { deferred = "presets" }
 
@@ -138,7 +135,7 @@ cases = [
   "a_damaged_settings_record_yields_the_defaults",
   "a_store_that_fails_yields_the_defaults",
 ]
-simulator = { deferred = "simulator" }
+simulator = { deferred = "presets" }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The store keeps the settings and has none of its own." }
 

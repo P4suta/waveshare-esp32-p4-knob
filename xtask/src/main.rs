@@ -1,5 +1,9 @@
 use device_core::registry::DESK;
-use device_preview::{image, replay::replay, script};
+use device_preview::{
+    image,
+    replay::{OUTPUTS, replay},
+    script,
+};
 use device_ui::{canvas::SIDE, gallery::SAMPLES};
 use p4knob_bsp::{bus::DEVICES, pins::RESERVED};
 use sha2::{Digest, Sha256};
@@ -16,7 +20,7 @@ use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     decisions,
     firmware::{Selection, unbound_pins},
-    registry::{self, Board, Sources},
+    registry::{self, Board, Simulator, Sources},
     screens,
     sources::{Inventory, ObservedFile, PRESERVED_DIRECTORY},
     vendor::{Content, Entry, RECORD_FILE, Record, check_tree},
@@ -675,6 +679,10 @@ fn peripherals() -> Result<(), TaskError> {
             ports: &ports,
             fakes: &fakes,
             cases: &cases,
+            simulator: Simulator {
+                commands: &script::COMMANDS,
+                outputs: &OUTPUTS,
+            },
         },
         &Board {
             bus_devices: &bus_devices,
@@ -683,8 +691,12 @@ fn peripherals() -> Result<(), TaskError> {
     )
     .map_err(|fault| at(Path::new(PERIPHERALS), fault))?;
     println!(
-        "Peripheral registry covers {} ports and {} end-to-end cases, with {} adapter records and {} deferred records",
-        coverage.implemented, coverage.cases, coverage.adapters, coverage.deferred
+        "Peripheral registry covers {} ports, {} end-to-end cases, and {} simulator names, with {} adapter records and {} deferred records",
+        coverage.implemented,
+        coverage.cases,
+        coverage.simulated,
+        coverage.adapters,
+        coverage.deferred
     );
     Ok(())
 }
