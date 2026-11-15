@@ -43,6 +43,13 @@ pub enum Event {
     Sent,
 }
 
+/// What the panel shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    /// One layer of the profile, by its index.
+    Layer(u8),
+}
+
 /// What the adapters have to do after one transition.
 ///
 /// Each kind arises once at most, so no transition can exceed the record.
@@ -50,8 +57,8 @@ pub enum Event {
 pub struct Effects {
     /// Tick the vibration motor once.
     pub haptic: bool,
-    /// The transition ended in this layer and began in another.
-    pub layer: Option<u8>,
+    /// The transition ended in this view and began in another.
+    pub view: Option<View>,
     /// Send this report and answer with [`Event::Sent`].
     pub send: Option<Report>,
 }
@@ -185,7 +192,7 @@ impl App {
             state: self,
             effects: Effects {
                 haptic,
-                layer: (self.layer != began_in).then_some(self.layer),
+                view: (self.layer != began_in).then_some(View::Layer(self.layer)),
                 send,
             },
         }
@@ -295,6 +302,12 @@ impl App {
     #[must_use]
     pub const fn layer(self) -> u8 {
         self.layer
+    }
+
+    /// What the panel shows in this state.
+    #[must_use]
+    pub const fn view(self) -> View {
+        View::Layer(self.layer)
     }
 
     #[must_use]

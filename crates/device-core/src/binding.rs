@@ -1,4 +1,7 @@
-use crate::hid::{ConsumerUsage, KeyboardReport, PointerReport, Report};
+use crate::{
+    hid::{ConsumerUsage, KeyboardReport, PointerReport, Report},
+    icon::Icon,
+};
 
 /// An input that a layer binds to an action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,17 +165,19 @@ impl KnobFeel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Layer {
     name: Name,
+    icon: Icon,
     feel: KnobFeel,
     temporary: bool,
     bindings: [Action; Trigger::COUNT],
 }
 
 impl Layer {
-    /// A lasting layer that binds nothing and feels plain.
+    /// A lasting layer that binds nothing, feels plain, and shows the information icon.
     #[must_use]
     pub const fn new(name: Name) -> Self {
         Self {
             name,
+            icon: Icon::Info,
             feel: KnobFeel::PLAIN,
             temporary: false,
             bindings: [Action::None; Trigger::COUNT],
@@ -189,6 +194,18 @@ impl Layer {
     pub const fn with_feel(mut self, feel: KnobFeel) -> Self {
         self.feel = feel;
         self
+    }
+
+    /// Gives the layer the icon that its view shows.
+    #[must_use]
+    pub const fn with_icon(mut self, icon: Icon) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    #[must_use]
+    pub const fn icon(&self) -> Icon {
+        self.icon
     }
 
     /// Makes the profile return from this layer to its home layer after a quiet period.

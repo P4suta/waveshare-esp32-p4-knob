@@ -4,54 +4,8 @@ use crate::{
     tables,
 };
 
-macro_rules! icons {
-    ($($name:ident),+ $(,)?) => {
-        /// A drawing from the pinned icon outlines, in the order of the icon table.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum Icon {
-            $($name),+
-        }
-
-        impl Icon {
-            /// Every icon in table order.
-            pub const ALL: [Self; [$(Self::$name),+].len()] = [$(Self::$name),+];
-
-            /// The name that the icon table gives the drawing.
-            #[must_use]
-            pub const fn name(self) -> &'static str {
-                match self {
-                    $(Self::$name => stringify!($name)),+
-                }
-            }
-        }
-    };
-}
-
-icons! {
-    ArrowBack,
-    BatteryFull,
-    Bedtime,
-    Bluetooth,
-    Check,
-    ContentCopy,
-    ContentPaste,
-    Info,
-    Keyboard,
-    LightMode,
-    Lock,
-    MicOff,
-    PlayPause,
-    Redo,
-    ScreenRotation,
-    Settings,
-    SwapVert,
-    Timer,
-    Undo,
-    Usb,
-    Vibration,
-    VolumeUp,
-    Wifi,
-}
+/// The core owns the icons, and the pinned outlines draw each one in the order of its list.
+pub use device_core::icon::Icon;
 
 /// A side of the square that an icon fills.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -4,6 +4,7 @@ use device_core::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
         PointerReport, Report,
     },
+    icon::Icon,
     profile::{FORMAT, MAGIC, RECORD_CAPACITY, decode, encode},
     record::{RecordFault, crc32},
 };
@@ -16,9 +17,10 @@ const HOME: usize = 9;
 const LAYER_COUNT: usize = 10;
 const LAYER_NAME_LENGTH: usize = 11;
 const LAYER_NAME: usize = 12;
-const FLAGS: usize = 13;
-const STROKES: usize = 14;
-const ACTION: usize = 15;
+const LAYER_ICON: usize = 13;
+const FLAGS: usize = 14;
+const STROKES: usize = 15;
+const ACTION: usize = 16;
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap_or_else(|| unreachable!("test names are valid"))
@@ -59,6 +61,7 @@ fn tiny(action: Action, macros: &[Macro]) -> Profile {
 fn rich() -> Profile {
     let undo = chord(Modifiers::LEFT_GUI, &[KeyCode::Z]);
     let volume = Layer::new(name("Volume"))
+        .with_icon(Icon::VolumeUp)
         .bind(
             Trigger::Clockwise,
             Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
@@ -199,9 +202,9 @@ fn the_smallest_record_has_the_documented_layout() {
         &[],
     ));
     let mut expected = Vec::from(*b"P4KP");
-    expected.extend([FORMAT, 24, 0]);
+    expected.extend([FORMAT, 25, 0]);
     expected.extend([1, b'T', 0, 1]);
-    expected.extend([1, b'L', 0b010, 1]);
+    expected.extend([1, b'L', Icon::Info.code(), 0b010, 1]);
     expected.extend([1, 0xE9, 0x00]);
     expected.extend([0; 12]);
     expected.push(0);
@@ -216,12 +219,13 @@ fn the_smallest_record_has_the_documented_layout() {
             LAYER_COUNT,
             LAYER_NAME_LENGTH,
             LAYER_NAME,
+            LAYER_ICON,
             FLAGS,
             STROKES,
             ACTION
         ]
         .map(|offset| record[offset]),
-        [1, b'T', 0, 1, 1, b'L', 0b010, 1, 1]
+        [1, b'T', 0, 1, 1, b'L', 8, 0b010, 1, 1]
     );
 }
 
@@ -301,7 +305,7 @@ fn a_macro_step_has_the_bytes_of_its_report() {
 #[test]
 fn the_largest_profile_fills_the_record_capacity() {
     assert_eq!(encoded(&largest()).len(), RECORD_CAPACITY);
-    assert_eq!(RECORD_CAPACITY, 1667);
+    assert_eq!(RECORD_CAPACITY, 1675);
     assert!(encoded(&rich()).len() < RECORD_CAPACITY);
 }
 
@@ -440,6 +444,18 @@ fn reserved_feel_flags_and_a_stroke_count_out_of_range_are_rejected() {
             "{strokes}"
         );
     }
+}
+
+#[test]
+fn an_icon_code_without_an_icon_is_rejected_with_its_value() {
+    let plain = tiny(Action::None, &[]);
+    for code in [0, 24, 200, 255] {
+        assert_eq!(
+            rejected(&plain, &[(LAYER_ICON, code)]),
+            Some(RecordFault::Icon(code))
+        );
+    }
+    assert_eq!(rejected(&plain, &[(LAYER_ICON, Icon::Wifi.code())]), None);
 }
 
 #[test]

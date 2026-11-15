@@ -1,10 +1,7 @@
 use co5300::{Brightness, RESET, ResetStep, Step, start};
 use device_core::{
-    binding::{Action, Layer, LayerChange, Macro, Name, Profile, Trigger},
-    hid::{
-        Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
-        Report, ReportId,
-    },
+    binding::{Action, Layer, LayerChange, Name, Profile, Trigger},
+    hid::{Axis, ConsumerReport, ConsumerUsage, PointerReport, Report, ReportId},
     input::contact::Point,
     registry::DESK,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Settings},
@@ -719,34 +716,26 @@ fn a_clock_that_steps_back_holds_up_no_detent() -> io::Result<()> {
 }
 
 #[test]
-fn a_layer_takes_its_icon_from_its_clockwise_step() -> io::Result<()> {
-    let undo = KeyboardReport::chord(Modifiers::LEFT_GUI, &[KeyCode::Z])
-        .ok_or_else(|| io::Error::other("no chord"))?;
-    let macros =
-        [Macro::new(&[Report::Keyboard(undo)]).ok_or_else(|| io::Error::other("no macro"))?];
+fn a_layer_shows_the_icon_that_it_holds() -> io::Result<()> {
     let next = Action::Layer(LayerChange::Next);
     let layers = [
-        Layer::new(name("Keys"))
-            .bind(Trigger::Clockwise, Action::Keys(undo))
+        Layer::new(name("Timer"))
+            .with_icon(Icon::Timer)
+            .bind(
+                Trigger::Clockwise,
+                Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+            )
             .bind(Trigger::BootKey, next),
-        Layer::new(name("Macro"))
-            .bind(Trigger::Clockwise, Action::Macro(0))
+        Layer::new(name("Lock"))
+            .with_icon(Icon::Lock)
             .bind(Trigger::BootKey, next),
         Layer::new(name("Bare")).bind(Trigger::BootKey, next),
-        Layer::new(name("Jump"))
-            .bind(Trigger::Clockwise, next)
-            .bind(Trigger::BootKey, next),
     ];
-    let profile = Profile::new(name("Icons"), &layers, &macros, 0)
+    let profile = Profile::new(name("Icons"), &layers, &[], 0)
         .map_err(|fault| io::Error::other(format!("{fault:?}")))?;
     bench!(_rig, bench, profile);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    for (layer, icon) in [
-        (0, Icon::Keyboard),
-        (1, Icon::Keyboard),
-        (2, Icon::Info),
-        (3, Icon::Info),
-    ] {
+    for (layer, icon) in [(0, Icon::Timer), (1, Icon::Lock), (2, Icon::Info)] {
         let shown = usize::from(layer);
         assert_eq!(bench.frames.len(), shown + 1);
         assert!(

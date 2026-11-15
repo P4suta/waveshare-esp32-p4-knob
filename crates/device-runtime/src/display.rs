@@ -5,31 +5,14 @@ use crate::{
 };
 use co5300::{Brightness, PARAMETER_CAPACITY, RESET, ResetStep, Step, start};
 use core::convert::Infallible;
-use device_core::{
-    binding::{Action, Layer, Profile, Trigger},
-    hid::ConsumerUsage,
-};
+use device_core::{app::View, binding::Profile};
 use device_ui::{
     canvas::{Canvas, PIXELS},
-    icon::Icon,
     screen::{Entry, LayerView},
 };
 
 /// The bytes of one frame as the panel takes it, two per pixel.
 pub const FRAME_BYTES: usize = 2 * PIXELS;
-
-/// Chooses the icon of a layer from what its clockwise step does.
-fn icon(layer: &Layer) -> Icon {
-    match layer.action(Trigger::Clockwise) {
-        Action::Consumer(
-            ConsumerUsage::VOLUME_INCREMENT | ConsumerUsage::VOLUME_DECREMENT | ConsumerUsage::MUTE,
-        ) => Icon::VolumeUp,
-        Action::Consumer(_) => Icon::PlayPause,
-        Action::Pointer(_) => Icon::SwapVert,
-        Action::Keys(_) | Action::Macro(_) => Icon::Keyboard,
-        Action::Layer(_) | Action::None => Icon::Info,
-    }
-}
 
 /// Resets the panel and starts it with the given brightness.
 ///
@@ -62,19 +45,20 @@ async fn begin(
     Ok(())
 }
 
-/// Draws the layer into the frame of the panel and shows it.
+/// Draws the view into the frame of the panel and shows it.
 async fn show(
     panel: &mut impl PanelIo,
     pixels: &mut [u8; PIXELS],
     profile: &Profile,
-    layer: u8,
+    view: View,
 ) -> Result<(), PanelFault> {
     let mut canvas = Canvas::new(pixels);
+    let View::Layer(layer) = view;
     if let Some(shown) = profile.layer(layer) {
         let name = shown.name();
         LayerView {
             layer: Entry {
-                icon: icon(shown),
+                icon: shown.icon(),
                 label: name.as_str(),
             },
             index: layer,
@@ -94,9 +78,9 @@ async fn show(
     panel.present().await
 }
 
-/// Starts the panel and shows the layer that the core is in.
+/// Starts the panel and shows the view that the core is in.
 ///
-/// A panel that takes no start or no frame starts again after a pause, with the layer of that time.
+/// A panel that takes no start or no frame starts again after a pause, with the view of that time.
 pub async fn display_task(
     system: &System,
     time: &impl Timebase,
@@ -105,17 +89,17 @@ pub async fn display_task(
     profile: &Profile,
     brightness: Brightness,
 ) -> Infallible {
-    let mut layer = profile.home();
+    let mut view = View::Layer(profile.home());
     loop {
         if begin(&mut panel, time, brightness).await.is_ok() {
             loop {
-                if let Some(entered) = system.layer.try_take() {
-                    layer = entered;
+                if let Some(entered) = system.view.try_take() {
+                    view = entered;
                 }
-                if show(&mut panel, pixels, profile, layer).await.is_err() {
+                if show(&mut panel, pixels, profile, view).await.is_err() {
                     break;
                 }
-                layer = system.layer.wait().await;
+                view = system.view.wait().await;
             }
         }
         pause(time, RESTART_PAUSE_US).await;

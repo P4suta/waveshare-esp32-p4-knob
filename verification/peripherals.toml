@@ -99,7 +99,7 @@ fake = "FakePanel"
 cases = [
   "the_panel_starts_with_the_traced_sequence_and_shows_the_home_layer",
   "a_layer_change_presents_the_frame_of_the_new_layer",
-  "a_layer_takes_its_icon_from_its_clockwise_step",
+  "a_layer_shows_the_icon_that_it_holds",
   "a_detent_inside_a_stalled_frame_steps_once",
   "a_failed_identity_read_still_starts_the_panel",
   "a_panel_that_takes_no_start_starts_again_after_a_pause",

@@ -24,7 +24,9 @@ pub enum RecordFault {
     Capacity,
     /// A tag names no action, layer change, or report.
     Tag(u8),
-    /// Reserved flag bits are set.
+    /// A code names no icon.
+    Icon(u8),
+    /// A reserved flag bit holds a one.
     Flags(u8),
     /// A key, a control, a button set, a movement, or a stroke count is out of range.
     Usage,
@@ -39,7 +41,7 @@ pub enum RecordFault {
     Room,
 }
 
-/// The CRC-32 of IEEE 802.3 over the bytes.
+/// The 32-bit cyclic redundancy check of the Ethernet standard over the bytes.
 #[must_use]
 pub const fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;

@@ -1,6 +1,7 @@
 use crate::{
     binding::{Action, Layer, LayerChange, Name, Profile, Trigger},
     hid::{Axis, ConsumerUsage, PointerReport},
+    icon::Icon,
 };
 
 const fn name(text: &str) -> Name {
@@ -37,6 +38,7 @@ const fn switching(layer: Layer) -> Layer {
 
 const VOLUME: Layer = switching(
     Layer::new(name("Volume"))
+        .with_icon(Icon::VolumeUp)
         .bind(
             Trigger::Clockwise,
             Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
@@ -62,6 +64,7 @@ const VOLUME: Layer = switching(
 
 const SCROLL: Layer = switching(
     Layer::new(name("Scroll"))
+        .with_icon(Icon::SwapVert)
         .bind(Trigger::Clockwise, wheel(-1))
         .bind(Trigger::Counterclockwise, wheel(1))
         .bind(Trigger::HeldClockwise, pan(1))
@@ -70,6 +73,7 @@ const SCROLL: Layer = switching(
 
 const MEDIA: Layer = switching(
     Layer::new(name("Media"))
+        .with_icon(Icon::PlayPause)
         .bind(
             Trigger::Clockwise,
             Action::Consumer(ConsumerUsage::SCAN_NEXT_TRACK),

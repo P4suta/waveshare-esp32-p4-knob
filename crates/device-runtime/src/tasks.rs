@@ -102,8 +102,8 @@ async fn app_task(system: &System, profile: &Profile) -> Infallible {
         if effects.haptic {
             system.haptic.signal(());
         }
-        if let Some(layer) = effects.layer {
-            system.layer.signal(layer);
+        if let Some(view) = effects.view {
+            system.view.signal(view);
         }
         if let Some(report) = effects.send {
             system

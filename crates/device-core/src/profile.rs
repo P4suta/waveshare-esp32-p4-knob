@@ -4,6 +4,7 @@ use crate::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
         PointerReport, Report, ReportId,
     },
+    icon::Icon,
     record::{self, CHECKSUM_BYTES, HEADER_BYTES, Reader, RecordFault, Writer},
 };
 
@@ -14,7 +15,7 @@ pub const FORMAT: u8 = 1;
 
 const NAME_BYTES: usize = 1 + Name::CAPACITY;
 const KEYBOARD_BYTES: usize = 2 + KeyboardReport::KEYS;
-const LAYER_BYTES: usize = NAME_BYTES + 2 + Trigger::COUNT * (1 + KEYBOARD_BYTES);
+const LAYER_BYTES: usize = NAME_BYTES + 3 + Trigger::COUNT * (1 + KEYBOARD_BYTES);
 const MACRO_BYTES: usize = 1 + Macro::STEPS * (1 + KEYBOARD_BYTES);
 
 /// The length of the longest profile record.
@@ -86,7 +87,7 @@ fn write_layer(writer: &mut Writer<'_>, layer: &Layer) {
     .filter(|(set, _)| *set)
     .fold(0, |flags, (_, flag)| flags | flag);
     write_name(writer, layer.name());
-    writer.bytes(&[flags, feel.strokes_per_step()]);
+    writer.bytes(&[layer.icon().code(), flags, feel.strokes_per_step()]);
     for trigger in Trigger::ALL {
         match layer.action(trigger) {
             Action::None => writer.byte(ACTION_NONE),
@@ -166,6 +167,8 @@ fn read_name(reader: &mut Reader<'_>) -> Result<Name, RecordFault> {
 
 fn read_layer(reader: &mut Reader<'_>) -> Result<Layer, RecordFault> {
     let name = read_name(reader)?;
+    let code = reader.byte()?;
+    let icon = Icon::from_code(code).ok_or(RecordFault::Icon(code))?;
     let flags = reader.byte()?;
     if flags & !FLAGS != 0 {
         return Err(RecordFault::Flags(flags));
@@ -176,7 +179,7 @@ fn read_layer(reader: &mut Reader<'_>) -> Result<Layer, RecordFault> {
         flags & FLAG_HAPTIC != 0,
     )
     .ok_or(RecordFault::Usage)?;
-    let mut layer = Layer::new(name).with_feel(feel);
+    let mut layer = Layer::new(name).with_icon(icon).with_feel(feel);
     if flags & FLAG_TEMPORARY != 0 {
         layer = layer.temporary();
     }

@@ -4,6 +4,7 @@ use device_core::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
     },
+    icon::Icon,
 };
 
 const VOLUME_UP: Action = Action::Consumer(ConsumerUsage::VOLUME_INCREMENT);
@@ -12,6 +13,15 @@ const MUTE: Action = Action::Consumer(ConsumerUsage::MUTE);
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap_or_else(|| unreachable!("test names are valid"))
+}
+
+#[test]
+fn a_layer_shows_the_information_icon_until_it_takes_its_own() {
+    let layer = Layer::new(name("Volume"));
+    assert_eq!(layer.icon(), Icon::Info);
+    let named = layer.with_icon(Icon::VolumeUp);
+    assert_eq!(named.icon(), Icon::VolumeUp);
+    assert_eq!(named.name(), layer.name());
 }
 
 fn layer(text: &str) -> Layer {

@@ -4,6 +4,7 @@ pub mod angle;
 pub mod app;
 pub mod binding;
 pub mod hid;
+pub mod icon;
 pub mod input;
 pub mod layout;
 pub mod profile;

@@ -1,5 +1,5 @@
 use device_core::{
-    app::{App, Effects, Event, Tuning},
+    app::{App, Effects, Event, Tuning, View},
     binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, Trigger},
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -194,16 +194,12 @@ impl Bench {
         }
         let transition = self.app.transition(&self.profile, event);
         self.app = transition.state;
-        let Effects {
-            haptic,
-            layer,
-            send,
-        } = transition.effects;
+        let Effects { haptic, view, send } = transition.effects;
         let mut effects = Vec::new();
         if haptic {
             effects.push(Logged::Haptic);
         }
-        effects.extend(layer.map(Logged::Layer));
+        effects.extend(view.map(|View::Layer(layer)| Logged::Layer(layer)));
         if let Some(report) = send {
             assert!(!self.in_flight, "a report left while another was in flight");
             self.in_flight = true;
@@ -637,6 +633,17 @@ fn a_lost_contact_passes_the_time_that_returns_a_temporary_layer() {
     bench.at += 20_000;
     bench.lose_contact();
     assert_eq!(bench.layers(), [VOLUME]);
+}
+
+#[test]
+fn the_app_names_the_view_of_its_layer_after_each_change() {
+    let mut bench = Bench::new();
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    bench.swipe(-100);
+    assert_eq!(bench.app.view(), View::Layer(SCROLL));
+    bench.swipe(100);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    assert_eq!(bench.layers(), [SCROLL, VOLUME]);
 }
 
 #[test]
