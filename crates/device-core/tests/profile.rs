@@ -1,0 +1,642 @@
+use device_core::{
+    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, ProfileFault, Trigger},
+    hid::{
+        Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
+        PointerReport, Report,
+    },
+    profile::{FORMAT, MAGIC, RECORD_CAPACITY, decode, encode},
+    record::{RecordFault, crc32},
+};
+
+const HEADER: usize = 7;
+const CHECKSUM: usize = 4;
+const NAME_LENGTH: usize = 7;
+const NAME: usize = 8;
+const HOME: usize = 9;
+const LAYER_COUNT: usize = 10;
+const LAYER_NAME_LENGTH: usize = 11;
+const LAYER_NAME: usize = 12;
+const FLAGS: usize = 13;
+const STROKES: usize = 14;
+const ACTION: usize = 15;
+
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap_or_else(|| unreachable!("test names are valid"))
+}
+
+fn chord(modifiers: Modifiers, keys: &[KeyCode]) -> KeyboardReport {
+    KeyboardReport::chord(modifiers, keys).unwrap_or_else(|| unreachable!("test chords are valid"))
+}
+
+fn pointer(buttons: Buttons, x: i32, y: i32, wheel: i32, pan: i32) -> PointerReport {
+    PointerReport {
+        buttons,
+        x: Axis::clamped(x),
+        y: Axis::clamped(y),
+        wheel: Axis::clamped(wheel),
+        pan: Axis::clamped(pan),
+    }
+}
+
+fn steps(presses: &[Report]) -> Macro {
+    Macro::new(presses).unwrap_or_else(|| unreachable!("test macros are valid"))
+}
+
+fn built(layers: &[Layer], macros: &[Macro], home: u8) -> Profile {
+    Profile::new(name("T"), layers, macros, home)
+        .unwrap_or_else(|fault| unreachable!("test profiles are valid: {fault:?}"))
+}
+
+/// One layer named `L` whose clockwise step runs `action`.
+fn tiny(action: Action, macros: &[Macro]) -> Profile {
+    built(
+        &[Layer::new(name("L")).bind(Trigger::Clockwise, action)],
+        macros,
+        0,
+    )
+}
+
+fn rich() -> Profile {
+    let undo = chord(Modifiers::LEFT_GUI, &[KeyCode::Z]);
+    let volume = Layer::new(name("Volume"))
+        .bind(
+            Trigger::Clockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+        )
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_DECREMENT),
+        )
+        .bind(Trigger::Tap, Action::Consumer(ConsumerUsage::MUTE))
+        .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
+        .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous))
+        .bind(Trigger::LongPress, Action::Layer(LayerChange::To(2)))
+        .bind(Trigger::BootKey, Action::Macro(1));
+    let scroll = Layer::new(name("Scroll"))
+        .with_feel(KnobFeel::new(true, 3, false).unwrap_or(KnobFeel::PLAIN))
+        .bind(
+            Trigger::Clockwise,
+            Action::Pointer(pointer(Buttons::NONE, 0, 0, -1, 0)),
+        )
+        .bind(
+            Trigger::HeldClockwise,
+            Action::Pointer(pointer(
+                Buttons::MIDDLE.with(Buttons::BACK),
+                -127,
+                127,
+                0,
+                5,
+            )),
+        )
+        .bind(Trigger::Tap, Action::Keys(undo))
+        .bind(Trigger::PowerKey, Action::Keys(chord(Modifiers::NONE, &[])));
+    let quick = Layer::new(name("Undo / Redo!"))
+        .temporary()
+        .bind(
+            Trigger::DoubleTap,
+            Action::Keys(chord(
+                Modifiers::from_bits(0xFF),
+                &[
+                    KeyCode::A,
+                    KeyCode::Z,
+                    KeyCode::F13,
+                    KeyCode::F24,
+                    KeyCode::new(0xDD).unwrap_or(KeyCode::A),
+                    KeyCode::new(0x05).unwrap_or(KeyCode::A),
+                ],
+            )),
+        )
+        .bind(Trigger::SwipeUp, Action::Macro(0));
+    let macros = [
+        steps(&[Report::Consumer(ConsumerReport::pressed(
+            ConsumerUsage::PLAY_PAUSE,
+        ))]),
+        steps(&[
+            Report::Keyboard(undo),
+            Report::Pointer(pointer(Buttons::PRIMARY, 0, 0, 0, 0)),
+            Report::Consumer(ConsumerReport::pressed(
+                ConsumerUsage::new(ConsumerUsage::HIGHEST).unwrap_or(ConsumerUsage::MUTE),
+            )),
+        ]),
+    ];
+    built(&[volume, scroll, quick], &macros, 1)
+}
+
+fn largest() -> Profile {
+    let keys: Vec<KeyCode> = (0x04..0x0A).filter_map(KeyCode::new).collect();
+    let full = chord(Modifiers::from_bits(0xFF), &keys);
+    let mut layer = Layer::new(name("Twelve chars"));
+    for trigger in Trigger::ALL {
+        layer = layer.bind(trigger, Action::Keys(full));
+    }
+    let step = steps(&[Report::Keyboard(full); Macro::STEPS]);
+    Profile::new(
+        name("Twelve chars"),
+        &[layer; Profile::LAYERS],
+        &[step; Profile::MACROS],
+        7,
+    )
+    .unwrap_or_else(|fault| unreachable!("the largest profile is valid: {fault:?}"))
+}
+
+fn encoded(profile: &Profile) -> Vec<u8> {
+    let mut out = [0_u8; 4096];
+    let length = encode(profile, &mut out)
+        .unwrap_or_else(|fault| unreachable!("a profile fits 4096 bytes: {fault:?}"));
+    out[..length].to_vec()
+}
+
+/// Recomputes the length field and the checksum after a test changed the body.
+fn sealed(mut record: Vec<u8>) -> Vec<u8> {
+    let end = record.len() - CHECKSUM;
+    let body = u16::try_from(end - HEADER).unwrap_or(u16::MAX);
+    record[5..HEADER].copy_from_slice(&body.to_le_bytes());
+    let checksum = crc32(&record[MAGIC.len()..end]);
+    record[end..].copy_from_slice(&checksum.to_le_bytes());
+    record
+}
+
+fn patched(profile: &Profile, changes: &[(usize, u8)]) -> Vec<u8> {
+    let mut record = encoded(profile);
+    for (offset, value) in changes {
+        record[*offset] = *value;
+    }
+    sealed(record)
+}
+
+fn rejected(profile: &Profile, changes: &[(usize, u8)]) -> Option<RecordFault> {
+    decode(&patched(profile, changes)).err()
+}
+
+#[test]
+fn a_profile_survives_its_record() {
+    for profile in [tiny(Action::None, &[]), rich(), largest()] {
+        assert_eq!(decode(&encoded(&profile)), Ok(profile));
+    }
+}
+
+#[test]
+fn the_record_wraps_its_body_in_magic_format_length_and_checksum() {
+    let record = encoded(&rich());
+    let end = record.len() - CHECKSUM;
+    assert_eq!(record[..4], MAGIC);
+    assert_eq!(MAGIC, *b"P4KP");
+    assert_eq!(record[4], FORMAT);
+    assert_eq!(
+        usize::from(u16::from_le_bytes([record[5], record[6]])),
+        end - HEADER
+    );
+    assert_eq!(record[end..], crc32(&record[4..end]).to_le_bytes());
+}
+
+#[test]
+fn the_smallest_record_has_the_documented_layout() {
+    let record = encoded(&tiny(
+        Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+        &[],
+    ));
+    let mut expected = Vec::from(*b"P4KP");
+    expected.extend([FORMAT, 24, 0]);
+    expected.extend([1, b'T', 0, 1]);
+    expected.extend([1, b'L', 0b010, 1]);
+    expected.extend([1, 0xE9, 0x00]);
+    expected.extend([0; 12]);
+    expected.push(0);
+    let checksum = crc32(&expected[4..]);
+    expected.extend(checksum.to_le_bytes());
+    assert_eq!(record, expected);
+    assert_eq!(
+        [
+            NAME_LENGTH,
+            NAME,
+            HOME,
+            LAYER_COUNT,
+            LAYER_NAME_LENGTH,
+            LAYER_NAME,
+            FLAGS,
+            STROKES,
+            ACTION
+        ]
+        .map(|offset| record[offset]),
+        [1, b'T', 0, 1, 1, b'L', 0b010, 1, 1]
+    );
+}
+
+#[test]
+fn the_feel_flags_mark_direction_tick_and_duration() {
+    let layer = |feel: Option<KnobFeel>, temporary: bool| {
+        let layer = Layer::new(name("L")).with_feel(feel.unwrap_or(KnobFeel::PLAIN));
+        encoded(&built(
+            &[if temporary { layer.temporary() } else { layer }],
+            &[],
+            0,
+        ))
+    };
+    assert_eq!(layer(KnobFeel::new(false, 1, false), false)[FLAGS], 0b000);
+    assert_eq!(layer(KnobFeel::new(true, 1, false), false)[FLAGS], 0b001);
+    assert_eq!(layer(KnobFeel::new(false, 1, true), false)[FLAGS], 0b010);
+    assert_eq!(layer(KnobFeel::new(false, 1, false), true)[FLAGS], 0b100);
+    assert_eq!(
+        layer(KnobFeel::new(true, 8, true), true)[FLAGS..=STROKES],
+        [0b111, 8]
+    );
+}
+
+#[test]
+fn each_action_has_its_documented_bytes() {
+    let action = |action: Action, length: usize| {
+        let macros = [steps(&[Report::Consumer(ConsumerReport::pressed(
+            ConsumerUsage::MUTE,
+        ))])];
+        encoded(&tiny(action, &macros))[ACTION..ACTION + length].to_vec()
+    };
+    assert_eq!(action(Action::None, 1), [0]);
+    assert_eq!(
+        action(
+            Action::Consumer(ConsumerUsage::new(0x022D).unwrap_or(ConsumerUsage::MUTE)),
+            3
+        ),
+        [1, 0x2D, 0x02]
+    );
+    assert_eq!(
+        action(
+            Action::Keys(chord(Modifiers::LEFT_GUI, &[KeyCode::Z, KeyCode::A])),
+            5
+        ),
+        [2, 0x08, 2, 0x1D, 0x04]
+    );
+    assert_eq!(
+        action(
+            Action::Pointer(pointer(Buttons::SECONDARY, 1, -1, 127, -127)),
+            6
+        ),
+        [3, 0x02, 0x01, 0xFF, 0x7F, 0x81]
+    );
+    assert_eq!(action(Action::Macro(0), 2), [4, 0]);
+    assert_eq!(action(Action::Layer(LayerChange::Next), 2), [5, 0]);
+    assert_eq!(action(Action::Layer(LayerChange::Previous), 2), [5, 1]);
+    assert_eq!(action(Action::Layer(LayerChange::To(0)), 3), [5, 2, 0]);
+}
+
+#[test]
+fn a_macro_step_has_the_bytes_of_its_report() {
+    let macros = [steps(&[
+        Report::Keyboard(chord(Modifiers::LEFT_SHIFT, &[KeyCode::F13])),
+        Report::Consumer(ConsumerReport::pressed(ConsumerUsage::MUTE)),
+        Report::Pointer(pointer(Buttons::PRIMARY, 0, 0, -1, 0)),
+    ])];
+    let record = encoded(&tiny(Action::None, &macros));
+    let end = record.len() - CHECKSUM;
+    assert_eq!(
+        record[ACTION + 13..end],
+        [
+            1, 3, 1, 0x02, 1, 0x68, 2, 0xE2, 0x00, 3, 0x01, 0, 0, 0xFF, 0
+        ]
+    );
+}
+
+#[test]
+fn the_largest_profile_fills_the_record_capacity() {
+    assert_eq!(encoded(&largest()).len(), RECORD_CAPACITY);
+    assert_eq!(RECORD_CAPACITY, 1667);
+    assert!(encoded(&rich()).len() < RECORD_CAPACITY);
+}
+
+#[test]
+fn encoding_needs_room_for_the_whole_record() {
+    let profile = rich();
+    let length = encoded(&profile).len();
+    let mut out = [0_u8; 4096];
+    assert_eq!(encode(&profile, &mut out[..length]), Ok(length));
+    for room in [0, 1, HEADER, length - CHECKSUM, length - 1] {
+        assert_eq!(
+            encode(&profile, &mut out[..room]),
+            Err(RecordFault::Room),
+            "room {room}"
+        );
+    }
+}
+
+#[test]
+fn every_prefix_of_a_record_is_truncated() {
+    let record = encoded(&rich());
+    for length in 0..record.len() {
+        assert_eq!(
+            decode(&record[..length]),
+            Err(RecordFault::Truncated),
+            "length {length}"
+        );
+    }
+}
+
+#[test]
+fn the_envelope_rejects_a_wrong_magic_format_length_and_checksum() {
+    let profile = rich();
+    let record = encoded(&profile);
+    let end = record.len() - CHECKSUM;
+
+    let mut magic = record.clone();
+    magic[0] = b'X';
+    assert_eq!(decode(&magic), Err(RecordFault::Magic));
+
+    assert_eq!(rejected(&profile, &[(4, 2)]), Some(RecordFault::Format(2)));
+    assert_eq!(rejected(&profile, &[(4, 0)]), Some(RecordFault::Format(0)));
+
+    let mut trailing = record.clone();
+    trailing.push(0);
+    assert_eq!(decode(&trailing), Err(RecordFault::Trailing));
+
+    let mut longer = record.clone();
+    longer[5] = longer[5].wrapping_add(1);
+    assert_eq!(decode(&longer), Err(RecordFault::Truncated));
+    let mut shorter = record.clone();
+    shorter[5] = shorter[5].wrapping_sub(1);
+    assert_eq!(decode(&shorter), Err(RecordFault::Trailing));
+
+    for index in HEADER..record.len() {
+        let mut flipped = record.clone();
+        flipped[index] ^= 0x01;
+        assert_eq!(
+            decode(&flipped),
+            Err(RecordFault::Checksum),
+            "byte {index} of {end}"
+        );
+    }
+}
+
+#[test]
+fn a_count_or_a_length_past_its_capacity_is_rejected() {
+    let plain = tiny(Action::None, &[]);
+    for changes in [
+        [(NAME_LENGTH, 0)],
+        [(NAME_LENGTH, 13)],
+        [(LAYER_COUNT, 9)],
+        [(LAYER_COUNT, 255)],
+        [(LAYER_NAME_LENGTH, 0)],
+        [(LAYER_NAME_LENGTH, 13)],
+    ] {
+        assert_eq!(
+            rejected(&plain, &changes),
+            Some(RecordFault::Capacity),
+            "{changes:?}"
+        );
+    }
+    let keys = tiny(Action::Keys(chord(Modifiers::NONE, &[KeyCode::A])), &[]);
+    assert_eq!(
+        rejected(&keys, &[(ACTION + 2, 7)]),
+        Some(RecordFault::Capacity)
+    );
+    let macros = [steps(&[Report::Consumer(ConsumerReport::pressed(
+        ConsumerUsage::MUTE,
+    ))])];
+    let run = tiny(Action::None, &macros);
+    let macro_count = ACTION + 13;
+    for changes in [
+        [(macro_count, 9)],
+        [(macro_count + 1, 0)],
+        [(macro_count + 1, 9)],
+    ] {
+        assert_eq!(
+            rejected(&run, &changes),
+            Some(RecordFault::Capacity),
+            "{changes:?}"
+        );
+    }
+}
+
+#[test]
+fn a_name_with_a_byte_outside_printable_ascii_is_rejected() {
+    let plain = tiny(Action::None, &[]);
+    for byte in [0x00, 0x07, 0x1F, 0x7F, 0x80, 0xFF] {
+        assert_eq!(
+            rejected(&plain, &[(NAME, byte)]),
+            Some(RecordFault::Text),
+            "{byte:#04x}"
+        );
+        assert_eq!(
+            rejected(&plain, &[(LAYER_NAME, byte)]),
+            Some(RecordFault::Text),
+            "{byte:#04x}"
+        );
+    }
+}
+
+#[test]
+fn reserved_feel_flags_and_a_stroke_count_out_of_range_are_rejected() {
+    let plain = tiny(Action::None, &[]);
+    for flags in [0b1000, 0b1_0000, 0x80, 0xFF] {
+        assert_eq!(
+            rejected(&plain, &[(FLAGS, flags)]),
+            Some(RecordFault::Flags(flags))
+        );
+    }
+    for strokes in [0, 9, 255] {
+        assert_eq!(
+            rejected(&plain, &[(STROKES, strokes)]),
+            Some(RecordFault::Usage),
+            "{strokes}"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_tag_is_rejected_with_its_value() {
+    let plain = tiny(Action::None, &[]);
+    for tag in [6, 7, 0x80, 0xFF] {
+        assert_eq!(
+            rejected(&plain, &[(ACTION, tag)]),
+            Some(RecordFault::Tag(tag))
+        );
+    }
+    let change = tiny(Action::Layer(LayerChange::Next), &[]);
+    assert_eq!(
+        rejected(&change, &[(ACTION + 1, 3)]),
+        Some(RecordFault::Tag(3))
+    );
+    let macros = [steps(&[Report::Consumer(ConsumerReport::pressed(
+        ConsumerUsage::MUTE,
+    ))])];
+    let run = tiny(Action::None, &macros);
+    for tag in [0, 4, 0xFF] {
+        assert_eq!(
+            rejected(&run, &[(ACTION + 15, tag)]),
+            Some(RecordFault::Tag(tag))
+        );
+    }
+}
+
+#[test]
+fn a_usage_outside_its_range_is_rejected() {
+    let consumer = tiny(Action::Consumer(ConsumerUsage::MUTE), &[]);
+    for usage in [[0x00, 0x00], [0x00, 0x04], [0xFF, 0xFF]] {
+        assert_eq!(
+            rejected(&consumer, &[(ACTION + 1, usage[0]), (ACTION + 2, usage[1])]),
+            Some(RecordFault::Usage),
+            "{usage:?}"
+        );
+    }
+    let keys = tiny(
+        Action::Keys(chord(Modifiers::NONE, &[KeyCode::A, KeyCode::Z])),
+        &[],
+    );
+    for key in [0x00, 0x03, 0xDE, 0xE0, 0xFF] {
+        assert_eq!(
+            rejected(&keys, &[(ACTION + 3, key)]),
+            Some(RecordFault::Usage),
+            "{key:#04x}"
+        );
+    }
+    assert_eq!(
+        rejected(&keys, &[(ACTION + 4, KeyCode::A.usage())]),
+        Some(RecordFault::Usage)
+    );
+    let moved = tiny(Action::Pointer(pointer(Buttons::PRIMARY, 1, 1, 1, 1)), &[]);
+    assert_eq!(
+        rejected(&moved, &[(ACTION + 1, 0x20)]),
+        Some(RecordFault::Usage)
+    );
+    for axis in 2..=5 {
+        assert_eq!(
+            rejected(&moved, &[(ACTION + axis, 0x80)]),
+            Some(RecordFault::Usage),
+            "axis {axis}"
+        );
+    }
+}
+
+#[test]
+fn a_macro_step_that_releases_is_rejected() {
+    let macros = |press: Report| [steps(&[press])];
+    let consumer = tiny(
+        Action::None,
+        &macros(Report::Consumer(ConsumerReport::pressed(
+            ConsumerUsage::MUTE,
+        ))),
+    );
+    let step = ACTION + 15;
+    assert_eq!(
+        rejected(&consumer, &[(step + 1, 0), (step + 2, 0)]),
+        Some(RecordFault::Release)
+    );
+    let keyboard = tiny(
+        Action::None,
+        &macros(Report::Keyboard(chord(Modifiers::LEFT_SHIFT, &[]))),
+    );
+    assert_eq!(
+        rejected(&keyboard, &[(step + 1, 0)]),
+        Some(RecordFault::Release)
+    );
+    let moved = tiny(
+        Action::None,
+        &macros(Report::Pointer(pointer(Buttons::PRIMARY, 0, 0, 0, 0))),
+    );
+    assert_eq!(
+        rejected(&moved, &[(step + 1, 0)]),
+        Some(RecordFault::Release)
+    );
+}
+
+#[test]
+fn a_dangling_reference_is_rejected_with_its_place() {
+    let jump = tiny(Action::Layer(LayerChange::To(0)), &[]);
+    assert_eq!(
+        rejected(&jump, &[(ACTION + 2, 1)]),
+        Some(RecordFault::Profile(ProfileFault::LayerReference {
+            layer: 0,
+            trigger: Trigger::Clockwise,
+            target: 1
+        }))
+    );
+    let macros = [steps(&[Report::Consumer(ConsumerReport::pressed(
+        ConsumerUsage::MUTE,
+    ))])];
+    let run = tiny(Action::Macro(0), &macros);
+    assert_eq!(
+        rejected(&run, &[(ACTION + 1, 1)]),
+        Some(RecordFault::Profile(ProfileFault::MacroReference {
+            layer: 0,
+            trigger: Trigger::Clockwise,
+            target: 1
+        }))
+    );
+    let plain = tiny(Action::None, &[]);
+    assert_eq!(
+        rejected(&plain, &[(HOME, 1)]),
+        Some(RecordFault::Profile(ProfileFault::HomeLayer { home: 1 }))
+    );
+    let mut empty = Vec::from(MAGIC);
+    empty.extend([FORMAT, 0, 0, 1, b'T', 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(
+        decode(&sealed(empty)),
+        Err(RecordFault::Profile(ProfileFault::NoLayer))
+    );
+}
+
+#[test]
+fn a_body_with_bytes_after_its_fields_is_rejected() {
+    let mut record = encoded(&tiny(Action::None, &[]));
+    let end = record.len() - CHECKSUM;
+    record.insert(end, 0);
+    assert_eq!(decode(&sealed(record)), Err(RecordFault::Leftover));
+}
+
+#[test]
+fn a_body_that_ends_inside_a_field_is_truncated() {
+    let record = encoded(&rich());
+    let end = record.len() - CHECKSUM;
+    for cut in 1..(end - HEADER) {
+        let mut shortened = record.clone();
+        shortened.drain(end - cut..end);
+        let fault = decode(&sealed(shortened)).err();
+        assert!(fault.is_some(), "cut {cut}");
+    }
+    let mut shortened = encoded(&tiny(Action::None, &[]));
+    let end = shortened.len() - CHECKSUM;
+    shortened.drain(end - 1..end);
+    assert_eq!(decode(&sealed(shortened)), Err(RecordFault::Truncated));
+}
+
+#[test]
+fn an_accepted_record_encodes_back_to_the_same_bytes() {
+    let original = encoded(&rich());
+    let end = original.len() - CHECKSUM;
+    let mut state = 0x1234_5678_u32;
+    let mut accepted = 0;
+    for _ in 0..20_000 {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let offset = HEADER + usize::try_from(state >> 8).unwrap_or(0) % (end - HEADER);
+        let value = state.to_le_bytes()[0];
+        let mut record = original.clone();
+        record[offset] = value;
+        let record = sealed(record);
+        if let Ok(profile) = decode(&record) {
+            accepted += 1;
+            assert_eq!(
+                encoded(&profile),
+                record,
+                "offset {offset} value {value:#04x}"
+            );
+        }
+    }
+    assert!(accepted > 100, "{accepted}");
+}
+
+#[test]
+fn arbitrary_bytes_decode_to_a_fault() {
+    let mut state = 0x0BAD_5EED_u32;
+    for _ in 0..20_000 {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let length = usize::try_from(state >> 26).unwrap_or(0);
+        let mut bytes = Vec::from(MAGIC);
+        bytes.push(if state & 1 == 0 {
+            FORMAT
+        } else {
+            state.to_le_bytes()[1]
+        });
+        for _ in 0..length {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            bytes.push(state.to_le_bytes()[3]);
+        }
+        assert!(decode(&bytes).is_err());
+    }
+}

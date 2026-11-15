@@ -294,9 +294,6 @@ impl Profile {
         macros: &[Macro],
         home: u8,
     ) -> Result<Self, ProfileFault> {
-        if layers.is_empty() {
-            return Err(ProfileFault::NoLayer);
-        }
         let mut held_layers = [None; Self::LAYERS];
         if layers.len() > held_layers.len() {
             return Err(ProfileFault::TooManyLayers);
@@ -305,24 +302,52 @@ impl Profile {
         if macros.len() > held_macros.len() {
             return Err(ProfileFault::TooManyMacros);
         }
-        if usize::from(home) >= layers.len() {
+        for (held, layer) in held_layers.iter_mut().zip(layers) {
+            *held = Some(*layer);
+        }
+        for (held, steps) in held_macros.iter_mut().zip(macros) {
+            *held = Some(*steps);
+        }
+        Self::assemble(name, held_layers, held_macros, home)
+    }
+
+    /// Checks the home layer and every reference of layers and macros that fill their arrays from the front.
+    pub(crate) const fn assemble(
+        name: Name,
+        layers: [Option<Layer>; Self::LAYERS],
+        macros: [Option<Macro>; Self::MACROS],
+        home: u8,
+    ) -> Result<Self, ProfileFault> {
+        let mut layer_count = 0;
+        while layer_count < Self::LAYERS && layers[layer_count].is_some() {
+            layer_count += 1;
+        }
+        let mut macro_count = 0;
+        while macro_count < Self::MACROS && macros[macro_count].is_some() {
+            macro_count += 1;
+        }
+        if layer_count == 0 {
+            return Err(ProfileFault::NoLayer);
+        }
+        if home as usize >= layer_count {
             return Err(ProfileFault::HomeLayer { home });
         }
-        for (index, layer) in (0_u8..).zip(layers) {
-            for trigger in Trigger::ALL {
+        let mut index = 0;
+        while index < layer_count {
+            let mut slot = 0;
+            while let (Some(layer), true) = (&layers[index], slot < Trigger::COUNT) {
+                let trigger = Trigger::ALL[slot];
                 match layer.action(trigger) {
-                    Action::Layer(LayerChange::To(target))
-                        if usize::from(target) >= layers.len() =>
-                    {
+                    Action::Layer(LayerChange::To(target)) if target as usize >= layer_count => {
                         return Err(ProfileFault::LayerReference {
-                            layer: index,
+                            layer: index as u8,
                             trigger,
                             target,
                         });
                     }
-                    Action::Macro(target) if usize::from(target) >= macros.len() => {
+                    Action::Macro(target) if target as usize >= macro_count => {
                         return Err(ProfileFault::MacroReference {
-                            layer: index,
+                            layer: index as u8,
                             trigger,
                             target,
                         });
@@ -334,18 +359,14 @@ impl Profile {
                     | Action::Macro(_)
                     | Action::Layer(_) => {}
                 }
+                slot += 1;
             }
-        }
-        for (held, layer) in held_layers.iter_mut().zip(layers) {
-            *held = Some(*layer);
-        }
-        for (held, steps) in held_macros.iter_mut().zip(macros) {
-            *held = Some(*steps);
+            index += 1;
         }
         Ok(Self {
             name,
-            layers: held_layers,
-            macros: held_macros,
+            layers,
+            macros,
             home,
         })
     }

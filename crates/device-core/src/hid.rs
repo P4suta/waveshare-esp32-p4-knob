@@ -77,6 +77,12 @@ impl Modifiers {
     pub const RIGHT_ALT: Self = Self(0x40);
     pub const RIGHT_GUI: Self = Self(0x80);
 
+    /// Every bit names one modifier key, so each byte is a valid set.
+    #[must_use]
+    pub const fn from_bits(bits: u8) -> Self {
+        Self(bits)
+    }
+
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -158,6 +164,16 @@ impl KeyboardReport {
     }
 
     #[must_use]
+    pub const fn modifiers(self) -> Modifiers {
+        self.modifiers
+    }
+
+    /// The keys that are down, in their report order.
+    pub fn keys(&self) -> impl Iterator<Item = KeyCode> + '_ {
+        self.keys.iter().flatten().copied()
+    }
+
+    #[must_use]
     pub const fn encode(self) -> [u8; Self::BYTES] {
         let mut bytes = [0; Self::BYTES];
         bytes[0] = self.modifiers.0;
@@ -213,6 +229,12 @@ impl ConsumerReport {
         Self(Some(usage))
     }
 
+    /// The control that is down.
+    #[must_use]
+    pub const fn usage(self) -> Option<ConsumerUsage> {
+        self.0
+    }
+
     #[must_use]
     pub const fn encode(self) -> [u8; Self::BYTES] {
         match self.0 {
@@ -242,6 +264,16 @@ impl Axis {
         }
     }
 
+    /// Accepts a movement inside the declared range.
+    #[must_use]
+    pub const fn new(movement: i8) -> Option<Self> {
+        if movement >= -Self::LIMIT {
+            Some(Self(movement))
+        } else {
+            None
+        }
+    }
+
     #[must_use]
     pub const fn movement(self) -> i8 {
         self.0
@@ -257,6 +289,19 @@ impl Buttons {
     pub const PRIMARY: Self = Self(0x01);
     pub const SECONDARY: Self = Self(0x02);
     pub const MIDDLE: Self = Self(0x04);
+    pub const BACK: Self = Self(0x08);
+    pub const FORWARD: Self = Self(0x10);
+    const DECLARED: u8 = 0x1F;
+
+    /// Accepts a set of the five buttons that the descriptor declares.
+    #[must_use]
+    pub const fn from_bits(bits: u8) -> Option<Self> {
+        if bits & !Self::DECLARED == 0 {
+            Some(Self(bits))
+        } else {
+            None
+        }
+    }
 
     #[must_use]
     pub const fn with(self, other: Self) -> Self {

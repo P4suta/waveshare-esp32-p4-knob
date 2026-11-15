@@ -1,0 +1,261 @@
+use crate::{
+    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, Trigger},
+    hid::{
+        Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
+        PointerReport, Report, ReportId,
+    },
+    record::{self, CHECKSUM_BYTES, HEADER_BYTES, Reader, RecordFault, Writer},
+};
+
+/// The first bytes of every profile record.
+pub const MAGIC: [u8; 4] = *b"P4KP";
+/// The layout that this code writes and reads.
+pub const FORMAT: u8 = 1;
+
+const NAME_BYTES: usize = 1 + Name::CAPACITY;
+const KEYBOARD_BYTES: usize = 2 + KeyboardReport::KEYS;
+const LAYER_BYTES: usize = NAME_BYTES + 2 + Trigger::COUNT * (1 + KEYBOARD_BYTES);
+const MACRO_BYTES: usize = 1 + Macro::STEPS * (1 + KEYBOARD_BYTES);
+
+/// The length of the longest profile record.
+pub const RECORD_CAPACITY: usize = HEADER_BYTES
+    + NAME_BYTES
+    + 2
+    + Profile::LAYERS * LAYER_BYTES
+    + 1
+    + Profile::MACROS * MACRO_BYTES
+    + CHECKSUM_BYTES;
+
+const FLAG_INVERTED: u8 = 0b001;
+const FLAG_HAPTIC: u8 = 0b010;
+const FLAG_TEMPORARY: u8 = 0b100;
+const FLAGS: u8 = FLAG_INVERTED | FLAG_HAPTIC | FLAG_TEMPORARY;
+
+const ACTION_NONE: u8 = 0;
+const ACTION_CONSUMER: u8 = 1;
+const ACTION_KEYS: u8 = 2;
+const ACTION_POINTER: u8 = 3;
+const ACTION_MACRO: u8 = 4;
+const ACTION_LAYER: u8 = 5;
+const CHANGE_NEXT: u8 = 0;
+const CHANGE_PREVIOUS: u8 = 1;
+const CHANGE_TO: u8 = 2;
+
+/// Writes the profile as one record and returns its length.
+///
+/// # Errors
+///
+/// Returns [`RecordFault::Room`] when the output is shorter than the record.
+pub fn encode(profile: &Profile, out: &mut [u8]) -> Result<usize, RecordFault> {
+    record::write(out, MAGIC, FORMAT, |writer| {
+        write_name(writer, profile.name());
+        writer.byte(profile.home());
+        writer.byte(profile.layer_count());
+        for layer in (0..profile.layer_count()).filter_map(|index| profile.layer(index)) {
+            write_layer(writer, layer);
+        }
+        writer.byte(profile.macro_count());
+        for steps in (0..profile.macro_count()).filter_map(|index| profile.macro_at(index)) {
+            writer.byte(u8::try_from(steps.presses().count()).unwrap_or(u8::MAX));
+            for press in steps.presses() {
+                writer.byte(press.id() as u8);
+                match press {
+                    Report::Keyboard(report) => write_keyboard(writer, report),
+                    Report::Consumer(report) => write_consumer(writer, report.usage()),
+                    Report::Pointer(report) => writer.bytes(&report.encode()),
+                }
+            }
+        }
+    })
+}
+
+fn write_name(writer: &mut Writer<'_>, name: Name) {
+    let text = name.as_str().as_bytes();
+    writer.byte(u8::try_from(text.len()).unwrap_or(u8::MAX));
+    writer.bytes(text);
+}
+
+fn write_layer(writer: &mut Writer<'_>, layer: &Layer) {
+    let feel = layer.feel();
+    let flags = [
+        (feel.inverted(), FLAG_INVERTED),
+        (feel.haptic(), FLAG_HAPTIC),
+        (layer.is_temporary(), FLAG_TEMPORARY),
+    ]
+    .into_iter()
+    .filter(|(set, _)| *set)
+    .fold(0, |flags, (_, flag)| flags | flag);
+    write_name(writer, layer.name());
+    writer.bytes(&[flags, feel.strokes_per_step()]);
+    for trigger in Trigger::ALL {
+        match layer.action(trigger) {
+            Action::None => writer.byte(ACTION_NONE),
+            Action::Consumer(usage) => {
+                writer.byte(ACTION_CONSUMER);
+                write_consumer(writer, Some(usage));
+            }
+            Action::Keys(report) => {
+                writer.byte(ACTION_KEYS);
+                write_keyboard(writer, report);
+            }
+            Action::Pointer(report) => {
+                writer.byte(ACTION_POINTER);
+                writer.bytes(&report.encode());
+            }
+            Action::Macro(index) => writer.bytes(&[ACTION_MACRO, index]),
+            Action::Layer(LayerChange::Next) => writer.bytes(&[ACTION_LAYER, CHANGE_NEXT]),
+            Action::Layer(LayerChange::Previous) => {
+                writer.bytes(&[ACTION_LAYER, CHANGE_PREVIOUS]);
+            }
+            Action::Layer(LayerChange::To(index)) => {
+                writer.bytes(&[ACTION_LAYER, CHANGE_TO, index]);
+            }
+        }
+    }
+}
+
+fn write_consumer(writer: &mut Writer<'_>, usage: Option<ConsumerUsage>) {
+    writer.bytes(&usage.map_or(0, ConsumerUsage::usage).to_le_bytes());
+}
+
+fn write_keyboard(writer: &mut Writer<'_>, report: KeyboardReport) {
+    writer.bytes(&[
+        report.modifiers().bits(),
+        u8::try_from(report.keys().count()).unwrap_or(u8::MAX),
+    ]);
+    for key in report.keys() {
+        writer.byte(key.usage());
+    }
+}
+
+/// Reads one profile record and checks every field.
+///
+/// # Errors
+///
+/// Returns the first fault of the envelope, then of the fields in record order, then of the references.
+pub fn decode(bytes: &[u8]) -> Result<Profile, RecordFault> {
+    let mut reader = record::open(bytes, MAGIC, FORMAT)?;
+    let name = read_name(&mut reader)?;
+    let home = reader.byte()?;
+
+    let mut layers = [None; Profile::LAYERS];
+    let layer_count = usize::from(reader.byte()?);
+    for layer in layers.get_mut(..layer_count).ok_or(RecordFault::Capacity)? {
+        *layer = Some(read_layer(&mut reader)?);
+    }
+
+    let mut macros = [None; Profile::MACROS];
+    let macro_count = usize::from(reader.byte()?);
+    for steps in macros.get_mut(..macro_count).ok_or(RecordFault::Capacity)? {
+        *steps = Some(read_macro(&mut reader)?);
+    }
+    reader.finish()?;
+    Profile::assemble(name, layers, macros, home).map_err(RecordFault::Profile)
+}
+
+fn read_name(reader: &mut Reader<'_>) -> Result<Name, RecordFault> {
+    let length = usize::from(reader.byte()?);
+    if length == 0 || length > Name::CAPACITY {
+        return Err(RecordFault::Capacity);
+    }
+    core::str::from_utf8(reader.bytes(length)?)
+        .ok()
+        .and_then(Name::new)
+        .ok_or(RecordFault::Text)
+}
+
+fn read_layer(reader: &mut Reader<'_>) -> Result<Layer, RecordFault> {
+    let name = read_name(reader)?;
+    let flags = reader.byte()?;
+    if flags & !FLAGS != 0 {
+        return Err(RecordFault::Flags(flags));
+    }
+    let feel = KnobFeel::new(
+        flags & FLAG_INVERTED != 0,
+        reader.byte()?,
+        flags & FLAG_HAPTIC != 0,
+    )
+    .ok_or(RecordFault::Usage)?;
+    let mut layer = Layer::new(name).with_feel(feel);
+    if flags & FLAG_TEMPORARY != 0 {
+        layer = layer.temporary();
+    }
+    for trigger in Trigger::ALL {
+        layer = layer.bind(trigger, read_action(reader)?);
+    }
+    Ok(layer)
+}
+
+fn read_action(reader: &mut Reader<'_>) -> Result<Action, RecordFault> {
+    match reader.byte()? {
+        ACTION_NONE => Ok(Action::None),
+        ACTION_CONSUMER => read_consumer(reader).map(Action::Consumer),
+        ACTION_KEYS => read_keyboard(reader).map(Action::Keys),
+        ACTION_POINTER => read_pointer(reader).map(Action::Pointer),
+        ACTION_MACRO => reader.byte().map(Action::Macro),
+        ACTION_LAYER => match reader.byte()? {
+            CHANGE_NEXT => Ok(Action::Layer(LayerChange::Next)),
+            CHANGE_PREVIOUS => Ok(Action::Layer(LayerChange::Previous)),
+            CHANGE_TO => reader
+                .byte()
+                .map(|index| Action::Layer(LayerChange::To(index))),
+            tag => Err(RecordFault::Tag(tag)),
+        },
+        tag => Err(RecordFault::Tag(tag)),
+    }
+}
+
+fn read_consumer(reader: &mut Reader<'_>) -> Result<ConsumerUsage, RecordFault> {
+    let usage = u16::from_le_bytes([reader.byte()?, reader.byte()?]);
+    ConsumerUsage::new(usage).ok_or(RecordFault::Usage)
+}
+
+fn read_keyboard(reader: &mut Reader<'_>) -> Result<KeyboardReport, RecordFault> {
+    let modifiers = Modifiers::from_bits(reader.byte()?);
+    let count = usize::from(reader.byte()?);
+    let mut keys = [KeyCode::A; KeyboardReport::KEYS];
+    for key in keys.get_mut(..count).ok_or(RecordFault::Capacity)? {
+        *key = KeyCode::new(reader.byte()?).ok_or(RecordFault::Usage)?;
+    }
+    KeyboardReport::chord(modifiers, &keys[..count]).ok_or(RecordFault::Usage)
+}
+
+fn read_pointer(reader: &mut Reader<'_>) -> Result<PointerReport, RecordFault> {
+    let buttons = Buttons::from_bits(reader.byte()?).ok_or(RecordFault::Usage)?;
+    let mut axis = || {
+        reader
+            .byte()
+            .and_then(|byte| Axis::new(i8::from_le_bytes([byte])).ok_or(RecordFault::Usage))
+    };
+    Ok(PointerReport {
+        buttons,
+        x: axis()?,
+        y: axis()?,
+        wheel: axis()?,
+        pan: axis()?,
+    })
+}
+
+fn read_macro(reader: &mut Reader<'_>) -> Result<Macro, RecordFault> {
+    let count = usize::from(reader.byte()?);
+    let mut presses = [Report::released(ReportId::Consumer); Macro::STEPS];
+    if count == 0 {
+        return Err(RecordFault::Capacity);
+    }
+    for press in presses.get_mut(..count).ok_or(RecordFault::Capacity)? {
+        *press = match reader.byte()? {
+            tag if tag == ReportId::Keyboard as u8 => Report::Keyboard(read_keyboard(reader)?),
+            tag if tag == ReportId::Consumer as u8 => {
+                match u16::from_le_bytes([reader.byte()?, reader.byte()?]) {
+                    0 => return Err(RecordFault::Release),
+                    usage => Report::Consumer(ConsumerReport::pressed(
+                        ConsumerUsage::new(usage).ok_or(RecordFault::Usage)?,
+                    )),
+                }
+            }
+            tag if tag == ReportId::Pointer as u8 => Report::Pointer(read_pointer(reader)?),
+            tag => return Err(RecordFault::Tag(tag)),
+        };
+    }
+    Macro::new(&presses[..count]).ok_or(RecordFault::Release)
+}

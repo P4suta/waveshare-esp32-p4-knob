@@ -505,3 +505,69 @@ fn a_pointer_movement_without_buttons_counts_as_pressed_until_it_returns_to_rest
     assert!(!moving.is_released());
     assert!(Report::Pointer(PointerReport::RELEASED).is_released());
 }
+
+#[test]
+fn a_keyboard_report_returns_its_modifiers_and_keys_in_order() {
+    let modifiers = Modifiers::LEFT_GUI.with(Modifiers::RIGHT_ALT);
+    let report = KeyboardReport::chord(modifiers, &[KeyCode::Z, KeyCode::F13, KeyCode::A]);
+    assert_eq!(report.map(KeyboardReport::modifiers), Some(modifiers));
+    assert_eq!(
+        report.map(|report| report.keys().collect::<Vec<_>>()),
+        Some(Vec::from([KeyCode::Z, KeyCode::F13, KeyCode::A]))
+    );
+    assert_eq!(KeyboardReport::RELEASED.keys().count(), 0);
+    assert_eq!(KeyboardReport::RELEASED.modifiers(), Modifiers::NONE);
+}
+
+#[test]
+fn every_byte_is_a_set_of_modifiers() {
+    for bits in [0x00, 0x01, 0x48, 0x80, 0xFF] {
+        assert_eq!(Modifiers::from_bits(bits).bits(), bits);
+    }
+    assert_eq!(
+        Modifiers::from_bits(0x48),
+        Modifiers::LEFT_GUI.with(Modifiers::RIGHT_ALT)
+    );
+}
+
+#[test]
+fn a_consumer_report_returns_the_control_that_is_down() {
+    assert_eq!(
+        ConsumerReport::pressed(ConsumerUsage::MUTE).usage(),
+        Some(ConsumerUsage::MUTE)
+    );
+    assert_eq!(ConsumerReport::RELEASED.usage(), None);
+}
+
+#[test]
+fn pointer_buttons_cover_the_five_declared_buttons() {
+    assert_eq!(
+        [
+            Buttons::PRIMARY,
+            Buttons::SECONDARY,
+            Buttons::MIDDLE,
+            Buttons::BACK,
+            Buttons::FORWARD
+        ]
+        .map(Buttons::bits),
+        [0x01, 0x02, 0x04, 0x08, 0x10]
+    );
+    assert_eq!(Buttons::from_bits(0), Some(Buttons::NONE));
+    assert_eq!(Buttons::from_bits(0x1F).map(Buttons::bits), Some(0x1F));
+    for bits in [0x20, 0x40, 0x80, 0xFF] {
+        assert_eq!(Buttons::from_bits(bits), None, "{bits:#04x}");
+    }
+}
+
+#[test]
+fn an_axis_takes_a_movement_inside_the_declared_range_alone() {
+    assert_eq!(Axis::new(i8::MIN), None);
+    for movement in [-127, -1, 0, 1, 127] {
+        assert_eq!(
+            Axis::new(movement).map(Axis::movement),
+            Some(movement),
+            "{movement}"
+        );
+    }
+    assert_eq!(Axis::new(5), Some(Axis::clamped(5)));
+}
