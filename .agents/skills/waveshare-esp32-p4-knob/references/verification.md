@@ -63,7 +63,7 @@ The text tests reject digits of unequal width, a text beyond its width, and a te
 The layout tests reject a target shorter than 96 pixels, a target that leaves the panel, and two targets closer than 14 pixels.
 The screen tests reject a pixel more than half lit outside every target.
 The frame test rejects a frame that differs from its recorded digest.
-A digest shows that a frame stayed the same, so a person views the exported image before recording it.
+A digest shows that a frame stayed the same, so whoever changes a frame views its exported image before recording the new digest.
 
 ## Completion before device delivery
 

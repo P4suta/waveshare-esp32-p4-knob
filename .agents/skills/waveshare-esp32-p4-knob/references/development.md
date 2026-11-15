@@ -41,11 +41,13 @@ The settings decoder rejects each field outside its range and a pair of idle tim
 `crates/device-ui` is a `no_std` crate that draws on a luminance canvas of one byte per pixel.
 The canvas takes black or white ink through a coverage, and it writes no pixel off the round panel.
 Shapes fade over one pixel from integer distances in 1/256 pixel.
+A shape compares squared distances and takes a square root in its faded edges alone.
+No frame time from the device exists, so the panel adapter work has to measure a whole frame before it sets a refresh rate.
 The panel takes each frame through a table of 16-bit pixels whose red, green, and blue stay equal.
 The screens draw plain values, and the layouts of their targets come from the core.
 `gallery.rs` lists the sample frames that `mise x -- just screens` exports to `target/screens` as images.
 The command prints the digest of each frame, and the frame test records those digests.
-View the exported image of a changed frame before recording its digest.
+Whoever changes a frame views its exported image before recording the new digest.
 
 ## Coverage tables
 

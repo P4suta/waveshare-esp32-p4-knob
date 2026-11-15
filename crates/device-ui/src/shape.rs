@@ -48,10 +48,40 @@ const fn clockwise(from: (i64, i64), to: (i64, i64)) -> i64 {
     from.0 * to.1 - from.1 * to.0
 }
 
+/// The distance over which an edge fades on each side, which is half a pixel.
+const FADE: i64 = UNITS / 2;
+/// The coverage of a pixel that takes full ink.
+const FULL: i64 = u8::MAX as i64;
+/// The inner edge of a band that reaches its center.
+const NO_INNER_EDGE: i64 = -(1 << 40);
+
+/// The squared distance from the origin to a point in length units.
+const fn squared(across: i64, down: i64) -> u64 {
+    across.unsigned_abs().pow(2) + down.unsigned_abs().pow(2)
+}
+
 /// The distance from the origin to a point in length units.
 fn reach(across: i64, down: i64) -> i64 {
-    let squared = across.unsigned_abs().pow(2) + down.unsigned_abs().pow(2);
-    i64::try_from(squared.isqrt()).unwrap_or(i64::MAX)
+    i64::try_from(squared(across, down).isqrt()).unwrap_or(i64::MAX)
+}
+
+/// Reports whether the whole part of a square root reaches an edge.
+const fn reaches(squared: u64, edge: i64) -> bool {
+    edge <= 0 || squared >= edge.unsigned_abs().pow(2)
+}
+
+/// The signed distance from a band between two circles to a point at a squared distance from their center.
+///
+/// A point where the fade has ended takes the bound of the fade, so the square root runs in the faded edges alone.
+fn outside_band(squared: u64, inner: i64, outer: i64) -> i64 {
+    if reaches(squared, outer + FADE) || !reaches(squared, inner - FADE + 1) {
+        return FADE;
+    }
+    if !reaches(squared, outer + FADE - FULL + 1) && reaches(squared, inner - FADE + FULL) {
+        return -FADE;
+    }
+    let from_center = i64::try_from(squared.isqrt()).unwrap_or(i64::MAX);
+    (from_center - outer).max(inner - from_center)
 }
 
 /// Inks every pixel by how far its middle lies inside a shape.
@@ -84,7 +114,7 @@ impl Canvas<'_> {
         let (x, y) = place(center);
         let bounds = Bounds::around(x - radius, y - radius, x + radius, y + radius);
         paint(self, &bounds, ink, |at_x, at_y| {
-            reach(at_x - x, at_y - y) - radius
+            outside_band(squared(at_x - x, at_y - y), NO_INNER_EDGE, radius)
         });
     }
 
@@ -104,8 +134,7 @@ impl Canvas<'_> {
         let (x, y) = place(center);
         let bounds = Bounds::around(x - outer, y - outer, x + outer, y + outer);
         paint(self, &bounds, ink, |at_x, at_y| {
-            let from_center = reach(at_x - x, at_y - y);
-            (from_center - outer).max(inner - from_center)
+            outside_band(squared(at_x - x, at_y - y), inner, outer)
         });
     }
 
@@ -123,7 +152,11 @@ impl Canvas<'_> {
         paint(self, &bounds, ink, |at_x, at_y| {
             let across = (2 * (at_x - left) - width).abs() - (width - 2 * corner);
             let down = (2 * (at_y - top) - height).abs() - (height - 2 * corner);
-            let doubled = reach(across.max(0), down.max(0)) + across.max(down).min(0);
+            let doubled = if across > 0 && down > 0 {
+                reach(across, down)
+            } else {
+                across.max(down)
+            };
             (doubled - 2 * corner).div_euclid(2)
         });
     }
@@ -170,13 +203,14 @@ impl Canvas<'_> {
             } else {
                 after_first && before_last
             };
-            let away = if within && sweep > Sweep::NONE {
-                (reach(from_center.0, from_center.1) - middle).abs()
+            if within && sweep > Sweep::NONE {
+                let from_center = squared(from_center.0, from_center.1);
+                outside_band(from_center, middle - half, middle + half)
             } else {
-                reach(at_x - first_end.0, at_y - first_end.1)
-                    .min(reach(at_x - last_end.0, at_y - last_end.1))
-            };
-            away - half
+                let from_end = squared(at_x - first_end.0, at_y - first_end.1)
+                    .min(squared(at_x - last_end.0, at_y - last_end.1));
+                outside_band(from_end, NO_INNER_EDGE, half)
+            }
         });
     }
 
@@ -200,14 +234,13 @@ impl Canvas<'_> {
         paint(self, &bounds, ink, |at_x, at_y| {
             let (x, y) = (at_x - from_x, at_y - from_y);
             let along = x * along_x + y * along_y;
-            let away = if along <= 0 {
-                reach(x, y)
+            if along <= 0 {
+                outside_band(squared(x, y), NO_INNER_EDGE, half)
             } else if along >= length_squared {
-                reach(at_x - to_x, at_y - to_y)
+                outside_band(squared(at_x - to_x, at_y - to_y), NO_INNER_EDGE, half)
             } else {
-                (x * along_y - y * along_x).abs() / length
-            };
-            away - half
+                (x * along_y - y * along_x).abs() / length - half
+            }
         });
     }
 }

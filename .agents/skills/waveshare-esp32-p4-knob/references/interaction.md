@@ -129,3 +129,4 @@ The key grid shows each key as an icon over its name.
 A list shows the chosen row filled between the outlines of its neighbors, and the chosen row alone shows its value.
 A chosen or held target takes white ink with black content, so the state shows without a gray level.
 Each control carries an icon from the pinned outlines and words that name it.
+The project read no primary source on icon choice, so the icon of each control is a project judgment.
