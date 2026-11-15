@@ -62,6 +62,55 @@ pub trait ControllerIo {
     fn read(&mut self, bytes: &mut [u8]) -> Result<(), ControllerFault>;
 }
 
+/// The panel took no level, no command, or no frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelFault;
+
+/// The panel behind its reset line, its command channel, and its pixel stream.
+///
+/// Each call returns after the level holds or the command ends, so the runtime owns every wait between two calls.
+pub trait PanelIo {
+    /// Holds the panel in reset or lets it run.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the line takes no level.
+    fn reset(&mut self, asserted: bool) -> Result<(), PanelFault>;
+
+    /// Sends one command with its parameter bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the panel takes no command.
+    fn write(&mut self, opcode: u8, parameters: &[u8]) -> Result<(), PanelFault>;
+
+    /// Reads bytes with one command.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the panel gives no answer.
+    fn read(&mut self, opcode: u8, bytes: &mut [u8]) -> Result<(), PanelFault>;
+
+    /// Starts the pixel stream of the display link.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the link starts no stream.
+    fn stream(&mut self) -> Result<(), PanelFault>;
+
+    /// The frame that the next [`PanelIo::present`] shows.
+    ///
+    /// The frame holds two bytes per pixel in row order, with the low byte of each 16-bit pixel first.
+    fn frame(&mut self) -> &mut [u8];
+
+    /// Shows the frame and completes once the panel has taken it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the panel takes no frame.
+    fn present(&mut self) -> impl Future<Output = Result<(), PanelFault>>;
+}
+
 /// The link dropped before the host took a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkLost;

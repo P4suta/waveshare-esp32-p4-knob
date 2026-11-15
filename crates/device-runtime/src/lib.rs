@@ -5,6 +5,8 @@
 
 pub mod board;
 mod controller;
+mod display;
+mod pace;
 pub mod ports;
 mod state;
 mod tasks;

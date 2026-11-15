@@ -132,8 +132,10 @@ version = "0.1.0"
 name = "device-runtime"
 version = "0.1.0"
 dependencies = [
+ "co5300",
  "cst9217",
  "device-core",
+ "device-ui",
  "embassy-futures",
  "embassy-sync",
  "p4knob-bsp",

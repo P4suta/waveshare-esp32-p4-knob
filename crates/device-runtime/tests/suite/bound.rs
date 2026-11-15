@@ -1,6 +1,8 @@
-use crate::support::{Rig, fakes};
+use crate::support::{Rig, canvas, fakes};
 use device_core::registry::DESK;
 use device_runtime::run;
+use device_ui::canvas::PIXELS;
+use std::io;
 
 /// The most bytes that the tasks hold between two polls.
 ///
@@ -8,11 +10,13 @@ use device_runtime::run;
 const RUN_BYTES: usize = 4096;
 
 #[test]
-fn the_run_future_stays_within_its_size_bound() {
+fn the_run_future_stays_within_its_size_bound() -> io::Result<()> {
     let rig = Rig::new();
     let (board, _wires) = fakes(&rig);
-    let future = run(board, &DESK);
+    let mut pixels = vec![0; PIXELS];
+    let future = run(board, &DESK, canvas(&mut pixels)?);
     let bytes = size_of_val(&future);
     assert!(bytes <= RUN_BYTES, "{bytes}");
     assert!(bytes > 0);
+    Ok(())
 }

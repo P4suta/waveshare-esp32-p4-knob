@@ -11,6 +11,10 @@ name = "simulator"
 reason = "The simulator issue adds the host input and output of each peripheral."
 
 [[deferral]]
+name = "presets"
+reason = "The preset issue adds the settings pages."
+
+[[deferral]]
 name = "desk tools"
 reason = "The desk tools issue adds the power, clock, motion, audio, and card ports with the diagnostics pages."
 
@@ -35,6 +39,7 @@ fake = "FakeKnob"
 cases = [
   "a_detent_reaches_the_host_as_one_stroke",
   "a_detent_queued_during_a_stall_steps_once",
+  "a_detent_inside_a_stalled_frame_steps_once",
 ]
 simulator = { deferred = "simulator" }
 diagnostics = { deferred = "desk tools" }
@@ -93,7 +98,20 @@ settings = { none = "The controller has no setting." }
 [[peripheral]]
 name = "panel"
 wires = ["panel reset"]
-deferred = "runtime tasks"
+port = "PanelIo"
+fake = "FakePanel"
+cases = [
+  "the_panel_starts_with_the_traced_sequence_and_shows_the_home_layer",
+  "a_layer_change_presents_the_frame_of_the_new_layer",
+  "a_detent_inside_a_stalled_frame_steps_once",
+  "a_failed_identity_read_still_starts_the_panel",
+  "a_panel_that_takes_no_start_starts_again_after_a_pause",
+  "a_frame_that_the_panel_refuses_starts_the_panel_again",
+  "the_knob_reaches_the_host_without_a_panel",
+]
+simulator = { deferred = "simulator" }
+diagnostics = { deferred = "desk tools" }
+settings = { deferred = "presets" }
 
 [[peripheral]]
 name = "motor"

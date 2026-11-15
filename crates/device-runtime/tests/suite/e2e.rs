@@ -1,13 +1,85 @@
-use crate::support::{Bench, Key, Rig, Turn, fakes};
+use crate::support::{Key, PanelStep, Turn, bench, canvas};
+use co5300::{Brightness, RESET, ResetStep, Step, start};
 use device_core::{
     binding::{Action, Layer, LayerChange, Name, Profile, Trigger},
     hid::{Axis, ConsumerReport, ConsumerUsage, PointerReport, Report, ReportId},
     input::contact::Point,
     registry::DESK,
+    settings::Settings,
 };
-use device_runtime::{ports::LinkLost, run};
+use device_runtime::ports::LinkLost;
+use device_ui::{
+    canvas::{Canvas, PIXELS},
+    icon::Icon,
+    screen::{Entry, LayerView},
+};
 use p4knob_bsp::timing::TUNING;
-use std::{io, pin::pin};
+use std::io;
+
+/// The frame of one layer as the panel takes it, with the icon that the test expects.
+fn layer_frame(profile: &Profile, layer: u8, icon: Icon) -> io::Result<Vec<u8>> {
+    let shown = profile
+        .layer(layer)
+        .ok_or_else(|| io::Error::other("the profile lacks the layer"))?;
+    let name = shown.name();
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    LayerView {
+        layer: Entry {
+            icon,
+            label: name.as_str(),
+        },
+        index: layer,
+        count: profile.layer_count(),
+        level: None,
+    }
+    .draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The brightness that the default settings give the panel.
+fn default_brightness() -> Brightness {
+    Brightness::percent(Settings::DEFAULT.brightness().value()).unwrap_or(Brightness::FULL)
+}
+
+/// The calls of one panel start, without its waits.
+fn panel_start() -> Vec<PanelStep> {
+    let lines = RESET.iter().filter_map(|step| match step {
+        ResetStep::Line { asserted } => Some(PanelStep::Line(*asserted)),
+        ResetStep::Wait { .. } => None,
+    });
+    let commands = start(default_brightness())
+        .into_iter()
+        .filter_map(|step| match step {
+            Step::Wait { .. } => None,
+            Step::Read { opcode, length } => Some(PanelStep::Read(opcode, usize::from(length))),
+            Step::Write(command) => Some(PanelStep::Write(
+                command.opcode(),
+                command.parameters().to_vec(),
+            )),
+            Step::Stream => Some(PanelStep::Stream),
+        });
+    lines.chain(commands).collect()
+}
+
+/// The time that the waits of one panel start take.
+fn panel_start_us() -> u64 {
+    let reset: u64 = RESET
+        .iter()
+        .map(|step| match step {
+            ResetStep::Wait { ms } => u64::from(*ms),
+            ResetStep::Line { .. } => 0,
+        })
+        .sum();
+    let commands: u64 = start(default_brightness())
+        .iter()
+        .map(|step| match step {
+            Step::Wait { ms } => u64::from(*ms),
+            Step::Read { .. } | Step::Write(_) | Step::Stream => 0,
+        })
+        .sum();
+    (reset + commands) * 1_000
+}
 
 const fn name(text: &str) -> Name {
     match Name::new(text) {
@@ -96,10 +168,7 @@ fn all(parts: &[&[Report]]) -> Vec<Report> {
 
 #[test]
 fn a_detent_reaches_the_host_as_one_stroke() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &DESK));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, DESK);
     bench.link(true)?;
     assert_eq!(bench.sent, RELEASES);
 
@@ -124,10 +193,7 @@ fn a_detent_reaches_the_host_as_one_stroke() -> io::Result<()> {
 
 #[test]
 fn a_detent_queued_during_a_stall_steps_once() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &DESK));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, DESK);
     bench.link(true)?;
 
     bench.detent_during_a_stall(Turn::Clockwise)?;
@@ -144,10 +210,7 @@ fn a_detent_queued_during_a_stall_steps_once() -> io::Result<()> {
 
 #[test]
 fn a_detent_without_a_link_sends_nothing() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &DESK));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, DESK);
     bench.detent(Turn::Clockwise)?;
     bench.advance_us(1_000_000)?;
     assert_eq!(bench.sent, []);
@@ -163,10 +226,7 @@ fn a_detent_without_a_link_sends_nothing() -> io::Result<()> {
 
 #[test]
 fn a_report_waits_for_the_acknowledgement_of_the_one_before() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &DESK));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, DESK);
     bench.prompt = false;
     bench.link(true)?;
     for answered in 0..RELEASES.len() {
@@ -191,10 +251,7 @@ fn a_report_waits_for_the_acknowledgement_of_the_one_before() -> io::Result<()> 
 
 #[test]
 fn a_link_lost_with_a_report_in_flight_releases_first_on_the_next_link() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &DESK));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, DESK);
     bench.link(true)?;
     bench.prompt = false;
     bench.detent(Turn::Clockwise)?;
@@ -228,10 +285,7 @@ fn a_link_lost_with_a_report_in_flight_releases_first_on_the_next_link() -> io::
 
 #[test]
 fn a_report_from_before_a_link_loss_never_reaches_the_next_link() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &DESK));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, DESK);
     bench.link(true)?;
 
     bench.detent_during_a_stall(Turn::Clockwise)?;
@@ -249,10 +303,7 @@ fn a_report_from_before_a_link_loss_never_reaches_the_next_link() -> io::Result<
 
 #[test]
 fn a_side_key_changes_the_layer_that_the_knob_turns() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &DESK));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, DESK);
     bench.link(true)?;
     bench.press(Key::Boot)?;
     bench.detent(Turn::Clockwise)?;
@@ -274,10 +325,7 @@ fn a_side_key_changes_the_layer_that_the_knob_turns() -> io::Result<()> {
 
 #[test]
 fn a_temporary_layer_returns_home_on_ticks_alone() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &BRIEF));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, BRIEF);
     bench.link(true)?;
     bench.press(Key::Boot)?;
     bench.detent(Turn::Clockwise)?;
@@ -301,10 +349,7 @@ fn a_temporary_layer_returns_home_on_ticks_alone() -> io::Result<()> {
 
 #[test]
 fn a_tap_on_the_panel_reaches_the_host_as_its_binding() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &GESTURES));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, GESTURES);
     bench.link(true)?;
     bench.advance_us(CONTROLLER_START_US)?;
     assert_eq!(rig.controller.resets(), 1);
@@ -333,10 +378,7 @@ fn a_tap_on_the_panel_reaches_the_host_as_its_binding() -> io::Result<()> {
 
 #[test]
 fn a_resting_finger_selects_the_held_knob_binding() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &GESTURES));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, GESTURES);
     bench.link(true)?;
     bench.advance_us(CONTROLLER_START_US)?;
 
@@ -361,10 +403,7 @@ fn a_resting_finger_selects_the_held_knob_binding() -> io::Result<()> {
 
 #[test]
 fn a_swipe_toward_the_left_edge_enters_the_next_layer() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &GESTURES));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, GESTURES);
     bench.link(true)?;
     bench.advance_us(CONTROLLER_START_US)?;
     let (right, left) = (Point { x: 333, y: 233 }, Point { x: 133, y: 233 });
@@ -385,10 +424,7 @@ fn a_swipe_toward_the_left_edge_enters_the_next_layer() -> io::Result<()> {
 
 #[test]
 fn a_faulted_report_at_the_lift_still_lifts_the_finger() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &GESTURES));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, GESTURES);
     bench.link(true)?;
     bench.advance_us(CONTROLLER_START_US)?;
 
@@ -408,10 +444,7 @@ fn a_faulted_report_at_the_lift_still_lifts_the_finger() -> io::Result<()> {
 
 #[test]
 fn a_controller_fault_never_lifts_the_finger() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &GESTURES));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, GESTURES);
     bench.link(true)?;
     bench.advance_us(CONTROLLER_START_US)?;
 
@@ -435,10 +468,7 @@ fn a_controller_fault_never_lifts_the_finger() -> io::Result<()> {
 
 #[test]
 fn a_silent_controller_cancels_the_contact_and_starts_again() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &GESTURES));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, GESTURES);
     bench.link(true)?;
     bench.advance_us(CONTROLLER_START_US)?;
 
@@ -466,10 +496,7 @@ fn a_silent_controller_cancels_the_contact_and_starts_again() -> io::Result<()> 
 
 #[test]
 fn a_position_past_the_panel_reaches_no_binding() -> io::Result<()> {
-    let rig = Rig::new();
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &GESTURES));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, GESTURES);
     bench.link(true)?;
     bench.advance_us(CONTROLLER_START_US)?;
 
@@ -492,11 +519,7 @@ fn a_position_past_the_panel_reaches_no_binding() -> io::Result<()> {
 
 #[test]
 fn the_knob_reaches_the_host_without_a_controller() -> io::Result<()> {
-    let rig = Rig::new();
-    rig.controller.silence(true);
-    let (board, wires) = fakes(&rig);
-    let root = pin!(run(board, &GESTURES));
-    let mut bench = Bench::new(root, &rig, wires)?;
+    bench!(rig, bench, GESTURES, |rig| rig.controller.silence(true));
     bench.link(true)?;
     bench.advance_us(3_000_000)?;
     bench.detent(Turn::Clockwise)?;
@@ -508,5 +531,162 @@ fn the_knob_reaches_the_host_without_a_controller() -> io::Result<()> {
         rig.controller.resets() >= 2,
         "the task gave up on a silent controller"
     );
+    Ok(())
+}
+
+/// How long the bench waits past the start of the panel for its first frame.
+const FIRST_FRAME_US: u64 = 10_000;
+/// How long a start that took no command waits before the next one, with a margin.
+const RESTART_US: u64 = 1_100_000;
+
+#[test]
+fn the_panel_starts_with_the_traced_sequence_and_shows_the_home_layer() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() - 1_000)?;
+    assert!(
+        !bench.panel.contains(&PanelStep::Stream),
+        "the pixel stream started before the last wait of the start ended"
+    );
+    assert_eq!(bench.frames.len(), 0);
+
+    bench.advance_us(FIRST_FRAME_US)?;
+    let mut expected = panel_start();
+    expected.push(PanelStep::Present);
+    assert_eq!(bench.panel, expected);
+    assert_eq!(bench.frames.len(), 1);
+    assert!(
+        bench.frames[0] == layer_frame(&DESK, 0, Icon::VolumeUp)?,
+        "the first frame has to show the home layer"
+    );
+
+    bench.advance_us(2_000_000)?;
+    assert_eq!(bench.frames.len(), 1, "an unchanged layer drew a frame");
+    assert_eq!(bench.panel, expected);
+    Ok(())
+}
+
+#[test]
+fn a_layer_change_presents_the_frame_of_the_new_layer() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    for (shown, (layer, icon)) in [
+        (1, Icon::SwapVert),
+        (2, Icon::PlayPause),
+        (0, Icon::VolumeUp),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        bench.press(Key::Boot)?;
+        assert_eq!(bench.frames.len(), shown + 2);
+        assert!(
+            bench.frames[shown + 1] == layer_frame(&DESK, layer, icon)?,
+            "the frame has to show layer {layer}"
+        );
+    }
+    assert_eq!(
+        bench
+            .panel
+            .iter()
+            .filter(|step| **step == PanelStep::Stream)
+            .count(),
+        1,
+        "a layer change started the panel again"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_detent_inside_a_stalled_frame_steps_once() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    rig.panel.stall(30_000);
+    rig.panel.turn_in_the_next_stall(Turn::Clockwise);
+    bench.press(Key::Boot)?;
+    bench.advance_us(100_000)?;
+    assert_eq!(bench.frames.len(), 2);
+    let scroll = Report::Pointer(PointerReport {
+        wheel: Axis::clamped(-1),
+        ..PointerReport::RELEASED
+    });
+    assert_eq!(
+        bench.sent,
+        all(&[&RELEASES, &[scroll, Report::released(ReportId::Pointer)]]),
+        "the detent inside the stalled frame has to step once in the new layer"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failed_identity_read_still_starts_the_panel() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.panel.blind());
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let mut expected: Vec<PanelStep> = panel_start()
+        .into_iter()
+        .filter(|step| !matches!(step, PanelStep::Read(..)))
+        .collect();
+    expected.push(PanelStep::Present);
+    assert_eq!(bench.panel, expected);
+    assert_eq!(bench.frames.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_panel_that_takes_no_start_starts_again_after_a_pause() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.panel.break_commands(true));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(bench.frames.len(), 0);
+    let lines = |bench: &[PanelStep]| {
+        bench
+            .iter()
+            .filter(|step| matches!(step, PanelStep::Line(_)))
+            .count()
+    };
+    assert_eq!(lines(&bench.panel), 3);
+    assert_eq!(bench.panel.len(), 3, "a broken panel took a command");
+
+    rig.panel.break_commands(false);
+    bench.advance_us(RESTART_US + panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(lines(&bench.panel), 6);
+    assert_eq!(bench.frames.len(), 1);
+    assert!(bench.frames[0] == layer_frame(&DESK, 0, Icon::VolumeUp)?);
+    Ok(())
+}
+
+#[test]
+fn a_frame_that_the_panel_refuses_starts_the_panel_again() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.panel.refuse_frames(1));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(bench.frames.len(), 0);
+    assert_eq!(bench.panel, panel_start());
+
+    bench.press(Key::Boot)?;
+    bench.advance_us(RESTART_US + panel_start_us() + FIRST_FRAME_US)?;
+    let mut expected = [panel_start(), panel_start()].concat();
+    expected.push(PanelStep::Present);
+    assert_eq!(bench.panel, expected);
+    assert_eq!(bench.frames.len(), 1);
+    assert!(
+        bench.frames[0] == layer_frame(&DESK, 1, Icon::SwapVert)?,
+        "the frame after the second start has to show the layer of that time"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_knob_reaches_the_host_without_a_panel() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.panel.break_commands(true));
+    bench.link(true)?;
+    bench.advance_us(3_000_000)?;
+    for _ in 0..3 {
+        bench.press(Key::Boot)?;
+    }
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.sent,
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_INCREMENT)])
+    );
+    assert_eq!(bench.frames.len(), 0);
     Ok(())
 }

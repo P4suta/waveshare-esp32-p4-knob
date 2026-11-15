@@ -7,8 +7,12 @@ use device_core::{
 };
 use device_runtime::{
     board::{Board, Ports},
-    ports::{ControllerFault, ControllerIo, HidIo, KeysIo, KnobIo, LinkLost, Timebase},
+    ports::{
+        ControllerFault, ControllerIo, HidIo, KeysIo, KnobIo, LinkLost, PanelFault, PanelIo,
+        Timebase,
+    },
 };
+use device_ui::canvas::PIXELS;
 use p4knob_bsp::timing::{CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KNOB_SAMPLE_US, TUNING};
 use std::{
     cell::Cell,
@@ -52,6 +56,8 @@ const RESOLUTION_REGISTER: [u8; 2] = [0xD1, 0xF8];
 const PROJECT_REGISTER: [u8; 2] = [0xD2, 0x04];
 const REPORT_BYTES: usize = 10;
 const ANSWER_BYTES: usize = 4;
+/// The bytes of one frame as the panel takes it, two per pixel.
+pub const FRAME_BYTES: usize = 2 * PIXELS;
 
 /// The capacitive controller as its port sees it, with the finger that the bench moves.
 pub struct Controller {
@@ -151,10 +157,149 @@ impl ControllerIo for FakeController<'_> {
     }
 }
 
+/// One call that the panel took.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PanelStep {
+    /// The reset line holds the panel or lets it run.
+    Line(bool),
+    Write(u8, Vec<u8>),
+    Read(u8, usize),
+    Stream,
+    Present,
+}
+
+/// The panel as its port sees it, with the faults that the bench sets.
+pub struct Panel {
+    broken: Cell<bool>,
+    blind: Cell<bool>,
+    refused_frames: Cell<u32>,
+    stall_us: Cell<u64>,
+    turn_in_stall: Cell<Option<Turn>>,
+}
+
+impl Panel {
+    const fn new() -> Self {
+        Self {
+            broken: Cell::new(false),
+            blind: Cell::new(false),
+            refused_frames: Cell::new(0),
+            stall_us: Cell::new(0),
+            turn_in_stall: Cell::new(None),
+        }
+    }
+
+    /// Makes the panel take no command, or lets it take commands again.
+    pub fn break_commands(&self, broken: bool) {
+        self.broken.set(broken);
+    }
+
+    /// Makes the panel answer no read.
+    pub fn blind(&self) {
+        self.blind.set(true);
+    }
+
+    /// Makes the panel refuse the next frames.
+    pub fn refuse_frames(&self, frames: u32) {
+        self.refused_frames.set(frames);
+    }
+
+    /// Makes each frame block the thread for a time, as a slow display link does.
+    pub fn stall(&self, duration_us: u64) {
+        self.stall_us.set(duration_us);
+    }
+
+    /// Turns the knob by one detent inside the next stalled frame.
+    pub fn turn_in_the_next_stall(&self, turn: Turn) {
+        self.turn_in_stall.set(Some(turn));
+    }
+}
+
+pub struct FakePanel<'a> {
+    panel: &'a Panel,
+    clock: &'a Clock,
+    steps: Sender<PanelStep>,
+    frames: Sender<Vec<u8>>,
+    knob: Sender<KnobSample>,
+    frame: Vec<u8>,
+}
+
+impl FakePanel<'_> {
+    fn took(&self, step: PanelStep) -> Result<(), PanelFault> {
+        self.steps.send(step).map_err(|_| PanelFault)
+    }
+
+    fn command(&self, step: PanelStep) -> Result<(), PanelFault> {
+        if self.panel.broken.get() {
+            return Err(PanelFault);
+        }
+        self.took(step)
+    }
+}
+
+impl PanelIo for FakePanel<'_> {
+    fn reset(&mut self, asserted: bool) -> Result<(), PanelFault> {
+        self.took(PanelStep::Line(asserted))
+    }
+
+    fn write(&mut self, opcode: u8, parameters: &[u8]) -> Result<(), PanelFault> {
+        self.command(PanelStep::Write(opcode, parameters.to_vec()))
+    }
+
+    fn read(&mut self, opcode: u8, bytes: &mut [u8]) -> Result<(), PanelFault> {
+        if self.panel.blind.get() {
+            return Err(PanelFault);
+        }
+        bytes.fill(0);
+        self.command(PanelStep::Read(opcode, bytes.len()))
+    }
+
+    fn stream(&mut self) -> Result<(), PanelFault> {
+        self.command(PanelStep::Stream)
+    }
+
+    fn frame(&mut self) -> &mut [u8] {
+        &mut self.frame
+    }
+
+    async fn present(&mut self) -> Result<(), PanelFault> {
+        let stall = self.panel.stall_us.get();
+        if stall > 0 {
+            if let Some(turn) = self.panel.turn_in_stall.take() {
+                for sample in detent_samples(self.clock.now(), turn) {
+                    self.knob.send(sample).map_err(|_| PanelFault)?;
+                }
+            }
+            self.clock.0.set(self.clock.0.get() + stall);
+        }
+        let refused = self.panel.refused_frames.get();
+        if refused > 0 {
+            self.panel.refused_frames.set(refused - 1);
+            return Err(PanelFault);
+        }
+        self.frames
+            .send(self.frame.clone())
+            .map_err(|_| PanelFault)?;
+        self.command(PanelStep::Present)
+    }
+}
+
+/// The samples that the knob adapter takes during one detent that starts at the given time.
+fn detent_samples(start: Micros, turn: Turn) -> impl Iterator<Item = KnobSample> {
+    let period = u64::from(KNOB_SAMPLE_US);
+    let closed = DETENT_CLOSED_US / period;
+    let open = DETENT_OPEN_US / period;
+    (0..=closed + open).map(move |index| KnobSample {
+        at: Micros(start.0 + index * period),
+        clockwise_closed: index < closed && turn == Turn::Clockwise,
+        counterclockwise_closed: index < closed && turn == Turn::Counterclockwise,
+    })
+}
+
 /// Everything that outlives the tasks of one bench.
 pub struct Rig {
     clock: Clock,
     pub controller: Controller,
+    pub panel: Panel,
 }
 
 impl Rig {
@@ -162,9 +307,42 @@ impl Rig {
         Self {
             clock: Clock::new(),
             controller: Controller::new(),
+            panel: Panel::new(),
         }
     }
 }
+
+/// Borrows a frame of the right size from a buffer.
+///
+/// # Errors
+///
+/// Returns an error when the buffer has another size.
+pub fn canvas(buffer: &mut [u8]) -> io::Result<&mut [u8; PIXELS]> {
+    buffer.try_into().map_err(io::Error::other)
+}
+
+/// Declares a rig and a bench that runs the tasks on it under a profile.
+///
+/// The optional last argument prepares the rig before the tasks start.
+macro_rules! bench {
+    ($rig:ident, $bench:ident, $profile:expr) => {
+        $crate::support::bench!($rig, $bench, $profile, |_| {});
+    };
+    ($rig:ident, $bench:ident, $profile:expr, $prepare:expr) => {
+        let $rig = $crate::support::Rig::new();
+        let prepare: fn(&$crate::support::Rig) = $prepare;
+        prepare(&$rig);
+        let (board, wires) = $crate::support::fakes(&$rig);
+        let mut pixels = ::std::vec![0; ::device_ui::canvas::PIXELS];
+        let root = ::std::pin::pin!(::device_runtime::run(
+            board,
+            &$profile,
+            $crate::support::canvas(&mut pixels)?
+        ));
+        let mut $bench = $crate::support::Bench::new(root, &$rig, wires)?;
+    };
+}
+pub(crate) use bench;
 
 /// Takes the oldest entry of a queue once the bench has put one there.
 ///
@@ -239,6 +417,7 @@ impl<'a> Ports for Fakes<'a> {
     type Knob = FakeKnob;
     type Keys = FakeKeys;
     type Controller = FakeController<'a>;
+    type Panel = FakePanel<'a>;
     type Hid = FakeHid;
 }
 
@@ -249,6 +428,8 @@ pub struct Wires {
     link: Sender<bool>,
     taken: Receiver<Report>,
     answers: Sender<Result<(), LinkLost>>,
+    panel_steps: Receiver<PanelStep>,
+    frames: Receiver<Vec<u8>>,
 }
 
 /// Builds a board of fakes on the given rig with the wires that drive it.
@@ -258,6 +439,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (link, changes) = channel();
     let (taken_reports, taken) = channel();
     let (answers, link_answers) = channel();
+    let (steps, panel_steps) = channel();
+    let (shown_frames, frames) = channel();
     (
         Board {
             time: FakeTime(&rig.clock),
@@ -268,6 +451,14 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 samples: key_samples,
             },
             controller: FakeController(&rig.controller),
+            panel: FakePanel {
+                panel: &rig.panel,
+                clock: &rig.clock,
+                steps,
+                frames: shown_frames,
+                knob: knob.clone(),
+                frame: vec![0; FRAME_BYTES],
+            },
             hid: FakeHid {
                 changes,
                 taken: taken_reports,
@@ -280,6 +471,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             link,
             taken,
             answers,
+            panel_steps,
+            frames,
         },
     )
 }
@@ -348,6 +541,10 @@ pub struct Bench<'a> {
     waker: Waker,
     /// Every report that the link took, in order.
     pub sent: Vec<Report>,
+    /// Every call that the panel took, in order.
+    pub panel: Vec<PanelStep>,
+    /// Every frame that the panel showed, in order.
+    pub frames: Vec<Vec<u8>>,
     /// Whether the host takes each report as soon as the link has it.
     pub prompt: bool,
 }
@@ -371,6 +568,8 @@ impl<'a> Bench<'a> {
             woken,
             waker,
             sent: Vec::new(),
+            panel: Vec::new(),
+            frames: Vec::new(),
             prompt: true,
         };
         bench.knob(None)?;
@@ -390,6 +589,8 @@ impl<'a> Bench<'a> {
                 Poll::Pending => {}
                 Poll::Ready(never) => match never {},
             }
+            self.panel.extend(self.wires.panel_steps.try_iter());
+            self.frames.extend(self.wires.frames.try_iter());
             let mut answered = false;
             while let Ok(report) = self.wires.taken.try_recv() {
                 self.sent.push(report);
@@ -478,14 +679,14 @@ impl<'a> Bench<'a> {
     ///
     /// Returns an error when the knob port is gone.
     pub fn detent_during_a_stall(&mut self, turn: Turn) -> io::Result<()> {
-        let period = u64::from(KNOB_SAMPLE_US);
-        for (closed, duration) in [(Some(turn), DETENT_CLOSED_US), (None, DETENT_OPEN_US)] {
-            for _ in 0..duration / period {
-                self.queue_knob(closed)?;
-                self.rig.clock.0.set(self.rig.clock.0.get() + period);
-            }
+        for sample in detent_samples(self.rig.clock.now(), turn) {
+            self.rig.clock.0.set(sample.at.0);
+            self.wires
+                .knob
+                .send(sample)
+                .map_err(|_| stuck("the knob port is gone"))?;
         }
-        self.queue_knob(None)
+        Ok(())
     }
 
     /// Presses and releases one side key while the tasks run.

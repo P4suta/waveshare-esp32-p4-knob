@@ -1,17 +1,21 @@
 use crate::{
     board::{Board, Ports},
     controller::controller_task,
+    display::display_task,
     ports::{HidIo, KeysIo, KnobIo, Timebase},
     state::{Outgoing, System},
 };
+use co5300::Brightness;
 use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition},
     binding::Profile,
+    settings::Settings,
     time::Micros,
 };
+use device_ui::canvas::PIXELS;
 use embassy_futures::{
-    join::{join3, join4},
+    join::{join, join3, join4},
     select::{Either, select},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
@@ -19,22 +23,34 @@ use p4knob_bsp::timing::{TICK_US, TUNING};
 /// Runs every task of the device on the given board and never returns.
 ///
 /// One thread polls the returned future, and each task keeps running when another one waits.
-pub async fn run<P: Ports>(board: Board<P>, profile: &Profile) -> Infallible {
+/// The tasks borrow the frame that they draw, so the returned future stays small.
+pub async fn run<P: Ports>(
+    board: Board<P>,
+    profile: &Profile,
+    pixels: &mut [u8; PIXELS],
+) -> Infallible {
     let Board {
         time,
         knob,
         keys,
         controller,
+        panel,
         hid,
     } = board;
     let system = System::new();
+    let brightness =
+        Brightness::percent(Settings::DEFAULT.brightness().value()).unwrap_or(Brightness::FULL);
     let inputs = join4(
         knob_task(&system, knob),
         keys_task(&system, keys),
         controller_task(&system, &time, controller),
         tick_task(&system, &time),
     );
-    let ((never, ..), ..) = join3(inputs, app_task(&system, profile), hid_task(&system, hid)).await;
+    let outputs = join(
+        hid_task(&system, hid),
+        display_task(&system, &time, panel, pixels, profile, brightness),
+    );
+    let ((never, ..), ..) = join3(inputs, app_task(&system, profile), outputs).await;
     never
 }
 
@@ -80,6 +96,9 @@ async fn app_task(system: &System, profile: &Profile) -> Infallible {
         }
         let Transition { state, effects } = app.transition(profile, event);
         app = state;
+        if let Some(layer) = effects.layer {
+            system.layer.signal(layer);
+        }
         if let Some(report) = effects.send {
             system
                 .outbox

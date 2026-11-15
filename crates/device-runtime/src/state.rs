@@ -1,5 +1,5 @@
 use device_core::{app::Event, hid::Report};
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::Signal};
 
 /// The most inputs that wait for the core at once.
 pub const EVENTS: usize = 16;
@@ -19,6 +19,8 @@ pub struct System {
     pub events: Channel<NoopRawMutex, Event, EVENTS>,
     /// The core sends one report at a time, so one slot holds every report that waits.
     pub outbox: Channel<NoopRawMutex, Outgoing, 1>,
+    /// The layer that the core entered last, for the display task to show.
+    pub layer: Signal<NoopRawMutex, u8>,
 }
 
 impl System {
@@ -26,6 +28,7 @@ impl System {
         Self {
             events: Channel::new(),
             outbox: Channel::new(),
+            layer: Signal::new(),
         }
     }
 }

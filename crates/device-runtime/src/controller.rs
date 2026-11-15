@@ -1,4 +1,5 @@
 use crate::{
+    pace::{RESTART_PAUSE_US, pause, pause_ms},
     ports::{ControllerFault, ControllerIo, Timebase},
     state::System,
 };
@@ -13,8 +14,6 @@ use device_core::{
 };
 use p4knob_bsp::{contact::point, timing::CONTROLLER_PERIOD_US};
 
-/// How long the task waits before it starts a controller again that took no start.
-const RESTART_PAUSE_US: u64 = 1_000_000;
 /// The bytes of the three answers that the start sequence reads.
 const START_ANSWER_BYTES: usize = 12;
 
@@ -24,11 +23,6 @@ enum Reading {
     Lifted,
     /// The controller gave no report that the task can read.
     Unreadable,
-}
-
-async fn pause(time: &impl Timebase, duration_us: u64) {
-    time.wait_until(Micros(time.now().0.saturating_add(duration_us)))
-        .await;
 }
 
 /// Walks the steps on the bus and fills the answers with the bytes of each read in order.
@@ -41,7 +35,7 @@ async fn exchange(
     let mut filled = 0;
     for step in steps {
         match *step {
-            Step::Wait { ms } => pause(time, u64::from(ms) * 1_000).await,
+            Step::Wait { ms } => pause_ms(time, ms).await,
             Step::Write(bytes) => controller.write(&bytes)?,
             Step::Read { length } => {
                 let end = filled + usize::from(length);
@@ -61,7 +55,7 @@ async fn start(
     for step in RESET {
         match step {
             ResetStep::Line { asserted } => controller.reset(asserted)?,
-            ResetStep::Wait { ms } => pause(time, u64::from(ms) * 1_000).await,
+            ResetStep::Wait { ms } => pause_ms(time, ms).await,
         }
     }
     exchange(controller, time, &START, &mut [0; START_ANSWER_BYTES]).await
