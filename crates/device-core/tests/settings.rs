@@ -84,13 +84,15 @@ fn the_default_settings_are_valid_settings() {
 }
 
 #[test]
-fn the_panel_dims_after_five_seconds_or_more_and_turns_off_later() {
+fn the_panel_stays_lit_for_five_seconds_and_turns_off_later_than_it_dims() {
     for (dim, sleep, valid) in [
         (0, 0, true),
         (5, 0, true),
         (4, 0, false),
         (1, 0, false),
-        (0, 1, true),
+        (0, 1, false),
+        (0, 4, false),
+        (0, 5, true),
         (30, 31, true),
         (30, 30, false),
         (30, 10, false),
@@ -184,6 +186,10 @@ fn each_field_outside_its_range_is_rejected() {
     );
     assert_eq!(
         rejected(&[(SLEEP, 30), (SLEEP + 1, 0)]),
+        Some(RecordFault::Usage)
+    );
+    assert_eq!(
+        rejected(&[(DIM, 0), (DIM + 1, 0), (SLEEP, 4), (SLEEP + 1, 0)]),
         Some(RecordFault::Usage)
     );
     for (offset, tag) in [(HAPTICS, 4), (LAYOUT, 2), (ROTATION, 4), (HAPTICS, 255)] {

@@ -67,8 +67,8 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The shortest time before the panel dims, apart from never.
-    pub const SHORTEST_DIM_S: u16 = 5;
+    /// The shortest time without input before the panel dims or turns off.
+    pub const SHORTEST_IDLE_S: u16 = 5;
     pub const DEFAULT: Self = Self {
         brightness: Percent(60),
         dim_after_s: 30,
@@ -78,7 +78,7 @@ impl Settings {
         rotation: Rotation::Upright,
     };
 
-    /// Accepts timeouts where zero means never, the panel dims after five seconds or more, and it turns off after it dims.
+    /// Accepts timeouts where zero means never, the panel stays lit for five seconds or more, and it turns off later than it dims.
     #[must_use]
     pub const fn new(
         brightness: Percent,
@@ -88,8 +88,9 @@ impl Settings {
         layout: KeyboardLayout,
         rotation: Rotation,
     ) -> Option<Self> {
-        let dims = dim_after_s == 0 || dim_after_s >= Self::SHORTEST_DIM_S;
-        let sleeps = sleep_after_s == 0 || sleep_after_s > dim_after_s;
+        let dims = dim_after_s == 0 || dim_after_s >= Self::SHORTEST_IDLE_S;
+        let sleeps = sleep_after_s == 0
+            || (sleep_after_s >= Self::SHORTEST_IDLE_S && sleep_after_s > dim_after_s);
         if dims && sleeps {
             Some(Self {
                 brightness,
