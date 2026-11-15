@@ -1,0 +1,121 @@
+use core::ops::Range;
+
+use device_core::input::contact::{Panel, Point};
+
+/// The pixels along one side of the square that holds the round panel.
+pub const SIDE: u16 = 466;
+/// The bytes of one frame, one luminance byte per pixel in row order.
+pub const PIXELS: usize = SIDE as usize * SIDE as usize;
+/// The round panel that the canvas draws on.
+pub const PANEL: Panel = Panel { diameter: SIDE };
+
+const STARTS: [u16; SIDE as usize] = starts();
+
+/// Finds the first column of each row that lies on the round panel.
+const fn starts() -> [u16; SIDE as usize] {
+    let mut starts = [0; SIDE as usize];
+    let mut y = 0;
+    while y < SIDE {
+        let mut x = 0;
+        while x < SIDE && !PANEL.contains(Point { x, y }) {
+            x += 1;
+        }
+        starts[y as usize] = x;
+        y += 1;
+    }
+    starts
+}
+
+/// One of the two authored tones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ink {
+    Black,
+    White,
+}
+
+impl Ink {
+    const fn luminance(self) -> u8 {
+        match self {
+            Self::Black => 0,
+            Self::White => u8::MAX,
+        }
+    }
+
+    /// Lays the ink over a pixel by a coverage from 0 to 255 and rounds to the nearest luminance.
+    const fn over(self, pixel: u8, coverage: u8) -> u8 {
+        let full = u8::MAX as i32;
+        let change = (self.luminance() as i32 - pixel as i32) * coverage as i32;
+        let rounded = if change < 0 {
+            (change - full / 2) / full
+        } else {
+            (change + full / 2) / full
+        };
+        (pixel as i32 + rounded) as u8
+    }
+}
+
+/// The columns of a row that lie on the round panel, which mirror around its middle.
+#[must_use]
+pub const fn span(row: u16) -> Range<u16> {
+    if row < SIDE {
+        let start = STARTS[row as usize];
+        start..SIDE - start
+    } else {
+        0..0
+    }
+}
+
+/// A frame that takes ink on the round panel alone.
+#[derive(Debug)]
+pub struct Canvas<'a> {
+    pixels: &'a mut [u8; PIXELS],
+}
+
+impl<'a> Canvas<'a> {
+    /// Takes a frame and paints it black.
+    pub fn new(pixels: &'a mut [u8; PIXELS]) -> Self {
+        pixels.fill(0);
+        Self { pixels }
+    }
+
+    #[must_use]
+    pub const fn pixels(&self) -> &[u8; PIXELS] {
+        self.pixels
+    }
+
+    /// The luminance of a pixel from black at 0 to white at 255, or `None` outside the square.
+    #[must_use]
+    pub fn luminance(&self, x: u16, y: u16) -> Option<u8> {
+        if x < SIDE {
+            self.pixels
+                .get(usize::from(y) * usize::from(SIDE) + usize::from(x))
+                .copied()
+        } else {
+            None
+        }
+    }
+
+    /// Paints the whole round panel.
+    pub fn fill(&mut self, ink: Ink) {
+        for (row, pixels) in (0..SIDE).zip(self.pixels.chunks_exact_mut(usize::from(SIDE))) {
+            let span = span(row);
+            if let Some(lit) = pixels.get_mut(usize::from(span.start)..usize::from(span.end)) {
+                lit.fill(ink.luminance());
+            }
+        }
+    }
+
+    /// Lays ink over a pixel by a coverage from 0 to 255, unless the pixel lies off the round panel.
+    pub fn blend(&mut self, x: i32, y: i32, ink: Ink, coverage: u8) {
+        let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) else {
+            return;
+        };
+        if !span(y).contains(&x) {
+            return;
+        }
+        let index = usize::from(y) * usize::from(SIDE) + usize::from(x);
+        if let Some(pixel) = self.pixels.get_mut(index) {
+            *pixel = ink.over(*pixel, coverage);
+        }
+    }
+}

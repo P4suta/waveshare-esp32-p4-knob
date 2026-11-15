@@ -1,0 +1,63 @@
+use device_core::input::contact::Point;
+use device_ui::canvas::{Canvas, PANEL, PIXELS, SIDE};
+
+/// A frame that starts with a pattern, so a canvas that paints nothing shows.
+pub struct Frame(Vec<u8>);
+
+impl Frame {
+    pub fn new() -> Self {
+        Self((0..PIXELS).map(|index| (index % 251) as u8 | 1).collect())
+    }
+
+    pub fn canvas(&mut self) -> Canvas<'_> {
+        let pixels: &mut [u8; PIXELS] = self
+            .0
+            .as_mut_slice()
+            .try_into()
+            .unwrap_or_else(|_| unreachable!("the frame holds one byte per pixel"));
+        Canvas::new(pixels)
+    }
+}
+
+/// Every pixel of the square with whether it lies on the round panel.
+pub fn every_pixel() -> impl Iterator<Item = (u16, u16, bool)> {
+    (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (x, y, PANEL.contains(Point { x, y }))))
+}
+
+pub fn at(canvas: &Canvas<'_>, x: u16, y: u16) -> u8 {
+    canvas
+        .luminance(x, y)
+        .unwrap_or_else(|| unreachable!("pixel {x}, {y} lies in the square"))
+}
+
+/// The coverage that the edge rule gives a pixel whose middle lies `distance` pixels outside a shape.
+pub fn coverage(distance: f64) -> f64 {
+    ((0.5 - distance) * 256.0).clamp(0.0, 255.0)
+}
+
+/// Compares every pixel of the round panel with a signed distance in pixels, measured from the pixel's middle.
+///
+/// A pixel can differ by `slack` levels, which absorbs the rounding of fixed point distances.
+pub fn assert_matches(canvas: &Canvas<'_>, slack: f64, distance: impl Fn(f64, f64) -> f64) {
+    for (x, y, inside) in every_pixel() {
+        let expected = if inside {
+            coverage(distance(f64::from(x) + 0.5, f64::from(y) + 0.5))
+        } else {
+            0.0
+        };
+        let painted = f64::from(at(canvas, x, y));
+        assert!(
+            (painted - expected).abs() <= slack,
+            "pixel {x}, {y} has {painted} and the shape gives {expected:.1}"
+        );
+    }
+}
+
+/// The painted area in pixels.
+pub fn area(canvas: &Canvas<'_>) -> f64 {
+    canvas
+        .pixels()
+        .iter()
+        .map(|pixel| f64::from(*pixel) / 255.0)
+        .sum()
+}
