@@ -1,0 +1,478 @@
+//! The screens of the device, each drawn from plain values.
+//!
+//! Every region that a contact can choose comes from the layouts of the core, so a screen draws what a contact hits.
+
+use device_core::{
+    binding::Profile,
+    input::target::Target,
+    layout::{self, LIST, RING_CENTER, RING_SLOTS},
+};
+
+use crate::{
+    canvas::{Canvas, Ink, SIDE},
+    geometry::{Angle, Length, Position, Rectangle, Sweep},
+    icon::{Icon, IconSize},
+    text::{Align, TextStyle},
+};
+
+/// The column and the row where the four middle pixels of the panel meet.
+const MIDDLE: i32 = SIDE as i32 / 2;
+/// The thickness of an outline.
+const STROKE: i32 = 2;
+/// The corner radius of a key.
+const KEY_CORNER: i32 = 20;
+/// The space between the edge of a target and the words inside it.
+const PADDING: i32 = 8;
+const NAME_STYLES: [TextStyle; 3] = [TextStyle::Title, TextStyle::Body, TextStyle::Caption];
+const ROW_STYLES: [TextStyle; 2] = [TextStyle::Body, TextStyle::Caption];
+const SMALL_STYLES: [TextStyle; 1] = [TextStyle::Caption];
+
+/// A share of a whole from 0 to 100.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Level(u8);
+
+impl Level {
+    pub const FULL: Self = Self(100);
+
+    /// A percentage, held at 100.
+    #[must_use]
+    pub const fn percent(value: u8) -> Self {
+        if value > Self::FULL.0 {
+            Self::FULL
+        } else {
+            Self(value)
+        }
+    }
+
+    #[must_use]
+    pub const fn value(self) -> u8 {
+        self.0
+    }
+}
+
+/// An icon with the words that name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry<'a> {
+    pub icon: Icon,
+    pub label: &'a str,
+}
+
+/// The sides of a box target, or of the square around a disc target.
+#[derive(Debug, Clone, Copy)]
+struct Sides {
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+}
+
+impl Sides {
+    fn of(target: Target) -> Self {
+        match target {
+            Target::Disc { center, radius } => Self {
+                left: i32::from(center.x) - i32::from(radius),
+                top: i32::from(center.y) - i32::from(radius),
+                width: 2 * i32::from(radius) + 1,
+                height: 2 * i32::from(radius) + 1,
+            },
+            Target::Box {
+                left,
+                top,
+                width,
+                height,
+            } => Self {
+                left: i32::from(left),
+                top: i32::from(top),
+                width: i32::from(width),
+                height: i32::from(height),
+            },
+        }
+    }
+
+    const fn middle(self) -> Position {
+        Position {
+            x: Length::half_px(2 * self.left + self.width),
+            y: Length::half_px(2 * self.top + self.height),
+        }
+    }
+
+    const fn inset(self, by: i32) -> Self {
+        Self {
+            left: self.left + by,
+            top: self.top + by,
+            width: self.width - 2 * by,
+            height: self.height - 2 * by,
+        }
+    }
+
+    const fn rectangle(self) -> Rectangle {
+        Rectangle {
+            left: Length::px(self.left),
+            top: Length::px(self.top),
+            width: Length::px(self.width),
+            height: Length::px(self.height),
+        }
+    }
+}
+
+impl Canvas<'_> {
+    /// Paints the whole of a target, with corners of the given radius for a box.
+    fn target(&mut self, target: Target, corner: i32, ink: Ink) {
+        match target {
+            Target::Disc { center, radius } => {
+                self.disc(
+                    Position::middle_of(center),
+                    Length::px(i32::from(radius)),
+                    ink,
+                );
+            }
+            Target::Box { .. } => {
+                self.rounded_rectangle(Sides::of(target).rectangle(), Length::px(corner), ink);
+            }
+        }
+    }
+
+    /// Paints the edge of a target.
+    fn outline(&mut self, target: Target, corner: i32) {
+        match target {
+            Target::Disc { center, radius } => self.ring(
+                Position::middle_of(center),
+                Length::px(i32::from(radius)),
+                Length::px(STROKE),
+                Ink::White,
+            ),
+            Target::Box { .. } => {
+                let sides = Sides::of(target);
+                self.rounded_rectangle(sides.rectangle(), Length::px(corner), Ink::White);
+                self.rounded_rectangle(
+                    sides.inset(STROKE).rectangle(),
+                    Length::px(corner - STROKE),
+                    Ink::Black,
+                );
+            }
+        }
+    }
+}
+
+/// The active layer with its place among the layers and the level of what it turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayerView<'a> {
+    pub layer: Entry<'a>,
+    /// The index of the layer among the layers of its profile.
+    pub index: u8,
+    pub count: u8,
+    /// The level that the host reports, when it reports one.
+    pub level: Option<Level>,
+}
+
+impl LayerView<'_> {
+    const ICON: Position = Position::px(MIDDLE, 168);
+    const NAME: Position = Position::px(MIDDLE, 300);
+    const NAME_WIDTH: u16 = 360;
+    const LEVEL: Position = Position::px(MIDDLE, 346);
+    const DOTS_ROW: i32 = 384;
+    const DOT_RADIUS: i32 = 7;
+    const DOT_PITCH: i32 = 26;
+    const ARC_RADIUS: i32 = 230;
+    const ARC_THICKNESS: i32 = 16;
+    const ARC_START: Angle = Angle::degrees(225);
+    const ARC_DEGREES: i32 = 270;
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        canvas.icon(self.layer.icon, IconSize::Large, Self::ICON, Ink::White);
+        canvas.text_within(
+            &NAME_STYLES,
+            self.layer.label,
+            Self::NAME,
+            Align::Middle,
+            Self::NAME_WIDTH,
+            Ink::White,
+        );
+        self.dots(canvas);
+        if let Some(level) = self.level {
+            Self::arc(canvas, level);
+            Self::digits(canvas, level);
+        }
+    }
+
+    /// States the level as a percentage under the name.
+    fn digits(canvas: &mut Canvas<'_>, level: Level) {
+        let value = level.value();
+        let characters = [
+            (value >= 100).then_some('1'),
+            (value >= 10).then(|| char::from(b'0' + value / 10 % 10)),
+            Some(char::from(b'0' + value % 10)),
+            Some('%'),
+        ];
+        canvas.line(
+            TextStyle::Body,
+            characters.into_iter().flatten(),
+            Self::LEVEL,
+            Align::Middle,
+            Ink::White,
+        );
+    }
+
+    /// Marks each layer with a ring and the active one with a disc.
+    fn dots(&self, canvas: &mut Canvas<'_>) {
+        let count = i32::from(self.count).min(Profile::LAYERS as i32);
+        if count < 2 {
+            return;
+        }
+        let active = i32::from(self.index).min(count - 1);
+        for dot in 0..count {
+            let center = Position {
+                x: Length::half_px(2 * MIDDLE + Self::DOT_PITCH * (2 * dot - (count - 1))),
+                y: Length::px(Self::DOTS_ROW),
+            };
+            let radius = Length::px(Self::DOT_RADIUS);
+            if dot == active {
+                canvas.disc(center, radius, Ink::White);
+            } else {
+                canvas.ring(center, radius, Length::px(STROKE), Ink::White);
+            }
+        }
+    }
+
+    /// Draws a thin track along the rim and a thick arc over the share that the level covers.
+    fn arc(canvas: &mut Canvas<'_>, level: Level) {
+        let whole = Sweep::degrees(Self::ARC_DEGREES);
+        let track = Self::ARC_RADIUS - (Self::ARC_THICKNESS - STROKE) / 2;
+        canvas.arc(
+            Position::CENTER,
+            Length::px(track),
+            Length::px(STROKE),
+            Self::ARC_START,
+            whole,
+            Ink::White,
+        );
+        let share = i32::from(whole.value()) * i32::from(level.value()) / i32::from(Level::FULL.0);
+        canvas.arc(
+            Position::CENTER,
+            Length::px(Self::ARC_RADIUS),
+            Length::px(Self::ARC_THICKNESS),
+            Self::ARC_START,
+            Sweep::steps(share),
+            Ink::White,
+        );
+    }
+}
+
+/// Up to eight choices around the panel with the name of the chosen one in the middle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RingMenu<'a> {
+    pub entries: &'a [Entry<'a>],
+    pub chosen: usize,
+}
+
+impl RingMenu<'_> {
+    const LABEL_WIDTH: u16 = 172;
+    /// The rows from the middle of the panel down to the baseline of the label.
+    const LABEL_DROP: i32 = 13;
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let places = layout::ring(self.entries.len());
+        for (index, (entry, place)) in self.entries.iter().zip(places.iter().flatten()).enumerate()
+        {
+            let ink = if index == self.chosen {
+                canvas.target(*place, 0, Ink::White);
+                Ink::Black
+            } else {
+                canvas.outline(*place, 0);
+                Ink::White
+            };
+            canvas.icon(entry.icon, IconSize::Small, Sides::of(*place).middle(), ink);
+        }
+        let shown = self.entries.len().min(RING_SLOTS);
+        if let Some(entry) = self
+            .entries
+            .get(self.chosen)
+            .filter(|_| self.chosen < shown)
+        {
+            canvas.outline(RING_CENTER, 0);
+            let middle = Sides::of(RING_CENTER).middle();
+            canvas.text_within(
+                &ROW_STYLES,
+                entry.label,
+                Position {
+                    x: middle.x,
+                    y: Length::px(MIDDLE + Self::LABEL_DROP),
+                },
+                Align::Middle,
+                Self::LABEL_WIDTH,
+                Ink::White,
+            );
+        }
+    }
+}
+
+/// Up to six keys in two columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyGrid<'a> {
+    pub keys: &'a [Entry<'a>],
+    /// The key under a finger, when one rests on a key.
+    pub held: Option<usize>,
+}
+
+impl KeyGrid<'_> {
+    /// The rows from the top of a cell to the middle of its icon.
+    const ICON_DROP: i32 = 30;
+    /// The rows from the top of a cell to the baseline of its label.
+    const LABEL_DROP: i32 = 84;
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let cells = layout::grid(self.keys.len());
+        for (index, (key, cell)) in self.keys.iter().zip(cells.iter().flatten()).enumerate() {
+            let ink = if self.held == Some(index) {
+                canvas.target(*cell, KEY_CORNER, Ink::White);
+                Ink::Black
+            } else {
+                canvas.outline(*cell, KEY_CORNER);
+                Ink::White
+            };
+            let sides = Sides::of(*cell);
+            let middle = sides.middle();
+            canvas.icon(
+                key.icon,
+                IconSize::Small,
+                Position {
+                    x: middle.x,
+                    y: Length::px(sides.top + Self::ICON_DROP),
+                },
+                ink,
+            );
+            canvas.text_within(
+                &SMALL_STYLES,
+                key.label,
+                Position {
+                    x: middle.x,
+                    y: Length::px(sides.top + Self::LABEL_DROP),
+                },
+                Align::Middle,
+                u16::try_from(sides.width - 2 * PADDING).unwrap_or(0),
+                ink,
+            );
+        }
+    }
+}
+
+/// One row of a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Row<'a> {
+    pub entry: Entry<'a>,
+    /// The present value, which the chosen row shows.
+    pub value: &'a str,
+}
+
+/// A titled list that shows the chosen row between its neighbors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListView<'a> {
+    pub title: &'a str,
+    pub rows: &'a [Row<'a>],
+    pub chosen: usize,
+}
+
+impl ListView<'_> {
+    const TITLE: Position = Position::px(MIDDLE, 58);
+    const TITLE_WIDTH: u16 = 220;
+    /// The columns from the left of a row to the middle of its icon.
+    const ICON_INSET: i32 = 52;
+    /// The columns from the left of a row to the start of its label.
+    const LABEL_INSET: i32 = 92;
+    /// The columns from the end of a value to the right of its row.
+    const VALUE_INSET: i32 = 30;
+    /// The rows from the top of a row to its baseline.
+    const BASELINE_DROP: i32 = 61;
+    const VALUE_WIDTH: u16 = 150;
+    /// The space between a label and a value.
+    const SPACE: i32 = 12;
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        canvas.text_within(
+            &SMALL_STYLES,
+            self.title,
+            Self::TITLE,
+            Align::Middle,
+            Self::TITLE_WIDTH,
+            Ink::White,
+        );
+        let Some(last) = self.rows.len().checked_sub(1) else {
+            return;
+        };
+        let chosen = self.chosen.min(last);
+        let [above, middle, below] = LIST;
+        if let Some(row) = chosen.checked_sub(1).and_then(|index| self.rows.get(index)) {
+            Self::neighbor(canvas, above, row);
+        }
+        if let Some(row) = self.rows.get(chosen) {
+            Self::chosen(canvas, middle, row);
+        }
+        if let Some(row) = self.rows.get(chosen + 1) {
+            Self::neighbor(canvas, below, row);
+        }
+    }
+
+    fn label(canvas: &mut Canvas<'_>, sides: Sides, text: &str, width: i32, ink: Ink) {
+        canvas.text_within(
+            &ROW_STYLES,
+            text,
+            Position::px(
+                sides.left + Self::LABEL_INSET,
+                sides.top + Self::BASELINE_DROP,
+            ),
+            Align::Start,
+            u16::try_from(width).unwrap_or(0),
+            ink,
+        );
+    }
+
+    fn icon(canvas: &mut Canvas<'_>, sides: Sides, icon: Icon, ink: Ink) {
+        canvas.icon(
+            icon,
+            IconSize::Small,
+            Position {
+                x: Length::px(sides.left + Self::ICON_INSET),
+                y: sides.middle().y,
+            },
+            ink,
+        );
+    }
+
+    /// Draws a row beside the chosen one as an outline with its icon and its label.
+    fn neighbor(canvas: &mut Canvas<'_>, place: Target, row: &Row<'_>) {
+        let sides = Sides::of(place);
+        canvas.outline(place, sides.height / 2);
+        Self::icon(canvas, sides, row.entry.icon, Ink::White);
+        let width = sides.width - Self::LABEL_INSET - Self::VALUE_INSET;
+        Self::label(canvas, sides, row.entry.label, width, Ink::White);
+    }
+
+    /// Draws the chosen row as a filled shape with its icon, its label, and its value.
+    fn chosen(canvas: &mut Canvas<'_>, place: Target, row: &Row<'_>) {
+        let sides = Sides::of(place);
+        canvas.target(place, sides.height / 2, Ink::White);
+        Self::icon(canvas, sides, row.entry.icon, Ink::Black);
+        let value_width = ROW_STYLES
+            .iter()
+            .map(|style| style.width(row.value))
+            .find(|width| *width <= Self::VALUE_WIDTH)
+            .unwrap_or(Self::VALUE_WIDTH);
+        canvas.text_within(
+            &ROW_STYLES,
+            row.value,
+            Position::px(
+                sides.left + sides.width - Self::VALUE_INSET,
+                sides.top + Self::BASELINE_DROP,
+            ),
+            Align::End,
+            Self::VALUE_WIDTH,
+            Ink::Black,
+        );
+        let width = sides.width
+            - Self::LABEL_INSET
+            - Self::VALUE_INSET
+            - i32::from(value_width)
+            - Self::SPACE;
+        Self::label(canvas, sides, row.entry.label, width, Ink::Black);
+    }
+}

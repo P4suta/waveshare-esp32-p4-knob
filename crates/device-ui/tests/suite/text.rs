@@ -186,6 +186,122 @@ fn a_character_outside_the_table_shows_as_a_question_mark() {
     assert!(expected.contains(&255));
 }
 
+const LARGEST_FIRST: [TextStyle; 3] = [TextStyle::Title, TextStyle::Body, TextStyle::Caption];
+
+fn fitted(text: &str, width: u16, align: Align) -> Vec<u8> {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    canvas.text_within(
+        &LARGEST_FIRST,
+        text,
+        Position::px(233, BASELINE),
+        align,
+        width,
+        Ink::White,
+    );
+    canvas.pixels().to_vec()
+}
+
+fn plain(style: TextStyle, text: &str, align: Align) -> Vec<u8> {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    canvas.text(style, text, Position::px(233, BASELINE), align, Ink::White);
+    canvas.pixels().to_vec()
+}
+
+#[test]
+fn a_text_takes_the_first_style_that_holds_all_of_it() {
+    let text = "Diagnostics";
+    let widths = LARGEST_FIRST.map(|style| style.width(text));
+    assert!(widths[0] > widths[1] && widths[1] > widths[2]);
+    for (index, style) in LARGEST_FIRST.iter().enumerate() {
+        for align in [Align::Start, Align::Middle, Align::End] {
+            assert!(
+                fitted(text, widths[index], align) == plain(*style, text, align),
+                "{style:?} {align:?}"
+            );
+            if index + 1 < LARGEST_FIRST.len() {
+                assert!(
+                    fitted(text, widths[index] - 1, align)
+                        == plain(LARGEST_FIRST[index + 1], text, align),
+                    "{style:?} {align:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_text_too_wide_for_every_style_shows_its_start_and_three_periods() {
+    let text = "WWWWWWWWWWWW";
+    let style = TextStyle::Caption;
+    for width in [150_u16, 97, 60] {
+        let kept = (0..=text.len())
+            .rev()
+            .find(|kept| style.width(&format!("{}...", &text[..*kept])) <= width);
+        let Some(kept) = kept else {
+            unreachable!("three periods fit {width} columns");
+        };
+        assert!(kept > 0 && kept < text.len(), "{width}: {kept}");
+        let shown = format!("{}...", &text[..kept]);
+        for align in [Align::Start, Align::Middle, Align::End] {
+            assert!(
+                fitted(text, width, align) == plain(style, &shown, align),
+                "{width} {align:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_text_never_exceeds_the_width_that_it_is_given() {
+    for text in [
+        "WWWWWWWWWWWW",
+        "Brightness",
+        "illiill",
+        "a",
+        "é\u{7f}ø long name",
+    ] {
+        for width in [0_u16, 5, 20, 21, 64, 150, 300] {
+            let mut frame = Frame::new();
+            let mut canvas = frame.canvas();
+            canvas.text_within(
+                &LARGEST_FIRST,
+                text,
+                Position::px(100, BASELINE),
+                Align::Start,
+                width,
+                Ink::White,
+            );
+            if let Some(found) = painted(&canvas, 0) {
+                assert!(found.left >= 100, "{text:?} in {width}: {found:?}");
+                assert!(found.right <= 100 + width, "{text:?} in {width}: {found:?}");
+            }
+        }
+    }
+    assert!(
+        fitted("Volume", 0, Align::Start)
+            .iter()
+            .all(|pixel| *pixel == 0)
+    );
+    assert!(
+        fitted("Volume", 5, Align::Middle)
+            .iter()
+            .all(|pixel| *pixel == 0)
+    );
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    canvas.text_within(
+        &[],
+        "Volume",
+        Position::CENTER,
+        Align::Middle,
+        300,
+        Ink::White,
+    );
+    assert!(painted(&canvas, 0).is_none());
+}
+
 #[test]
 fn black_ink_writes_on_a_white_ground() {
     let mut frame = Frame::new();

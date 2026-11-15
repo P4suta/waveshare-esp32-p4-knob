@@ -2,12 +2,12 @@ use core::ops::Range;
 
 use device_core::input::contact::{Panel, Point};
 
+/// The round panel that the canvas draws on.
+pub const PANEL: Panel = device_core::layout::PANEL;
 /// The pixels along one side of the square that holds the round panel.
-pub const SIDE: u16 = 466;
+pub const SIDE: u16 = PANEL.diameter;
 /// The bytes of one frame, one luminance byte per pixel in row order.
 pub const PIXELS: usize = SIDE as usize * SIDE as usize;
-/// The round panel that the canvas draws on.
-pub const PANEL: Panel = Panel { diameter: SIDE };
 
 const STARTS: [u16; SIDE as usize] = starts();
 

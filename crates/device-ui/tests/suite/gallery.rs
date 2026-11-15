@@ -6,7 +6,7 @@ use crate::support::{Frame, at, every_pixel};
 /// The digest of each sample frame, recorded after a person viewed its exported image.
 ///
 /// `mise x -- just screens` exports the images and prints the digests.
-const RECORDED: [(&str, &str); 3] = [
+const RECORDED: [(&str, &str); 9] = [
     (
         "shapes",
         "c29a4e1ea14e2dc2ade6ffdc7f6b7c28b9ea61170aded9838b4d7f666c0e1f2d",
@@ -18,6 +18,30 @@ const RECORDED: [(&str, &str); 3] = [
     (
         "icons",
         "436ba54ae7d863ce06beccaaf12d176ead50036fbcfefb64f4d4be66e5587d52",
+    ),
+    (
+        "layer-with-level",
+        "af56ae0a48296c921aff5c9831942c4a8f13b15a71ea1f726d8e5ceedf13caac",
+    ),
+    (
+        "layer-without-level",
+        "57def375f52338b374c096aae103e76c1df3bf7af62766c277a40b68f604fec3",
+    ),
+    (
+        "ring-menu",
+        "09aeb786cb71e820df3506c5a9b4bfea8f51febac02e891bd5dd1ea1226366fd",
+    ),
+    (
+        "key-grid",
+        "ebbf934a164d68c19104b2ece09c0a86d3cfb14a25c591eedc5b419c39e7fd70",
+    ),
+    (
+        "settings-list",
+        "8d53850733189c992c112a31d8eee7561f40633018da9de8318134a8bdb8b8dd",
+    ),
+    (
+        "diagnostics-list",
+        "0d5893370e38ab51cf543e1610ac5140837df7612bd092991fd92c4bc8b6c383",
     ),
 ];
 

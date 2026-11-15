@@ -1,0 +1,464 @@
+use device_core::{
+    input::{contact::Point, target::Target},
+    layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, grid, hit, ring},
+};
+use device_ui::{
+    canvas::Canvas,
+    icon::Icon,
+    screen::{Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row},
+};
+
+use crate::support::{Frame, at, every_pixel};
+
+const WIDEST_NAME: &str = "WWWWWWWWWWWW";
+
+const ENTRIES: [Entry<'static>; 8] = [
+    entry(Icon::VolumeUp, "Volume"),
+    entry(Icon::SwapVert, "Scroll"),
+    entry(Icon::PlayPause, "Media"),
+    entry(Icon::Settings, "Settings"),
+    entry(Icon::Info, "Diagnostics"),
+    entry(Icon::Undo, WIDEST_NAME),
+    entry(Icon::Lock, "Lock"),
+    entry(Icon::Timer, "Timer"),
+];
+
+const fn entry(icon: Icon, label: &'static str) -> Entry<'static> {
+    Entry { icon, label }
+}
+
+fn drawn(draw: impl FnOnce(&mut Canvas<'_>)) -> Vec<u8> {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    draw(&mut canvas);
+    canvas.pixels().to_vec()
+}
+
+fn lit(frame: &[u8], point: Point) -> u8 {
+    frame[usize::from(point.y) * 466 + usize::from(point.x)]
+}
+
+/// The pixels that are more than half lit inside each target and outside all of them.
+///
+/// The faded edge of a shape crosses half coverage on the edge of its target.
+fn ink(frame: &[u8], targets: &[Option<Target>]) -> (Vec<u32>, u32) {
+    let mut inside = vec![0; targets.len()];
+    let mut outside = 0;
+    for (x, y, _) in every_pixel() {
+        if lit(frame, Point { x, y }) > 128 {
+            match hit(targets, Point { x, y }) {
+                Some(index) => inside[index] += 1,
+                None => outside += 1,
+            }
+        }
+    }
+    (inside, outside)
+}
+
+#[test]
+fn a_level_holds_at_one_hundred_percent() {
+    assert_eq!(Level::percent(0).value(), 0);
+    assert_eq!(Level::percent(42).value(), 42);
+    assert_eq!(Level::percent(100), Level::FULL);
+    assert_eq!(Level::percent(101), Level::FULL);
+    assert_eq!(Level::percent(255), Level::FULL);
+}
+
+#[test]
+fn the_ring_menu_draws_each_choice_inside_its_target() {
+    for count in 1..=RING_SLOTS {
+        for chosen in [0, count - 1] {
+            let menu = RingMenu {
+                entries: &ENTRIES[..count],
+                chosen,
+            };
+            let frame = drawn(|canvas| menu.draw(canvas));
+            let mut targets = ring(count).to_vec();
+            targets.push(Some(RING_CENTER));
+            let (inside, outside) = ink(&frame, &targets);
+            assert_eq!(outside, 0, "{count} choices, chosen {chosen}");
+            for (index, pixels) in inside.iter().enumerate().take(count) {
+                assert!(*pixels > 600, "choice {index} of {count} has {pixels}");
+                assert_eq!(
+                    *pixels > 4_000,
+                    index == chosen,
+                    "choice {index} of {count} has {pixels}"
+                );
+            }
+            assert!(
+                inside[RING_SLOTS] > 800,
+                "the middle has {}",
+                inside[RING_SLOTS]
+            );
+        }
+    }
+}
+
+#[test]
+fn the_ring_menu_names_the_chosen_entry_in_the_middle() {
+    let middle = |chosen: usize| {
+        let menu = RingMenu {
+            entries: &ENTRIES,
+            chosen,
+        };
+        let frame = drawn(|canvas| menu.draw(canvas));
+        let center = [Some(RING_CENTER)];
+        every_pixel()
+            .filter(|(x, y, _)| hit(&center, Point { x: *x, y: *y }).is_some())
+            .map(|(x, y, _)| lit(&frame, Point { x, y }))
+            .collect::<Vec<u8>>()
+    };
+    assert_ne!(middle(0), middle(1));
+    assert_ne!(middle(4), middle(5));
+    assert_eq!(middle(2), middle(2));
+}
+
+#[test]
+fn a_ring_menu_shows_at_most_eight_entries_and_a_valid_choice() {
+    let nine: Vec<Entry<'_>> = ENTRIES.iter().chain(&ENTRIES[..1]).copied().collect();
+    let eight = RingMenu {
+        entries: &ENTRIES,
+        chosen: 7,
+    };
+    let over = RingMenu {
+        entries: &nine,
+        chosen: 7,
+    };
+    assert!(drawn(|canvas| over.draw(canvas)) == drawn(|canvas| eight.draw(canvas)));
+    let beyond = RingMenu {
+        entries: &ENTRIES[..3],
+        chosen: 9,
+    };
+    let frame = drawn(|canvas| beyond.draw(canvas));
+    let (inside, outside) = ink(&frame, &ring(3));
+    assert!(inside.iter().take(3).all(|pixels| *pixels < 4_000));
+    assert!(inside.iter().take(3).all(|pixels| *pixels > 600));
+    assert!(outside < 800, "{outside}");
+    let none = RingMenu {
+        entries: &[],
+        chosen: 0,
+    };
+    assert!(
+        drawn(|canvas| none.draw(canvas))
+            .iter()
+            .all(|pixel| *pixel == 0)
+    );
+}
+
+#[test]
+fn the_key_grid_draws_each_key_inside_its_cell() {
+    for count in 1..=GRID_CELLS {
+        for held in [None, Some(0), Some(count - 1)] {
+            let keys = KeyGrid {
+                keys: &ENTRIES[..count],
+                held,
+            };
+            let frame = drawn(|canvas| keys.draw(canvas));
+            let (inside, outside) = ink(&frame, &grid(count));
+            assert_eq!(outside, 0, "{count} keys, held {held:?}");
+            for (index, pixels) in inside.iter().enumerate().take(count) {
+                assert!(*pixels > 1_000, "key {index} of {count} has {pixels}");
+                assert_eq!(
+                    *pixels > 9_000,
+                    held == Some(index),
+                    "key {index} of {count} has {pixels}"
+                );
+            }
+        }
+    }
+    let seven: Vec<Entry<'_>> = ENTRIES.iter().take(7).copied().collect();
+    let over = KeyGrid {
+        keys: &seven,
+        held: Some(6),
+    };
+    let six = KeyGrid {
+        keys: &ENTRIES[..6],
+        held: None,
+    };
+    assert!(drawn(|canvas| over.draw(canvas)) == drawn(|canvas| six.draw(canvas)));
+}
+
+fn rows() -> Vec<Row<'static>> {
+    [
+        (Icon::LightMode, "Brightness", "60%"),
+        (Icon::Timer, "Dim after", "30 s"),
+        (Icon::Bedtime, "Screen off", "2 min"),
+        (Icon::Vibration, "Vibration", "Medium"),
+        (Icon::Keyboard, WIDEST_NAME, WIDEST_NAME),
+    ]
+    .map(|(icon, label, value)| Row {
+        entry: Entry { icon, label },
+        value,
+    })
+    .to_vec()
+}
+
+/// The rows of the list with the band above them that holds the title.
+fn list_targets() -> Vec<Option<Target>> {
+    let mut targets: Vec<Option<Target>> = LIST.iter().copied().map(Some).collect();
+    targets.push(Some(Target::Box {
+        left: 113,
+        top: 28,
+        width: 240,
+        height: 40,
+    }));
+    targets
+}
+
+#[test]
+fn the_list_draws_the_chosen_row_between_its_neighbors() {
+    let rows = rows();
+    for chosen in 0..rows.len() {
+        let list = ListView {
+            title: "Settings",
+            rows: &rows,
+            chosen,
+        };
+        let frame = drawn(|canvas| list.draw(canvas));
+        let (inside, outside) = ink(&frame, &list_targets());
+        assert_eq!(outside, 0, "chosen {chosen}");
+        assert_eq!(
+            inside[0] > 600,
+            chosen > 0,
+            "chosen {chosen}: {}",
+            inside[0]
+        );
+        assert!(inside[1] > 20_000, "chosen {chosen}: {}", inside[1]);
+        assert_eq!(
+            inside[2] > 600,
+            chosen + 1 < rows.len(),
+            "chosen {chosen}: {}",
+            inside[2]
+        );
+        assert!(inside[0] < 9_000 && inside[2] < 9_000);
+        assert!(inside[3] > 300, "the title has {}", inside[3]);
+    }
+}
+
+#[test]
+fn the_list_shows_the_value_of_the_chosen_row_alone() {
+    let mut rows = rows();
+    let frame_with = |rows: &[Row<'_>], chosen: usize| {
+        let list = ListView {
+            title: "Settings",
+            rows,
+            chosen,
+        };
+        drawn(|canvas| list.draw(canvas))
+    };
+    let before = frame_with(&rows, 1);
+    rows[1].value = "45 s";
+    let chosen_changed = frame_with(&rows, 1);
+    assert!(before != chosen_changed);
+    rows[0].value = "100%";
+    rows[2].value = "never";
+    assert!(frame_with(&rows, 1) == chosen_changed);
+}
+
+#[test]
+fn the_chosen_row_shows_a_value_of_seven_characters_whole() {
+    let with_value = |value: &str| {
+        let rows = [Row {
+            entry: entry(Icon::Usb, "USB"),
+            value,
+        }];
+        let list = ListView {
+            title: "Diagnostics",
+            rows: &rows,
+            chosen: 0,
+        };
+        drawn(|canvas| list.draw(canvas))
+    };
+    for value in ["Mounted", "Medium", "Joined"] {
+        let cut = format!("{}...", &value[..value.len() - 2]);
+        assert!(with_value(value) != with_value(&cut), "{value}");
+    }
+    let widest = with_value(WIDEST_NAME);
+    let (inside, outside) = ink(&widest, &list_targets());
+    assert_eq!(outside, 0);
+    assert!(inside[1] > 20_000);
+}
+
+#[test]
+fn a_list_keeps_a_valid_choice_and_shows_nothing_without_rows() {
+    let rows = rows();
+    let last = ListView {
+        title: "Settings",
+        rows: &rows,
+        chosen: rows.len() - 1,
+    };
+    let beyond = ListView {
+        title: "Settings",
+        rows: &rows,
+        chosen: rows.len() + 7,
+    };
+    assert!(drawn(|canvas| beyond.draw(canvas)) == drawn(|canvas| last.draw(canvas)));
+    let empty = ListView {
+        title: "Settings",
+        rows: &[],
+        chosen: 0,
+    };
+    let frame = drawn(|canvas| empty.draw(canvas));
+    let (inside, outside) = ink(&frame, &list_targets());
+    assert_eq!((inside[0], inside[1], inside[2], outside), (0, 0, 0, 0));
+    assert!(inside[3] > 300);
+}
+
+fn layer(level: Option<Level>, index: u8, count: u8) -> Vec<u8> {
+    let view = LayerView {
+        layer: ENTRIES[0],
+        index,
+        count,
+        level,
+    };
+    drawn(|canvas| view.draw(canvas))
+}
+
+/// The lit pixels of a frame in the band along the edge of the panel.
+fn rim(frame: &[u8]) -> u32 {
+    let mut lit_pixels = 0;
+    for (x, y, inside) in every_pixel() {
+        let away = (f64::from(x) - 232.5).hypot(f64::from(y) - 232.5);
+        if inside && away > 205.0 && lit(frame, Point { x, y }) > 127 {
+            lit_pixels += 1;
+        }
+    }
+    lit_pixels
+}
+
+#[test]
+fn the_layer_view_shows_a_level_as_an_arc_along_the_rim() {
+    let none = rim(&layer(None, 0, 3));
+    let empty = rim(&layer(Some(Level::percent(0)), 0, 3));
+    let half = rim(&layer(Some(Level::percent(50)), 0, 3));
+    let full = rim(&layer(Some(Level::FULL), 0, 3));
+    assert_eq!(none, 0);
+    assert!(empty > 1_000, "{empty}");
+    assert!(half > empty + 5_000, "{half}");
+    assert!(full > half + 5_000, "{full}");
+    let middle = (half - empty) as f64 / (full - empty) as f64;
+    assert!((0.47..0.53).contains(&middle), "{middle:.3}");
+}
+
+#[test]
+fn the_layer_view_states_a_level_in_digits_under_the_name() {
+    let digits = |level: Option<Level>| -> Vec<u8> {
+        let frame = layer(level, 0, 3);
+        every_pixel()
+            .filter(|(x, y, _)| (314..=358).contains(y) && (133..333).contains(x))
+            .map(|(x, y, _)| lit(&frame, Point { x, y }))
+            .collect()
+    };
+    let none = digits(None);
+    assert!(none.iter().all(|pixel| *pixel == 0));
+    let sixty = digits(Some(Level::percent(60)));
+    assert!(sixty.iter().filter(|pixel| **pixel > 128).count() > 400);
+    assert_ne!(sixty, digits(Some(Level::percent(61))));
+    assert_ne!(digits(Some(Level::percent(0))), digits(Some(Level::FULL)));
+    assert_ne!(
+        digits(Some(Level::percent(1))),
+        digits(Some(Level::percent(10)))
+    );
+    let widest = digits(Some(Level::FULL));
+    assert!(
+        widest.iter().filter(|pixel| **pixel > 128).count()
+            > sixty.iter().filter(|pixel| **pixel > 128).count()
+    );
+}
+
+#[test]
+fn the_layer_view_marks_the_place_of_the_layer_among_the_layers() {
+    let dots = |index: u8, count: u8| -> Vec<u8> {
+        let frame = layer(None, index, count);
+        every_pixel()
+            .filter(|(_, y, _)| (372..=396).contains(y))
+            .map(|(x, y, _)| lit(&frame, Point { x, y }))
+            .collect()
+    };
+    let lit_in = |band: &[u8]| band.iter().filter(|pixel| **pixel > 127).count();
+    assert_eq!(lit_in(&dots(0, 1)), 0);
+    assert_eq!(lit_in(&dots(0, 0)), 0);
+    let three = lit_in(&dots(1, 3));
+    let eight = lit_in(&dots(1, 8));
+    assert!(three > 150, "{three}");
+    assert!(eight > three + 150, "{eight}");
+    assert_ne!(dots(0, 3), dots(1, 3));
+    assert_ne!(dots(1, 3), dots(2, 3));
+    assert_eq!(lit_in(&dots(0, 3)), lit_in(&dots(2, 3)));
+    assert_eq!(dots(7, 3), dots(2, 3));
+}
+
+#[test]
+fn the_layer_view_names_the_layer_under_its_icon() {
+    let named = |entry: Entry<'_>| {
+        let view = LayerView {
+            layer: entry,
+            index: 0,
+            count: 3,
+            level: None,
+        };
+        drawn(|canvas| view.draw(canvas))
+    };
+    let volume = named(ENTRIES[0]);
+    assert!(volume != named(entry(Icon::VolumeUp, "Media")));
+    assert!(volume != named(entry(Icon::PlayPause, "Volume")));
+    let widest = named(entry(Icon::Undo, WIDEST_NAME));
+    for (x, y, inside) in every_pixel() {
+        assert!(at_frame(&widest, x, y) == 0 || inside, "{x}, {y}");
+    }
+    let icon_rows = every_pixel()
+        .filter(|(x, y, _)| (120..=220).contains(y) && lit(&volume, Point { x: *x, y: *y }) > 127)
+        .count();
+    let name_rows = every_pixel()
+        .filter(|(x, y, _)| (250..=320).contains(y) && lit(&volume, Point { x: *x, y: *y }) > 127)
+        .count();
+    assert!(icon_rows > 2_000, "{icon_rows}");
+    assert!(name_rows > 1_500, "{name_rows}");
+}
+
+fn at_frame(frame: &[u8], x: u16, y: u16) -> u8 {
+    lit(frame, Point { x, y })
+}
+
+#[test]
+fn every_screen_stays_on_the_round_panel() {
+    let rows = rows();
+    let frames = [
+        layer(Some(Level::FULL), 2, 8),
+        drawn(|canvas| {
+            RingMenu {
+                entries: &ENTRIES,
+                chosen: 5,
+            }
+            .draw(canvas);
+        }),
+        drawn(|canvas| {
+            KeyGrid {
+                keys: &ENTRIES[..6],
+                held: Some(5),
+            }
+            .draw(canvas);
+        }),
+        drawn(|canvas| {
+            ListView {
+                title: WIDEST_NAME,
+                rows: &rows,
+                chosen: 4,
+            }
+            .draw(canvas);
+        }),
+    ];
+    for (index, frame) in frames.iter().enumerate() {
+        let mut frame_copy = Frame::new();
+        let canvas = frame_copy.canvas();
+        assert_eq!(frame.len(), canvas.pixels().len());
+        for (x, y, inside) in every_pixel() {
+            assert!(
+                at_frame(frame, x, y) == 0 || inside,
+                "screen {index}: {x}, {y}"
+            );
+        }
+        assert!(frame.contains(&255), "screen {index}");
+        let _ = at(&canvas, 0, 0);
+    }
+}

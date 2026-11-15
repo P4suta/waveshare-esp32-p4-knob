@@ -4,6 +4,7 @@ use crate::{
     canvas::{Canvas, Ink},
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
+    screen::{Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row},
     text::{Align, TextStyle},
 };
 
@@ -15,7 +16,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 3] = [
+pub const SAMPLES: [Sample; 9] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -28,7 +29,123 @@ pub const SAMPLES: [Sample; 3] = [
         name: "icons",
         draw: icons,
     },
+    Sample {
+        name: "layer-with-level",
+        draw: layer_with_level,
+    },
+    Sample {
+        name: "layer-without-level",
+        draw: layer_without_level,
+    },
+    Sample {
+        name: "ring-menu",
+        draw: ring_menu,
+    },
+    Sample {
+        name: "key-grid",
+        draw: key_grid,
+    },
+    Sample {
+        name: "settings-list",
+        draw: settings_list,
+    },
+    Sample {
+        name: "diagnostics-list",
+        draw: diagnostics_list,
+    },
 ];
+
+const fn entry(icon: Icon, label: &'static str) -> Entry<'static> {
+    Entry { icon, label }
+}
+
+const fn row(icon: Icon, label: &'static str, value: &'static str) -> Row<'static> {
+    Row {
+        entry: entry(icon, label),
+        value,
+    }
+}
+
+const LAYERS: [Entry<'static>; 5] = [
+    entry(Icon::VolumeUp, "Volume"),
+    entry(Icon::SwapVert, "Scroll"),
+    entry(Icon::PlayPause, "Media"),
+    entry(Icon::Settings, "Settings"),
+    entry(Icon::Info, "Diagnostics"),
+];
+
+fn layer_with_level(canvas: &mut Canvas<'_>) {
+    LayerView {
+        layer: LAYERS[0],
+        index: 0,
+        count: 3,
+        level: Some(Level::percent(60)),
+    }
+    .draw(canvas);
+}
+
+fn layer_without_level(canvas: &mut Canvas<'_>) {
+    LayerView {
+        layer: LAYERS[1],
+        index: 1,
+        count: 3,
+        level: None,
+    }
+    .draw(canvas);
+}
+
+fn ring_menu(canvas: &mut Canvas<'_>) {
+    RingMenu {
+        entries: &LAYERS,
+        chosen: 1,
+    }
+    .draw(canvas);
+}
+
+fn key_grid(canvas: &mut Canvas<'_>) {
+    KeyGrid {
+        keys: &[
+            entry(Icon::Undo, "Undo"),
+            entry(Icon::Redo, "Redo"),
+            entry(Icon::ContentCopy, "Copy"),
+            entry(Icon::ContentPaste, "Paste"),
+            entry(Icon::MicOff, "Mute mic"),
+            entry(Icon::Lock, "Lock"),
+        ],
+        held: Some(2),
+    }
+    .draw(canvas);
+}
+
+fn settings_list(canvas: &mut Canvas<'_>) {
+    ListView {
+        title: "Settings",
+        rows: &[
+            row(Icon::LightMode, "Brightness", "60%"),
+            row(Icon::Timer, "Dim after", "30 s"),
+            row(Icon::Bedtime, "Screen off", "2 min"),
+            row(Icon::Vibration, "Vibration", "Medium"),
+            row(Icon::Keyboard, "Keyboard", "US"),
+            row(Icon::ScreenRotation, "Rotation", "0"),
+        ],
+        chosen: 1,
+    }
+    .draw(canvas);
+}
+
+fn diagnostics_list(canvas: &mut Canvas<'_>) {
+    ListView {
+        title: "Diagnostics",
+        rows: &[
+            row(Icon::Usb, "USB", "Mounted"),
+            row(Icon::Bluetooth, "Bluetooth", "Off"),
+            row(Icon::Wifi, "Network", "Joined"),
+            row(Icon::BatteryFull, "Battery", "82%"),
+        ],
+        chosen: 0,
+    }
+    .draw(canvas);
+}
 
 fn shapes(canvas: &mut Canvas<'_>) {
     canvas.ring(Position::CENTER, Length::px(230), Length::px(6), Ink::White);

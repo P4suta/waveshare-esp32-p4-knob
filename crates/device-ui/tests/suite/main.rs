@@ -1,6 +1,7 @@
 mod canvas;
 mod gallery;
 mod icon;
+mod screen;
 mod shape;
 mod support;
 mod text;

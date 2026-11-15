@@ -57,13 +57,19 @@ impl TextStyle {
     /// The columns that a text takes.
     #[must_use]
     pub fn width(self, text: &str) -> u16 {
-        let units: u32 = text
-            .chars()
+        self.columns(text.chars())
+    }
+
+    fn columns(self, characters: impl Iterator<Item = char>) -> u16 {
+        let units: u32 = characters
             .map(|character| u32::from(self.symbol(character).advance))
             .sum();
         u16::try_from(units.div_ceil(ADVANCE_UNITS.unsigned_abs())).unwrap_or(u16::MAX)
     }
 }
+
+/// The mark that follows the start of a text too wide for its place.
+const CUT: &str = "...";
 
 /// Which part of a text sits on the position that it is written at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,7 +89,19 @@ impl Canvas<'_> {
     ///
     /// A character outside the printable basic set shows as a question mark.
     pub fn text(&mut self, style: TextStyle, text: &str, at: Position, align: Align, ink: Ink) {
-        let width = i32::from(style.width(text));
+        self.line(style, text.chars(), at, align, ink);
+    }
+
+    /// Writes the characters of one line whose baseline passes through `at`.
+    pub(crate) fn line(
+        &mut self,
+        style: TextStyle,
+        characters: impl Iterator<Item = char> + Clone,
+        at: Position,
+        align: Align,
+        ink: Ink,
+    ) {
+        let width = i32::from(style.columns(characters.clone()));
         let start = pixel(at.x)
             - match align {
                 Align::Start => 0,
@@ -92,7 +110,7 @@ impl Canvas<'_> {
             };
         let baseline = pixel(at.y);
         let mut pen = 0;
-        for character in text.chars() {
+        for character in characters {
             let symbol = style.symbol(character);
             let left = start + (pen + ADVANCE_UNITS / 2).div_euclid(ADVANCE_UNITS);
             self.stamp(
@@ -103,6 +121,34 @@ impl Canvas<'_> {
                 ink,
             );
             pen += i32::from(symbol.advance);
+        }
+    }
+
+    /// Writes one line no wider than `width`, in the first of `styles` that holds the whole text.
+    ///
+    /// A text too wide for every style shows its start in the last style, followed by three periods.
+    pub fn text_within(
+        &mut self,
+        styles: &[TextStyle],
+        text: &str,
+        at: Position,
+        align: Align,
+        width: u16,
+        ink: Ink,
+    ) {
+        if let Some(style) = styles.iter().find(|style| style.width(text) <= width) {
+            self.text(*style, text, at, align, ink);
+            return;
+        }
+        let Some(style) = styles.last().copied() else {
+            return;
+        };
+        let shown = |kept: usize| text.chars().take(kept).chain(CUT.chars());
+        let kept = (0..text.chars().count())
+            .rev()
+            .find(|kept| style.columns(shown(*kept)) <= width);
+        if let Some(kept) = kept {
+            self.line(style, shown(kept), at, align, ink);
         }
     }
 
