@@ -49,7 +49,7 @@ fake = "FakeKeys"
 cases = ["the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back"]
 simulator = { commands = ["press"] }
 diagnostics = { deferred = "desk tools" }
-settings = { none = "A profile binds both keys." }
+settings = { none = "Both keys belong to navigation and have no setting." }
 
 [[peripheral]]
 name = "host link"
