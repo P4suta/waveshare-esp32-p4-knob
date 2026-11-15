@@ -1,0 +1,29 @@
+---
+name: waveshare-esp32-p4-knob
+description: Develop the Rust firmware, simulator, and Mac tools for the Waveshare ESP32-P4 1.75-inch knob display.
+---
+
+# Device development
+
+The device is a programmable desk knob that sends keyboard, media, and pointer input to a host over USB and Bluetooth.
+The host simulator and the device run the same Rust decision and drawing code.
+The firmware runs on the Espressif framework because the radio stack exists there alone.
+
+Read [hardware](references/hardware.md) before changing pins, panel commands, bus devices, storage, power, or the coprocessor link.
+Read [development](references/development.md) for the workspace rules, toolchains, and commands.
+Read [verification](references/verification.md) when changing a contract or reporting verification.
+The [source inventory](references/sources.toml) identifies source versions, licenses, dates, model scope, and open physical assumptions.
+Use the [preserved source catalog](references/source-catalog.md) to find the saved publisher files.
+Read the saved edition before following a publisher address.
+Keep saved source bytes intact and record interpretations in the authored references.
+
+Keep the decision core dependency-free and `no_std`.
+Convert external input into validated values before dispatching an event.
+Derive knob steps from timestamped switch samples, and never assume that timestamps increase.
+Keep one owner of the shared bus, of regulator channel 4, and of the card and coprocessor host.
+Guard the system timer while the vibration motor runs.
+Use black and white for authored screens.
+
+Define a behavioral contract and run its failing test before adding behavior.
+Use `mise x -- just check` for host checks.
+Keep a physical claim open until a device acceptance record supplies the measurement.

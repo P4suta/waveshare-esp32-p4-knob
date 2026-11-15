@@ -1,0 +1,7 @@
+name = "P4 knob firmware"
+summary = "Rust firmware, simulator, and Mac tools that turn the Waveshare ESP32-P4 1.75-inch knob display into a programmable desk knob"
+install = "mise install"
+usage = '''
+mise x -- just check'''
+copyright = "Yasunobu"
+license = "MIT OR Apache-2.0"

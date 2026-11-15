@@ -1,0 +1,8 @@
+/target/
+/firmware/target/
+/firmware/.embuild/
+/fuzz/target/
+/fuzz/artifacts/
+/verification/results/
+/mutants.out/
+/.mise.local.toml

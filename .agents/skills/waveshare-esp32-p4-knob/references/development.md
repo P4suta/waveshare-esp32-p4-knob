@@ -1,0 +1,41 @@
+# Development contracts
+
+## Workspace
+
+The root workspace holds host tools and portable crates on stable Rust 1.99.1 with the 2024 edition.
+`xtask` owns development commands and validation.
+`rust-toolchain.toml` and `mise.toml` pin the compiler and command versions, and `Cargo.lock` pins dependency resolutions.
+Every dependency pins an exact version.
+The workspace lint table forbids unsafe code and denies panics, unwraps, and wildcard matches on enumerations.
+`clippy.toml` disallows heap indirection and shared mutation types, so a necessary use needs an item-scoped expectation with a reason.
+The root workspace excludes the firmware, the fuzz targets, and vendored crates, which keep their own lockfiles.
+The [decision records](../../../../docs/adr) define the architecture that later changes build.
+
+## Commands
+
+Install the tools before running a command.
+
+```sh
+mise install
+mise x -- just check
+```
+
+`mise x -- just check` runs formatting, strict Clippy, the tests, the documentation gate, and the workflow linters.
+`mise x -- just docs` checks the references, the source inventory, the preserved files, and the decision records.
+`mise x -- just dependencies` checks advisories, licenses, bans, package sources, and secrets.
+`mise x -- just sources` retrieves preserved files that are absent or altered and refuses bytes whose digest differs from the inventory.
+Each recipe runs `xtask` from its own build directory so that the checks can rebuild the workspace.
+
+## Source inventory
+
+Each `[[source]]` record names its `url`, `retrieved`, `model`, `revision`, `license`, and `unverified` fields.
+A record with `local_file` also names the `sha256` of the saved bytes.
+Saved files live under `references/upstream` and keep the publisher's bytes.
+Add a record before citing a new source, and save bytes only when the license permits redistribution.
+State what the delivered unit still has to confirm in the `unverified` field.
+
+## Decision records
+
+A record in `docs/adr` takes the name of its decision and a `date` in its front matter.
+It carries the sections Status, Context, Decision, Alternatives, Consequences, and Confirmation in that order.
+The documentation gate rejects a record that lacks a date, a title, or a section.
