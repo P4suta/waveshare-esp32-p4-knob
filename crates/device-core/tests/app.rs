@@ -229,8 +229,12 @@ impl Bench {
     }
 
     fn offline_under(profile: Profile, layer: u8) -> Self {
+        Self::offline_with(TUNING, profile, layer)
+    }
+
+    fn offline_with(tuning: Tuning, profile: Profile, layer: u8) -> Self {
         let mut bench = Self {
-            app: App::new(TUNING, layer),
+            app: App::new(tuning, layer),
             profile,
             at: START,
             effects: Vec::new(),
@@ -906,21 +910,99 @@ fn a_tap_that_waits_when_a_step_changes_the_layer_runs_on_its_own_layer() {
 }
 
 #[test]
-fn a_tap_that_waits_when_a_temporary_layer_returns_runs_on_that_layer() {
+fn a_tap_that_waits_at_the_end_of_the_quiet_period_keeps_its_temporary_layer() {
     let mut bench = Bench::linked(Bench::offline_under(waiting(), AWAY));
     bench.tick(u64::from(TUNING.layer_return_us) - 150_000);
     bench.tap();
-    assert_eq!(bench.app.layer(), AWAY);
     bench.tick(100_000);
+    assert_eq!(bench.app.layer(), AWAY);
+    bench.tick(300_000);
     bench.settle();
-    assert_eq!(bench.app.layer(), HOME);
     assert_eq!(
         bench.sent(),
         [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
     );
+    bench.tick(u64::from(TUNING.layer_return_us) - 300_000);
+    assert_eq!(bench.app.layer(), AWAY);
+    bench.tick(400_000);
+    assert_eq!(bench.app.layer(), HOME);
+    assert_eq!(bench.sent().len(), 2);
+}
+
+#[test]
+fn a_tap_that_waits_past_a_short_quiet_period_keeps_its_temporary_layer() {
+    let brief = Tuning {
+        layer_return_us: 200_000,
+        ..TUNING
+    };
+    let mut bench = Bench::linked(Bench::offline_with(brief, waiting(), AWAY));
+    bench.tap();
+    bench.tick(250_000);
+    assert_eq!(bench.app.layer(), AWAY);
+    bench.tap();
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::PLAY_PAUSE), CONSUMER_RELEASE]
+    );
+    assert_eq!(bench.app.layer(), AWAY);
+    bench.tick(300_000);
+    assert_eq!(bench.app.layer(), HOME);
+}
+
+#[test]
+fn a_double_tap_across_the_end_of_the_quiet_period_runs_on_its_temporary_layer() {
+    let mut bench = Bench::linked(Bench::offline_under(waiting(), AWAY));
+    bench.tick(u64::from(TUNING.layer_return_us) - 150_000);
+    bench.tap();
+    bench.tick(100_000);
+    bench.tap();
     bench.tick(1_000_000);
     bench.settle();
-    assert_eq!(bench.sent().len(), 2);
+    assert_eq!(bench.app.layer(), AWAY);
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::PLAY_PAUSE), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn a_finger_on_the_panel_at_the_end_of_the_quiet_period_keeps_its_temporary_layer() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.tick(u64::from(TUNING.layer_return_us) - 50_000);
+    bench.press(CENTER, 100_000);
+    assert_eq!(bench.app.layer(), QUICK);
+    bench.lift();
+    bench.settle();
+    assert_eq!(bench.app.layer(), QUICK);
+    assert_eq!(bench.sent().first(), Some(&Report::Keyboard(undo())));
+    bench.tick(u64::from(TUNING.layer_return_us) - 100_000);
+    assert_eq!(bench.app.layer(), QUICK);
+    bench.tick(200_000);
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn a_finger_that_completes_no_gesture_still_restarts_the_quiet_period() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.tick(u64::from(TUNING.layer_return_us) - 50_000);
+    bench.press(CENTER, 30_000);
+    bench.press(Point { x: 273, y: 233 }, 100_000);
+    bench.lift();
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+    bench.tick(u64::from(TUNING.layer_return_us) - 100_000);
+    assert_eq!(bench.app.layer(), QUICK);
+    bench.tick(200_000);
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn a_contact_off_the_panel_keeps_no_temporary_layer() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.tick(u64::from(TUNING.layer_return_us) - 50_000);
+    bench.press(Point { x: 5, y: 5 }, 100_000);
+    assert_eq!(bench.app.layer(), VOLUME);
 }
 
 #[test]

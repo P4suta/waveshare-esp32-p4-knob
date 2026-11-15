@@ -125,6 +125,28 @@ impl Bench {
 }
 
 #[test]
+fn a_finger_on_the_panel_and_a_waiting_tap_engage_the_recognizer() {
+    let mut bench = Bench::new(true);
+    assert!(!bench.gestures.engaged());
+    bench.press(CENTER, TAP);
+    assert!(bench.gestures.engaged());
+    assert_eq!(bench.release(), None);
+    assert!(bench.gestures.engaged(), "a tap that waits is no rest");
+    assert_eq!(bench.wait(400_000).len(), 1);
+    assert!(!bench.gestures.engaged());
+
+    bench.press(point(5, 5), TAP);
+    assert!(
+        !bench.gestures.engaged(),
+        "a contact off the panel engaged the recognizer"
+    );
+    bench.release();
+    bench.press(CENTER, TAP);
+    bench.cancel();
+    assert!(!bench.gestures.engaged());
+}
+
+#[test]
 fn settling_completes_a_tap_that_waits_for_a_second_tap_at_once() {
     let mut bench = Bench::new(true);
     assert_eq!(bench.tap(CENTER), None);

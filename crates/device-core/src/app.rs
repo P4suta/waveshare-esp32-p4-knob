@@ -215,6 +215,9 @@ impl App {
                 }
             }
         }
+        if self.gestures.engaged() {
+            self.quiet_us = 0;
+        }
         let temporary = profile
             .layer(self.layer)
             .is_some_and(|layer| layer.is_temporary());

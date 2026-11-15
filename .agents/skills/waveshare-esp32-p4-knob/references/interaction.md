@@ -68,6 +68,8 @@ Both spacings are project judgments until a device session tunes them.
 A binding that sends a report has to press a key, a modifier, a control, or a button, or it has to move the pointer.
 A layer change wraps at both ends of the profile.
 A temporary layer gives way to the home layer after a quiet period without input.
+A finger on the panel and a tap that waits for a second tap count as input, so the period starts after both.
+A contact off the panel counts as none.
 The board crate sets that period to five seconds, which is a project judgment until a device session tunes it.
 A layer that the profile lacks gives way to the home layer at the next event.
 The core names the view of the panel, which is the view of the active layer or the ring menu.
@@ -119,7 +121,7 @@ The `PWR` key closes the menu and keeps the layer.
 A tap between the entries and a finger path change nothing.
 The finger that opened the menu chooses nothing when it lifts, because the recognizer completes one gesture for one contact.
 A change of view closes the gestures of the earlier view.
-The rule covers a menu that opens or closes and a layer that a binding, the quiet period, or another profile changes.
+The rule covers a menu that opens or closes and a layer that a binding or another profile changes.
 A tap that waits for a second tap then runs its binding at once on the layer where it began.
 The tap runs nothing when the profile no longer holds that layer.
 A finger that rests through the change completes no gesture when it lifts, also as the second contact of a double tap.

@@ -293,6 +293,12 @@ impl Gestures {
         matches!(self.state, State::Down(contact) if !contact.moved)
     }
 
+    /// Reports whether a finger is on the panel or a tap waits for a second tap.
+    #[must_use]
+    pub const fn engaged(self) -> bool {
+        matches!(self.state, State::Down(_) | State::Waiting { .. })
+    }
+
     /// Forgets a contact that the controller can no longer follow.
     ///
     /// A tap that already waits for a second tap stays, because its finger lifted before the loss.
