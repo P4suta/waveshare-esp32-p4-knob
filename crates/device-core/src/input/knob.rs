@@ -1,4 +1,7 @@
-use crate::time::Micros;
+use crate::{
+    input::switch::{Elapsed, Switch},
+    time::Micros,
+};
 
 /// Both direction switches at one instant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,43 +34,6 @@ pub struct KnobTiming {
 pub struct Rejections {
     pub too_soon: u32,
     pub both_closed: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Switch {
-    accepted_closed: bool,
-    raw_closed: bool,
-    stable_us: u32,
-}
-
-impl Switch {
-    const fn resting(closed: bool) -> Self {
-        Self {
-            accepted_closed: closed,
-            raw_closed: closed,
-            stable_us: 0,
-        }
-    }
-
-    /// Takes one raw level and reports whether the switch became accepted as closed.
-    const fn advance(self, raw_closed: bool, credit_us: u32, hold_us: u32) -> (Self, bool) {
-        let stable_us = if raw_closed == self.raw_closed {
-            self.stable_us.saturating_add(credit_us)
-        } else {
-            0
-        };
-        let accepts = raw_closed != self.accepted_closed && stable_us >= hold_us;
-        let next = Self {
-            accepted_closed: if accepts {
-                raw_closed
-            } else {
-                self.accepted_closed
-            },
-            raw_closed,
-            stable_us,
-        };
-        (next, accepts && raw_closed)
-    }
 }
 
 /// Decides knob steps from timestamped switch samples.
@@ -111,20 +77,19 @@ impl KnobDecoder {
             self.counterclockwise = Switch::resting(sample.counterclockwise_closed);
             return (self, None);
         };
-        let forward_us = sample.at.forward_since(previous_at);
-        let credit_us = u32::try_from(forward_us)
-            .unwrap_or(u32::MAX)
-            .min(self.timing.longest_gap_us);
-        self.since_step_us = self.since_step_us.saturating_add(forward_us);
+        let elapsed = Elapsed::between(previous_at, sample.at, self.timing.longest_gap_us);
+        self.since_step_us = self.since_step_us.saturating_add(elapsed.forward_us);
 
-        let clockwise_was_closed = self.clockwise.accepted_closed;
-        let counterclockwise_was_closed = self.counterclockwise.accepted_closed;
-        let (clockwise, clockwise_closes) =
-            self.clockwise
-                .advance(sample.clockwise_closed, credit_us, self.timing.hold_us);
+        let clockwise_was_closed = self.clockwise.accepted_closed();
+        let counterclockwise_was_closed = self.counterclockwise.accepted_closed();
+        let (clockwise, clockwise_closes) = self.clockwise.advance(
+            sample.clockwise_closed,
+            elapsed.credit_us,
+            self.timing.hold_us,
+        );
         let (counterclockwise, counterclockwise_closes) = self.counterclockwise.advance(
             sample.counterclockwise_closed,
-            credit_us,
+            elapsed.credit_us,
             self.timing.hold_us,
         );
         self.clockwise = clockwise;

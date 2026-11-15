@@ -3,6 +3,7 @@ use crate::{
     hid::{ConsumerReport, Report},
     input::{
         contact::{ContactSample, Gesture, GestureTiming, Gestures, Panel, Swipe},
+        keys::{KeySample, KeyTiming, SideKeys},
         knob::{KnobDecoder, KnobSample, KnobStep, KnobTiming},
     },
     pump::ReportPump,
@@ -18,17 +19,11 @@ pub struct Tuning {
     pub knob: KnobTiming,
     pub gestures: GestureTiming,
     pub panel: Panel,
+    pub keys: KeyTiming,
     /// The most equal strokes that wait for the link in a row.
     pub longest_run: u8,
     /// How long a temporary layer stays without input before the home layer returns.
     pub layer_return_us: u32,
-}
-
-/// A key on the side of the case.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SideKey {
-    Boot,
-    Power,
 }
 
 /// One input to the device.
@@ -36,8 +31,7 @@ pub enum SideKey {
 pub enum Event {
     Knob(KnobSample),
     Contact(ContactSample),
-    /// A side key closed.
-    Key(SideKey),
+    Keys(KeySample),
     /// Time passed without another input.
     Tick(Micros),
     /// A host can take reports.
@@ -107,6 +101,7 @@ pub struct App {
     layer: u8,
     knob: KnobDecoder,
     gestures: Gestures,
+    keys: SideKeys,
     pump: ReportPump,
     link: Link,
     quiet_us: u32,
@@ -122,6 +117,7 @@ impl App {
             layer,
             knob: KnobDecoder::new(tuning.knob),
             gestures: Gestures::new(tuning.gestures, tuning.panel),
+            keys: SideKeys::new(tuning.keys),
             pump: ReportPump::new(tuning.longest_run),
             link: Link::Down,
             quiet_us: 0,
@@ -158,12 +154,16 @@ impl App {
                 self.gestures = gestures;
                 self.complete(profile, gesture, &mut effects);
             }
-            Event::Key(key) => {
-                let trigger = match key {
-                    SideKey::Boot => Trigger::BootKey,
-                    SideKey::Power => Trigger::PowerKey,
-                };
-                self.fire(profile, trigger, &mut effects);
+            Event::Keys(sample) => {
+                self.pass(sample.at);
+                let (keys, presses) = self.keys.sample(sample);
+                self.keys = keys;
+                if presses.boot {
+                    self.fire(profile, Trigger::BootKey, &mut effects);
+                }
+                if presses.power {
+                    self.fire(profile, Trigger::PowerKey, &mut effects);
+                }
             }
             Event::LinkUp => {
                 if self.link == Link::Down {

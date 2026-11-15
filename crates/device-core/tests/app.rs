@@ -1,5 +1,5 @@
 use device_core::{
-    app::{App, EFFECTS, Effect, Event, SideKey, Tuning},
+    app::{App, EFFECTS, Effect, Event, Tuning},
     binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, Trigger},
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -7,6 +7,7 @@ use device_core::{
     },
     input::{
         contact::{ContactSample, GestureTiming, Panel, Point},
+        keys::{KeySample, KeyTiming},
         knob::{KnobSample, KnobTiming},
     },
     time::Micros,
@@ -27,12 +28,21 @@ const TUNING: Tuning = Tuning {
         swipe_px: 80,
     },
     panel: Panel { diameter: 466 },
+    keys: KeyTiming {
+        hold_us: 10_000,
+        longest_gap_us: 2_000,
+    },
     longest_run: 8,
     layer_return_us: 5_000_000,
 };
 const START: u64 = 100_000_000;
 const KNOB_PERIOD: u64 = 500;
 const CONTACT_PERIOD: u64 = 10_000;
+const KEY_PERIOD: u64 = 1_000;
+const NO_KEY: (bool, bool) = (false, false);
+const BOOT_KEY: (bool, bool) = (true, false);
+const POWER_KEY: (bool, bool) = (false, true);
+const BOTH_KEYS: (bool, bool) = (true, true);
 const CENTER: Point = Point { x: 233, y: 233 };
 const VOLUME: u8 = 0;
 const SCROLL: u8 = 1;
@@ -94,7 +104,9 @@ fn profile() -> Profile {
         .bind(Trigger::Counterclockwise, Action::Pointer(wheel(1)))
         .bind(Trigger::Tap, Action::Keys(undo()))
         .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
-        .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous));
+        .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous))
+        .bind(Trigger::BootKey, Action::Layer(LayerChange::Next))
+        .bind(Trigger::PowerKey, Action::Keys(undo()));
     let quick = Layer::new(name("Quick"))
         .temporary()
         .with_feel(KnobFeel::new(true, 1, true).unwrap_or(KnobFeel::PLAIN))
@@ -106,7 +118,8 @@ fn profile() -> Profile {
             Trigger::Counterclockwise,
             Action::Consumer(ConsumerUsage::VOLUME_DECREMENT),
         )
-        .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next));
+        .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
+        .bind(Trigger::PowerKey, Action::Consumer(ConsumerUsage::MUTE));
     let macros: Vec<Macro> = Macro::new(&[
         Report::Keyboard(undo()),
         consumer(ConsumerUsage::PLAY_PAUSE),
@@ -138,6 +151,7 @@ impl Bench {
             most_effects: 0,
         };
         bench.knob(false, false, KNOB_PERIOD);
+        bench.keys(NO_KEY, KEY_PERIOD);
         bench
     }
 
@@ -200,6 +214,26 @@ impl Bench {
     fn detent(&mut self, clockwise: bool) {
         self.knob(clockwise, !clockwise, 5_000);
         self.knob(false, false, 20_000);
+    }
+
+    /// Keeps the side keys at the given levels for `micros`.
+    fn keys(&mut self, (boot_closed, power_closed): (bool, bool), micros: u64) {
+        let mut offset = 0;
+        while offset < micros {
+            self.dispatch(Event::Keys(KeySample {
+                at: Micros(self.at),
+                boot_closed,
+                power_closed,
+            }));
+            offset += KEY_PERIOD;
+            self.at += KEY_PERIOD;
+        }
+    }
+
+    /// Presses the given side keys long enough to count and lets them go.
+    fn key(&mut self, levels: (bool, bool)) {
+        self.keys(levels, 30_000);
+        self.keys(NO_KEY, 30_000);
     }
 
     fn contact(&mut self, contact: Option<Point>) {
@@ -538,7 +572,7 @@ fn a_lasting_layer_stays_without_input() {
 #[test]
 fn a_side_key_runs_the_presses_of_its_macro_in_order() {
     let mut bench = Bench::new();
-    bench.dispatch(Event::Key(SideKey::Boot));
+    bench.key(BOOT_KEY);
     bench.settle();
     assert_eq!(
         bench.sent(),
@@ -549,9 +583,65 @@ fn a_side_key_runs_the_presses_of_its_macro_in_order() {
             CONSUMER_RELEASE
         ]
     );
-    bench.dispatch(Event::Key(SideKey::Power));
+    bench.key(POWER_KEY);
     bench.settle();
     assert_eq!(bench.sent().len(), 4);
+}
+
+#[test]
+fn a_held_side_key_runs_its_binding_once() {
+    let mut bench = Bench::new();
+    bench.keys(BOOT_KEY, 2_000_000);
+    bench.keys(NO_KEY, 30_000);
+    bench.settle();
+    assert_eq!(bench.sent().len(), 4);
+    bench.key(BOOT_KEY);
+    bench.settle();
+    assert_eq!(bench.sent().len(), 8);
+}
+
+#[test]
+fn a_bouncing_side_key_runs_nothing() {
+    let mut bench = Bench::new();
+    for _ in 0..40 {
+        bench.keys(BOOT_KEY, u64::from(TUNING.keys.hold_us));
+        bench.keys(NO_KEY, KEY_PERIOD);
+    }
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn both_side_keys_of_one_sample_run_boot_first_and_power_in_the_layer_that_boot_entered() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.key(BOTH_KEYS);
+    bench.settle();
+    assert_eq!(bench.app.layer(), QUICK);
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn key_samples_pass_the_time_that_returns_a_temporary_layer() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.keys(NO_KEY, u64::from(TUNING.layer_return_us) - 2 * KEY_PERIOD);
+    assert_eq!(bench.app.layer(), QUICK);
+    bench.keys(NO_KEY, 4 * KEY_PERIOD);
+    assert_eq!(bench.app.layer(), VOLUME);
+    assert_eq!(bench.layers(), [VOLUME]);
+}
+
+#[test]
+fn a_side_key_press_keeps_a_temporary_layer() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.keys(NO_KEY, u64::from(TUNING.layer_return_us) - 100_000);
+    bench.key(BOOT_KEY);
+    bench.keys(NO_KEY, u64::from(TUNING.layer_return_us) - 100_000);
+    assert_eq!(bench.app.layer(), QUICK);
+    bench.keys(NO_KEY, 200_000);
+    assert_eq!(bench.app.layer(), VOLUME);
 }
 
 #[test]
@@ -584,7 +674,7 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
             4 => bench.swipe(-100),
             5 => bench.tick(100_000),
             6 => {
-                bench.dispatch(Event::Key(SideKey::Boot));
+                bench.key(BOOT_KEY);
             }
             7 if online => {
                 online = false;
