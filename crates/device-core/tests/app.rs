@@ -149,6 +149,7 @@ fn ring() -> Profile {
 const RAPID: u8 = 0;
 const BURST: u8 = 1;
 const STEADY: u8 = 2;
+const CHAIN: u8 = 3;
 
 /// Three scrolling layers: one that accelerates, one that accelerates from eight strokes, and one that keeps its pace.
 fn rapid() -> Profile {
@@ -159,12 +160,22 @@ fn rapid() -> Profile {
             .bind(Trigger::Counterclockwise, Action::Pointer(wheel(1)))
     };
     let eight = KnobFeel::new(false, 8, false).unwrap_or(KnobFeel::PLAIN);
+    let chain = Layer::new(name("Chain"))
+        .with_feel(KnobFeel::PLAIN.accelerated())
+        .bind(Trigger::Clockwise, Action::Macro(0));
     let layers = [
         scrolling("Rapid", KnobFeel::PLAIN.accelerated()),
         scrolling("Burst", eight.accelerated()),
         scrolling("Steady", KnobFeel::PLAIN),
+        chain,
     ];
-    Profile::new(name("Rapid"), &layers, &[], RAPID)
+    let macros: Vec<Macro> = Macro::new(&[
+        Report::Keyboard(undo()),
+        consumer(ConsumerUsage::PLAY_PAUSE),
+    ])
+    .into_iter()
+    .collect();
+    Profile::new(name("Rapid"), &layers, &macros, RAPID)
         .unwrap_or_else(|fault| unreachable!("the rapid profile is valid: {fault:?}"))
 }
 
@@ -187,9 +198,13 @@ struct Bench {
 
 impl Bench {
     fn offline(layer: u8) -> Self {
+        Self::offline_under(profile(), layer)
+    }
+
+    fn offline_under(profile: Profile, layer: u8) -> Self {
         let mut bench = Self {
             app: App::new(TUNING, layer),
-            profile: profile(),
+            profile,
             at: START,
             effects: Vec::new(),
             in_flight: false,
@@ -201,7 +216,10 @@ impl Bench {
 
     /// Starts with a link whose first releases already left, so `sent` lists what follows.
     fn in_layer(layer: u8) -> Self {
-        let mut bench = Self::offline(layer);
+        Self::linked(Self::offline(layer))
+    }
+
+    fn linked(mut bench: Self) -> Self {
         bench.dispatch(Event::LinkUp);
         bench.settle();
         bench
@@ -216,9 +234,7 @@ impl Bench {
 
     /// Starts in a layer of the rapid profile with a link whose first releases already left.
     fn rapid(layer: u8) -> Self {
-        let mut bench = Self::in_layer(layer);
-        bench.profile = rapid();
-        bench
+        Self::linked(Self::offline_under(rapid(), layer))
     }
 
     /// Leaves the knob open for a time, closes one switch for a detent, and counts the strokes that leave.
@@ -746,6 +762,30 @@ fn one_step_sends_at_most_the_longest_run_at_any_spacing_and_loses_no_stroke() {
         assert!(bench.strokes_after(open_us, true) <= 4, "{open_us}");
         open_us += 7_500;
     }
+}
+
+#[test]
+fn a_host_that_takes_no_report_bounds_the_strokes_that_wait_at_one_run() {
+    let mut bench = Bench::rapid(RAPID);
+    bench.strokes_after(195_000, true);
+    for _ in 0..4 {
+        bench.knob(false, false, 15_000);
+        bench.knob(true, false, 5_000);
+    }
+    assert_eq!(bench.app.dropped(), 7);
+    let before = bench.sent().len();
+    bench.settle();
+    let presses = (bench.sent().len() - before) / 2;
+    assert_eq!(presses, usize::from(TUNING.longest_run));
+}
+
+#[test]
+fn a_macro_keeps_the_strokes_of_its_layer_at_any_spacing() {
+    let mut bench = Bench::rapid(CHAIN);
+    for open_us in [195_000, 55_000, 15_000, 7_500] {
+        assert_eq!(bench.strokes_after(open_us, true), 2, "{open_us}");
+    }
+    assert_eq!(bench.app.dropped(), 0);
 }
 
 #[test]

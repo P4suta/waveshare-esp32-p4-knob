@@ -274,9 +274,10 @@ impl App {
             .min(self.tuning.longest_run)
             .max(1);
         let repeats = match action {
-            Action::Consumer(_) | Action::Keys(_) | Action::Pointer(_) | Action::Macro(_) => {
+            Action::Consumer(_) | Action::Keys(_) | Action::Pointer(_) => {
                 feel.strokes_per_step().saturating_mul(factor).min(most)
             }
+            Action::Macro(_) => feel.strokes_per_step(),
             Action::None | Action::Layer(_) => 1,
         };
         for _ in 0..repeats {

@@ -56,9 +56,12 @@ A layer binds each trigger to one action and sets how many strokes a step sends,
 A layer holds the icon of its view, and a stored profile keeps that icon as a code that no new icon changes.
 A layer can ask for acceleration.
 A step within 80 ms of a step in the same direction then sends twice the strokes, and a step within 40 ms sends four times the strokes.
-One step never sends more strokes than the longest run of the report pump, so acceleration drops no stroke.
+One step never sends more strokes than one run of the report pump holds, so a step that meets an idle pump loses none.
+A host that takes reports slower than the knob turns fills that run, and the pump drops and counts the further strokes.
+Acceleration multiplies a binding of one report, and a macro keeps the strokes of its layer.
 A step after a turn back sends the plain strokes of its layer.
 A backward timestamp between two steps hides their spacing, so the later step counts as slow.
+The timestamp of any event counts there, so a clock fault turns acceleration off for one step and never on.
 Both spacings are project judgments until a device session tunes them.
 A binding that sends a report has to press a key, a modifier, a control, or a button, or it has to move the pointer.
 A layer change wraps at both ends of the profile.
@@ -84,6 +87,7 @@ A held contact turns that layer to the volume.
 The layer sends the usages `Scan Next Track` at `0xB5` and `Scan Previous Track` at `0xB6`.
 Its `Zoom` layer sends Command with the key `= and +` clockwise and with the key `- and (underscore)` counterclockwise.
 Apple's [Safari shortcuts](https://support.apple.com/guide/safari/keyboard-shortcuts-and-gestures-cpsh003/mac) give Command-Plus Sign and Command-Minus Sign for the zoom of a page.
+The layer sends the plus key without Shift, which is a project judgment until a device session tries it.
 Its `History` layer sends Shift-Command-Z clockwise and Command-Z counterclockwise.
 Apple's [Mac keyboard shortcuts](https://support.apple.com/en-us/102650) give those chords for redo and undo.
 Its `Brightness` layer sends the usages `Display Brightness Increment` at `0x6F` and `Display Brightness Decrement` at `0x70`.

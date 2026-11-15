@@ -72,7 +72,7 @@ One script ends on each layer of the built-in profile and sends the reports of t
 `scroll-layer` takes three quick steps, so its log shows one line and then four lines for each step.
 `zoom-layer`, `history-layer`, `brightness-layer`, `jog-layer`, and `switch-layer` send their chords and usages in both directions.
 The last three also turn one step under a resting finger.
-A replay of `volume-layer` in a Linux container gave the log of the development host.
+Replays of `volume-layer`, `scroll-layer`, and `switch-layer` in a Linux container gave the logs of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
 The window ran for five updates on the development host without a fault, and nobody has viewed it.
@@ -172,6 +172,7 @@ The registry tests reject each missing field, each name that doesn't exist, and 
 The built-in profile tests reject a preset that sends other bytes than its cited usage or chord.
 The app tests reject more strokes in one step than the longest run of the pump and a stroke that the pump drops.
 They reject a faster step after a turn back, after a backward timestamp, and in a layer without acceleration.
+They reject a macro that acceleration multiplies and a backlog past one run when the host takes no report.
 The icon tests reject a changed icon code, and the profile tests reject a record that loses an icon or holds a code without one.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.

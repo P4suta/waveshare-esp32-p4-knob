@@ -110,7 +110,7 @@ The runtime reads the settings once at its start and takes the defaults when the
 The motor task spins and brakes the motor once per haptic tick, and ticks inside one pulse share the next pulse.
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
 A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
-The future measures 2,720 bytes on the development host with the fake ports, and no test measures it on the target.
+The future measures 2,736 bytes on the development host with the fake ports, and no test measures it on the target.
 The firmware build type-checks `run` for the target and instantiates it with no board yet.
 The firmware holds one adapter so far, a clock over the framework's timer, and no guard keeps that timer from stepping back yet.
 The settings store port reads alone, and the issue that changes settings adds the write.
