@@ -6,10 +6,11 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
+use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace, compare};
 use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     decisions,
-    firmware::Selection,
+    firmware::{Selection, unbound_pins},
     screens,
     sources::{Inventory, ObservedFile, PRESERVED_DIRECTORY},
     vendor::{Content, Entry, RECORD_FILE, Record, check_tree},
@@ -18,7 +19,7 @@ use xtask::{
 mod dependencies;
 mod device;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], screens, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], screens, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const ASSETS: &str = "crates/device-ui/assets";
 const FONT: &str = "upstream/roboto/Roboto.ttf";
@@ -34,6 +35,68 @@ enum Records {
     Hardware,
     Assets,
 }
+
+const FIRMWARE_SOURCES: &str = "firmware/src";
+const TRACES: &str = "verification/vendor-trace";
+const TRACE_PROGRAMS: &str = "target/vendor-trace";
+const COMPILER: &str = "cc";
+/// The three promoted warnings stop a stub that no longer fits a preserved source.
+///
+/// The sanitizers stop a run whose output would depend on undefined behavior.
+const COMPILER_OPTIONS: [&str; 7] = [
+    "-std=gnu11",
+    "-O0",
+    "-Werror=implicit-function-declaration",
+    "-Werror=incompatible-pointer-types",
+    "-Werror=int-conversion",
+    "-fsanitize=undefined,address",
+    "-fno-sanitize-recover=all",
+];
+/// The directories of the preserved framework headers, below the references.
+const FRAMEWORK_INCLUDES: [&str; 3] = [
+    "upstream/esp-idf/components/esp_lcd/include",
+    "upstream/esp-idf/components/esp_lcd/interface",
+    "upstream/esp-idf/components/esp_common/include",
+];
+
+/// One preserved driver with the files that its trace program needs, below the references.
+struct Harness {
+    name: &'static str,
+    sections: &'static [&'static str],
+    includes: &'static [&'static str],
+    sources: &'static [&'static str],
+}
+
+const HARNESSES: [Harness; 2] = [
+    Harness {
+        name: "co5300",
+        sections: &PANEL_SECTIONS,
+        includes: &[
+            "upstream/esp_lcd_co5300/include",
+            "upstream/esp_lcd_co5300/priv_include",
+        ],
+        sources: &[
+            "upstream/esp_lcd_co5300/esp_lcd_co5300.c",
+            "upstream/esp_lcd_co5300/esp_lcd_co5300_mipi.c",
+            "upstream/esp_lcd_co5300/esp_lcd_co5300_spi.c",
+            "upstream/esp-idf/components/esp_lcd/src/esp_lcd_panel_io.c",
+        ],
+    },
+    Harness {
+        name: "cst9217",
+        sections: &CONTROLLER_SECTIONS,
+        includes: &[
+            "upstream/esp_lcd_touch/include",
+            "upstream/esp_lcd_touch_cst9217/include",
+        ],
+        sources: &[
+            "upstream/esp_lcd_touch_cst9217/esp_lcd_touch_cst9217.c",
+            "upstream/esp_lcd_touch/esp_lcd_touch.c",
+            "upstream/esp-idf/components/esp_lcd/src/esp_lcd_panel_io.c",
+            "upstream/esp-idf/components/esp_lcd/i2c/esp_lcd_panel_io_i2c_v2.c",
+        ],
+    },
+];
 const DECISIONS: &str = "docs/adr";
 const VENDORED: &str = "vendor";
 const REQUIRED_DOCUMENTS: [&str; 9] = [
@@ -69,16 +132,17 @@ enum Task {
     Docs,
     Dependencies,
     FetchSources,
-    Assets(Tables),
+    Assets(Generated),
+    Traces(Generated),
     Screens,
     Firmware(Selection),
     FirmwareClippy(Selection),
     FirmwareProbe,
 }
 
-/// What to do with newly generated coverage tables.
+/// What to do with newly generated coverage tables and driver traces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tables {
+enum Generated {
     Write,
     Compare,
 }
@@ -111,15 +175,22 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
         }
         Some("firmware-probe") => Task::FirmwareProbe,
         Some("screens") => Task::Screens,
-        Some("assets") => match arguments.next() {
-            None => Task::Assets(Tables::Write),
-            Some("check") => Task::Assets(Tables::Compare),
-            Some(other) => {
-                return Err(TaskError(format!(
-                    "unknown command: assets {other}; expected one of: {COMMANDS}"
-                )));
+        Some(command @ ("assets" | "traces")) => {
+            let mode = match arguments.next() {
+                None => Generated::Write,
+                Some("check") => Generated::Compare,
+                Some(other) => {
+                    return Err(TaskError(format!(
+                        "unknown command: {command} {other}; expected one of: {COMMANDS}"
+                    )));
+                }
+            };
+            if command == "assets" {
+                Task::Assets(mode)
+            } else {
+                Task::Traces(mode)
             }
-        },
+        }
         Some("sources") => match arguments.next() {
             Some("fetch") => Task::FetchSources,
             Some(other) => {
@@ -387,7 +458,7 @@ fn fetch_into(directory: &Path, records: Records) -> Result<usize, TaskError> {
 }
 
 /// Renders the coverage tables from the pinned files, then writes them or compares them with the committed ones.
-fn tables(tables: Tables) -> Result<(), TaskError> {
+fn tables(mode: Generated) -> Result<(), TaskError> {
     let directory = Path::new(ASSETS);
     inventory(directory, Records::Assets)?
         .check_preserved(&preserved(directory)?)
@@ -439,12 +510,12 @@ fn tables(tables: Tables) -> Result<(), TaskError> {
     ];
     for (file, bytes) in &files {
         let path = generated.join(file);
-        match tables {
-            Tables::Write => {
+        match mode {
+            Generated::Write => {
                 fs::create_dir_all(&generated).map_err(|error| at(&generated, error))?;
                 fs::write(&path, bytes).map_err(|error| at(&path, error))?;
             }
-            Tables::Compare => {
+            Generated::Compare => {
                 let committed = fs::read(&path).ok();
                 assets::drift(&path.display().to_string(), bytes, committed.as_deref())
                     .map_err(|fault| TaskError(fault.to_string()))?;
@@ -455,12 +526,147 @@ fn tables(tables: Tables) -> Result<(), TaskError> {
         "Coverage tables for {} text styles and {} icons {}",
         faces.len(),
         icons.len(),
-        match tables {
-            Tables::Write => "written",
-            Tables::Compare => "match the pinned files",
+        match mode {
+            Generated::Write => "written",
+            Generated::Compare => "match the pinned files",
         }
     );
     Ok(())
+}
+
+/// Runs a program and returns what it wrote to its standard output.
+fn capture(program: &str, arguments: &[&str]) -> Result<Vec<u8>, TaskError> {
+    println!("phase=command program={program} args={arguments:?}");
+    let output = Command::new(program)
+        .args(arguments)
+        .output()
+        .map_err(|error| TaskError(format!("{program}: {error}")))?;
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(TaskError(format!(
+            "{program} failed: {}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )))
+    }
+}
+
+/// Compiles the preserved drivers with the recording stubs, runs them, and writes or compares their traces.
+fn traces(mode: Generated) -> Result<(), TaskError> {
+    let references = Path::new(REFERENCES);
+    inventory(references, Records::Hardware)?
+        .check_preserved(&preserved(references)?)
+        .map_err(|fault| at(references, fault))?;
+    let directory = Path::new(TRACES);
+    let programs = Path::new(TRACE_PROGRAMS);
+    fs::create_dir_all(programs).map_err(|error| at(programs, error))?;
+    let text = |path: PathBuf| {
+        path.to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| at(&path, "path is not UTF-8"))
+    };
+    let stubs = text(directory.join("stubs"))?;
+    let forced = text(directory.join("stubs/host.h"))?;
+    let recorder = text(directory.join("stubs/recorder.c"))?;
+    for harness in &HARNESSES {
+        let program = text(programs.join(harness.name))?;
+        let main = text(directory.join(format!("harness/{}.c", harness.name)))?;
+        let mut arguments: Vec<String> = COMPILER_OPTIONS
+            .iter()
+            .map(|&flag| flag.to_owned())
+            .collect();
+        arguments.extend(["-include".to_owned(), forced.clone()]);
+        arguments.extend(["-I".to_owned(), stubs.clone()]);
+        for include in FRAMEWORK_INCLUDES.iter().chain(harness.includes) {
+            arguments.extend(["-I".to_owned(), text(references.join(include))?]);
+        }
+        arguments.extend(["-o".to_owned(), program.clone(), main, recorder.clone()]);
+        for source in harness.sources {
+            arguments.push(text(references.join(source))?);
+        }
+        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        capture(COMPILER, &arguments)?;
+        let generated = String::from_utf8(capture(&program, &[])?)
+            .map_err(|error| TaskError(format!("{program}: {error}")))?;
+        let path = directory.join(format!("traces/{}.trace", harness.name));
+        Trace::parse(&generated)
+            .and_then(|trace| trace.require(harness.sections))
+            .map_err(|fault| at(&path, fault))?;
+        match mode {
+            Generated::Write => {
+                let parent = directory.join("traces");
+                fs::create_dir_all(&parent).map_err(|error| at(&parent, error))?;
+                fs::write(&path, &generated).map_err(|error| at(&path, error))?;
+            }
+            Generated::Compare => {
+                let committed = fs::read_to_string(&path).ok();
+                compare(
+                    &path.display().to_string(),
+                    &generated,
+                    committed.as_deref(),
+                )
+                .map_err(|fault| TaskError(fault.to_string()))?;
+            }
+        }
+    }
+    println!(
+        "Driver traces of {} harnesses {}",
+        HARNESSES.len(),
+        match mode {
+            Generated::Write => "written",
+            Generated::Compare => "match the preserved sources",
+        }
+    );
+    Ok(())
+}
+
+/// Collects the Rust source files below a directory in a stable order.
+fn rust_sources(directory: &Path, files: &mut Vec<PathBuf>) -> Result<(), TaskError> {
+    let mut entries = fs::read_dir(directory)
+        .map_err(|error| at(directory, error))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| at(directory, error))?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_sources(&path, files)?;
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// Rejects firmware source that takes a pin without binding it to a wire of the board crate.
+fn bindings() -> Result<(), TaskError> {
+    let mut files = Vec::new();
+    rust_sources(Path::new(FIRMWARE_SOURCES), &mut files)?;
+    if files.is_empty() {
+        return Err(at(Path::new(FIRMWARE_SOURCES), "no firmware source"));
+    }
+    let mut unbound = Vec::new();
+    for file in &files {
+        let source = fs::read_to_string(file).map_err(|error| at(file, error))?;
+        unbound.extend(
+            unbound_pins(&source)
+                .into_iter()
+                .map(|line| format!("{}:{line}", file.display())),
+        );
+    }
+    if unbound.is_empty() {
+        println!(
+            "Pin fields in {} firmware sources are bound to board wires",
+            files.len()
+        );
+        Ok(())
+    } else {
+        Err(TaskError(format!(
+            "firmware takes a pin outside the board crate's wire macro at {}",
+            unbound.join(", ")
+        )))
+    }
 }
 
 /// Writes one image per sample frame and prints the digest that the frame tests record.
@@ -502,7 +708,9 @@ fn check() -> Result<(), TaskError> {
         &["test", "--locked", "--workspace", "--all-features"],
     )?;
     docs()?;
-    tables(Tables::Compare)?;
+    tables(Generated::Compare)?;
+    traces(Generated::Compare)?;
+    bindings()?;
     run("actionlint", &[])?;
     run(
         "zizmor",
@@ -525,6 +733,7 @@ fn main() -> ExitCode {
         Task::Dependencies => dependencies::check(),
         Task::FetchSources => fetch_sources(),
         Task::Assets(mode) => tables(mode),
+        Task::Traces(mode) => traces(mode),
         Task::Screens => export_screens(),
         Task::Firmware(selection) => device::build(selection),
         Task::FirmwareClippy(selection) => device::lint(selection),

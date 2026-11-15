@@ -218,6 +218,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "co5300"
+version = "0.1.0"
+
+[[package]]
 name = "compile-fmt"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1043,14 +1047,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "p4knob-bsp"
+version = "0.1.0"
+dependencies = [
+ "device-core",
+]
+
+[[package]]
 name = "p4knob-firmware"
 version = "0.1.0"
 dependencies = [
+ "co5300",
  "device-core",
  "embassy-time",
  "embuild",
  "esp-idf-svc",
  "log",
+ "p4knob-bsp",
 ]
 
 [[package]]

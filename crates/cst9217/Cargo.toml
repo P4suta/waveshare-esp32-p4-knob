@@ -1,0 +1,13 @@
+[package]
+name = "cst9217"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+vendor-trace = { path = "../vendor-trace", version = "=0.1.0" }
+
+[lints]
+workspace = true

@@ -1,0 +1,616 @@
+[channel]
+device 5a 400000
+result ok
+
+[start with a silent bus]
+pin 26 input falling
+pin 27 output
+pin 27 low
+wait 10
+pin 27 high
+wait 50
+write 5a d1 01 failed
+wait 3
+write 5a d1 01 failed
+wait 3
+write 5a d1 01 failed
+wait 3
+write 5a d1 01 failed
+wait 3
+write 5a d1 01 failed
+wait 3
+pin 27 released
+pin 26 released
+result fail
+
+[start]
+pin 26 input falling
+pin 27 output
+pin 27 low
+wait 10
+pin 27 high
+wait 50
+write 5a d1 01
+wait 2
+write 5a d1 01
+wait 10
+write 5a d1 fc
+wait 2
+read 5a 4 = 00 00 00 00
+write 5a d1 f8
+wait 2
+read 5a 4 = d2 01 d2 01
+write 5a d2 04
+wait 2
+read 5a 4 = 00 00 17 92
+result ok
+
+[report with a contact]
+write 5a d0 00
+wait 2
+read 5a 10 = 06 06 12 4c 00 01 ab 00 00 00
+result ok
+state stored 100 300 returned 366 166
+
+[report with a wrong acknowledge byte after a contact]
+write 5a d0 00
+wait 2
+read 5a 10 = 06 06 12 4c 00 01 00 00 00 00
+result invalid response
+state stored 100 300 returned 366 166
+
+[report with a release]
+write 5a d0 00
+wait 2
+read 5a 10 = 00 00 00 00 00 00 ab 00 00 00
+result ok
+state stored none returned none
+
+[report after one failed write]
+write 5a d0 00 failed
+wait 3
+write 5a d0 00
+wait 2
+read 5a 10 = 06 06 12 4c 00 01 ab 00 00 00
+result ok
+state stored 100 300 returned 366 166
+
+[report after one failed read]
+write 5a d0 00
+wait 2
+read 5a 10 failed
+wait 3
+write 5a d0 00
+wait 2
+read 5a 10 = 06 06 12 4c 00 01 ab 00 00 00
+result ok
+state stored 100 300 returned 366 166
+
+[report with a silent bus]
+write 5a d0 00 failed
+wait 3
+write 5a d0 00 failed
+wait 3
+write 5a d0 00 failed
+wait 3
+write 5a d0 00 failed
+wait 3
+write 5a d0 00 failed
+wait 3
+pin 27 low
+wait 10
+pin 27 high
+wait 100
+pin 27 low
+wait 10
+pin 27 high
+wait 50
+result fail
+state stored 100 300 returned 366 166
+
+[report with failed reads]
+write 5a d0 00
+wait 2
+read 5a 10 failed
+wait 3
+write 5a d0 00
+wait 2
+read 5a 10 failed
+wait 3
+write 5a d0 00
+wait 2
+read 5a 10 failed
+wait 3
+write 5a d0 00
+wait 2
+read 5a 10 failed
+wait 3
+write 5a d0 00
+wait 2
+read 5a 10 failed
+wait 3
+pin 27 low
+wait 10
+pin 27 high
+wait 100
+pin 27 low
+wait 10
+pin 27 high
+wait 50
+result fail
+state stored 100 300 returned 366 166
+
+[decode]
+report 06 00 00 00 00 01 ab 00 00 00 ok stored 0 0 returned 466 466
+report 06 00 00 01 00 01 ab 00 00 00 ok stored 0 1 returned 466 465
+report 06 00 00 0f 00 01 ab 00 00 00 ok stored 0 15 returned 466 451
+report 06 00 01 00 00 01 ab 00 00 00 ok stored 0 16 returned 466 450
+report 06 00 0e 08 00 01 ab 00 00 00 ok stored 0 232 returned 466 234
+report 06 00 0e 09 00 01 ab 00 00 00 ok stored 0 233 returned 466 233
+report 06 00 0f 0f 00 01 ab 00 00 00 ok stored 0 255 returned 466 211
+report 06 00 10 00 00 01 ab 00 00 00 ok stored 0 256 returned 466 210
+report 06 00 1d 00 00 01 ab 00 00 00 ok stored 0 464 returned 466 2
+report 06 00 1d 01 00 01 ab 00 00 00 ok stored 0 465 returned 466 1
+report 06 00 1d 02 00 01 ab 00 00 00 ok stored 0 466 returned 466 0
+report 06 00 1d 03 00 01 ab 00 00 00 ok stored 0 467 returned 466 65535
+report 06 00 80 00 00 01 ab 00 00 00 ok stored 0 2048 returned 466 63954
+report 06 00 ff 0f 00 01 ab 00 00 00 ok stored 0 4095 returned 466 61907
+report 06 00 00 10 00 01 ab 00 00 00 ok stored 1 0 returned 465 466
+report 06 00 00 11 00 01 ab 00 00 00 ok stored 1 1 returned 465 465
+report 06 00 00 1f 00 01 ab 00 00 00 ok stored 1 15 returned 465 451
+report 06 00 01 10 00 01 ab 00 00 00 ok stored 1 16 returned 465 450
+report 06 00 0e 18 00 01 ab 00 00 00 ok stored 1 232 returned 465 234
+report 06 00 0e 19 00 01 ab 00 00 00 ok stored 1 233 returned 465 233
+report 06 00 0f 1f 00 01 ab 00 00 00 ok stored 1 255 returned 465 211
+report 06 00 10 10 00 01 ab 00 00 00 ok stored 1 256 returned 465 210
+report 06 00 1d 10 00 01 ab 00 00 00 ok stored 1 464 returned 465 2
+report 06 00 1d 11 00 01 ab 00 00 00 ok stored 1 465 returned 465 1
+report 06 00 1d 12 00 01 ab 00 00 00 ok stored 1 466 returned 465 0
+report 06 00 1d 13 00 01 ab 00 00 00 ok stored 1 467 returned 465 65535
+report 06 00 80 10 00 01 ab 00 00 00 ok stored 1 2048 returned 465 63954
+report 06 00 ff 1f 00 01 ab 00 00 00 ok stored 1 4095 returned 465 61907
+report 06 00 00 f0 00 01 ab 00 00 00 ok stored 15 0 returned 451 466
+report 06 00 00 f1 00 01 ab 00 00 00 ok stored 15 1 returned 451 465
+report 06 00 00 ff 00 01 ab 00 00 00 ok stored 15 15 returned 451 451
+report 06 00 01 f0 00 01 ab 00 00 00 ok stored 15 16 returned 451 450
+report 06 00 0e f8 00 01 ab 00 00 00 ok stored 15 232 returned 451 234
+report 06 00 0e f9 00 01 ab 00 00 00 ok stored 15 233 returned 451 233
+report 06 00 0f ff 00 01 ab 00 00 00 ok stored 15 255 returned 451 211
+report 06 00 10 f0 00 01 ab 00 00 00 ok stored 15 256 returned 451 210
+report 06 00 1d f0 00 01 ab 00 00 00 ok stored 15 464 returned 451 2
+report 06 00 1d f1 00 01 ab 00 00 00 ok stored 15 465 returned 451 1
+report 06 00 1d f2 00 01 ab 00 00 00 ok stored 15 466 returned 451 0
+report 06 00 1d f3 00 01 ab 00 00 00 ok stored 15 467 returned 451 65535
+report 06 00 80 f0 00 01 ab 00 00 00 ok stored 15 2048 returned 451 63954
+report 06 00 ff ff 00 01 ab 00 00 00 ok stored 15 4095 returned 451 61907
+report 06 01 00 00 00 01 ab 00 00 00 ok stored 16 0 returned 450 466
+report 06 01 00 01 00 01 ab 00 00 00 ok stored 16 1 returned 450 465
+report 06 01 00 0f 00 01 ab 00 00 00 ok stored 16 15 returned 450 451
+report 06 01 01 00 00 01 ab 00 00 00 ok stored 16 16 returned 450 450
+report 06 01 0e 08 00 01 ab 00 00 00 ok stored 16 232 returned 450 234
+report 06 01 0e 09 00 01 ab 00 00 00 ok stored 16 233 returned 450 233
+report 06 01 0f 0f 00 01 ab 00 00 00 ok stored 16 255 returned 450 211
+report 06 01 10 00 00 01 ab 00 00 00 ok stored 16 256 returned 450 210
+report 06 01 1d 00 00 01 ab 00 00 00 ok stored 16 464 returned 450 2
+report 06 01 1d 01 00 01 ab 00 00 00 ok stored 16 465 returned 450 1
+report 06 01 1d 02 00 01 ab 00 00 00 ok stored 16 466 returned 450 0
+report 06 01 1d 03 00 01 ab 00 00 00 ok stored 16 467 returned 450 65535
+report 06 01 80 00 00 01 ab 00 00 00 ok stored 16 2048 returned 450 63954
+report 06 01 ff 0f 00 01 ab 00 00 00 ok stored 16 4095 returned 450 61907
+report 06 0e 00 80 00 01 ab 00 00 00 ok stored 232 0 returned 234 466
+report 06 0e 00 81 00 01 ab 00 00 00 ok stored 232 1 returned 234 465
+report 06 0e 00 8f 00 01 ab 00 00 00 ok stored 232 15 returned 234 451
+report 06 0e 01 80 00 01 ab 00 00 00 ok stored 232 16 returned 234 450
+report 06 0e 0e 88 00 01 ab 00 00 00 ok stored 232 232 returned 234 234
+report 06 0e 0e 89 00 01 ab 00 00 00 ok stored 232 233 returned 234 233
+report 06 0e 0f 8f 00 01 ab 00 00 00 ok stored 232 255 returned 234 211
+report 06 0e 10 80 00 01 ab 00 00 00 ok stored 232 256 returned 234 210
+report 06 0e 1d 80 00 01 ab 00 00 00 ok stored 232 464 returned 234 2
+report 06 0e 1d 81 00 01 ab 00 00 00 ok stored 232 465 returned 234 1
+report 06 0e 1d 82 00 01 ab 00 00 00 ok stored 232 466 returned 234 0
+report 06 0e 1d 83 00 01 ab 00 00 00 ok stored 232 467 returned 234 65535
+report 06 0e 80 80 00 01 ab 00 00 00 ok stored 232 2048 returned 234 63954
+report 06 0e ff 8f 00 01 ab 00 00 00 ok stored 232 4095 returned 234 61907
+report 06 0e 00 90 00 01 ab 00 00 00 ok stored 233 0 returned 233 466
+report 06 0e 00 91 00 01 ab 00 00 00 ok stored 233 1 returned 233 465
+report 06 0e 00 9f 00 01 ab 00 00 00 ok stored 233 15 returned 233 451
+report 06 0e 01 90 00 01 ab 00 00 00 ok stored 233 16 returned 233 450
+report 06 0e 0e 98 00 01 ab 00 00 00 ok stored 233 232 returned 233 234
+report 06 0e 0e 99 00 01 ab 00 00 00 ok stored 233 233 returned 233 233
+report 06 0e 0f 9f 00 01 ab 00 00 00 ok stored 233 255 returned 233 211
+report 06 0e 10 90 00 01 ab 00 00 00 ok stored 233 256 returned 233 210
+report 06 0e 1d 90 00 01 ab 00 00 00 ok stored 233 464 returned 233 2
+report 06 0e 1d 91 00 01 ab 00 00 00 ok stored 233 465 returned 233 1
+report 06 0e 1d 92 00 01 ab 00 00 00 ok stored 233 466 returned 233 0
+report 06 0e 1d 93 00 01 ab 00 00 00 ok stored 233 467 returned 233 65535
+report 06 0e 80 90 00 01 ab 00 00 00 ok stored 233 2048 returned 233 63954
+report 06 0e ff 9f 00 01 ab 00 00 00 ok stored 233 4095 returned 233 61907
+report 06 0f 00 f0 00 01 ab 00 00 00 ok stored 255 0 returned 211 466
+report 06 0f 00 f1 00 01 ab 00 00 00 ok stored 255 1 returned 211 465
+report 06 0f 00 ff 00 01 ab 00 00 00 ok stored 255 15 returned 211 451
+report 06 0f 01 f0 00 01 ab 00 00 00 ok stored 255 16 returned 211 450
+report 06 0f 0e f8 00 01 ab 00 00 00 ok stored 255 232 returned 211 234
+report 06 0f 0e f9 00 01 ab 00 00 00 ok stored 255 233 returned 211 233
+report 06 0f 0f ff 00 01 ab 00 00 00 ok stored 255 255 returned 211 211
+report 06 0f 10 f0 00 01 ab 00 00 00 ok stored 255 256 returned 211 210
+report 06 0f 1d f0 00 01 ab 00 00 00 ok stored 255 464 returned 211 2
+report 06 0f 1d f1 00 01 ab 00 00 00 ok stored 255 465 returned 211 1
+report 06 0f 1d f2 00 01 ab 00 00 00 ok stored 255 466 returned 211 0
+report 06 0f 1d f3 00 01 ab 00 00 00 ok stored 255 467 returned 211 65535
+report 06 0f 80 f0 00 01 ab 00 00 00 ok stored 255 2048 returned 211 63954
+report 06 0f ff ff 00 01 ab 00 00 00 ok stored 255 4095 returned 211 61907
+report 06 10 00 00 00 01 ab 00 00 00 ok stored 256 0 returned 210 466
+report 06 10 00 01 00 01 ab 00 00 00 ok stored 256 1 returned 210 465
+report 06 10 00 0f 00 01 ab 00 00 00 ok stored 256 15 returned 210 451
+report 06 10 01 00 00 01 ab 00 00 00 ok stored 256 16 returned 210 450
+report 06 10 0e 08 00 01 ab 00 00 00 ok stored 256 232 returned 210 234
+report 06 10 0e 09 00 01 ab 00 00 00 ok stored 256 233 returned 210 233
+report 06 10 0f 0f 00 01 ab 00 00 00 ok stored 256 255 returned 210 211
+report 06 10 10 00 00 01 ab 00 00 00 ok stored 256 256 returned 210 210
+report 06 10 1d 00 00 01 ab 00 00 00 ok stored 256 464 returned 210 2
+report 06 10 1d 01 00 01 ab 00 00 00 ok stored 256 465 returned 210 1
+report 06 10 1d 02 00 01 ab 00 00 00 ok stored 256 466 returned 210 0
+report 06 10 1d 03 00 01 ab 00 00 00 ok stored 256 467 returned 210 65535
+report 06 10 80 00 00 01 ab 00 00 00 ok stored 256 2048 returned 210 63954
+report 06 10 ff 0f 00 01 ab 00 00 00 ok stored 256 4095 returned 210 61907
+report 06 1d 00 00 00 01 ab 00 00 00 ok stored 464 0 returned 2 466
+report 06 1d 00 01 00 01 ab 00 00 00 ok stored 464 1 returned 2 465
+report 06 1d 00 0f 00 01 ab 00 00 00 ok stored 464 15 returned 2 451
+report 06 1d 01 00 00 01 ab 00 00 00 ok stored 464 16 returned 2 450
+report 06 1d 0e 08 00 01 ab 00 00 00 ok stored 464 232 returned 2 234
+report 06 1d 0e 09 00 01 ab 00 00 00 ok stored 464 233 returned 2 233
+report 06 1d 0f 0f 00 01 ab 00 00 00 ok stored 464 255 returned 2 211
+report 06 1d 10 00 00 01 ab 00 00 00 ok stored 464 256 returned 2 210
+report 06 1d 1d 00 00 01 ab 00 00 00 ok stored 464 464 returned 2 2
+report 06 1d 1d 01 00 01 ab 00 00 00 ok stored 464 465 returned 2 1
+report 06 1d 1d 02 00 01 ab 00 00 00 ok stored 464 466 returned 2 0
+report 06 1d 1d 03 00 01 ab 00 00 00 ok stored 464 467 returned 2 65535
+report 06 1d 80 00 00 01 ab 00 00 00 ok stored 464 2048 returned 2 63954
+report 06 1d ff 0f 00 01 ab 00 00 00 ok stored 464 4095 returned 2 61907
+report 06 1d 00 10 00 01 ab 00 00 00 ok stored 465 0 returned 1 466
+report 06 1d 00 11 00 01 ab 00 00 00 ok stored 465 1 returned 1 465
+report 06 1d 00 1f 00 01 ab 00 00 00 ok stored 465 15 returned 1 451
+report 06 1d 01 10 00 01 ab 00 00 00 ok stored 465 16 returned 1 450
+report 06 1d 0e 18 00 01 ab 00 00 00 ok stored 465 232 returned 1 234
+report 06 1d 0e 19 00 01 ab 00 00 00 ok stored 465 233 returned 1 233
+report 06 1d 0f 1f 00 01 ab 00 00 00 ok stored 465 255 returned 1 211
+report 06 1d 10 10 00 01 ab 00 00 00 ok stored 465 256 returned 1 210
+report 06 1d 1d 10 00 01 ab 00 00 00 ok stored 465 464 returned 1 2
+report 06 1d 1d 11 00 01 ab 00 00 00 ok stored 465 465 returned 1 1
+report 06 1d 1d 12 00 01 ab 00 00 00 ok stored 465 466 returned 1 0
+report 06 1d 1d 13 00 01 ab 00 00 00 ok stored 465 467 returned 1 65535
+report 06 1d 80 10 00 01 ab 00 00 00 ok stored 465 2048 returned 1 63954
+report 06 1d ff 1f 00 01 ab 00 00 00 ok stored 465 4095 returned 1 61907
+report 06 1d 00 20 00 01 ab 00 00 00 ok stored 466 0 returned 0 466
+report 06 1d 00 21 00 01 ab 00 00 00 ok stored 466 1 returned 0 465
+report 06 1d 00 2f 00 01 ab 00 00 00 ok stored 466 15 returned 0 451
+report 06 1d 01 20 00 01 ab 00 00 00 ok stored 466 16 returned 0 450
+report 06 1d 0e 28 00 01 ab 00 00 00 ok stored 466 232 returned 0 234
+report 06 1d 0e 29 00 01 ab 00 00 00 ok stored 466 233 returned 0 233
+report 06 1d 0f 2f 00 01 ab 00 00 00 ok stored 466 255 returned 0 211
+report 06 1d 10 20 00 01 ab 00 00 00 ok stored 466 256 returned 0 210
+report 06 1d 1d 20 00 01 ab 00 00 00 ok stored 466 464 returned 0 2
+report 06 1d 1d 21 00 01 ab 00 00 00 ok stored 466 465 returned 0 1
+report 06 1d 1d 22 00 01 ab 00 00 00 ok stored 466 466 returned 0 0
+report 06 1d 1d 23 00 01 ab 00 00 00 ok stored 466 467 returned 0 65535
+report 06 1d 80 20 00 01 ab 00 00 00 ok stored 466 2048 returned 0 63954
+report 06 1d ff 2f 00 01 ab 00 00 00 ok stored 466 4095 returned 0 61907
+report 06 1d 00 30 00 01 ab 00 00 00 ok stored 467 0 returned 65535 466
+report 06 1d 00 31 00 01 ab 00 00 00 ok stored 467 1 returned 65535 465
+report 06 1d 00 3f 00 01 ab 00 00 00 ok stored 467 15 returned 65535 451
+report 06 1d 01 30 00 01 ab 00 00 00 ok stored 467 16 returned 65535 450
+report 06 1d 0e 38 00 01 ab 00 00 00 ok stored 467 232 returned 65535 234
+report 06 1d 0e 39 00 01 ab 00 00 00 ok stored 467 233 returned 65535 233
+report 06 1d 0f 3f 00 01 ab 00 00 00 ok stored 467 255 returned 65535 211
+report 06 1d 10 30 00 01 ab 00 00 00 ok stored 467 256 returned 65535 210
+report 06 1d 1d 30 00 01 ab 00 00 00 ok stored 467 464 returned 65535 2
+report 06 1d 1d 31 00 01 ab 00 00 00 ok stored 467 465 returned 65535 1
+report 06 1d 1d 32 00 01 ab 00 00 00 ok stored 467 466 returned 65535 0
+report 06 1d 1d 33 00 01 ab 00 00 00 ok stored 467 467 returned 65535 65535
+report 06 1d 80 30 00 01 ab 00 00 00 ok stored 467 2048 returned 65535 63954
+report 06 1d ff 3f 00 01 ab 00 00 00 ok stored 467 4095 returned 65535 61907
+report 06 80 00 00 00 01 ab 00 00 00 ok stored 2048 0 returned 63954 466
+report 06 80 00 01 00 01 ab 00 00 00 ok stored 2048 1 returned 63954 465
+report 06 80 00 0f 00 01 ab 00 00 00 ok stored 2048 15 returned 63954 451
+report 06 80 01 00 00 01 ab 00 00 00 ok stored 2048 16 returned 63954 450
+report 06 80 0e 08 00 01 ab 00 00 00 ok stored 2048 232 returned 63954 234
+report 06 80 0e 09 00 01 ab 00 00 00 ok stored 2048 233 returned 63954 233
+report 06 80 0f 0f 00 01 ab 00 00 00 ok stored 2048 255 returned 63954 211
+report 06 80 10 00 00 01 ab 00 00 00 ok stored 2048 256 returned 63954 210
+report 06 80 1d 00 00 01 ab 00 00 00 ok stored 2048 464 returned 63954 2
+report 06 80 1d 01 00 01 ab 00 00 00 ok stored 2048 465 returned 63954 1
+report 06 80 1d 02 00 01 ab 00 00 00 ok stored 2048 466 returned 63954 0
+report 06 80 1d 03 00 01 ab 00 00 00 ok stored 2048 467 returned 63954 65535
+report 06 80 80 00 00 01 ab 00 00 00 ok stored 2048 2048 returned 63954 63954
+report 06 80 ff 0f 00 01 ab 00 00 00 ok stored 2048 4095 returned 63954 61907
+report 06 ff 00 f0 00 01 ab 00 00 00 ok stored 4095 0 returned 61907 466
+report 06 ff 00 f1 00 01 ab 00 00 00 ok stored 4095 1 returned 61907 465
+report 06 ff 00 ff 00 01 ab 00 00 00 ok stored 4095 15 returned 61907 451
+report 06 ff 01 f0 00 01 ab 00 00 00 ok stored 4095 16 returned 61907 450
+report 06 ff 0e f8 00 01 ab 00 00 00 ok stored 4095 232 returned 61907 234
+report 06 ff 0e f9 00 01 ab 00 00 00 ok stored 4095 233 returned 61907 233
+report 06 ff 0f ff 00 01 ab 00 00 00 ok stored 4095 255 returned 61907 211
+report 06 ff 10 f0 00 01 ab 00 00 00 ok stored 4095 256 returned 61907 210
+report 06 ff 1d f0 00 01 ab 00 00 00 ok stored 4095 464 returned 61907 2
+report 06 ff 1d f1 00 01 ab 00 00 00 ok stored 4095 465 returned 61907 1
+report 06 ff 1d f2 00 01 ab 00 00 00 ok stored 4095 466 returned 61907 0
+report 06 ff 1d f3 00 01 ab 00 00 00 ok stored 4095 467 returned 61907 65535
+report 06 ff 80 f0 00 01 ab 00 00 00 ok stored 4095 2048 returned 61907 63954
+report 06 ff ff ff 00 01 ab 00 00 00 ok stored 4095 4095 returned 61907 61907
+report 00 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 01 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 02 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 03 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 04 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 05 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 06 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 07 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 08 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 09 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 0a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 0b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 0c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 0d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 0e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 0f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 10 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 11 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 12 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 13 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 14 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 15 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 16 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 17 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 18 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 19 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 1a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 1b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 1c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 1d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 1e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 1f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 20 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 21 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 22 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 23 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 24 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 25 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 26 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 27 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 28 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 29 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 2a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 2b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 2c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 2d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 2e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 2f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 30 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 31 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 32 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 33 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 34 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 35 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 36 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 37 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 38 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 39 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 3a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 3b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 3c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 3d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 3e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 3f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 40 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 41 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 42 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 43 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 44 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 45 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 46 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 47 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 48 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 49 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 4a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 4b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 4c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 4d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 4e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 4f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 50 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 51 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 52 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 53 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 54 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 55 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 56 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 57 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 58 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 59 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 5a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 5b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 5c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 5d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 5e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 5f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 60 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 61 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 62 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 63 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 64 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 65 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 66 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 67 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 68 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 69 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 6a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 6b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 6c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 6d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 6e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 6f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 70 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 71 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 72 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 73 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 74 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 75 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 76 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 77 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 78 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 79 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 7a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 7b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 7c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 7d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 7e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 7f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 80 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 81 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 82 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 83 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 84 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 85 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 86 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 87 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 88 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 89 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 8a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 8b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 8c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 8d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 8e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 8f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 90 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 91 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 92 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 93 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 94 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 95 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 96 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 97 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 98 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 99 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 9a 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 9b 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 9c 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 9d 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 9e 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 9f 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report a0 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report a1 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report a2 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report a3 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report a4 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report a5 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report a6 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report a7 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report a8 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report a9 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report aa 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ab 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ac 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ad 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ae 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report af 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report b0 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report b1 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report b2 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report b3 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report b4 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report b5 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report b6 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report b7 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report b8 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report b9 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ba 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report bb 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report bc 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report bd 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report be 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report bf 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report c0 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report c1 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report c2 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report c3 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report c4 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report c5 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report c6 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report c7 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report c8 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report c9 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ca 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report cb 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report cc 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report cd 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ce 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report cf 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report d0 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report d1 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report d2 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report d3 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report d4 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report d5 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report d6 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report d7 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report d8 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report d9 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report da 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report db 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report dc 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report dd 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report de 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report df 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report e0 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report e1 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report e2 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report e3 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report e4 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report e5 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report e6 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report e7 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report e8 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report e9 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ea 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report eb 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ec 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ed 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ee 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ef 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report f0 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report f1 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report f2 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report f3 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report f4 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report f5 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report f6 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report f7 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report f8 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report f9 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report fa 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report fb 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report fc 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report fd 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report fe 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report ff 06 12 4c 00 01 ab 00 00 00 ok stored none returned none
+report 06 06 12 4c 00 00 ab 00 00 00 ok stored none returned none
+report 06 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 06 06 12 4c 00 02 ab 00 00 00 ok stored 100 300 returned 366 166
+report 06 06 12 4c 00 05 ab 00 00 00 ok stored 100 300 returned 366 166
+report 06 06 12 4c 00 7f ab 00 00 00 ok stored 100 300 returned 366 166
+report 06 06 12 4c 00 80 ab 00 00 00 ok stored none returned none
+report 06 06 12 4c 00 81 ab 00 00 00 ok stored 100 300 returned 366 166
+report 06 06 12 4c 00 ff ab 00 00 00 ok stored 100 300 returned 366 166
+report 06 06 12 4c 00 01 00 00 00 00 invalid-response stored none returned none
+report 06 06 12 4c 00 01 0b 00 00 00 invalid-response stored none returned none
+report 06 06 12 4c 00 01 aa 00 00 00 invalid-response stored none returned none
+report 06 06 12 4c 00 01 ab 00 00 00 ok stored 100 300 returned 366 166
+report 06 06 12 4c 00 01 ac 00 00 00 invalid-response stored none returned none
+report 06 06 12 4c 00 01 ba 00 00 00 invalid-response stored none returned none
+report 06 06 12 4c 00 01 ff 00 00 00 invalid-response stored none returned none
+report 06 06 12 4c ff 01 ab ff ff ff ok stored 100 300 returned 366 166
+
+[stop]
+pin 27 released
+pin 26 released
+result ok

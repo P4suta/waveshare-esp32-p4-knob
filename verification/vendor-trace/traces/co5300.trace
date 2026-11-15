@@ -1,0 +1,367 @@
+[create]
+pin 29 output
+result ok
+
+[reset]
+pin 29 high
+wait 5
+pin 29 low
+wait 10
+pin 29 high
+wait 120
+result ok
+
+[start]
+read 04 3 = 00 00 00
+write 36 00
+write 3a 55
+write fe 20
+write f4 5a
+write f5 59
+write fe 80
+write 03 00
+write fe 00
+write 35 00
+write 53 20
+write 51 ff
+write 63 ab
+write 2a 00 06 01 d7
+write 2b 00 00 01 d1
+write 11
+wait 400
+write 29
+stream
+result ok
+
+[start with a failed identity read]
+read 04 3 failed
+result fail
+
+[start with a failed write]
+read 04 3 = 00 00 00
+write 36 00 failed
+result fail
+
+[brightness]
+percent 0
+write 51 00
+result ok
+percent 1
+write 51 02
+result ok
+percent 2
+write 51 05
+result ok
+percent 3
+write 51 07
+result ok
+percent 4
+write 51 0a
+result ok
+percent 5
+write 51 0c
+result ok
+percent 6
+write 51 0f
+result ok
+percent 7
+write 51 11
+result ok
+percent 8
+write 51 14
+result ok
+percent 9
+write 51 16
+result ok
+percent 10
+write 51 19
+result ok
+percent 11
+write 51 1c
+result ok
+percent 12
+write 51 1e
+result ok
+percent 13
+write 51 21
+result ok
+percent 14
+write 51 23
+result ok
+percent 15
+write 51 26
+result ok
+percent 16
+write 51 28
+result ok
+percent 17
+write 51 2b
+result ok
+percent 18
+write 51 2d
+result ok
+percent 19
+write 51 30
+result ok
+percent 20
+write 51 33
+result ok
+percent 21
+write 51 35
+result ok
+percent 22
+write 51 38
+result ok
+percent 23
+write 51 3a
+result ok
+percent 24
+write 51 3d
+result ok
+percent 25
+write 51 3f
+result ok
+percent 26
+write 51 42
+result ok
+percent 27
+write 51 44
+result ok
+percent 28
+write 51 47
+result ok
+percent 29
+write 51 49
+result ok
+percent 30
+write 51 4c
+result ok
+percent 31
+write 51 4f
+result ok
+percent 32
+write 51 51
+result ok
+percent 33
+write 51 54
+result ok
+percent 34
+write 51 56
+result ok
+percent 35
+write 51 59
+result ok
+percent 36
+write 51 5b
+result ok
+percent 37
+write 51 5e
+result ok
+percent 38
+write 51 60
+result ok
+percent 39
+write 51 63
+result ok
+percent 40
+write 51 66
+result ok
+percent 41
+write 51 68
+result ok
+percent 42
+write 51 6b
+result ok
+percent 43
+write 51 6d
+result ok
+percent 44
+write 51 70
+result ok
+percent 45
+write 51 72
+result ok
+percent 46
+write 51 75
+result ok
+percent 47
+write 51 77
+result ok
+percent 48
+write 51 7a
+result ok
+percent 49
+write 51 7c
+result ok
+percent 50
+write 51 7f
+result ok
+percent 51
+write 51 82
+result ok
+percent 52
+write 51 84
+result ok
+percent 53
+write 51 87
+result ok
+percent 54
+write 51 89
+result ok
+percent 55
+write 51 8c
+result ok
+percent 56
+write 51 8e
+result ok
+percent 57
+write 51 91
+result ok
+percent 58
+write 51 93
+result ok
+percent 59
+write 51 96
+result ok
+percent 60
+write 51 99
+result ok
+percent 61
+write 51 9b
+result ok
+percent 62
+write 51 9e
+result ok
+percent 63
+write 51 a0
+result ok
+percent 64
+write 51 a3
+result ok
+percent 65
+write 51 a5
+result ok
+percent 66
+write 51 a8
+result ok
+percent 67
+write 51 aa
+result ok
+percent 68
+write 51 ad
+result ok
+percent 69
+write 51 af
+result ok
+percent 70
+write 51 b2
+result ok
+percent 71
+write 51 b5
+result ok
+percent 72
+write 51 b7
+result ok
+percent 73
+write 51 ba
+result ok
+percent 74
+write 51 bc
+result ok
+percent 75
+write 51 bf
+result ok
+percent 76
+write 51 c1
+result ok
+percent 77
+write 51 c4
+result ok
+percent 78
+write 51 c6
+result ok
+percent 79
+write 51 c9
+result ok
+percent 80
+write 51 cc
+result ok
+percent 81
+write 51 ce
+result ok
+percent 82
+write 51 d1
+result ok
+percent 83
+write 51 d3
+result ok
+percent 84
+write 51 d6
+result ok
+percent 85
+write 51 d8
+result ok
+percent 86
+write 51 db
+result ok
+percent 87
+write 51 dd
+result ok
+percent 88
+write 51 e0
+result ok
+percent 89
+write 51 e2
+result ok
+percent 90
+write 51 e5
+result ok
+percent 91
+write 51 e8
+result ok
+percent 92
+write 51 ea
+result ok
+percent 93
+write 51 ed
+result ok
+percent 94
+write 51 ef
+result ok
+percent 95
+write 51 f2
+result ok
+percent 96
+write 51 f4
+result ok
+percent 97
+write 51 f7
+result ok
+percent 98
+write 51 f9
+result ok
+percent 99
+write 51 fc
+result ok
+percent 100
+write 51 ff
+result ok
+percent 101
+result invalid argument
+percent 178
+result invalid argument
+percent 255
+result invalid argument
+
+[display on the serial transport]
+pin 29 output
+result ok
+display on
+write 29
+result ok
+display off
+write 28
+result ok
+
+[display switch of the driver on the display link]
+display switch absent

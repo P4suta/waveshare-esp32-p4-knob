@@ -16,6 +16,9 @@ sources:
 assets *check:
     cargo run --locked --target-dir target/xtask -p xtask -- assets {{ check }}
 
+traces *check:
+    cargo run --locked --target-dir target/xtask -p xtask -- traces {{ check }}
+
 screens:
     cargo run --locked --target-dir target/xtask -p xtask -- screens
 

@@ -1,3 +1,4 @@
+use p4knob_bsp::pins::{RADIO_BOOT_STRAP, RADIO_CLOCK, RADIO_COMMAND, RADIO_DATA, RADIO_ENABLE};
 use sha2::{Digest, Sha256};
 
 const DIGEST_CHARACTERS: usize = 16;
@@ -161,6 +162,64 @@ impl Selection {
             Self::One(variant) => std::slice::from_ref(variant),
         }
     }
+}
+
+/// The settings of the generated configuration that have to carry a pin of the board, with that pin.
+#[must_use]
+pub fn pin_settings() -> [(&'static str, u8); 8] {
+    let [data0, data1, data2, data3] = RADIO_DATA;
+    [
+        ("CONFIG_ESP_EXT_CONN_SDIO_CLK_PIN", RADIO_CLOCK),
+        ("CONFIG_ESP_EXT_CONN_SDIO_CMD_PIN", RADIO_COMMAND),
+        ("CONFIG_ESP_EXT_CONN_SDIO_D0_PIN", data0),
+        ("CONFIG_ESP_EXT_CONN_SDIO_D1_PIN", data1),
+        ("CONFIG_ESP_EXT_CONN_SDIO_D2_PIN", data2),
+        ("CONFIG_ESP_EXT_CONN_SDIO_D3_PIN", data3),
+        ("CONFIG_ESP_EXT_CONN_SLAVE_ENABLE_PIN", RADIO_ENABLE),
+        ("CONFIG_ESP_EXT_CONN_SLAVE_BOOT_PIN", RADIO_BOOT_STRAP),
+    ]
+    .map(|(setting, wire)| (setting, wire.pin.number()))
+}
+
+/// Finds the lines where firmware source names a pin without binding it to a wire of the board.
+///
+/// A pin name is `gpio` with a number.
+/// It has to be the field that the board crate's `wire!` takes as its first argument, so a pattern that takes pins apart is reported too.
+#[must_use]
+pub fn unbound_pins(source: &str) -> Vec<usize> {
+    const FIELD: &str = "gpio";
+    let mut lines = Vec::new();
+    let mut searched = 0;
+    while let Some(found) = source[searched..].find(FIELD) {
+        let start = searched + found;
+        searched = start + FIELD.len();
+        let numbered = source[searched..].starts_with(|next: char| next.is_ascii_digit());
+        let before = &source[..start];
+        if !numbered || before.ends_with(is_name) {
+            continue;
+        }
+        let bound = before.trim_end().strip_suffix('.').is_some_and(opens_wire);
+        if !bound {
+            lines.push(1 + before.matches('\n').count());
+        }
+    }
+    lines
+}
+
+fn is_name(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
+}
+
+/// Reports whether the text ends with a path that is the first argument of `wire!`.
+fn opens_wire(text: &str) -> bool {
+    const MACRO: &str = "wire!";
+    text.trim_end_matches(|character: char| {
+        is_name(character) || character == '.' || character.is_whitespace()
+    })
+    .strip_suffix('(')
+    .map(str::trim_end)
+    .and_then(|before| before.strip_suffix(MACRO))
+    .is_some_and(|before| !before.ends_with(is_name))
 }
 
 pub fn unmet_setting<'a>(

@@ -17,12 +17,11 @@ use esp_idf_svc::{
     io::vfs::MountedFatfs,
     sys::EspError,
 };
+use co5300::{RESET, ResetStep};
+use p4knob_bsp::{display::LINK, pins::PANEL_IN_RESET};
 use p4knob_firmware::display::link_config;
 use std::{thread, time::Duration};
 
-const PANEL_SUPPLY_MILLIVOLTS: i32 = 2500;
-const PANEL_RESET_PULSE: Duration = Duration::from_millis(10);
-const PANEL_RESET_RECOVERY: Duration = Duration::from_millis(120);
 const READ_POWER_MODE: i32 = 0x0A;
 
 const CARD_SUPPLY_MILLIVOLTS: i32 = 3300;
@@ -81,13 +80,17 @@ impl Onboard {
         };
         let _supply = LdoChannel::new(
             parts.regulator,
-            &LdoChannelConfig::new(PANEL_SUPPLY_MILLIVOLTS),
+            &LdoChannelConfig::new(i32::from(LINK.regulator_millivolts)),
         )?;
         let mut reset = PinDriver::output(parts.reset)?;
-        reset.set_low()?;
-        thread::sleep(PANEL_RESET_PULSE);
-        reset.set_high()?;
-        thread::sleep(PANEL_RESET_RECOVERY);
+        for step in RESET {
+            match step {
+                ResetStep::Line { asserted } => {
+                    reset.set_level(PANEL_IN_RESET.when(asserted).is_high().into())?;
+                }
+                ResetStep::Wait { ms } => thread::sleep(Duration::from_millis(u64::from(ms))),
+            }
+        }
         let link = LcdDriver::new(parts.link, &link_config())?;
         let mut mode = [0_u8; 1];
         match link.rx_param(READ_POWER_MODE, &mut mode) {

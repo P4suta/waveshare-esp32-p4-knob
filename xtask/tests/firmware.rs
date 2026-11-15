@@ -1,7 +1,78 @@
 use xtask::firmware::{
     ComponentInputs, RadioComponent, RegistryComponent, Selection, Variant, components_manifest,
-    forbidden_symbol, manifest_file_name, missing_symbols, unmet_setting,
+    forbidden_symbol, manifest_file_name, missing_symbols, pin_settings, unbound_pins,
+    unmet_setting,
 };
+
+#[test]
+fn the_required_pin_settings_follow_the_board_wires() {
+    assert_eq!(
+        pin_settings(),
+        [
+            ("CONFIG_ESP_EXT_CONN_SDIO_CLK_PIN", 18),
+            ("CONFIG_ESP_EXT_CONN_SDIO_CMD_PIN", 19),
+            ("CONFIG_ESP_EXT_CONN_SDIO_D0_PIN", 14),
+            ("CONFIG_ESP_EXT_CONN_SDIO_D1_PIN", 15),
+            ("CONFIG_ESP_EXT_CONN_SDIO_D2_PIN", 16),
+            ("CONFIG_ESP_EXT_CONN_SDIO_D3_PIN", 17),
+            ("CONFIG_ESP_EXT_CONN_SLAVE_ENABLE_PIN", 54),
+            ("CONFIG_ESP_EXT_CONN_SLAVE_BOOT_PIN", 6),
+        ]
+    );
+}
+
+#[test]
+fn a_pin_field_inside_the_wire_macro_is_bound() {
+    for source in [
+        "let bus = I2cDriver::new(bus, wire!(pins.gpio7, BUS_DATA), wire!(pins.gpio8, BUS_CLOCK))?;",
+        "let reset = p4knob_bsp::wire!(pins.gpio29, PANEL_RESET).into();",
+        "let pin = wire!(\n    pins.gpio35,\n    BOOT_KEY\n);",
+        "let pin = wire!(peripherals.pins.gpio35, BOOT_KEY);",
+        "let pin = wire! ( pins . gpio35 , BOOT_KEY );",
+        "let pins = peripherals.pins;\nlet count = gpio_count();\nlet name = \"gpio\";",
+        "",
+    ] {
+        assert_eq!(unbound_pins(source), [], "{source}");
+    }
+}
+
+#[test]
+fn a_pin_field_outside_the_wire_macro_is_reported_by_its_line() {
+    for (source, lines) in [
+        ("let pin = pins.gpio35;", Vec::from([1])),
+        (
+            "let pins = peripherals.pins;\n\nlet pin = pins.gpio35;",
+            Vec::from([3]),
+        ),
+        ("let pin = peripherals.pins.gpio35;", Vec::from([1])),
+        (
+            "let pin = PinDriver::input(pins.gpio35, Pull::Up)?;",
+            Vec::from([1]),
+        ),
+        ("let pin = wire!(BOOT_KEY, pins.gpio35);", Vec::from([1])),
+        ("let pin = wired!(pins.gpio35, BOOT_KEY);", Vec::from([1])),
+        ("let pin = wire(pins.gpio35, BOOT_KEY);", Vec::from([1])),
+        ("let pin = wire![pins.gpio35, BOOT_KEY];", Vec::from([1])),
+        (
+            "let a = wire!(pins.gpio7, BUS_DATA);\nlet b = pins.gpio8;\nlet c = pins.gpio9;",
+            Vec::from([2, 3]),
+        ),
+        (
+            "let a = (wire!(pins.gpio7, BUS_DATA), pins.gpio8);",
+            Vec::from([1]),
+        ),
+        ("let pin = pins\n    .gpio35;", Vec::from([2])),
+        ("let Pins { gpio20, gpio21, .. } = pins;", Vec::from([1, 1])),
+        (
+            "let Pins {\n    gpio20: clockwise,\n    ..\n} = pins;",
+            Vec::from([2]),
+        ),
+        ("let pin = wire!(gpio20, KNOB_CLOCKWISE);", Vec::from([1])),
+        ("let pin = rewire!(pins.gpio35, BOOT_KEY);", Vec::from([1])),
+    ] {
+        assert_eq!(unbound_pins(source), lines, "{source}");
+    }
+}
 
 const INPUTS: ComponentInputs<'static> = ComponentInputs {
     vendored_radio: "/repo/vendor/esp-extconn",

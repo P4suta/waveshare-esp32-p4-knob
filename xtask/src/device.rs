@@ -10,7 +10,7 @@ use std::{
 use xtask::{
     firmware::{
         ComponentInputs, Selection, Variant, components_manifest, forbidden_symbol,
-        manifest_file_name, missing_symbols, unmet_setting,
+        manifest_file_name, missing_symbols, pin_settings, unmet_setting,
     },
     image::{self, Expectation},
     probe::{emulated_fuses, emulator_arguments, settled, verdict},
@@ -77,7 +77,8 @@ const REQUIRED_SYMBOLS: [&str; 24] = [
     "esp_ota_get_running_partition",
     "esp_mqtt_client_init",
 ];
-const REQUIRED_SETTINGS: [(&str, &str); 25] = [
+/// The settings that the generated configuration has to carry, beside the pins that the board crate owns.
+const REQUIRED_SETTINGS: [(&str, &str); 17] = [
     ("CONFIG_BT_BLE_SMP_ENABLE", "y"),
     ("CONFIG_BT_CLASSIC_ENABLED", "y"),
     ("CONFIG_BT_HID_DEVICE_ENABLED", "y"),
@@ -95,14 +96,6 @@ const REQUIRED_SETTINGS: [(&str, &str); 25] = [
     ("CONFIG_ESP_EXT_CONN_BT_ENABLE", "y"),
     ("CONFIG_ESP_EXT_CONN_VIA_SDIO", "y"),
     ("CONFIG_ESP_EXT_CONN_SDIO_SLOT", "1"),
-    ("CONFIG_ESP_EXT_CONN_SDIO_CLK_PIN", "18"),
-    ("CONFIG_ESP_EXT_CONN_SDIO_CMD_PIN", "19"),
-    ("CONFIG_ESP_EXT_CONN_SDIO_D0_PIN", "14"),
-    ("CONFIG_ESP_EXT_CONN_SDIO_D1_PIN", "15"),
-    ("CONFIG_ESP_EXT_CONN_SDIO_D2_PIN", "16"),
-    ("CONFIG_ESP_EXT_CONN_SDIO_D3_PIN", "17"),
-    ("CONFIG_ESP_EXT_CONN_SLAVE_ENABLE_PIN", "54"),
-    ("CONFIG_ESP_EXT_CONN_SLAVE_BOOT_PIN", "6"),
 ];
 
 fn toolchain() -> Result<String, TaskError> {
@@ -307,7 +300,13 @@ fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
     let executable = release.join(BINARY);
     let output = Path::new(IMAGES).join(format!("{}.bin", variant.name()));
     merged(variant, &release, BINARY, &DEVICE_FLASH, &output)?;
-    if let Some((key, value)) = unmet_setting(&generated_settings(&build)?, &REQUIRED_SETTINGS) {
+    let pins = pin_settings().map(|(key, pin)| (key, pin.to_string()));
+    let required: Vec<(&str, &str)> = REQUIRED_SETTINGS
+        .iter()
+        .copied()
+        .chain(pins.iter().map(|(key, pin)| (*key, pin.as_str())))
+        .collect();
+    if let Some((key, value)) = unmet_setting(&generated_settings(&build)?, &required) {
         return Err(at(
             &build,
             format!("generated sdkconfig lacks {key}={value}"),

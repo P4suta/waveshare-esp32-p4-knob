@@ -19,6 +19,16 @@ use esp_idf_svc::{
     sys::EspError,
 };
 use onboard::{AudioParts, CardParts, DisplayParts, Onboard};
+use p4knob_bsp::{
+    bus,
+    console::{Command, HELP, LineBuffer},
+    display::LINK,
+    pins::{
+        AUDIO_BIT_CLOCK, AUDIO_DATA_OUT, AUDIO_MASTER_CLOCK, AUDIO_WORD_SELECT, BOOT_KEY,
+        BOOT_KEY_PRESSED, BUS_CLOCK, BUS_DATA, CARD_CLOCK, CARD_COMMAND, CARD_DATA, PANEL_RESET,
+    },
+    wire,
+};
 use p4knob_firmware::ffi::{chip::ChipReport, usb::UsbDevice};
 use services::Services;
 use std::{
@@ -28,17 +38,17 @@ use std::{
 };
 use wireless::Wireless;
 
-const HELP: &str = "commands: info, timer, restart, i2c probe, usb status, display probe, card info, audio clock, ota slots, radio init, wifi scan, wifi join SSID<TAB>PASSWORD, sntp sync, mqtt URL, bt scan, ble hid, bt hid";
 const TIMER_MILLISECONDS: u64 = 100;
-const BUS_HERTZ: u32 = 400_000;
 const FIRST_BUS_ADDRESS: u8 = 0x08;
 const LAST_BUS_ADDRESS: u8 = 0x77;
 const POLL: Duration = Duration::from_millis(20);
-const LINE_CAPACITY: usize = 160;
 const VOLUME_STEP: [Report; 2] = [
     Report::Consumer(ConsumerReport::pressed(ConsumerUsage::VOLUME_INCREMENT)),
     Report::released(ReportId::Consumer),
 ];
+
+// The framework crates name the regulator channel in a type, so the build stops when the board names another one.
+const _: () = assert!(LINK.regulator_channel == 3);
 
 struct Bench {
     bus: I2cDriver<'static>,
@@ -56,9 +66,9 @@ impl Bench {
         let pins = peripherals.pins;
         let bus = I2cDriver::new(
             peripherals.i2c1,
-            pins.gpio7,
-            pins.gpio8,
-            &I2cConfig::new().baudrate(Hertz(BUS_HERTZ)),
+            wire!(pins.gpio7, BUS_DATA),
+            wire!(pins.gpio8, BUS_CLOCK),
+            &I2cConfig::new().baudrate(Hertz(bus::HERTZ)),
         )?;
         let usb = match UsbDevice::start() {
             Ok(usb) => Some(usb),
@@ -69,33 +79,33 @@ impl Bench {
         };
         Ok(Self {
             bus,
-            boot_key: PinDriver::input(pins.gpio35, Pull::Up)?,
+            boot_key: PinDriver::input(wire!(pins.gpio35, BOOT_KEY), Pull::Up)?,
             boot_key_closed: false,
             usb,
             onboard: Onboard::new(
                 DisplayParts {
                     regulator: peripherals.ldo3,
                     link: peripherals.dsi,
-                    reset: pins.gpio29.into(),
+                    reset: wire!(pins.gpio29, PANEL_RESET).into(),
                 },
                 CardParts {
                     regulator: peripherals.ldo4,
                     slot: peripherals.sdmmc0,
-                    clock: pins.gpio43.into(),
-                    command: pins.gpio44.into(),
+                    clock: wire!(pins.gpio43, CARD_CLOCK).into(),
+                    command: wire!(pins.gpio44, CARD_COMMAND).into(),
                     data: [
-                        pins.gpio39.into(),
-                        pins.gpio40.into(),
-                        pins.gpio41.into(),
-                        pins.gpio42.into(),
+                        wire!(pins.gpio39, CARD_DATA[0]).into(),
+                        wire!(pins.gpio40, CARD_DATA[1]).into(),
+                        wire!(pins.gpio41, CARD_DATA[2]).into(),
+                        wire!(pins.gpio42, CARD_DATA[3]).into(),
                     ],
                 },
                 AudioParts {
                     port: peripherals.i2s0,
-                    bit_clock: pins.gpio12.into(),
-                    word_select: pins.gpio10.into(),
-                    data_out: pins.gpio9.into(),
-                    master_clock: pins.gpio13.into(),
+                    bit_clock: wire!(pins.gpio12, AUDIO_BIT_CLOCK).into(),
+                    word_select: wire!(pins.gpio10, AUDIO_WORD_SELECT).into(),
+                    data_out: wire!(pins.gpio9, AUDIO_DATA_OUT).into(),
+                    master_clock: wire!(pins.gpio13, AUDIO_MASTER_CLOCK).into(),
                 },
             ),
             services: Services::new(),
@@ -124,7 +134,11 @@ impl Bench {
     fn probe(&mut self) {
         for address in FIRST_BUS_ADDRESS..=LAST_BUS_ADDRESS {
             if self.bus.write(address, &[], BLOCK).is_ok() {
-                println!("i2c device at {address:#04x}");
+                let name = bus::DEVICES
+                    .iter()
+                    .find(|device| device.address.value() == address)
+                    .map_or("unlisted", |device| device.name);
+                println!("i2c device at {address:#04x}: {name}");
             }
         }
         println!("i2c probe finished");
@@ -138,7 +152,7 @@ impl Bench {
     }
 
     fn poll_boot_key(&mut self) {
-        let closed = self.boot_key.is_low();
+        let closed = BOOT_KEY_PRESSED.matches(self.boot_key.is_high());
         if closed && !self.boot_key_closed {
             let queued = self
                 .usb
@@ -152,71 +166,63 @@ impl Bench {
         self.boot_key_closed = closed;
     }
 
-    fn run(&mut self, line: &str) -> Result<(), EspError> {
-        match line.trim() {
-            "" => Ok(()),
-            "info" => {
+    fn run(&mut self, command: Command<'_>) -> Result<(), EspError> {
+        match command {
+            Command::Empty => Ok(()),
+            Command::Info => {
                 Self::info();
                 Ok(())
             }
-            "timer" => {
+            Command::Timer => {
                 Self::timer();
                 Ok(())
             }
-            "restart" => reset::restart(),
-            "i2c probe" => {
+            Command::Restart => reset::restart(),
+            Command::BusProbe => {
                 self.probe();
                 Ok(())
             }
-            "usb status" => {
+            Command::UsbStatus => {
                 self.usb_status();
                 Ok(())
             }
-            "display probe" => self.onboard.display(),
-            "card info" => self.onboard.card(self.wireless.started()),
-            "audio clock" => self.onboard.audio(),
-            "ota slots" => Services::slots(),
-            "radio init" => self.wireless.radio(),
-            "wifi scan" => self.wireless.scan(),
-            "sntp sync" => Services::time(),
-            "bt scan" => self.wireless.bluetooth_scan(),
-            "ble hid" => self.wireless.low_energy_hid(),
-            "bt hid" => self.wireless.classic_hid(),
-            other => self.run_with_argument(other),
-        }
-    }
-
-    fn run_with_argument(&mut self, line: &str) -> Result<(), EspError> {
-        if let Some((ssid, password)) = line
-            .strip_prefix("wifi join ")
-            .and_then(|credentials| credentials.split_once('\t'))
-        {
-            self.wireless.join(ssid, password)
-        } else if let Some(url) = line.strip_prefix("mqtt ") {
-            self.services.broker(url)
-        } else {
-            println!("{HELP}");
-            Ok(())
+            Command::DisplayProbe => self.onboard.display(),
+            Command::CardInfo => self.onboard.card(self.wireless.started()),
+            Command::AudioClock => self.onboard.audio(),
+            Command::OtaSlots => Services::slots(),
+            Command::RadioInit => self.wireless.radio(),
+            Command::WifiScan => self.wireless.scan(),
+            Command::WifiJoin { network, password } => {
+                self.wireless.join(network, password.reveal())
+            }
+            Command::SntpSync => Services::time(),
+            Command::Broker(address) => self.services.broker(address.reveal()),
+            Command::BluetoothScan => self.wireless.bluetooth_scan(),
+            Command::LowEnergyHid => self.wireless.low_energy_hid(),
+            Command::ClassicHid => self.wireless.classic_hid(),
         }
     }
 }
 
 fn console(bench: &mut Bench) {
     let mut input = std::io::stdin();
-    let mut line = String::with_capacity(LINE_CAPACITY);
+    let mut line = LineBuffer::new();
     let mut byte = [0_u8; 1];
     println!("{HELP}");
     loop {
         bench.poll_boot_key();
         bench.wireless.poll();
         match input.read(&mut byte) {
-            Ok(1) if byte[0] == b'\n' || byte[0] == b'\r' => {
-                if let Err(error) = bench.run(&line) {
-                    println!("error: {error}");
+            Ok(1) => match line.push(byte[0]).map(|typed| typed.map(Command::parse)) {
+                Some(Ok(Ok(command))) => {
+                    if let Err(error) = bench.run(command) {
+                        println!("error: {error}");
+                    }
                 }
-                line.clear();
-            }
-            Ok(1) if line.len() < LINE_CAPACITY => line.push(char::from(byte[0])),
+                Some(Ok(Err(fault))) => println!("no command: {fault:?}\n{HELP}"),
+                Some(Err(fault)) => println!("line dropped: {fault:?}"),
+                None => {}
+            },
             Ok(_) | Err(_) => thread::sleep(POLL),
         }
         if std::io::stdout().flush().is_err() {

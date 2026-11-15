@@ -23,9 +23,11 @@ esp-idf-svc = { version = "=0.53.0", features = [
   "embassy-time-driver",
   "embassy-sync",
 ] }
+co5300 = { path = "../crates/co5300", version = "=0.1.0" }
 device-core = { path = "../crates/device-core", version = "=0.1.0" }
 embassy-time = { version = "=0.5.1", features = ["generic-queue-8"] }
 log = "=0.4.35"
+p4knob-bsp = { path = "../crates/p4knob-bsp", version = "=0.1.0" }
 
 [build-dependencies]
 embuild = "=0.33.7"

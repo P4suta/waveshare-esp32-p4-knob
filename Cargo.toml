@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/device-core", "crates/device-ui", "xtask"]
+members = [
+  "crates/co5300",
+  "crates/cst9217",
+  "crates/device-core",
+  "crates/device-ui",
+  "crates/p4knob-bsp",
+  "crates/vendor-trace",
+  "xtask",
+]
 exclude = ["firmware", "fuzz", "vendor"]
 
 [workspace.package]

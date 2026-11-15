@@ -63,6 +63,38 @@ fn the_assets_command_takes_check_as_its_one_argument() -> std::io::Result<()> {
 }
 
 #[test]
+fn the_traces_command_takes_check_as_its_one_argument() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["traces", "wrong"])
+        .output()?;
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        diagnostic.contains("unknown command: traces wrong"),
+        "{diagnostic}"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["traces", "check", "surplus"])
+        .output()?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected argument: surplus"));
+    Ok(())
+}
+
+#[test]
+fn the_trace_check_fails_without_a_compiler_instead_of_passing() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["traces", "check"])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .env("PATH", "")
+        .output()?;
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(diagnostic.contains("error: cc: "), "{diagnostic}");
+    Ok(())
+}
+
+#[test]
 fn surplus_arguments_are_rejected() -> std::io::Result<()> {
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(["docs", "surplus"])
