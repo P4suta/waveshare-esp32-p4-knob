@@ -597,6 +597,17 @@ mod wake {
     }
 }
 
+/// One thing that the board gave to the outside, with the time of the bench clock in microseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    /// The panel showed the frame at this place of the frame list.
+    Frame { at: u64, index: usize },
+    /// The motor took a drive.
+    Motor { at: u64, drive: Drive },
+    /// The host took a report.
+    Report { at: u64, report: Report },
+}
+
 /// One side of the knob.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turn {
@@ -632,6 +643,8 @@ pub struct Bench<'a> {
     pub motor: Vec<(u64, Drive)>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
+    /// Every frame, drive, and report in the order of the three lists, with its time.
+    pub outputs: Vec<Output>,
 }
 
 impl<'a> Bench<'a> {
@@ -657,6 +670,7 @@ impl<'a> Bench<'a> {
             frames: Vec::new(),
             motor: Vec::new(),
             prompt: true,
+            outputs: Vec::new(),
         };
         bench.knob(None)?;
         bench.keys(None)?;
@@ -675,11 +689,22 @@ impl<'a> Bench<'a> {
                 Poll::Pending => {}
                 Poll::Ready(never) => match never {},
             }
+            let now = self.rig.clock.now().0;
             self.panel.extend(self.wires.panel_steps.try_iter());
-            self.frames.extend(self.wires.frames.try_iter());
-            self.motor.extend(self.wires.drives.try_iter());
+            for frame in self.wires.frames.try_iter() {
+                self.outputs.push(Output::Frame {
+                    at: now,
+                    index: self.frames.len(),
+                });
+                self.frames.push(frame);
+            }
+            for (at, drive) in self.wires.drives.try_iter() {
+                self.outputs.push(Output::Motor { at, drive });
+                self.motor.push((at, drive));
+            }
             let mut answered = false;
             while let Ok(report) = self.wires.taken.try_recv() {
+                self.outputs.push(Output::Report { at: now, report });
                 self.sent.push(report);
                 if self.prompt {
                     self.wires

@@ -11,6 +11,7 @@ device-core = { path = "../device-core", version = "=0.1.0" }
 device-runtime = { path = "../device-runtime", version = "=0.1.0" }
 device-ui = { path = "../device-ui", version = "=0.1.0" }
 p4knob-bsp = { path = "../p4knob-bsp", version = "=0.1.0" }
+sha2 = "=0.10.9"
 
 [lints]
 workspace = true

@@ -1,0 +1,132 @@
+use device_core::registry::DESK;
+use device_preview::{
+    board::FRAME_BYTES,
+    replay::{NoFrame, OUTPUTS, Recording, digest, replay},
+    script::parse,
+};
+use std::io;
+
+fn play(script: &str) -> io::Result<Recording> {
+    let steps = parse(script).map_err(io::Error::other)?;
+    replay(&DESK, &steps)
+}
+
+/// The lines of a log whose second word names the given output.
+fn lines<'a>(log: &'a str, kind: &str) -> Vec<&'a str> {
+    log.lines()
+        .filter(|line| line.split(' ').nth(1) == Some(kind))
+        .collect()
+}
+
+#[test]
+fn the_log_holds_each_report_with_its_time_and_the_bytes_that_the_host_took() -> io::Result<()> {
+    let recording = play("link up\nwait 600\nturn cw\n")?;
+    assert_eq!(
+        lines(&recording.log(), "report"),
+        [
+            "0 report 1 0000000000000000",
+            "0 report 2 0000",
+            "0 report 3 0000000000",
+            "602000 report 2 e900",
+            "602000 report 2 0000",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_log_holds_each_drive_of_the_motor_with_its_time() -> io::Result<()> {
+    let recording = play("link up\nwait 600\nturn cw\nwait 100\n")?;
+    assert_eq!(
+        lines(&recording.log(), "motor"),
+        [
+            "0 motor coast",
+            "602000 motor spin",
+            "637000 motor brake",
+            "652000 motor coast",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_log_names_each_frame_by_its_digest() -> io::Result<()> {
+    let recording = play("wait 600\npress boot\n")?;
+    let log = recording.log();
+    let frames = lines(&log, "frame");
+    assert_eq!(frames.len(), 2);
+    let last = frames
+        .last()
+        .and_then(|line| line.rsplit(' ').next())
+        .ok_or_else(|| io::Error::other("the log holds no frame"))?;
+    assert_eq!(last, digest(recording.frame().map_err(io::Error::other)?));
+    assert_eq!(last.len(), 64);
+    assert!(frames[0] != frames[1], "two layers have to show two frames");
+    Ok(())
+}
+
+#[test]
+fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()> {
+    let recording = play("link up\nwait 600\nturn cw\ntap 233 233\npress boot\nwait 100\n")?;
+    let log = recording.log();
+    assert!(log.ends_with('\n'));
+    let mut kinds: Vec<&str> = Vec::new();
+    let mut previous = 0;
+    for line in log.lines() {
+        let mut words = line.split(' ');
+        let at: u64 = words
+            .next()
+            .and_then(|word| word.parse().ok())
+            .ok_or_else(|| io::Error::other(format!("no time in {line:?}")))?;
+        assert!(at >= previous, "{line:?} moves back in time");
+        previous = at;
+        let kind = words.next().unwrap_or_default();
+        assert!(OUTPUTS.contains(&kind), "{line:?}");
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    kinds.sort_unstable();
+    assert_eq!(kinds, OUTPUTS);
+    Ok(())
+}
+
+#[test]
+fn two_replays_of_one_script_give_the_same_log_and_the_same_frame() -> io::Result<()> {
+    let script = "link up\nwait 600\nturn cw 2\ntap 233 233\npress boot\nswipe 366 233 100 233 150\nwait 400\n";
+    let first = play(script)?;
+    let second = play(script)?;
+    assert!(lines(&first.log(), "report").len() > 3);
+    assert_eq!(first.log(), second.log());
+    assert!(first.frame() == second.frame());
+    assert!(first == second);
+    Ok(())
+}
+
+#[test]
+fn a_replay_that_ends_before_the_first_frame_holds_no_image() -> io::Result<()> {
+    assert_eq!(play("wait 100\n")?.frame(), Err(NoFrame));
+    assert_eq!(play("")?.frame(), Err(NoFrame));
+    assert_eq!(
+        play("wait 600\n")?.frame().map(<[u8]>::len),
+        Ok(FRAME_BYTES)
+    );
+    Ok(())
+}
+
+#[test]
+fn the_digest_of_a_frame_follows_its_bytes() {
+    assert_eq!(
+        digest(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert!(digest(&[0; 4]) != digest(&[0; 5]));
+}
+
+#[test]
+fn a_missing_frame_names_its_cause_for_a_person() {
+    assert_eq!(
+        NoFrame.to_string(),
+        "the replay ended before the panel showed a frame"
+    );
+}

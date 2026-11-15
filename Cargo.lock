@@ -136,6 +136,7 @@ dependencies = [
  "device-runtime",
  "device-ui",
  "p4knob-bsp",
+ "sha2",
 ]
 
 [[package]]

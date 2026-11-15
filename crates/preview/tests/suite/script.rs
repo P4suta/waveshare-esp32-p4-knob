@@ -1,0 +1,201 @@
+use device_core::input::contact::Point;
+use device_preview::{
+    board::{Key, Turn},
+    script::{
+        COMMANDS, LINES, LONGEST_SWIPE_MS, LONGEST_WAIT_MS, MOST_DETENTS, Reason,
+        SHORTEST_SWIPE_MS, ScriptFault, Step, parse,
+    },
+};
+
+const fn point(x: u16, y: u16) -> Point {
+    Point { x, y }
+}
+
+#[test]
+fn a_script_names_each_step_in_order() {
+    let text = "# The host takes reports.\n\
+                link up\n\
+                \n\
+                wait 600\n\
+                turn cw\n\
+                turn ccw 3\n\
+                press boot\n\
+                press power\n\
+                touch 10 20\n\
+                lift\n\
+                tap 233 233\n\
+                swipe 100 233 366 233 150\n\
+                link down\n";
+    assert_eq!(
+        parse(text).as_deref(),
+        Ok([
+            Step::Link { up: true },
+            Step::Wait { ms: 600 },
+            Step::Turn {
+                turn: Turn::Clockwise,
+                detents: 1
+            },
+            Step::Turn {
+                turn: Turn::Counterclockwise,
+                detents: 3
+            },
+            Step::Press(Key::Boot),
+            Step::Press(Key::Power),
+            Step::Touch(point(10, 20)),
+            Step::Lift,
+            Step::Tap(point(233, 233)),
+            Step::Swipe {
+                from: point(100, 233),
+                to: point(366, 233),
+                ms: 150
+            },
+            Step::Link { up: false },
+        ]
+        .as_slice())
+    );
+}
+
+#[test]
+fn spaces_around_the_words_of_a_line_change_nothing() {
+    assert_eq!(
+        parse("  turn   ccw  2  \n\t# indented comment\n   \n").as_deref(),
+        Ok([Step::Turn {
+            turn: Turn::Counterclockwise,
+            detents: 2
+        }]
+        .as_slice())
+    );
+}
+
+#[test]
+fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
+    let lines = [
+        "wait 1",
+        "turn cw",
+        "press boot",
+        "link up",
+        "touch 0 0",
+        "lift",
+        "tap 0 0",
+        "swipe 0 0 1 1 10",
+    ];
+    let first_words: Vec<&str> = lines
+        .iter()
+        .filter_map(|line| line.split(' ').next())
+        .collect();
+    assert_eq!(first_words, COMMANDS);
+    for line in lines {
+        assert_eq!(parse(line).map(|steps| steps.len()), Ok(1), "{line}");
+    }
+}
+
+#[test]
+fn a_faulty_line_fails_with_its_number_and_its_reason() {
+    for (text, line, reason) in [
+        ("link up\nspin cw\n", 2, Reason::Unknown),
+        ("Wait 5\n", 1, Reason::Unknown),
+        ("wait\n", 1, Reason::Missing),
+        ("wait 5 6\n", 1, Reason::Surplus),
+        ("wait five\n", 1, Reason::Malformed),
+        ("wait +5\n", 1, Reason::Malformed),
+        ("wait -5\n", 1, Reason::Malformed),
+        ("wait 5ms\n", 1, Reason::Malformed),
+        ("wait 99999999999\n", 1, Reason::Range),
+        ("wait 0\n", 1, Reason::Range),
+        ("turn\n", 1, Reason::Missing),
+        ("turn up\n", 1, Reason::Malformed),
+        ("turn cw 0\n", 1, Reason::Range),
+        ("turn cw 2 3\n", 1, Reason::Surplus),
+        ("press\n", 1, Reason::Missing),
+        ("press enter\n", 1, Reason::Malformed),
+        ("press boot power\n", 1, Reason::Surplus),
+        ("link\n", 1, Reason::Missing),
+        ("link sideways\n", 1, Reason::Malformed),
+        ("touch 1\n", 1, Reason::Missing),
+        ("touch 466 0\n", 1, Reason::Range),
+        ("touch 0 466\n", 1, Reason::Range),
+        ("lift now\n", 1, Reason::Surplus),
+        ("tap 1 2 3\n", 1, Reason::Surplus),
+        ("swipe 0 0 10 10\n", 1, Reason::Missing),
+        ("swipe 0 0 10 466 50\n", 1, Reason::Range),
+        ("# first\n\n\nwait x\n", 4, Reason::Malformed),
+    ] {
+        assert_eq!(parse(text), Err(ScriptFault { line, reason }), "{text:?}");
+    }
+}
+
+#[test]
+fn each_range_takes_its_bounds_and_nothing_past_them() {
+    let side = 465;
+    for (accepted, rejected) in [
+        (
+            format!("wait {LONGEST_WAIT_MS}"),
+            format!("wait {}", LONGEST_WAIT_MS + 1),
+        ),
+        (
+            format!("turn cw {MOST_DETENTS}"),
+            format!("turn cw {}", MOST_DETENTS + 1),
+        ),
+        (
+            format!("touch {side} {side}"),
+            format!("touch {} {side}", side + 1),
+        ),
+        (
+            format!("tap {side} {side}"),
+            format!("tap {side} {}", side + 1),
+        ),
+        (
+            format!("swipe 0 0 1 1 {SHORTEST_SWIPE_MS}"),
+            format!("swipe 0 0 1 1 {}", SHORTEST_SWIPE_MS - 1),
+        ),
+        (
+            format!("swipe 0 0 1 1 {LONGEST_SWIPE_MS}"),
+            format!("swipe 0 0 1 1 {}", LONGEST_SWIPE_MS + 1),
+        ),
+    ] {
+        assert_eq!(
+            parse(&accepted).map(|steps| steps.len()),
+            Ok(1),
+            "{accepted}"
+        );
+        assert_eq!(
+            parse(&rejected),
+            Err(ScriptFault {
+                line: 1,
+                reason: Reason::Range
+            }),
+            "{rejected}"
+        );
+    }
+}
+
+#[test]
+fn a_script_holds_its_line_limit_and_no_line_more() {
+    let full = "lift\n".repeat(LINES);
+    assert_eq!(parse(&full).map(|steps| steps.len()), Ok(LINES));
+    let comments = "# note\n".repeat(LINES);
+    assert_eq!(parse(&comments), Ok(Vec::new()));
+    assert_eq!(
+        parse(&format!("{full}lift\n")),
+        Err(ScriptFault {
+            line: LINES + 1,
+            reason: Reason::Lines
+        })
+    );
+    assert_eq!(
+        parse(&format!("{comments}\n")),
+        Err(ScriptFault {
+            line: LINES + 1,
+            reason: Reason::Lines
+        })
+    );
+}
+
+#[test]
+fn a_fault_names_its_line_for_a_person() {
+    let fault = ScriptFault {
+        line: 7,
+        reason: Reason::Unknown,
+    };
+    assert_eq!(fault.to_string(), "script line 7 names no command");
+}
