@@ -2,7 +2,7 @@
 
 ## Fast gate
 
-Run `mise x -- just check` for formatting, strict Clippy, host tests, the documentation gate, and workflow linting.
+Run `mise x -- just check` for formatting, strict Clippy, host tests, the documentation gate, the coverage table comparison, and workflow linting.
 Run `mise x -- just dependencies` to check the lockfile, the license and source policy, and secrets.
 The dependency task clones an isolated RustSec snapshot and prints its commit.
 Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and maintenance advisories stay visible as warnings.
@@ -53,6 +53,17 @@ The app tests reject a second report in flight, a report without a link, and a s
 They reject a second name for the layer of one transition and a stroke ahead of the releases of a new link.
 The record tests reject every truncated prefix, each envelope fault, each invalid field while the other fields hold, and arbitrary bytes.
 The built-in profile tests reject an invalid profile, a record that doesn't decode back, and a path gesture without a second route.
+
+The asset tests reject digits with unequal advances, a character without an outline, and bytes that are no font.
+They reject another view box, a file without a path, and unreadable path data.
+They reject a committed table that differs from a new generation, faces with different characters, and an icon without the coverage of a size.
+The canvas tests reject a pixel off the round panel from any drawing call.
+The shape tests compare every pixel of each shape with a floating point reference, and they reject ink from a shape without a size.
+The text tests reject digits of unequal width, a text beyond its width, and a text off the panel.
+The layout tests reject a target shorter than 96 pixels, a target that leaves the panel, and two targets closer than 14 pixels.
+The screen tests reject a pixel more than half lit outside every target.
+The frame test rejects a frame that differs from its recorded digest.
+A digest shows that a frame stayed the same, so a person views the exported image before recording it.
 
 ## Completion before device delivery
 

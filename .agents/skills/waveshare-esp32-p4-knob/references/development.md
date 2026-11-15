@@ -36,6 +36,28 @@ It rejects a binding whose report presses nothing, as the profile constructor do
 An accepted profile record encodes back to the same bytes.
 The settings decoder rejects each field outside its range and a pair of idle times that the [interaction rules](interaction.md) exclude.
 
+## Interface crate
+
+`crates/device-ui` is a `no_std` crate that draws on a luminance canvas of one byte per pixel.
+The canvas takes black or white ink through a coverage, and it writes no pixel off the round panel.
+Shapes fade over one pixel from integer distances in 1/256 pixel.
+The panel takes each frame through a table of 16-bit pixels whose red, green, and blue stay equal.
+The screens draw plain values, and the layouts of their targets come from the core.
+`gallery.rs` lists the sample frames that `mise x -- just screens` exports to `target/screens` as images.
+The command prints the digest of each frame, and the frame test records those digests.
+View the exported image of a changed frame before recording its digest.
+
+## Coverage tables
+
+The [asset inventory](../../../../crates/device-ui/assets/sources.toml) pins the Roboto font, the Material Symbols outlines, and their license texts.
+`mise x -- just sources` retrieves absent or altered files and refuses bytes whose digest differs.
+`mise x -- just assets` renders the text and icon coverage tables into `crates/device-ui/assets/generated`.
+`mise x -- just assets check` compares the committed tables with a new generation, and the fast gate runs that comparison.
+The generator uses the scalar path of its rasterizer and one rounding rule.
+Both processor architectures of the development host gave equal table bytes.
+The interface crate reads both tables while it compiles, so a table that the code can't follow stops the build.
+To add an icon, add its record to the inventory, retrieve the file, generate the tables, and add its variant in the order of the file names.
+
 ## Commands
 
 Install the tools before running a command.

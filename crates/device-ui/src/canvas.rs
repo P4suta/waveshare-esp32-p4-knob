@@ -54,6 +54,29 @@ impl Ink {
     }
 }
 
+const PANEL_PIXELS: [u16; 256] = panel_pixels();
+
+/// Expands each luminance to five bits of red and blue and to the six bits of green that repeat them.
+const fn panel_pixels() -> [u16; 256] {
+    let mut table = [0; 256];
+    let mut luminance = 0;
+    while luminance < table.len() {
+        let five = (luminance >> 3) as u16;
+        let six = (five << 1) | (five >> 4);
+        table[luminance] = (five << 11) | (six << 5) | five;
+        luminance += 1;
+    }
+    table
+}
+
+/// The 16-bit pixel that shows a luminance with equal red, green, and blue.
+///
+/// Green follows the five bits of red and blue, so no step of gray takes a tint.
+#[must_use]
+pub const fn panel_pixel(luminance: u8) -> u16 {
+    PANEL_PIXELS[luminance as usize]
+}
+
 /// The columns of a row that lie on the round panel, which mirror around its middle.
 #[must_use]
 pub const fn span(row: u16) -> Range<u16> {
@@ -81,6 +104,11 @@ impl<'a> Canvas<'a> {
     #[must_use]
     pub const fn pixels(&self) -> &[u8; PIXELS] {
         self.pixels
+    }
+
+    /// The frame as the panel takes it, one 16-bit pixel per luminance byte in row order.
+    pub fn panel_pixels(&self) -> impl Iterator<Item = u16> + '_ {
+        self.pixels.iter().map(|luminance| panel_pixel(*luminance))
     }
 
     /// The luminance of a pixel from black at 0 to white at 255, or `None` outside the square.

@@ -92,3 +92,40 @@ Elapsed time is the sum of forward differences between timestamps, so a timestam
 `LongPress`, a tap that waited for a second tap, and the return from a temporary layer complete on elapsed time alone.
 The runtime sends a tick every 10 ms so that those three complete without another input.
 That period is a project judgment, and it bounds how late they complete.
+
+## Targets
+
+A target is a region of the panel that one contact can choose, and the core owns its shape and its hit test.
+A screen draws each target from the layout that the hit test reads, so the drawn region and the hit region can't differ.
+The shortest side of a target is 96 pixels, which is 9.2 mm on the panel's 266 pixels per inch.
+Android's [accessibility help](https://support.google.com/accessibility/android/answer/7101858) states that a target of 48 by 48 density-independent pixels is about 9 mm on any screen.
+The Android [developer guide](https://developer.android.com/guide/topics/ui/accessibility/apps) recommends at least that size for each interactive element.
+Success criterion [2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum) asks for 24 by 24 CSS pixels, and criterion [2.5.5](https://www.w3.org/TR/WCAG22/#target-size-enhanced) asks for 44 by 44.
+Apple's [accessibility guidance](https://developer.apple.com/design/human-interface-guidelines/accessibility) lists a default control size of 44 by 44 points for a watch and 28 by 28 points as the smallest size.
+Two targets stay 14 pixels apart, because the Android help asks for 8 density-independent pixels of space, which is 1.27 mm.
+The ring holds up to eight round targets around a middle target, the key grid holds up to six keys in two columns, and a list shows three rows.
+Apple's [layout guidance](https://developer.apple.com/design/human-interface-guidelines/layout) for a watch permits two buttons with words in a row, so the key grid has two columns.
+Both Wear OS accessibility addresses returned no page on 2026-11-16, so no Wear OS source supports these sizes.
+
+## Text
+
+Text comes in four styles of 28, 36, 48, and 112 pixels per em, and digits share one width in each style.
+The project assumes that a person reads the panel from 50 cm.
+The CSS [reference pixel](https://www.w3.org/TR/css-values-3/#reference-pixel) spans a visual angle of 0.0213 degrees, which is 0.186 mm at that distance.
+The body style of 36 pixels is then about 18 CSS pixels, the size that the project uses for body text.
+Apple's [typography guidance](https://developer.apple.com/design/human-interface-guidelines/typography) lists a default size of 16 points for a watch and 12 points as the smallest size.
+The project converts those sizes at 163 points per inch, which gives 2.5 mm and 1.9 mm, and the smallest style here measures 2.7 mm.
+The reading distance is a project judgment until a device session checks it.
+A text that exceeds its place takes the next smaller style, and a text too wide for the smallest style ends in three periods.
+The tables hold the printable characters from the space to the tilde, and any other character shows as a question mark.
+
+## Screens
+
+Every authored pixel takes black or white ink, and a gray level arises at a faded edge alone.
+The layer view shows the icon and the name of the active layer, a mark for its place among the layers, and the level that a host reports.
+The level shows as an arc along the rim and as a percentage in digits.
+The ring menu shows up to eight choices as icons and names the chosen one in the middle.
+The key grid shows each key as an icon over its name.
+A list shows the chosen row filled between the outlines of its neighbors, and the chosen row alone shows its value.
+A chosen or held target takes white ink with black content, so the state shows without a gray level.
+Each control carries an icon from the pinned outlines and words that name it.

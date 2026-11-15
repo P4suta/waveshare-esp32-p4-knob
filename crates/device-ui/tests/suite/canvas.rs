@@ -1,4 +1,4 @@
-use device_ui::canvas::{Ink, PIXELS, SIDE, span};
+use device_ui::canvas::{Ink, PIXELS, SIDE, panel_pixel, span};
 
 use crate::support::{Frame, at, every_pixel};
 
@@ -107,4 +107,38 @@ fn no_blend_changes_a_pixel_off_the_round_panel() {
             .count(),
         every_pixel().filter(|(_, _, inside)| *inside).count()
     );
+}
+
+#[test]
+fn a_luminance_expands_to_a_panel_pixel_without_a_tint() {
+    assert_eq!(panel_pixel(0), 0x0000);
+    assert_eq!(panel_pixel(255), 0xFFFF);
+    assert_eq!(panel_pixel(128), 0x8430);
+    let mut previous = 0;
+    for luminance in 0..=u8::MAX {
+        let pixel = panel_pixel(luminance);
+        let (red, green, blue) = (pixel >> 11, (pixel >> 5) & 0x3F, pixel & 0x1F);
+        assert_eq!(red, u16::from(luminance >> 3), "{luminance}");
+        assert_eq!(blue, red, "{luminance}");
+        assert_eq!(green, (red << 1) | (red >> 4), "{luminance}");
+        assert!(pixel >= previous, "{luminance}");
+        previous = pixel;
+    }
+}
+
+#[test]
+fn a_frame_expands_pixel_by_pixel_in_row_order() {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    canvas.blend(CENTER, CENTER, Ink::White, 255);
+    canvas.blend(CENTER + 1, CENTER, Ink::White, 100);
+    let expanded: Vec<u16> = canvas.panel_pixels().collect();
+    assert_eq!(expanded.len(), PIXELS);
+    let index = 233 * usize::from(SIDE) + 233;
+    assert_eq!(expanded[index], 0xFFFF);
+    assert_eq!(expanded[index + 1], panel_pixel(100));
+    for (luminance, pixel) in canvas.pixels().iter().zip(&expanded) {
+        assert_eq!(*pixel, panel_pixel(*luminance));
+    }
+    assert_eq!(expanded.iter().filter(|pixel| **pixel != 0).count(), 2);
 }
