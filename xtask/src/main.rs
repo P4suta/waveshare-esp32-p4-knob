@@ -6,6 +6,7 @@ use std::{
     process::{Command, ExitCode},
 };
 use xtask::{
+    assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     decisions,
     firmware::Selection,
     sources::{Inventory, ObservedFile, PRESERVED_DIRECTORY},
@@ -15,8 +16,21 @@ use xtask::{
 mod dependencies;
 mod device;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
+const ASSETS: &str = "crates/device-ui/assets";
+const FONT: &str = "upstream/roboto/Roboto.ttf";
+const ICONS: &str = "upstream/material-symbols";
+const GENERATED: &str = "generated";
+/// Each directory that holds a `sources.toml` beside its preserved files.
+const INVENTORIES: [(&str, Records); 2] =
+    [(REFERENCES, Records::Hardware), (ASSETS, Records::Assets)];
+
+#[derive(Debug, Clone, Copy)]
+enum Records {
+    Hardware,
+    Assets,
+}
 const DECISIONS: &str = "docs/adr";
 const VENDORED: &str = "vendor";
 const REQUIRED_DOCUMENTS: [&str; 9] = [
@@ -52,9 +66,17 @@ enum Task {
     Docs,
     Dependencies,
     FetchSources,
+    Assets(Tables),
     Firmware(Selection),
     FirmwareClippy(Selection),
     FirmwareProbe,
+}
+
+/// What to do with newly generated coverage tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tables {
+    Write,
+    Compare,
 }
 
 fn parse(arguments: &[String]) -> Result<Task, TaskError> {
@@ -84,6 +106,15 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
             }
         }
         Some("firmware-probe") => Task::FirmwareProbe,
+        Some("assets") => match arguments.next() {
+            None => Task::Assets(Tables::Write),
+            Some("check") => Task::Assets(Tables::Compare),
+            Some(other) => {
+                return Err(TaskError(format!(
+                    "unknown command: assets {other}; expected one of: {COMMANDS}"
+                )));
+            }
+        },
         Some("sources") => match arguments.next() {
             Some("fetch") => Task::FetchSources,
             Some(other) => {
@@ -171,10 +202,14 @@ fn preserved(references: &Path) -> Result<Vec<ObservedFile>, TaskError> {
     Ok(files)
 }
 
-fn inventory(references: &Path) -> Result<Inventory, TaskError> {
-    let path = references.join("sources.toml");
+fn inventory(directory: &Path, records: Records) -> Result<Inventory, TaskError> {
+    let path = directory.join("sources.toml");
     let text = fs::read_to_string(&path).map_err(|error| at(&path, error))?;
-    Inventory::parse(&text).map_err(|fault| at(&path, fault))
+    match records {
+        Records::Hardware => Inventory::parse(&text),
+        Records::Assets => Inventory::parse_assets(&text),
+    }
+    .map_err(|fault| at(&path, fault))
 }
 
 fn docs() -> Result<(), TaskError> {
@@ -185,11 +220,15 @@ fn docs() -> Result<(), TaskError> {
             return Err(at(path, "development reference is empty"));
         }
     }
-    let references = Path::new(REFERENCES);
-    let inventory = inventory(references)?;
-    inventory
-        .check_preserved(&preserved(references)?)
-        .map_err(|fault| at(references, fault))?;
+    let mut sources = 0;
+    for (directory, records) in INVENTORIES {
+        let directory = Path::new(directory);
+        let inventory = inventory(directory, records)?;
+        inventory
+            .check_preserved(&preserved(directory)?)
+            .map_err(|fault| at(directory, fault))?;
+        sources += inventory.sources().len();
+    }
     let directory = Path::new(DECISIONS);
     let mut records: Vec<PathBuf> = fs::read_dir(directory)
         .map_err(|error| at(directory, error))?
@@ -207,8 +246,7 @@ fn docs() -> Result<(), TaskError> {
     }
     let vendored = vendored()?;
     println!(
-        "Development references, {} sources, {} decision records, and {vendored} vendored trees passed",
-        inventory.sources().len(),
+        "Development references, {sources} sources, {} decision records, and {vendored} vendored trees passed",
         records.len()
     );
     Ok(())
@@ -285,15 +323,24 @@ fn vendored() -> Result<usize, TaskError> {
 }
 
 fn fetch_sources() -> Result<(), TaskError> {
-    let references = Path::new(REFERENCES);
-    let inventory = inventory(references)?;
-    let observed = preserved(references)?;
+    let mut retrieved = 0_usize;
+    for (directory, records) in INVENTORIES {
+        retrieved += fetch_into(Path::new(directory), records)?;
+    }
+    println!("Retrieved {retrieved} preserved sources");
+    Ok(())
+}
+
+/// Retrieves the absent and altered files of one inventory and returns their count.
+fn fetch_into(directory: &Path, records: Records) -> Result<usize, TaskError> {
+    let inventory = inventory(directory, records)?;
+    let observed = preserved(directory)?;
     let mut retrieved = 0_usize;
     for source in inventory.retrievals(&observed) {
         let Some(file) = source.preserved() else {
             continue;
         };
-        let destination = references.join(file.local_file());
+        let destination = directory.join(file.local_file());
         let parent = destination
             .parent()
             .ok_or_else(|| at(&destination, "preserved path has no directory"))?;
@@ -331,7 +378,83 @@ fn fetch_sources() -> Result<(), TaskError> {
         fs::rename(&partial, &destination).map_err(|error| at(&destination, error))?;
         retrieved += 1;
     }
-    println!("Retrieved {retrieved} preserved sources");
+    Ok(retrieved)
+}
+
+/// Renders the coverage tables from the pinned files, then writes them or compares them with the committed ones.
+fn tables(tables: Tables) -> Result<(), TaskError> {
+    let directory = Path::new(ASSETS);
+    inventory(directory, Records::Assets)?
+        .check_preserved(&preserved(directory)?)
+        .map_err(|fault| at(directory, fault))?;
+    let font_path = directory.join(FONT);
+    let font = fs::read(&font_path).map_err(|error| at(&font_path, error))?;
+    let faces = STYLES
+        .iter()
+        .map(|style| assets::face(&font, *style, FIRST_CHARACTER..=LAST_CHARACTER))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|fault| at(&font_path, fault))?;
+
+    let icon_directory = directory.join(ICONS);
+    let mut outlines: Vec<PathBuf> = fs::read_dir(&icon_directory)
+        .map_err(|error| at(&icon_directory, error))?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<_, _>>()
+        .map_err(|error| at(&icon_directory, error))?;
+    outlines.retain(|path| path.extension().is_some_and(|extension| extension == "svg"));
+    outlines.sort();
+    let mut icons = Vec::with_capacity(outlines.len());
+    for path in &outlines {
+        let name = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| at(path, "icon file name is not UTF-8"))?;
+        let outline = fs::read_to_string(path).map_err(|error| at(path, error))?;
+        let coverages = ICON_SIZES
+            .iter()
+            .map(|size| assets::icon(name, &outline, *size))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|fault| at(path, fault))?;
+        icons.push((
+            assets::variant(name).map_err(|fault| at(path, fault))?,
+            coverages,
+        ));
+    }
+
+    let generated = directory.join(GENERATED);
+    let files = [
+        (
+            "text.bin",
+            assets::text_table(&faces).map_err(|fault| at(&font_path, fault))?,
+        ),
+        (
+            "icons.bin",
+            assets::icon_table(&ICON_SIZES, &icons).map_err(|fault| at(&icon_directory, fault))?,
+        ),
+    ];
+    for (file, bytes) in &files {
+        let path = generated.join(file);
+        match tables {
+            Tables::Write => {
+                fs::create_dir_all(&generated).map_err(|error| at(&generated, error))?;
+                fs::write(&path, bytes).map_err(|error| at(&path, error))?;
+            }
+            Tables::Compare => {
+                let committed = fs::read(&path).ok();
+                assets::drift(&path.display().to_string(), bytes, committed.as_deref())
+                    .map_err(|fault| TaskError(fault.to_string()))?;
+            }
+        }
+    }
+    println!(
+        "Coverage tables for {} text styles and {} icons {}",
+        faces.len(),
+        icons.len(),
+        match tables {
+            Tables::Write => "written",
+            Tables::Compare => "match the pinned files",
+        }
+    );
     Ok(())
 }
 
@@ -355,6 +478,7 @@ fn check() -> Result<(), TaskError> {
         &["test", "--locked", "--workspace", "--all-features"],
     )?;
     docs()?;
+    tables(Tables::Compare)?;
     run("actionlint", &[])?;
     run(
         "zizmor",
@@ -376,6 +500,7 @@ fn main() -> ExitCode {
         Task::Docs => docs(),
         Task::Dependencies => dependencies::check(),
         Task::FetchSources => fetch_sources(),
+        Task::Assets(mode) => tables(mode),
         Task::Firmware(selection) => device::build(selection),
         Task::FirmwareClippy(selection) => device::lint(selection),
         Task::FirmwareProbe => device::probe(),

@@ -1,3 +1,4 @@
+pub mod assets;
 pub mod decisions;
 pub mod firmware;
 pub mod image;

@@ -8,6 +8,8 @@ pub const REQUIRED_FIELDS: [&str; 6] = [
     "license",
     "unverified",
 ];
+/// The fields of a record in the inventory of fonts and icons.
+pub const ASSET_FIELDS: [&str; 5] = ["url", "retrieved", "revision", "license", "role"];
 pub const PRESERVED_DIRECTORY: &str = "upstream";
 const SHA256_HEX_DIGITS: usize = 64;
 
@@ -138,7 +140,17 @@ pub struct Inventory {
 }
 
 impl Inventory {
+    /// Reads the inventory of fonts and icons.
+    pub fn parse_assets(text: &str) -> Result<Self, InventoryFault> {
+        Self::parse_records(text, &ASSET_FIELDS)
+    }
+
+    /// Reads the inventory of hardware sources.
     pub fn parse(text: &str) -> Result<Self, InventoryFault> {
+        Self::parse_records(text, &REQUIRED_FIELDS)
+    }
+
+    fn parse_records(text: &str, required: &[&'static str]) -> Result<Self, InventoryFault> {
         let table = text
             .parse::<toml::Table>()
             .map_err(|error| InventoryFault::Syntax(error.to_string()))?;
@@ -150,7 +162,7 @@ impl Inventory {
         let mut sources = Vec::with_capacity(records.len());
         let mut files = BTreeSet::new();
         for (record, value) in records.iter().enumerate() {
-            for field in REQUIRED_FIELDS {
+            for field in required {
                 if text_field(value, field).is_none() {
                     return Err(InventoryFault::MissingField { record, field });
                 }

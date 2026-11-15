@@ -44,6 +44,25 @@ fn the_probe_fails_before_building_without_an_emulator() -> std::io::Result<()> 
 }
 
 #[test]
+fn the_assets_command_takes_check_as_its_one_argument() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["assets", "wrong"])
+        .output()?;
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        diagnostic.contains("unknown command: assets wrong"),
+        "{diagnostic}"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["assets", "check", "surplus"])
+        .output()?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected argument: surplus"));
+    Ok(())
+}
+
+#[test]
 fn surplus_arguments_are_rejected() -> std::io::Result<()> {
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(["docs", "surplus"])

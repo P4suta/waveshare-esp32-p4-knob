@@ -18,3 +18,10 @@ Espressif read-only memory, bootloader, and radio binary components keep their u
 
 The preserved board definitions come from the [Waveshare board definition repository](https://github.com/waveshareteam/waveshare_boards/tree/0740b975b0fa5c9706b2f898856673be9298c2a6).
 The repository uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/boards/LICENSE).
+
+The text coverage tables of the interface derive from the Roboto font, which the [asset inventory](crates/device-ui/assets/sources.toml) pins.
+Copyright 2011 The Roboto Project Authors.
+The font uses the [`OFL-1.1` license](crates/device-ui/assets/upstream/roboto/OFL.txt), and it names no reserved font name.
+
+The icon coverage tables of the interface derive from the Material Symbols outlines that the same inventory pins.
+Google publishes the outlines under the [Apache License 2.0](crates/device-ui/assets/upstream/material-symbols/LICENSE).

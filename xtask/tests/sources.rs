@@ -1,4 +1,6 @@
-use xtask::sources::{Inventory, InventoryFault, ObservedFile, PreservationFault, REQUIRED_FIELDS};
+use xtask::sources::{
+    ASSET_FIELDS, Inventory, InventoryFault, ObservedFile, PreservationFault, REQUIRED_FIELDS,
+};
 
 const DIGEST: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const OTHER_DIGEST: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
@@ -256,4 +258,83 @@ fn absent_and_altered_preserved_files_are_planned_for_retrieval() -> Result<(), 
     );
     assert_eq!(planned(&inventory, &[]), ["upstream/a.h", "upstream/b.h"]);
     Ok(())
+}
+
+const ASSET: [(&str, &str); 5] = [
+    ("url", "https://example.com/font.ttf"),
+    ("retrieved", "2026-11-16"),
+    ("revision", "commit cc39c4c"),
+    ("license", "OFL-1.1"),
+    ("role", "Text coverage tables"),
+];
+
+#[test]
+fn an_asset_record_states_its_role_in_place_of_the_hardware_fields() {
+    assert_eq!(
+        Inventory::parse_assets(&record(&ASSET)).map(|inventory| inventory.sources().len()),
+        Ok(1)
+    );
+    assert_eq!(
+        ASSET_FIELDS,
+        ["url", "retrieved", "revision", "license", "role"]
+    );
+    for field in ASSET_FIELDS {
+        let absent: Vec<_> = ASSET
+            .iter()
+            .copied()
+            .filter(|(key, _)| *key != field)
+            .collect();
+        assert_eq!(
+            Inventory::parse_assets(&record(&absent)).err(),
+            Some(InventoryFault::MissingField { record: 0, field }),
+            "{field} absent"
+        );
+        let empty: Vec<_> = ASSET
+            .iter()
+            .map(|(key, value)| (*key, if *key == field { "" } else { *value }))
+            .collect();
+        assert_eq!(
+            Inventory::parse_assets(&record(&empty)).err(),
+            Some(InventoryFault::MissingField { record: 0, field }),
+            "{field} empty"
+        );
+    }
+    assert_eq!(
+        Inventory::parse_assets(&record(&COMPLETE)).err(),
+        Some(InventoryFault::MissingField {
+            record: 0,
+            field: "role"
+        })
+    );
+    assert_eq!(
+        Inventory::parse(&record(&ASSET)).err(),
+        Some(InventoryFault::MissingField {
+            record: 0,
+            field: "model"
+        })
+    );
+}
+
+#[test]
+fn an_asset_file_obeys_the_rules_of_a_preserved_file() {
+    let mut fields = ASSET.to_vec();
+    fields.extend([("local_file", "../font.ttf"), ("sha256", DIGEST)]);
+    assert_eq!(
+        Inventory::parse_assets(&record(&fields)).err(),
+        Some(InventoryFault::PathOutsidePreservedDirectory { record: 0 })
+    );
+    let mut fields = ASSET.to_vec();
+    fields.extend([("local_file", "upstream/font.ttf"), ("sha256", "abc")]);
+    assert_eq!(
+        Inventory::parse_assets(&record(&fields)).err(),
+        Some(InventoryFault::MalformedDigest { record: 0 })
+    );
+    let mut fields = ASSET.to_vec();
+    fields.extend([("local_file", "upstream/font.ttf"), ("sha256", DIGEST)]);
+    let kept = Inventory::parse_assets(&record(&fields))
+        .map(|inventory| inventory.sources()[0].preserved().cloned());
+    assert_eq!(
+        kept.map(|file| file.map(|file| file.local_file().to_owned())),
+        Ok(Some("upstream/font.ttf".to_owned()))
+    );
 }

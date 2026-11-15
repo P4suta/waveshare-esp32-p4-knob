@@ -13,6 +13,9 @@ dependencies:
 sources:
     cargo run --locked --target-dir target/xtask -p xtask -- sources fetch
 
+assets *check:
+    cargo run --locked --target-dir target/xtask -p xtask -- assets {{ check }}
+
 firmware variant="all":
     cargo run --locked --target-dir target/xtask -p xtask -- firmware {{ variant }}
 
