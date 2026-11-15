@@ -35,13 +35,11 @@ const fn pan(columns: i32) -> Action {
 
 /// Binds the layer changes that every layer of a built-in profile shares.
 ///
-/// Each side key repeats one path gesture, so a layer change never depends on a path alone.
+/// The ring menu reaches every layer without a path, so a layer change never depends on a path alone.
 const fn switching(layer: Layer) -> Layer {
     layer
         .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
         .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous))
-        .bind(Trigger::BootKey, Action::Layer(LayerChange::Next))
-        .bind(Trigger::PowerKey, Action::Layer(LayerChange::Previous))
 }
 
 const VOLUME: Layer = switching(

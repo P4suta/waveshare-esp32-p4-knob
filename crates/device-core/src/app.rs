@@ -6,6 +6,7 @@ use crate::{
         keys::{KeySample, KeyTiming, SideKeys},
         knob::{KnobDecoder, KnobSample, KnobStep, KnobTiming},
     },
+    layout::{self, RING_CENTER},
     pump::ReportPump,
     time::Micros,
 };
@@ -58,6 +59,8 @@ pub enum Event {
 pub enum View {
     /// One layer of the profile, by its index.
     Layer(u8),
+    /// The ring menu of the layers with one entry highlighted.
+    Menu { chosen: u8 },
 }
 
 /// What the adapters have to do after one transition.
@@ -108,6 +111,8 @@ pub struct App {
     last_step: Option<KnobStep>,
     /// A timestamp moved backward since the last step, so the time since that step is unknown.
     disturbed: bool,
+    /// The highlighted layer of the ring menu while the menu shows.
+    menu: Option<u8>,
 }
 
 impl App {
@@ -127,16 +132,23 @@ impl App {
             since_step_us: u32::MAX,
             last_step: None,
             disturbed: false,
+            menu: None,
         }
     }
 
     /// Takes one event under the given profile.
     #[must_use]
     pub fn transition(mut self, profile: &Profile, event: Event) -> Transition {
-        let began_in = self.layer;
+        let began_in = self.view();
         let mut haptic = false;
         if profile.layer(self.layer).is_none() {
             self.enter(profile.home());
+        }
+        if self
+            .menu
+            .is_some_and(|chosen| profile.layer(chosen).is_none())
+        {
+            self.menu = Some(self.layer);
         }
         match event {
             Event::Knob(sample) => {
@@ -144,12 +156,19 @@ impl App {
                 let (knob, step) = self.knob.sample(sample);
                 self.knob = knob;
                 if let Some(step) = step {
-                    haptic = self.turn(profile, step);
+                    haptic = match self.menu {
+                        Some(chosen) => {
+                            self.browse(profile, chosen, step);
+                            true
+                        }
+                        None => self.turn(profile, step),
+                    };
                 }
             }
             Event::Contact(sample) => {
                 self.pass(sample.at);
-                let awaits_double_tap = self.binding(profile, Trigger::DoubleTap) != Action::None;
+                let awaits_double_tap = self.menu.is_none()
+                    && self.binding(profile, Trigger::DoubleTap) != Action::None;
                 let (gestures, gesture) = self.gestures.sample(sample, awaits_double_tap);
                 self.gestures = gestures;
                 self.complete(profile, gesture);
@@ -169,10 +188,13 @@ impl App {
                 let (keys, presses) = self.keys.sample(sample);
                 self.keys = keys;
                 if presses.boot {
-                    self.fire(profile, Trigger::BootKey);
+                    match self.menu {
+                        Some(chosen) => self.choose(chosen),
+                        None => self.open(),
+                    }
                 }
-                if presses.power {
-                    self.fire(profile, Trigger::PowerKey);
+                if presses.power && self.menu.take().is_some() {
+                    self.quiet_us = 0;
                 }
             }
             Event::LinkUp => {
@@ -210,7 +232,7 @@ impl App {
             state: self,
             effects: Effects {
                 haptic,
-                view: (self.layer != began_in).then_some(View::Layer(self.layer)),
+                view: (self.view() != began_in).then_some(self.view()),
                 send,
             },
         }
@@ -288,17 +310,58 @@ impl App {
     }
 
     fn complete(&mut self, profile: &Profile, gesture: Option<Gesture>) {
+        let Some(gesture) = gesture else {
+            return;
+        };
+        if let Some(chosen) = self.menu {
+            self.quiet_us = 0;
+            if let Gesture::Tap(point) = gesture {
+                let places = layout::ring(usize::from(profile.layer_count()));
+                let entry = layout::hit(&places, point).and_then(|index| u8::try_from(index).ok());
+                if let Some(layer) = entry {
+                    self.choose(layer);
+                } else if RING_CENTER.contains(point) {
+                    self.choose(chosen);
+                }
+            }
+            return;
+        }
         let trigger = match gesture {
-            None => return,
-            Some(Gesture::Tap(_)) => Trigger::Tap,
-            Some(Gesture::DoubleTap(_)) => Trigger::DoubleTap,
-            Some(Gesture::LongPress(_)) => Trigger::LongPress,
-            Some(Gesture::Swipe(Swipe::Up)) => Trigger::SwipeUp,
-            Some(Gesture::Swipe(Swipe::Down)) => Trigger::SwipeDown,
-            Some(Gesture::Swipe(Swipe::Left)) => Trigger::SwipeLeft,
-            Some(Gesture::Swipe(Swipe::Right)) => Trigger::SwipeRight,
+            Gesture::LongPress(_) => {
+                self.open();
+                return;
+            }
+            Gesture::Tap(_) => Trigger::Tap,
+            Gesture::DoubleTap(_) => Trigger::DoubleTap,
+            Gesture::Swipe(Swipe::Up) => Trigger::SwipeUp,
+            Gesture::Swipe(Swipe::Down) => Trigger::SwipeDown,
+            Gesture::Swipe(Swipe::Left) => Trigger::SwipeLeft,
+            Gesture::Swipe(Swipe::Right) => Trigger::SwipeRight,
         };
         self.fire(profile, trigger);
+    }
+
+    /// Opens the ring menu with the active layer highlighted.
+    const fn open(&mut self) {
+        self.quiet_us = 0;
+        self.menu = Some(self.layer);
+    }
+
+    /// Closes the ring menu and enters the layer.
+    const fn choose(&mut self, layer: u8) {
+        self.menu = None;
+        self.enter(layer);
+    }
+
+    /// Moves the highlight of the ring menu by one entry and wraps at both ends.
+    fn browse(&mut self, profile: &Profile, chosen: u8, step: KnobStep) {
+        let count = profile.layer_count().max(1);
+        self.menu = Some(match step {
+            KnobStep::Clockwise => chosen.saturating_add(1) % count,
+            KnobStep::Counterclockwise => chosen.checked_sub(1).unwrap_or(count - 1),
+        });
+        self.quiet_us = 0;
+        self.last_step = None;
     }
 
     fn fire(&mut self, profile: &Profile, trigger: Trigger) {
@@ -342,7 +405,10 @@ impl App {
     /// What the panel shows in this state.
     #[must_use]
     pub const fn view(self) -> View {
-        View::Layer(self.layer)
+        match self.menu {
+            Some(chosen) => View::Menu { chosen },
+            None => View::Layer(self.layer),
+        }
     }
 
     #[must_use]

@@ -1,9 +1,9 @@
 # The link comes up and the panel starts.
 link up
 wait 600
-# Three presses of the boot key move to the zoom layer.
+# The boot key opens the ring menu, three steps highlight the zoom layer, and the boot key chooses it.
 press boot
-press boot
+turn cw 3
 press boot
 # The knob zooms in once and out once.
 turn cw

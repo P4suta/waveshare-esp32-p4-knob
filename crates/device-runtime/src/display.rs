@@ -8,7 +8,8 @@ use core::convert::Infallible;
 use device_core::{app::View, binding::Profile};
 use device_ui::{
     canvas::{Canvas, PIXELS},
-    screen::{Entry, LayerView},
+    icon::Icon,
+    screen::{Entry, LayerView, RingMenu},
 };
 
 /// The bytes of one frame as the panel takes it, two per pixel.
@@ -53,19 +54,48 @@ async fn show(
     view: View,
 ) -> Result<(), PanelFault> {
     let mut canvas = Canvas::new(pixels);
-    let View::Layer(layer) = view;
-    if let Some(shown) = profile.layer(layer) {
-        let name = shown.name();
-        LayerView {
-            layer: Entry {
-                icon: shown.icon(),
-                label: name.as_str(),
-            },
-            index: layer,
-            count: profile.layer_count(),
-            level: None,
+    match view {
+        View::Layer(layer) => {
+            if let Some(shown) = profile.layer(layer) {
+                let name = shown.name();
+                LayerView {
+                    layer: Entry {
+                        icon: shown.icon(),
+                        label: name.as_str(),
+                    },
+                    index: layer,
+                    count: profile.layer_count(),
+                    level: None,
+                }
+                .draw(&mut canvas);
+            }
         }
-        .draw(&mut canvas);
+        View::Menu { chosen } => {
+            let layers = || (0..profile.layer_count()).filter_map(|index| profile.layer(index));
+            let mut names = [None; Profile::LAYERS];
+            for (name, layer) in names.iter_mut().zip(layers()) {
+                *name = Some(layer.name());
+            }
+            let mut entries = [Entry {
+                icon: Icon::Info,
+                label: "",
+            }; Profile::LAYERS];
+            let mut count = 0;
+            for ((entry, name), layer) in
+                entries.iter_mut().zip(names.iter().flatten()).zip(layers())
+            {
+                *entry = Entry {
+                    icon: layer.icon(),
+                    label: name.as_str(),
+                };
+                count += 1;
+            }
+            RingMenu {
+                entries: entries.get(..count).unwrap_or(&[]),
+                chosen: usize::from(chosen),
+            }
+            .draw(&mut canvas);
+        }
     }
     let frame = panel.frame();
     if frame.len() != FRAME_BYTES {

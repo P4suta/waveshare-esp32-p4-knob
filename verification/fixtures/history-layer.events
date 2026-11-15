@@ -1,10 +1,9 @@
 # The link comes up and the panel starts.
 link up
 wait 600
-# Four presses of the boot key move to the history layer.
+# The boot key opens the ring menu, four steps highlight the history layer, and the boot key chooses it.
 press boot
-press boot
-press boot
+turn cw 4
 press boot
 # The knob undoes twice and redoes once.
 turn ccw 2

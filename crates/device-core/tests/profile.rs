@@ -73,8 +73,8 @@ fn rich() -> Profile {
         .bind(Trigger::Tap, Action::Consumer(ConsumerUsage::MUTE))
         .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
         .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous))
-        .bind(Trigger::LongPress, Action::Layer(LayerChange::To(2)))
-        .bind(Trigger::BootKey, Action::Macro(1));
+        .bind(Trigger::SwipeUp, Action::Layer(LayerChange::To(2)))
+        .bind(Trigger::SwipeDown, Action::Macro(1));
     let scroll = Layer::new(name("Scroll"))
         .with_feel(
             KnobFeel::new(true, 3, false)
@@ -97,7 +97,7 @@ fn rich() -> Profile {
         )
         .bind(Trigger::Tap, Action::Keys(undo))
         .bind(
-            Trigger::PowerKey,
+            Trigger::SwipeDown,
             Action::Keys(chord(Modifiers::LEFT_SHIFT, &[])),
         );
     let quick = Layer::new(name("Undo / Redo!"))
@@ -206,11 +206,11 @@ fn the_smallest_record_has_the_documented_layout() {
         &[],
     ));
     let mut expected = Vec::from(*b"P4KP");
-    expected.extend([FORMAT, 25, 0]);
+    expected.extend([FORMAT, 22, 0]);
     expected.extend([1, b'T', 0, 1]);
     expected.extend([1, b'L', Icon::Info.code(), 0b010, 1]);
     expected.extend([1, 0xE9, 0x00]);
-    expected.extend([0; 12]);
+    expected.extend([0; Trigger::COUNT - 1]);
     expected.push(0);
     let checksum = crc32(&expected[4..]);
     expected.extend(checksum.to_le_bytes());
@@ -304,7 +304,7 @@ fn a_macro_step_has_the_bytes_of_its_report() {
     let record = encoded(&tiny(Action::None, &macros));
     let end = record.len() - CHECKSUM;
     assert_eq!(
-        record[ACTION + 13..end],
+        record[ACTION + Trigger::COUNT..end],
         [
             1, 3, 1, 0x02, 1, 0x68, 2, 0xE2, 0x00, 3, 0x01, 0, 0, 0xFF, 0
         ]
@@ -314,7 +314,7 @@ fn a_macro_step_has_the_bytes_of_its_report() {
 #[test]
 fn the_largest_profile_fills_the_record_capacity() {
     assert_eq!(encoded(&largest()).len(), RECORD_CAPACITY);
-    assert_eq!(RECORD_CAPACITY, 1675);
+    assert_eq!(RECORD_CAPACITY, 1459);
     assert!(encoded(&rich()).len() < RECORD_CAPACITY);
 }
 
@@ -406,7 +406,7 @@ fn a_count_or_a_length_past_its_capacity_is_rejected() {
         ConsumerUsage::MUTE,
     ))])];
     let run = tiny(Action::None, &macros);
-    let macro_count = ACTION + 13;
+    let macro_count = ACTION + Trigger::COUNT;
     for changes in [
         [(macro_count, 9)],
         [(macro_count + 1, 0)],
@@ -487,7 +487,7 @@ fn an_unknown_tag_is_rejected_with_its_value() {
     let run = tiny(Action::None, &macros);
     for tag in [0, 4, 0xFF] {
         assert_eq!(
-            rejected(&run, &[(ACTION + 15, tag)]),
+            rejected(&run, &[(ACTION + Trigger::COUNT + 2, tag)]),
             Some(RecordFault::Tag(tag))
         );
     }
@@ -541,7 +541,7 @@ fn a_macro_step_that_releases_is_rejected() {
             ConsumerUsage::MUTE,
         ))),
     );
-    let step = ACTION + 15;
+    let step = ACTION + Trigger::COUNT + 2;
     assert_eq!(
         rejected(&consumer, &[(step + 1, 0), (step + 2, 0)]),
         Some(RecordFault::Release)

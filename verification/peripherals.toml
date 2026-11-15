@@ -46,7 +46,7 @@ name = "side keys"
 wires = ["boot key", "power key"]
 port = "KeysIo"
 fake = "FakeKeys"
-cases = ["a_side_key_changes_the_layer_that_the_knob_turns"]
+cases = ["the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back"]
 simulator = { commands = ["press"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "A profile binds both keys." }
@@ -79,6 +79,7 @@ port = "ControllerIo"
 fake = "FakeController"
 cases = [
   "a_tap_on_the_panel_reaches_the_host_as_its_binding",
+  "a_long_rest_opens_the_ring_menu_and_a_tap_on_an_entry_chooses_it",
   "a_resting_finger_selects_the_held_knob_binding",
   "a_swipe_toward_the_left_edge_enters_the_next_layer",
   "a_faulted_report_at_the_lift_still_lifts_the_finger",
@@ -99,6 +100,7 @@ fake = "FakePanel"
 cases = [
   "the_panel_starts_with_the_traced_sequence_and_shows_the_home_layer",
   "a_layer_change_presents_the_frame_of_the_new_layer",
+  "the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back",
   "a_layer_shows_the_icon_that_it_holds",
   "a_detent_inside_a_stalled_frame_steps_once",
   "a_failed_identity_read_still_starts_the_panel",

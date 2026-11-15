@@ -9,7 +9,9 @@ use device_core::{
         contact::{ContactSample, GestureTiming, Panel, Point},
         keys::{KeySample, KeyTiming},
         knob::{KnobSample, KnobTiming},
+        target::Target,
     },
+    layout,
     time::Micros,
 };
 
@@ -100,18 +102,14 @@ fn profile() -> Profile {
             Action::Consumer(ConsumerUsage::PLAY_PAUSE),
         )
         .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
-        .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous))
-        .bind(Trigger::LongPress, Action::Layer(LayerChange::To(QUICK)))
-        .bind(Trigger::BootKey, Action::Macro(0));
+        .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous));
     let scroll = Layer::new(name("Scroll"))
         .with_feel(KnobFeel::new(false, 3, false).unwrap_or(KnobFeel::PLAIN))
         .bind(Trigger::Clockwise, Action::Pointer(wheel(-1)))
         .bind(Trigger::Counterclockwise, Action::Pointer(wheel(1)))
         .bind(Trigger::Tap, Action::Keys(undo()))
         .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
-        .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous))
-        .bind(Trigger::BootKey, Action::Layer(LayerChange::Next))
-        .bind(Trigger::PowerKey, Action::Keys(undo()));
+        .bind(Trigger::SwipeRight, Action::Layer(LayerChange::Previous));
     let quick = Layer::new(name("Quick"))
         .temporary()
         .with_feel(KnobFeel::new(true, 1, true).unwrap_or(KnobFeel::PLAIN))
@@ -124,7 +122,7 @@ fn profile() -> Profile {
             Action::Consumer(ConsumerUsage::VOLUME_DECREMENT),
         )
         .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next))
-        .bind(Trigger::PowerKey, Action::Consumer(ConsumerUsage::MUTE));
+        .bind(Trigger::Tap, Action::Macro(0));
     let macros: Vec<Macro> = Macro::new(&[
         Report::Keyboard(undo()),
         consumer(ConsumerUsage::PLAY_PAUSE),
@@ -133,17 +131,6 @@ fn profile() -> Profile {
     .collect();
     Profile::new(name("Test"), &[volume, scroll, quick], &macros, VOLUME)
         .unwrap_or_else(|fault| unreachable!("the test profile is valid: {fault:?}"))
-}
-
-/// Three layers whose side keys lead from the first through the second to the third.
-fn ring() -> Profile {
-    let layers = [
-        Layer::new(name("First")).bind(Trigger::BootKey, Action::Layer(LayerChange::Next)),
-        Layer::new(name("Second")).bind(Trigger::PowerKey, Action::Layer(LayerChange::Next)),
-        Layer::new(name("Third")).bind(Trigger::BootKey, Action::Layer(LayerChange::Previous)),
-    ];
-    Profile::new(name("Ring"), &layers, &[], 0)
-        .unwrap_or_else(|fault| unreachable!("the ring profile is valid: {fault:?}"))
 }
 
 const RAPID: u8 = 0;
@@ -184,6 +171,8 @@ fn rapid() -> Profile {
 enum Logged {
     Haptic,
     Layer(u8),
+    /// The menu became the view or moved its highlight to this layer.
+    Menu(u8),
     Send(Report),
 }
 
@@ -259,7 +248,10 @@ impl Bench {
         if haptic {
             effects.push(Logged::Haptic);
         }
-        effects.extend(view.map(|View::Layer(layer)| Logged::Layer(layer)));
+        effects.extend(view.map(|view| match view {
+            View::Layer(layer) => Logged::Layer(layer),
+            View::Menu { chosen } => Logged::Menu(chosen),
+        }));
         if let Some(report) = send {
             assert!(!self.in_flight, "a report left while another was in flight");
             self.in_flight = true;
@@ -343,7 +335,11 @@ impl Bench {
     }
 
     fn tap(&mut self) {
-        self.press(CENTER, 80_000);
+        self.tap_at(CENTER);
+    }
+
+    fn tap_at(&mut self, point: Point) {
+        self.press(point, 80_000);
         self.lift();
     }
 
@@ -369,7 +365,7 @@ impl Bench {
             .iter()
             .filter_map(|effect| match effect {
                 Logged::Send(report) => Some(*report),
-                Logged::Haptic | Logged::Layer(_) => None,
+                Logged::Haptic | Logged::Layer(_) | Logged::Menu(_) => None,
             })
             .collect()
     }
@@ -379,7 +375,7 @@ impl Bench {
             .iter()
             .filter_map(|effect| match effect {
                 Logged::Layer(layer) => Some(*layer),
-                Logged::Haptic | Logged::Send(_) => None,
+                Logged::Haptic | Logged::Send(_) | Logged::Menu(_) => None,
             })
             .collect()
     }
@@ -677,12 +673,12 @@ fn a_contact_after_a_lost_one_begins_anew() {
     bench.lose_contact();
     bench.press(CENTER, 400_000);
     assert_eq!(
-        bench.layers(),
-        [],
+        bench.app.view(),
+        View::Layer(VOLUME),
         "the rest before the loss counted toward a long rest after it"
     );
     bench.press(CENTER, 200_000);
-    assert_eq!(bench.layers(), [QUICK]);
+    assert_eq!(bench.app.view(), View::Menu { chosen: VOLUME });
 }
 
 #[test]
@@ -693,6 +689,160 @@ fn a_lost_contact_passes_the_time_that_returns_a_temporary_layer() {
     bench.at += 20_000;
     bench.lose_contact();
     assert_eq!(bench.layers(), [VOLUME]);
+}
+
+/// The middle of the ring place of one layer of the test profile.
+fn place(layer: u8) -> Point {
+    match layout::ring(3).get(usize::from(layer)).copied().flatten() {
+        Some(Target::Disc { center, .. }) => center,
+        Some(Target::Box { .. }) | None => unreachable!("the ring holds a disc for each layer"),
+    }
+}
+
+/// A point on the ring halfway between its first two places.
+const BETWEEN_PLACES: Point = Point { x: 376, y: 151 };
+
+#[test]
+fn the_boot_key_opens_the_menu_at_the_active_layer() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+    assert_eq!(bench.effects, [Logged::Menu(SCROLL)]);
+    assert_eq!(bench.app.layer(), SCROLL);
+}
+
+#[test]
+fn a_knob_step_in_the_menu_moves_the_highlight_and_sends_nothing() {
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    for (clockwise, chosen) in [
+        (true, SCROLL),
+        (true, QUICK),
+        (true, VOLUME),
+        (false, QUICK),
+    ] {
+        bench.detent(clockwise);
+        assert_eq!(bench.app.view(), View::Menu { chosen });
+    }
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+    assert_eq!(bench.app.layer(), VOLUME);
+    assert_eq!(bench.haptics(), 4);
+    assert_eq!(bench.layers(), []);
+}
+
+#[test]
+fn the_boot_key_chooses_the_highlighted_layer() {
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Layer(QUICK));
+    assert_eq!(bench.layers(), [QUICK]);
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::VOLUME_DECREMENT), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn the_power_key_closes_the_menu_and_keeps_the_layer() {
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    assert_eq!(
+        bench.effects.last(),
+        Some(&Logged::Layer(VOLUME)),
+        "the view has to return to the layer"
+    );
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+}
+
+#[test]
+fn a_tap_on_a_ring_entry_chooses_that_entry() {
+    for layer in [VOLUME, SCROLL, QUICK] {
+        let mut bench = Bench::new();
+        bench.key(BOOT_KEY);
+        bench.tap_at(place(layer));
+        assert_eq!(bench.app.view(), View::Layer(layer), "{layer}");
+    }
+}
+
+#[test]
+fn a_tap_on_the_middle_chooses_the_highlighted_layer() {
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tap();
+    assert_eq!(bench.app.view(), View::Layer(SCROLL));
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn a_tap_between_the_ring_entries_chooses_nothing() {
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tap_at(BETWEEN_PLACES);
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn a_long_press_opens_the_menu_and_its_lift_chooses_nothing() {
+    for point in [place(QUICK), CENTER] {
+        let mut bench = Bench::in_layer(SCROLL);
+        bench.press(point, 600_000);
+        assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+        bench.lift();
+        bench.tick(400_000);
+        assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+        assert_eq!(bench.app.layer(), SCROLL);
+    }
+}
+
+#[test]
+fn the_menu_stays_open_without_input_and_through_a_link_change() {
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tick(60_000_000);
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+    bench.dispatch(Event::LinkDown);
+    bench.dispatch(Event::LinkUp);
+    bench.settle();
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn a_finger_in_the_menu_runs_no_binding_of_the_layer() {
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    bench.swipe(-100);
+    assert_eq!(bench.app.view(), View::Menu { chosen: VOLUME });
+    bench.press(BETWEEN_PLACES, 100_000);
+    bench.detent(true);
+    bench.lift();
+    bench.settle();
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+    assert_eq!(bench.sent(), []);
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn both_side_keys_of_one_sample_open_and_close_the_menu_and_name_no_view() {
+    let mut bench = Bench::new();
+    bench.key(BOTH_KEYS);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    assert_eq!(bench.effects, []);
 }
 
 #[test]
@@ -836,15 +986,13 @@ fn a_layer_change_wraps_and_switches_the_bindings() {
 }
 
 #[test]
-fn a_long_press_runs_its_binding_while_the_finger_rests() {
+fn a_long_press_opens_the_menu_after_its_rest_and_not_before() {
     let mut bench = Bench::new();
     bench.press(CENTER, 490_000);
-    assert_eq!(bench.layers(), []);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
     bench.press(CENTER, 100_000);
-    assert_eq!(bench.layers(), [QUICK]);
-    bench.lift();
-    bench.tick(1_000_000);
-    assert_eq!(bench.layers(), [QUICK]);
+    assert_eq!(bench.app.view(), View::Menu { chosen: VOLUME });
+    assert_eq!(bench.effects, [Logged::Menu(VOLUME)]);
     assert_eq!(bench.sent(), []);
 }
 
@@ -880,9 +1028,9 @@ fn a_lasting_layer_stays_without_input() {
 }
 
 #[test]
-fn a_side_key_runs_the_presses_of_its_macro_in_order() {
-    let mut bench = Bench::new();
-    bench.key(BOOT_KEY);
+fn a_tap_runs_the_presses_of_its_macro_in_order() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.tap();
     bench.settle();
     assert_eq!(
         bench.sent(),
@@ -893,21 +1041,18 @@ fn a_side_key_runs_the_presses_of_its_macro_in_order() {
             CONSUMER_RELEASE
         ]
     );
-    bench.key(POWER_KEY);
-    bench.settle();
-    assert_eq!(bench.sent().len(), 4);
 }
 
 #[test]
-fn a_held_side_key_runs_its_binding_once() {
+fn a_held_side_key_counts_as_one_press() {
     let mut bench = Bench::new();
     bench.keys(BOOT_KEY, 2_000_000);
     bench.keys(NO_KEY, 30_000);
-    bench.settle();
-    assert_eq!(bench.sent().len(), 4);
+    assert_eq!(bench.effects, [Logged::Menu(VOLUME)]);
     bench.key(BOOT_KEY);
+    assert_eq!(bench.effects, [Logged::Menu(VOLUME), Logged::Layer(VOLUME)]);
     bench.settle();
-    assert_eq!(bench.sent().len(), 8);
+    assert_eq!(bench.sent(), []);
 }
 
 #[test]
@@ -922,33 +1067,14 @@ fn a_bouncing_side_key_runs_nothing() {
 }
 
 #[test]
-fn both_side_keys_of_one_sample_run_boot_first_and_power_in_the_layer_that_boot_entered() {
-    let mut bench = Bench::in_layer(SCROLL);
+fn one_transition_names_the_view_that_it_ends_in_once() {
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.effects.clear();
     bench.key(BOTH_KEYS);
-    bench.settle();
-    assert_eq!(bench.app.layer(), QUICK);
-    assert_eq!(
-        bench.sent(),
-        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
-    );
-}
-
-#[test]
-fn one_transition_names_the_layer_that_it_ends_in_once() {
-    let mut bench = Bench::in_layer(0);
-    bench.profile = ring();
-    bench.key(BOTH_KEYS);
-    assert_eq!(bench.app.layer(), 2);
-    assert_eq!(bench.effects, [Logged::Layer(2)]);
-}
-
-#[test]
-fn a_transition_that_ends_in_the_layer_where_it_began_names_none() {
-    let mut bench = Bench::in_layer(2);
-    bench.profile = ring();
-    bench.key(BOTH_KEYS);
-    assert_eq!(bench.app.layer(), 2);
-    assert_eq!(bench.effects, []);
+    assert_eq!(bench.app.layer(), SCROLL);
+    assert_eq!(bench.effects, [Logged::Layer(SCROLL)]);
 }
 
 #[test]
@@ -996,7 +1122,7 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
     for _ in 0..3_000 {
         state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let seen = bench.effects.len();
-        match (state >> 24) % 13 {
+        match (state >> 24) % 14 {
             0 | 1 => bench.detent(true),
             2 => bench.detent(false),
             3 => bench.tap(),
@@ -1017,6 +1143,9 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
             9 => {
                 bench.press(CENTER, 30_000);
                 bench.lose_contact();
+            }
+            10 => {
+                bench.key(POWER_KEY);
             }
             _ => {
                 bench.dispatch(Event::Sent);

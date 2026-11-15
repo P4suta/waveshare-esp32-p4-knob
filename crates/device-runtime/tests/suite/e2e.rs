@@ -2,19 +2,20 @@ use co5300::{Brightness, RESET, ResetStep, Step, start};
 use device_core::{
     binding::{Action, Layer, LayerChange, Name, Profile, Trigger},
     hid::{Axis, ConsumerReport, ConsumerUsage, PointerReport, Report, ReportId},
-    input::contact::Point,
+    input::{contact::Point, target::Target},
+    layout,
     registry::DESK,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Settings},
 };
 use device_preview::{
     bench,
-    board::{Key, PanelStep, Turn, canvas},
+    board::{Bench, Key, PanelStep, Turn, canvas},
 };
 use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
-    screen::{Entry, LayerView},
+    screen::{Entry, LayerView, RingMenu},
 };
 use p4knob_bsp::timing::TUNING;
 use std::io;
@@ -38,6 +39,34 @@ fn layer_frame(profile: &Profile, layer: u8, icon: Icon) -> io::Result<Vec<u8>> 
     }
     .draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The frame of the ring menu of a profile as the panel takes it, with one layer highlighted.
+fn menu_frame(profile: &Profile, chosen: u8) -> io::Result<Vec<u8>> {
+    let layers: Vec<(Icon, Name)> = (0..profile.layer_count())
+        .filter_map(|index| profile.layer(index))
+        .map(|layer| (layer.icon(), layer.name()))
+        .collect();
+    let entries: Vec<Entry<'_>> = layers
+        .iter()
+        .map(|(icon, name)| Entry {
+            icon: *icon,
+            label: name.as_str(),
+        })
+        .collect();
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    RingMenu {
+        entries: &entries,
+        chosen: usize::from(chosen),
+    }
+    .draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// Moves a finger to the left across the panel, which the profiles of the cases bind to the next layer.
+fn next_layer(bench: &mut Bench<'_>) -> io::Result<()> {
+    bench.swipe(Point { x: 366, y: 233 }, Point { x: 100, y: 233 }, 150_000)
 }
 
 /// The brightness that the default settings give the panel.
@@ -91,7 +120,7 @@ const fn name(text: &str) -> Name {
     }
 }
 
-/// A home layer and a temporary layer that the boot key enters.
+/// A home layer and a temporary layer that a finger path to the left enters.
 const BRIEF: Profile = match Profile::new(
     name("Brief"),
     &[
@@ -100,7 +129,7 @@ const BRIEF: Profile = match Profile::new(
                 Trigger::Clockwise,
                 Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
             )
-            .bind(Trigger::BootKey, Action::Layer(LayerChange::Next)),
+            .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next)),
         Layer::new(name("Brief")).temporary().bind(
             Trigger::Clockwise,
             Action::Consumer(ConsumerUsage::SCAN_NEXT_TRACK),
@@ -127,10 +156,6 @@ const GESTURES: Profile = match Profile::new(
                 Action::Consumer(ConsumerUsage::SCAN_NEXT_TRACK),
             )
             .bind(Trigger::Tap, Action::Consumer(ConsumerUsage::MUTE))
-            .bind(
-                Trigger::LongPress,
-                Action::Consumer(ConsumerUsage::PLAY_PAUSE),
-            )
             .bind(Trigger::SwipeLeft, Action::Layer(LayerChange::Next)),
         Layer::new(name("Other"))
             .bind(
@@ -305,9 +330,13 @@ fn a_report_from_before_a_link_loss_never_reaches_the_next_link() -> io::Result<
 }
 
 #[test]
-fn a_side_key_changes_the_layer_that_the_knob_turns() -> io::Result<()> {
-    bench!(rig, bench, DESK);
+fn the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
     bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(bench.sent, RELEASES, "a step in the menu sent a report");
     bench.press(Key::Boot)?;
     bench.detent(Turn::Clockwise)?;
     let scroll = Report::Pointer(PointerReport {
@@ -317,12 +346,68 @@ fn a_side_key_changes_the_layer_that_the_knob_turns() -> io::Result<()> {
     let scrolled = all(&[&RELEASES, &[scroll, Report::released(ReportId::Pointer)]]);
     assert_eq!(bench.sent, scrolled);
 
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
     bench.press(Key::Power)?;
     bench.detent(Turn::Clockwise)?;
     assert_eq!(
         bench.sent,
-        all(&[&scrolled, &stroke(ConsumerUsage::VOLUME_INCREMENT)])
+        all(&[&scrolled, &[scroll, Report::released(ReportId::Pointer)]]),
+        "the power key has to keep the layer"
     );
+    let frames = [
+        layer_frame(&DESK, 0, Icon::VolumeUp)?,
+        menu_frame(&DESK, 0)?,
+        menu_frame(&DESK, 1)?,
+        layer_frame(&DESK, 1, Icon::SwapVert)?,
+        menu_frame(&DESK, 1)?,
+        menu_frame(&DESK, 2)?,
+        layer_frame(&DESK, 1, Icon::SwapVert)?,
+    ];
+    assert_eq!(bench.frames.len(), frames.len());
+    for (index, (shown, expected)) in bench.frames.iter().zip(&frames).enumerate() {
+        assert!(shown == expected, "frame {index} differs");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_long_rest_opens_the_ring_menu_and_a_tap_on_an_entry_chooses_it() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.rest(CENTER, 600_000)?;
+    bench.lift()?;
+    bench.advance_us(400_000)?;
+    assert_eq!(
+        bench.frames.len(),
+        2,
+        "the lift of the opening finger chose a layer"
+    );
+    let media = match layout::ring(usize::from(DESK.layer_count()))
+        .get(2)
+        .copied()
+        .flatten()
+    {
+        Some(Target::Disc { center, .. }) => center,
+        Some(Target::Box { .. }) | None => return Err(io::Error::other("no ring place")),
+    };
+    bench.rest(media, 60_000)?;
+    bench.lift()?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.sent,
+        all(&[&RELEASES, &stroke(ConsumerUsage::SCAN_NEXT_TRACK)])
+    );
+    let frames = [
+        layer_frame(&DESK, 0, Icon::VolumeUp)?,
+        menu_frame(&DESK, 0)?,
+        layer_frame(&DESK, 2, Icon::PlayPause)?,
+    ];
+    assert_eq!(bench.frames.len(), frames.len());
+    for (index, (shown, expected)) in bench.frames.iter().zip(&frames).enumerate() {
+        assert!(shown == expected, "frame {index} differs");
+    }
     Ok(())
 }
 
@@ -330,7 +415,7 @@ fn a_side_key_changes_the_layer_that_the_knob_turns() -> io::Result<()> {
 fn a_temporary_layer_returns_home_on_ticks_alone() -> io::Result<()> {
     bench!(rig, bench, BRIEF);
     bench.link(true)?;
-    bench.press(Key::Boot)?;
+    next_layer(&mut bench)?;
     bench.detent(Turn::Clockwise)?;
     let brief = all(&[&RELEASES, &stroke(ConsumerUsage::SCAN_NEXT_TRACK)]);
     assert_eq!(bench.sent, brief);
@@ -370,11 +455,7 @@ fn a_tap_on_the_panel_reaches_the_host_as_its_binding() -> io::Result<()> {
 
     bench.rest(Point { x: 120, y: 330 }, 700_000)?;
     bench.lift()?;
-    assert_eq!(
-        bench.sent,
-        all(&[&tapped, &stroke(ConsumerUsage::PLAY_PAUSE)]),
-        "a long rest has to run its own binding and no tap"
-    );
+    assert_eq!(bench.sent, tapped, "a long rest has to send no tap");
     assert_eq!(rig.controller.resets(), 1);
     Ok(())
 }
@@ -576,7 +657,7 @@ fn a_layer_change_presents_the_frame_of_the_new_layer() -> io::Result<()> {
         .into_iter()
         .enumerate()
     {
-        bench.press(Key::Boot)?;
+        next_layer(&mut bench)?;
         assert_eq!(bench.frames.len(), shown + 2);
         assert!(
             bench.frames[shown + 1] == layer_frame(&DESK, layer, icon)?,
@@ -602,7 +683,7 @@ fn a_detent_inside_a_stalled_frame_steps_once() -> io::Result<()> {
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     rig.panel.stall(30_000);
     rig.panel.turn_in_the_next_stall(Turn::Clockwise);
-    bench.press(Key::Boot)?;
+    next_layer(&mut bench)?;
     bench.advance_us(100_000)?;
     assert_eq!(bench.frames.len(), 2);
     let scroll = Report::Pointer(PointerReport {
@@ -660,7 +741,7 @@ fn a_frame_that_the_panel_refuses_starts_the_panel_again() -> io::Result<()> {
     assert_eq!(bench.frames.len(), 0);
     assert_eq!(bench.panel, panel_start());
 
-    bench.press(Key::Boot)?;
+    next_layer(&mut bench)?;
     bench.advance_us(RESTART_US + panel_start_us() + FIRST_FRAME_US)?;
     let mut expected = [panel_start(), panel_start()].concat();
     expected.push(PanelStep::Present);
@@ -679,7 +760,7 @@ fn the_knob_reaches_the_host_without_a_panel() -> io::Result<()> {
     bench.link(true)?;
     bench.advance_us(3_000_000)?;
     for _ in 0..DESK.layer_count() {
-        bench.press(Key::Boot)?;
+        next_layer(&mut bench)?;
     }
     bench.detent(Turn::Clockwise)?;
     assert_eq!(
@@ -721,11 +802,11 @@ fn a_layer_shows_the_icon_that_it_holds() -> io::Result<()> {
                 Trigger::Clockwise,
                 Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
             )
-            .bind(Trigger::BootKey, next),
+            .bind(Trigger::SwipeLeft, next),
         Layer::new(name("Lock"))
             .with_icon(Icon::Lock)
-            .bind(Trigger::BootKey, next),
-        Layer::new(name("Bare")).bind(Trigger::BootKey, next),
+            .bind(Trigger::SwipeLeft, next),
+        Layer::new(name("Bare")).bind(Trigger::SwipeLeft, next),
     ];
     let profile = Profile::new(name("Icons"), &layers, &[], 0)
         .map_err(|fault| io::Error::other(format!("{fault:?}")))?;
@@ -738,7 +819,7 @@ fn a_layer_shows_the_icon_that_it_holds() -> io::Result<()> {
             bench.frames[shown] == layer_frame(&profile, layer, icon)?,
             "layer {layer} has to show its icon"
         );
-        bench.press(Key::Boot)?;
+        next_layer(&mut bench)?;
     }
     Ok(())
 }

@@ -47,13 +47,10 @@ fn every_trigger_has_its_own_slot() {
             Trigger::HeldCounterclockwise,
             Trigger::Tap,
             Trigger::DoubleTap,
-            Trigger::LongPress,
             Trigger::SwipeUp,
             Trigger::SwipeDown,
             Trigger::SwipeLeft,
             Trigger::SwipeRight,
-            Trigger::BootKey,
-            Trigger::PowerKey,
         ]
     );
     for (position, trigger) in Trigger::ALL.into_iter().enumerate() {
@@ -119,13 +116,10 @@ fn binding_a_trigger_changes_that_trigger_alone() {
             Trigger::HeldClockwise
             | Trigger::HeldCounterclockwise
             | Trigger::DoubleTap
-            | Trigger::LongPress
             | Trigger::SwipeUp
             | Trigger::SwipeDown
             | Trigger::SwipeLeft
-            | Trigger::SwipeRight
-            | Trigger::BootKey
-            | Trigger::PowerKey => Action::None,
+            | Trigger::SwipeRight => Action::None,
         };
         assert_eq!(bound.action(trigger), expected, "{trigger:?}");
     }
@@ -250,7 +244,7 @@ fn a_macro_reference_has_to_name_a_macro_of_the_profile() {
 #[test]
 fn the_first_fault_in_layer_and_trigger_order_is_reported() {
     let faulty = layer("Faulty")
-        .bind(Trigger::PowerKey, Action::Macro(5))
+        .bind(Trigger::SwipeRight, Action::Macro(5))
         .bind(Trigger::Tap, Action::Layer(LayerChange::To(9)));
     assert_eq!(
         profile(&[layer("Home"), faulty], &[], 0),

@@ -7,11 +7,9 @@ use device_core::{
 };
 
 /// The bindings that every built-in layer shares, in trigger order.
-const SWITCHING: [(Trigger, Action); 4] = [
+const SWITCHING: [(Trigger, Action); 2] = [
     (Trigger::SwipeLeft, NEXT_LAYER),
     (Trigger::SwipeRight, PREVIOUS_LAYER),
-    (Trigger::BootKey, NEXT_LAYER),
-    (Trigger::PowerKey, PREVIOUS_LAYER),
 ];
 
 fn chord(modifiers: Modifiers, key: KeyCode) -> Action {
@@ -145,8 +143,6 @@ fn the_volume_layer_turns_the_volume_and_holds_the_track_keys() {
             ),
             (Trigger::SwipeLeft, NEXT_LAYER),
             (Trigger::SwipeRight, PREVIOUS_LAYER),
-            (Trigger::BootKey, NEXT_LAYER),
-            (Trigger::PowerKey, PREVIOUS_LAYER),
         ]))
     );
 }
@@ -162,8 +158,6 @@ fn the_scroll_layer_scrolls_down_clockwise_and_pans_while_held() {
             (Trigger::HeldCounterclockwise, pan(-1)),
             (Trigger::SwipeLeft, NEXT_LAYER),
             (Trigger::SwipeRight, PREVIOUS_LAYER),
-            (Trigger::BootKey, NEXT_LAYER),
-            (Trigger::PowerKey, PREVIOUS_LAYER),
         ]))
     );
 }
@@ -192,8 +186,6 @@ fn the_media_layer_skips_tracks_and_holds_the_volume_keys() {
             (Trigger::Tap, Action::Consumer(ConsumerUsage::PLAY_PAUSE)),
             (Trigger::SwipeLeft, NEXT_LAYER),
             (Trigger::SwipeRight, PREVIOUS_LAYER),
-            (Trigger::BootKey, NEXT_LAYER),
-            (Trigger::PowerKey, PREVIOUS_LAYER),
         ]))
     );
 }
@@ -363,7 +355,7 @@ fn each_preset_sends_the_bytes_of_its_cited_usage_or_chord() {
 }
 
 #[test]
-fn every_path_gesture_has_a_second_route_in_its_layer() {
+fn every_path_gesture_has_a_second_route_through_the_menu_or_its_layer() {
     let paths = [
         Trigger::SwipeUp,
         Trigger::SwipeDown,
@@ -373,10 +365,12 @@ fn every_path_gesture_has_a_second_route_in_its_layer() {
     for layer in layers(&DESK) {
         let routes = bound(&layer);
         for (path, action) in routes.iter().filter(|(trigger, _)| paths.contains(trigger)) {
+            let through_the_menu = matches!(action, Action::Layer(_));
             assert!(
-                routes
-                    .iter()
-                    .any(|(trigger, other)| !paths.contains(trigger) && other == action),
+                through_the_menu
+                    || routes
+                        .iter()
+                        .any(|(trigger, other)| !paths.contains(trigger) && other == action),
                 "{} binds {path:?} alone",
                 layer.name().as_str()
             );

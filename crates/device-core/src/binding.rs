@@ -4,6 +4,8 @@ use crate::{
 };
 
 /// An input that a layer binds to an action.
+///
+/// The side keys and the `LongPress` gesture belong to navigation, so no layer binds them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trigger {
     Clockwise,
@@ -14,17 +16,14 @@ pub enum Trigger {
     HeldCounterclockwise,
     Tap,
     DoubleTap,
-    LongPress,
     SwipeUp,
     SwipeDown,
     SwipeLeft,
     SwipeRight,
-    BootKey,
-    PowerKey,
 }
 
 impl Trigger {
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 10;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Clockwise,
         Self::Counterclockwise,
@@ -32,13 +31,10 @@ impl Trigger {
         Self::HeldCounterclockwise,
         Self::Tap,
         Self::DoubleTap,
-        Self::LongPress,
         Self::SwipeUp,
         Self::SwipeDown,
         Self::SwipeLeft,
         Self::SwipeRight,
-        Self::BootKey,
-        Self::PowerKey,
     ];
 
     /// The position of the trigger in [`Trigger::ALL`] and in a layer's bindings.

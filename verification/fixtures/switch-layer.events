@@ -1,8 +1,10 @@
 # The link comes up and the panel starts.
 link up
 wait 600
-# One press of the power key moves back to the switch layer.
-press power
+# The boot key opens the ring menu, one step back highlights the switch layer, and the boot key chooses it.
+press boot
+turn ccw
+press boot
 # The knob moves between tabs, and a resting finger moves between desktops.
 turn cw
 turn ccw
