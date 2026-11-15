@@ -8,6 +8,7 @@ The publisher's documentation site states no reuse license, so the inventory cit
 
 The pin configuration, the peripheral and device definitions, and the transport configuration establish pin ownership.
 The knob and vibration services establish switch timing and motor control.
+The side key example establishes how long a key level has to hold.
 The display bring-up and the board helper establish panel timing, brightness control, and the capacitive controller protocol.
 The boot sequence establishes how the coprocessor starts.
 The power, clock, and motion sensor examples establish bus addresses and bus speeds.

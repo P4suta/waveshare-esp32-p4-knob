@@ -102,6 +102,18 @@ sha256 = "371c26a365bd8485f223280e2c8f7e04c9a51a347d7cb037cb5fe1a2388e6e17"
 unverified = "SDIO pin assignment and coprocessor enable polarity on the delivered board"
 
 [[source]]
+url = "https://raw.githubusercontent.com/waveshareteam/ESP32-P4-Knob-Touch-AMOLED-1.75/7671170de4f5fe04ae9c9a9273f6b6119eb7fb0b/examples/esp-idf/02_buttons/main/main.c"
+title = "Side key example"
+publisher = "Waveshare"
+retrieved = "2026-11-16"
+model = "ESP32-P4-Knob-Touch-AMOLED-1.75"
+revision = "Repository commit 7671170de4f5fe04ae9c9a9273f6b6119eb7fb0b, committed 2026-11-04"
+license = "Apache-2.0"
+local_file = "upstream/knob/examples/esp-idf/02_buttons/main/main.c"
+sha256 = "dac2a39d2b91565653b35279c2896ec2ee26df999b1a72b58ae1f7d9efe7b82c"
+unverified = "Key bounce duration and the PWR key level on the delivered unit; the low press level conflicts with the pin configuration"
+
+[[source]]
 url = "https://raw.githubusercontent.com/waveshareteam/ESP32-P4-Knob-Touch-AMOLED-1.75/7671170de4f5fe04ae9c9a9273f6b6119eb7fb0b/examples/esp-idf/05_axp2101/main/main.c"
 title = "Power management unit example"
 publisher = "Waveshare"

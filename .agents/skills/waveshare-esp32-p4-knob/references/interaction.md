@@ -33,13 +33,46 @@ A contact that rests while the knob turns selects the held knob bindings of the 
 A layer without a held binding for the direction runs its plain binding.
 The recognizer then treats the contact as consumed, and it completes no gesture when the finger lifts.
 
+## Side keys
+
+The key decoder applies the hold rule of the knob decoder to the `BOOT` key and the `PWR` key.
+A press completes when the closed level has held, so a held key runs its binding once and a bounce runs nothing.
+The device accepts a key level after 30 ms and samples the keys every 10 ms while a level settles.
+Both durations come from the side key example that the [hardware reference](hardware.md) cites.
+Samples at edges alone never complete a hold, so the adapter keeps that period until the level counts.
+One pair of samples adds at most 20 ms to a hold, which is a project judgment of two sampling periods.
+When both keys complete in one sample, the `BOOT` binding runs first and the `PWR` binding runs in the layer that results.
+
 ## Layers
 
 A profile holds up to eight layers and eight macros, and one layer is active.
 A layer binds each trigger to one action and sets how many strokes a step sends, the turning direction, and the haptic tick.
+A binding that sends a report has to press a key, a modifier, a control, or a button, or it has to move the pointer.
 A layer change wraps at both ends of the profile.
 A temporary layer gives way to the home layer after a quiet period without input.
 A layer that the profile lacks gives way to the home layer at the next event.
+A transition names the layer where it ends once, and it names none when it ends where it began.
+
+## Built-in profile
+
+The device runs the `Desk` profile until a host or a card supplies another one.
+Its `Volume` layer turns the volume, mutes on a tap, and plays or pauses on `DoubleTap`.
+A held contact turns that layer to the next or the previous track.
+Its `Scroll` layer scrolls down on a clockwise step, and a held contact pans right on a clockwise step.
+Its `Media` layer turns to the next or the previous track and plays or pauses on a tap.
+A held contact turns that layer to the volume.
+`Swipe` to the left or the `BOOT` key selects the next layer, and `Swipe` to the right or the `PWR` key selects the previous one.
+A test rejects a built-in layer whose `Swipe` binding has no second route.
+A device session has to confirm the scroll direction that each host applies.
+
+## Settings
+
+The settings hold the panel brightness from 1 to 100 percent.
+They hold one idle time before the panel dims and one before it turns off.
+An idle time of zero means never, any other idle time is five seconds or more, and the panel turns off later than it dims.
+The settings also hold the haptic strength, the host's keyboard layout for typed text, and the rotation of the screen content in quarter turns.
+The defaults are 60 percent, 30 seconds, 120 seconds, medium haptics, the `Us` layout, and no rotation.
+No primary source gives those limits and defaults, so they stay project judgments until a device session tunes them.
 
 ## Reports
 

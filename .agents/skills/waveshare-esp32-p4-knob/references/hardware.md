@@ -45,9 +45,16 @@ The board crate's reserved-pin inventory rejects duplicate assignments at compil
 The saved pin configuration defines the active level as 1 and notes that the switch reaches the pin through a BSS138 inverter.
 The product documentation states that GPIO2 reads high while a finger holds the key and low after release.
 The saved peripheral definition instead declares the key as an active-low input with a pull-up.
+The [saved side key example](upstream/knob/examples/esp-idf/02_buttons/main/main.c) also counts a press at the low level for both keys.
 The firmware follows the pin configuration and the documentation, and it keeps the level in one board constant.
 The product documentation also connects the key to the power-on input of the AXP2101.
 A measurement on the delivered unit decides the constant.
+The key decoder takes its first sample as the resting level, so a wrong constant moves the key's action from the press to the release.
+
+## Side key timing
+
+The saved side key example reads both keys every 10 ms and accepts a level after it holds for 30 ms.
+No saved source states how long the keys bounce.
 
 ## Bus devices
 

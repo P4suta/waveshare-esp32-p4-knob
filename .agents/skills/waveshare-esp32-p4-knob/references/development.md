@@ -18,7 +18,23 @@ Its knob decoder turns timestamped switch samples into steps.
 Its report model owns the report descriptor, the report identifiers, and the report encoders for every link.
 The USB component receives the descriptor from the core at start, and the Bluetooth profile and the emulator probe read the same bytes.
 `xtask` derives the probe's expected reports from the core's layouts.
+`App::transition` takes one event and returns the next state with one effect record.
+The record holds one report to send, one haptic tick, and one layer to show at most, so a transition allocates nothing and can't exceed it.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
+
+## Stored records
+
+A stored record starts with four magic bytes, one format byte, and the body length in two little-endian bytes.
+It ends with a 32-bit cyclic redundancy check over the format byte, the length, and the body.
+The `crc32` function of the record module computes that check with the reflected polynomial `0xEDB88320`.
+A decoder rejects a short record, another magic, another format, surplus bytes, and a failed check before it reads the body.
+The profile record uses the magic `P4KP`, and the settings record uses the magic `P4KS`.
+Both records use format 1, and a layout change takes a new format number beside the code that reads it.
+The profile decoder also rejects a count beyond the capacity, a name outside its character set, an unknown flag, an unknown tag, and a usage out of range.
+It rejects a release inside a macro, bytes left over, and a reference to a layer or a macro that the profile lacks.
+It rejects a binding whose report presses nothing, as the profile constructor does.
+An accepted profile record encodes back to the same bytes.
+The settings decoder rejects each field outside its range and a pair of idle times that the [interaction rules](interaction.md) exclude.
 
 ## Commands
 

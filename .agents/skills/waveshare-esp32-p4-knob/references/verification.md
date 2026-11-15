@@ -44,6 +44,16 @@ The probe tests reject a crash, each missing statement, an old chip revision, a 
 They also fix the fuse image that marks the emulated chip as revision 3.1 with a calibrated converter.
 The vendor tests reject an unlisted change, a listed file without a change, a missing file, and an extra file.
 
+The knob tests reject a detent without a step, a detent with two steps, and a pulse shorter than the hold.
+They reject a step inside the spacing and a step from a clock fault.
+The side key tests reject a second press from a held key, a press from a bounce, and an early press from a clock fault.
+The gesture tests reject a contact outside the round panel, a tap after the finger moved away, and a gesture from a consumed contact.
+The pump tests reject a press without its release and a queue beyond its slots.
+The app tests reject a second report in flight, a report without a link, and a stale report after a lost link.
+They reject a second name for the layer of one transition.
+The record tests reject every truncated prefix, each envelope fault, each invalid field while the other fields hold, and arbitrary bytes.
+The built-in profile tests reject an invalid profile, a record that doesn't decode back, and a path gesture without a second route.
+
 ## Completion before device delivery
 
 Separate published requirements, executed software checks, and measurements from the delivered unit.
