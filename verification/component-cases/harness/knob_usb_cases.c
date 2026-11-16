@@ -5,8 +5,9 @@
 
 #include "knob_usb.c"
 
-#define QUEUE_CAPACITY 32
-#define ITEM_LIMIT 64
+#define QUEUE_CAPACITY 48
+#define ITEM_LIMIT 96
+#define QUEUE_POOL 4
 #define SENT_LIMIT 32
 
 #define REQUIRE(condition)                                                    \
@@ -25,7 +26,8 @@ struct queue_t {
     unsigned char items[QUEUE_CAPACITY * ITEM_LIMIT];
 };
 
-static struct queue_t queue_storage;
+static struct queue_t queue_pool[QUEUE_POOL];
+static unsigned int queues_made;
 static int task_storage;
 
 /* The bus that a case scripts. */
@@ -40,22 +42,38 @@ static struct {
     uint32_t late_stamp;
     unsigned int sent;
     uint8_t sent_ids[SENT_LIMIT];
+    /* The line state of the serial interface, which a program on the host sets while it holds the interface. */
+    bool dtr;
+    uint8_t cdc_rx[256];
+    uint32_t cdc_rx_length;
+    uint8_t cdc_tx[256];
+    uint32_t cdc_tx_length;
+    uint32_t tx_room;
+    /* Runs once inside the next queue send, as the device task can run between a check and a send. */
+    void (*before_send)(void);
 } bus;
 
 QueueHandle_t xQueueCreate(UBaseType_t length, UBaseType_t item_bytes)
 {
-    if (length > QUEUE_CAPACITY || item_bytes > ITEM_LIMIT) {
+    if (length > QUEUE_CAPACITY || item_bytes > ITEM_LIMIT || queues_made == QUEUE_POOL) {
         return NULL;
     }
-    memset(&queue_storage, 0, sizeof queue_storage);
-    queue_storage.length = length;
-    queue_storage.item_bytes = item_bytes;
-    return &queue_storage;
+    struct queue_t *queue = &queue_pool[queues_made];
+    queues_made += 1;
+    memset(queue, 0, sizeof *queue);
+    queue->length = length;
+    queue->item_bytes = item_bytes;
+    return queue;
 }
 
 BaseType_t xQueueSend(QueueHandle_t queue, const void *item, TickType_t wait)
 {
     (void)wait;
+    void (*before)(void) = bus.before_send;
+    bus.before_send = NULL;
+    if (before != NULL) {
+        before();
+    }
     if (queue->count == queue->length) {
         return pdFALSE;
     }
@@ -100,6 +118,11 @@ BaseType_t xQueueReset(QueueHandle_t queue)
 UBaseType_t uxQueueMessagesWaiting(QueueHandle_t queue)
 {
     return queue->count;
+}
+
+UBaseType_t uxQueueSpacesAvailable(QueueHandle_t queue)
+{
+    return queue->length - queue->count;
 }
 
 BaseType_t xTaskCreate(TaskFunction_t function, const char *name, uint32_t stack_bytes, void *argument,
@@ -173,6 +196,63 @@ bool tud_hid_report(uint8_t report_id, const void *report, uint16_t length)
     return true;
 }
 
+bool tud_cdc_connected(void)
+{
+    return tud_ready() && bus.dtr;
+}
+
+uint32_t tud_cdc_available(void)
+{
+    return bus.cdc_rx_length;
+}
+
+uint32_t tud_cdc_read(void *buffer, uint32_t size)
+{
+    uint32_t count = size < bus.cdc_rx_length ? size : bus.cdc_rx_length;
+    memcpy(buffer, bus.cdc_rx, count);
+    memmove(bus.cdc_rx, bus.cdc_rx + count, bus.cdc_rx_length - count);
+    bus.cdc_rx_length -= count;
+    return count;
+}
+
+void tud_cdc_read_flush(void)
+{
+    bus.cdc_rx_length = 0;
+}
+
+uint32_t tud_cdc_write(const void *buffer, uint32_t size)
+{
+    uint32_t room = sizeof bus.cdc_tx - bus.cdc_tx_length;
+    uint32_t count = size < room ? size : room;
+    memcpy(bus.cdc_tx + bus.cdc_tx_length, buffer, count);
+    bus.cdc_tx_length += count;
+    return count;
+}
+
+uint32_t tud_cdc_write_flush(void)
+{
+    return 0;
+}
+
+uint32_t tud_cdc_write_available(void)
+{
+    return bus.tx_room;
+}
+
+bool tud_cdc_write_clear(void)
+{
+    return true;
+}
+
+/* A program on the host sends bytes over the serial interface. */
+static void host_types(const char *text)
+{
+    size_t length = strlen(text);
+    REQUIRE(bus.cdc_rx_length + length <= sizeof bus.cdc_rx);
+    memcpy(bus.cdc_rx + bus.cdc_rx_length, text, length);
+    bus.cdc_rx_length += (uint32_t)length;
+}
+
 static void host_leaves(void)
 {
     bus.mounted = false;
@@ -208,7 +288,14 @@ static void start(void)
     atomic_store(&s_taken, 0);
     atomic_store(&s_downs, 0);
     atomic_store(&s_failed, 0);
+    s_serial_in = NULL;
+    s_serial_out = NULL;
+    atomic_store(&s_departures, 0);
+    atomic_store(&s_serial_open, false);
+    s_serial_was_open = false;
+    queues_made = 0;
     memset(&bus, 0, sizeof bus);
+    bus.tx_room = 512;
     REQUIRE(knob_usb_start(descriptor, sizeof descriptor) == ESP_OK);
 }
 
@@ -324,6 +411,137 @@ static void a_report_longer_than_the_capacity_never_enters_the_queue(void)
     REQUIRE(uxQueueMessagesWaiting(s_reports) == 0);
 }
 
+/* A program on the host opens the serial interface, and the next round of the device task reads its line state. */
+static void program_opens(void)
+{
+    host_arrives();
+    bus.dtr = true;
+    device_step();
+    REQUIRE(knob_usb_serial_open());
+}
+
+static void program_leaves(void)
+{
+    bus.dtr = false;
+    device_step();
+}
+
+static const uint8_t *bytes_of(const char *text)
+{
+    return (const uint8_t *)text;
+}
+
+static void serial_bytes_from_the_program_reach_the_reader_in_order(void)
+{
+    start();
+    program_opens();
+    host_types("hello");
+    device_step();
+    uint8_t got[KNOB_USB_SERIAL_CHUNK];
+    uint32_t departures = 99;
+    REQUIRE(knob_usb_serial_read(got, sizeof got, &departures) == 5);
+    REQUIRE(memcmp(got, "hello", 5) == 0);
+    REQUIRE(departures == knob_usb_serial_departures());
+    REQUIRE(knob_usb_serial_read(got, sizeof got, &departures) == 0);
+}
+
+static void a_departure_drops_the_bytes_of_the_earlier_program(void)
+{
+    start();
+    program_opens();
+    host_types("half");
+    device_step();
+    host_types("rest");
+    program_leaves();
+    REQUIRE(knob_usb_serial_departures() == 1);
+    REQUIRE(!knob_usb_serial_open());
+    uint8_t got[KNOB_USB_SERIAL_CHUNK];
+    uint32_t departures = 0;
+    REQUIRE(knob_usb_serial_read(got, sizeof got, &departures) == 0);
+    REQUIRE(bus.cdc_rx_length == 0);
+}
+
+static void a_chunk_queued_before_a_departure_never_reaches_the_bus(void)
+{
+    start();
+    program_opens();
+    bus.tx_room = 0;
+    REQUIRE(knob_usb_serial_write(bytes_of("old"), 3, knob_usb_serial_departures()));
+    device_step();
+    program_leaves();
+    bus.tx_room = 512;
+    program_opens();
+    REQUIRE(bus.cdc_tx_length == 0);
+}
+
+static void a_write_for_an_earlier_program_is_refused(void)
+{
+    start();
+    program_opens();
+    uint32_t stamp = knob_usb_serial_departures();
+    program_leaves();
+    program_opens();
+    REQUIRE(!knob_usb_serial_write(bytes_of("old"), 3, stamp));
+    device_step();
+    REQUIRE(bus.cdc_tx_length == 0);
+}
+
+static void program_leaves_inside_a_write(void)
+{
+    program_leaves();
+}
+
+static void a_chunk_that_slips_past_a_departure_never_reaches_the_bus(void)
+{
+    start();
+    program_opens();
+    bus.before_send = program_leaves_inside_a_write;
+    (void)knob_usb_serial_write(bytes_of("old"), 3, knob_usb_serial_departures());
+    program_opens();
+    device_step();
+    REQUIRE(bus.cdc_tx_length == 0);
+}
+
+static void a_write_without_a_program_or_room_fails_whole(void)
+{
+    start();
+    host_arrives();
+    device_step();
+    REQUIRE(!knob_usb_serial_write(bytes_of("lost"), 4, knob_usb_serial_departures()));
+    program_opens();
+    static uint8_t huge[(SERIAL_QUEUE_LENGTH + 1) * KNOB_USB_SERIAL_CHUNK];
+    REQUIRE(!knob_usb_serial_write(huge, sizeof huge, knob_usb_serial_departures()));
+    REQUIRE(uxQueueMessagesWaiting(s_serial_out) == 0);
+}
+
+static void a_bus_departure_counts_as_a_departure_of_the_program(void)
+{
+    start();
+    program_opens();
+    host_types("half");
+    device_step();
+    bus.event = host_leaves;
+    device_step();
+    REQUIRE(knob_usb_serial_departures() == 1);
+    uint8_t got[KNOB_USB_SERIAL_CHUNK];
+    uint32_t departures = 0;
+    REQUIRE(knob_usb_serial_read(got, sizeof got, &departures) == 0);
+}
+
+static void a_write_for_the_present_program_reaches_the_bus_in_order(void)
+{
+    start();
+    program_opens();
+    static uint8_t frame[3 * KNOB_USB_SERIAL_CHUNK / 2];
+    for (size_t index = 0; index < sizeof frame; index += 1) {
+        frame[index] = (uint8_t)index;
+    }
+    REQUIRE(knob_usb_serial_write(frame, sizeof frame, knob_usb_serial_departures()));
+    device_step();
+    REQUIRE(bus.cdc_tx_length == sizeof frame);
+    REQUIRE(memcmp(bus.cdc_tx, frame, sizeof frame) == 0);
+}
+
 #define RUN(name)                         \
     do {                                  \
         name();                           \
@@ -340,5 +558,13 @@ int main(void)
     RUN(only_the_current_report_behind_a_stale_one_leaves);
     RUN(a_current_report_that_the_bus_refuses_counts_as_failed);
     RUN(a_report_longer_than_the_capacity_never_enters_the_queue);
+    RUN(serial_bytes_from_the_program_reach_the_reader_in_order);
+    RUN(a_departure_drops_the_bytes_of_the_earlier_program);
+    RUN(a_chunk_queued_before_a_departure_never_reaches_the_bus);
+    RUN(a_write_for_an_earlier_program_is_refused);
+    RUN(a_chunk_that_slips_past_a_departure_never_reaches_the_bus);
+    RUN(a_write_without_a_program_or_room_fails_whole);
+    RUN(a_bus_departure_counts_as_a_departure_of_the_program);
+    RUN(a_write_for_the_present_program_reaches_the_bus_in_order);
     return 0;
 }

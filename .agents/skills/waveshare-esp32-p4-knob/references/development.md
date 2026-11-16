@@ -182,7 +182,7 @@ The wait runs on the thread of the device tasks, so every task waits for each co
 The link has one frame, so the copier writes into the frame that the stream reads.
 The framework sends a command and a read over the command channel at low power speed.
 A command waits for room in the command queue of the link without a time limit, and that path checks nothing about the stream.
-The module `absent.rs` holds the placeholder `NoSerial` for the host serial port until the serial adapter issue, and its reads never end and its writes fail.
+No placeholder remains, so the module `absent.rs` left the firmware again.
 The controller port takes the adapter of `controller.rs`, which holds the shared bus and the reset line of the capacitive controller.
 Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.
 The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.
@@ -213,6 +213,13 @@ The USB component empties its report queue on the device task when the host leav
 Each report carries the count of downs that its sender read, because a report can enter the queue after that reset.
 The device task discards a report with an earlier count before the next host arrives, and no counter changes, so no report of an earlier link reaches a later host.
 A port that fails to start leaves a link that stays down, and the tasks keep running.
+The host serial port takes the adapter of `serial.rs`, which reads and writes the serial interface of the same USB component every 500 µs.
+The device task of the component moves the bytes of that interface between the bus and two queues of 64-byte chunks.
+Every call of the stack stays on that task as a result.
+A program that drops its line state or a bus that goes down counts as a departure, which empties both queues and the buffers of the interface.
+Each chunk carries the count of departures at its production, and the device task discards an outgoing chunk of an earlier program before the bus takes it.
+A write that finds no program or too little room for every chunk fails whole, so the bus never takes part of a frame.
+The adapter reports a departure once before the bytes of the next program, and a reply after a departure that the reader hasn't reported fails.
 The settings store port reads and writes one record, and a write blocks the thread until the store has taken it.
 The profile store port reads and writes the record of one slot, and the board reads all four slots before the run.
 `run` takes the slots read only and the buffers of the host link from the board, and it ends with `Restart` once the profile store took a written profile.

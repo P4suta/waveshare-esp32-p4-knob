@@ -39,6 +39,12 @@ A program without cases, with a case twice, or with any other line fails the gat
 The program of the USB component includes the source of the component, so its cases reach the queue, the counters, and one round of the device task.
 A scripted bus runs the callbacks of TinyUSB inside that round, as the device task runs them.
 The cases show what the source does under the scripted bus, and they show nothing about TinyUSB or the bus of the device.
+The serial cases reject bytes of an earlier program that reach the reader and a chunk of an earlier program that reaches the bus.
+They also reject a write that the bus takes in part.
+A one-shot hook inside a queue send lets a departure happen between the check of a write and its send, as the device task can.
+Four temporary changes failed them, starting with a departure that keeps the incoming chunks and a bus without the check of the count.
+The others were a write without the check of its room and a write for any program.
+A bus down without its own departure failed no case, because the line state check of the same round already counts it, so that call left the component.
 The timer guard has no case program, because its repair reads and writes the counters of the chip.
 
 ## Runtime bench
@@ -471,7 +477,7 @@ No hand has shown whether a finger comes to rest and turns the knob within the `
 No session has shown what a host does while a contact that never ends keeps Command down.
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.
 No device has kept a setting across a restart, and no session has shown the wear of the storage partition.
-No program has talked to a device over the serial port, because the firmware fills that port with a placeholder until the serial adapter issue.
+No program has talked to a device over the serial interface, and no session has shown the line state that a program on a Mac sets.
 No device has loaded a profile from a slot or restarted after a profile write.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

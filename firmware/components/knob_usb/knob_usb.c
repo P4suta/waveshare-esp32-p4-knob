@@ -16,6 +16,7 @@
 #define TASK_PRIORITY 5
 #define REPORT_QUEUE_LENGTH 16
 #define TASK_WAIT_MILLISECONDS 1
+#define SERIAL_QUEUE_LENGTH 40
 
 typedef struct {
     /* The count of downs when the report entered the queue, so a report of an earlier link never leaves. */
@@ -25,6 +26,13 @@ typedef struct {
     uint8_t bytes[KNOB_USB_REPORT_CAPACITY];
 } report_t;
 
+typedef struct {
+    /* The count of departures when the chunk entered its queue. */
+    uint32_t departures;
+    uint8_t length;
+    uint8_t bytes[KNOB_USB_SERIAL_CHUNK];
+} chunk_t;
+
 static const char *TAG = "knob_usb";
 
 static QueueHandle_t s_reports;
@@ -32,6 +40,28 @@ static TaskHandle_t s_task;
 static atomic_uint s_taken;
 static atomic_uint s_downs;
 static atomic_uint s_failed;
+static QueueHandle_t s_serial_in;
+static QueueHandle_t s_serial_out;
+static atomic_uint s_departures;
+static atomic_bool s_serial_open;
+/* The line state that the device task saw last, which only that task reads and writes. */
+static bool s_serial_was_open;
+
+/* Runs on the device task, which also moves the chunks, so no chunk of the earlier program moves after the reset. */
+static void serial_departure(void)
+{
+    atomic_fetch_add(&s_departures, 1);
+    atomic_store(&s_serial_open, false);
+    s_serial_was_open = false;
+    if (s_serial_in != NULL) {
+        xQueueReset(s_serial_in);
+    }
+    if (s_serial_out != NULL) {
+        xQueueReset(s_serial_out);
+    }
+    tud_cdc_read_flush();
+    (void)tud_cdc_write_clear();
+}
 
 /* Runs on the device task, which also takes reports from the queue.
  * A report can still enter after the reset when its sender read the counts before the down, so each report carries its count. */
@@ -72,6 +102,36 @@ void tud_hid_report_failed_cb(uint8_t instance, hid_report_type_t report_type, u
     atomic_fetch_add(&s_failed, 1);
 }
 
+/* Moves the bytes of the serial interface between the bus and both serial queues.
+ * A chunk of an earlier program leaves the outgoing queue unsent, and the bus takes a chunk only whole. */
+static void serial_step(void)
+{
+    chunk_t chunk;
+    bool open = tud_cdc_connected();
+    if (s_serial_was_open && !open) {
+        serial_departure();
+    }
+    s_serial_was_open = open;
+    atomic_store(&s_serial_open, open);
+    while (open && tud_cdc_available() > 0 && uxQueueSpacesAvailable(s_serial_in) > 0) {
+        chunk.departures = atomic_load(&s_departures);
+        chunk.length = (uint8_t)tud_cdc_read(chunk.bytes, sizeof chunk.bytes);
+        (void)xQueueSend(s_serial_in, &chunk, 0);
+    }
+    while (xQueuePeek(s_serial_out, &chunk, 0) == pdTRUE) {
+        if (chunk.departures == atomic_load(&s_departures)) {
+            if (!open || tud_cdc_write_available() < chunk.length) {
+                break;
+            }
+            (void)tud_cdc_write(chunk.bytes, chunk.length);
+        }
+        (void)xQueueReceive(s_serial_out, &chunk, 0);
+    }
+    if (open) {
+        (void)tud_cdc_write_flush();
+    }
+}
+
 /* Runs one round of the device task, which the host cases of the component also run.
  * A report of an earlier link leaves the queue unsent before the next host arrives, and no counter changes.
  * Its sender already reads the changed count of downs, so a count would fall on the delivery after it. */
@@ -86,6 +146,7 @@ static void device_step(void)
         report.downs == atomic_load(&s_downs) && !tud_hid_report(report.id, report.bytes, report.length)) {
         atomic_fetch_add(&s_failed, 1);
     }
+    serial_step();
 }
 
 static void device_task(void *argument)
@@ -107,6 +168,10 @@ esp_err_t knob_usb_start(const uint8_t *report_descriptor, size_t length)
     knob_usb_serve_report_descriptor(report_descriptor);
     s_reports = xQueueCreate(REPORT_QUEUE_LENGTH, sizeof(report_t));
     ESP_RETURN_ON_FALSE(s_reports != NULL, ESP_ERR_NO_MEM, TAG, "create report queue failed");
+    s_serial_in = xQueueCreate(SERIAL_QUEUE_LENGTH, sizeof(chunk_t));
+    s_serial_out = xQueueCreate(SERIAL_QUEUE_LENGTH, sizeof(chunk_t));
+    ESP_RETURN_ON_FALSE(s_serial_in != NULL && s_serial_out != NULL, ESP_ERR_NO_MEM, TAG,
+                        "create serial queues failed");
 
     usb_phy_handle_t phy = NULL;
     const usb_phy_config_t phy_config = {
@@ -161,4 +226,50 @@ bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t lengt
     report_t item = {.downs = downs, .id = report_id, .length = length};
     memcpy(item.bytes, report, length);
     return xQueueSend(s_reports, &item, 0) == pdTRUE;
+}
+
+bool knob_usb_serial_open(void)
+{
+    return atomic_load(&s_serial_open);
+}
+
+uint32_t knob_usb_serial_departures(void)
+{
+    return atomic_load(&s_departures);
+}
+
+size_t knob_usb_serial_read(uint8_t *bytes, size_t capacity, uint32_t *departures)
+{
+    chunk_t chunk;
+    if (s_serial_in == NULL || bytes == NULL || departures == NULL ||
+        xQueueReceive(s_serial_in, &chunk, 0) != pdTRUE) {
+        return 0;
+    }
+    size_t count = chunk.length < capacity ? chunk.length : capacity;
+    memcpy(bytes, chunk.bytes, count);
+    *departures = chunk.departures;
+    return count;
+}
+
+/* Only the device task takes chunks out, so the room that the check found stays for every chunk of the write. */
+bool knob_usb_serial_write(const uint8_t *bytes, size_t length, uint32_t departures)
+{
+    if (s_serial_out == NULL || (bytes == NULL && length > 0) || !atomic_load(&s_serial_open) ||
+        departures != atomic_load(&s_departures)) {
+        return false;
+    }
+    size_t chunks = (length + KNOB_USB_SERIAL_CHUNK - 1) / KNOB_USB_SERIAL_CHUNK;
+    if (chunks > uxQueueSpacesAvailable(s_serial_out)) {
+        return false;
+    }
+    chunk_t chunk = {.departures = departures};
+    for (size_t offset = 0; offset < length; offset += KNOB_USB_SERIAL_CHUNK) {
+        size_t count = length - offset < KNOB_USB_SERIAL_CHUNK ? length - offset : KNOB_USB_SERIAL_CHUNK;
+        chunk.length = (uint8_t)count;
+        memcpy(chunk.bytes, bytes + offset, count);
+        if (xQueueSend(s_serial_out, &chunk, 0) != pdTRUE) {
+            return false;
+        }
+    }
+    return true;
 }

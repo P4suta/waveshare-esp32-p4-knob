@@ -16,10 +16,6 @@ name = "wireless"
 reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
 
 [[deferral]]
-name = "serial adapter"
-reason = "The serial adapter issue fills the host serial port with the serial interface of the USB component."
-
-[[deferral]]
 name = "host tool"
 reason = "The host tool issue adds the socket of the simulator that stands in for the serial port, with its commands."
 
@@ -101,7 +97,7 @@ cases = [
 simulator = { deferred = "host tool" }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The serial port takes no setting of the core." }
-firmware = { placeholder = "NoSerial", deferred = "serial adapter" }
+firmware = { adapter = "SerialLink" }
 
 [[peripheral]]
 name = "profile store"

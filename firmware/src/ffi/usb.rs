@@ -22,8 +22,13 @@ pub struct Counts {
     pub failed: u32,
 }
 
+/// The bytes of one chunk of the serial interface.
+pub const SERIAL_CHUNK: usize = sys::KNOB_USB_SERIAL_CHUNK as usize;
+
 /// The composite USB device on the high-speed port.
-#[derive(Debug)]
+///
+/// Each copy names the same started port, whose state the component keeps.
+#[derive(Debug, Clone, Copy)]
 pub struct UsbDevice(());
 
 impl UsbDevice {
@@ -76,5 +81,37 @@ impl UsbDevice {
         };
         // SAFETY: `bytes` stays valid during the call, and the component copies it.
         unsafe { sys::knob_usb_hid_report(report.id() as u8, bytes.as_ptr(), length, downs) }
+    }
+
+    /// Reports whether a program on the host holds the serial interface.
+    #[must_use]
+    pub fn serial_open(&self) -> bool {
+        // SAFETY: the function reads one atomic flag and takes no arguments.
+        unsafe { sys::knob_usb_serial_open() }
+    }
+
+    /// Counts the departures of the program from the serial interface.
+    #[must_use]
+    pub fn serial_departures(&self) -> u32 {
+        // SAFETY: the function reads one atomic counter and takes no arguments.
+        unsafe { sys::knob_usb_serial_departures() }
+    }
+
+    /// Takes the oldest chunk from the program with the count of departures at its arrival, or none without a chunk.
+    #[must_use]
+    pub fn serial_read(&self, chunk: &mut [u8; SERIAL_CHUNK]) -> Option<(usize, u32)> {
+        let mut departures = 0;
+        // SAFETY: both pointers stay valid during the call, and the component writes at most the length that it takes.
+        let count = unsafe {
+            sys::knob_usb_serial_read(chunk.as_mut_ptr(), chunk.len(), &raw mut departures)
+        };
+        (count > 0).then_some((count, departures))
+    }
+
+    /// Queues the bytes for the program that the count of departures names, and returns false when the port refuses them whole.
+    #[must_use]
+    pub fn serial_write(&self, bytes: &[u8], departures: u32) -> bool {
+        // SAFETY: `bytes` stays valid during the call, and the component copies it.
+        unsafe { sys::knob_usb_serial_write(bytes.as_ptr(), bytes.len(), departures) }
     }
 }

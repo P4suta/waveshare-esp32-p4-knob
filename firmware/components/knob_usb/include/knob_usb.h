@@ -37,6 +37,24 @@ uint32_t knob_usb_downs(void);
 /* Counts the input reports that the bus failed to deliver. */
 uint32_t knob_usb_failed(void);
 
+#define KNOB_USB_SERIAL_CHUNK 64
+
+/* Reports whether a program on the host holds the serial interface by its line state. */
+bool knob_usb_serial_open(void);
+
+/* Counts the departures of the program from the serial interface, which empty both serial queues each time.
+ * A program that drops its line state and a bus that goes down both count. */
+uint32_t knob_usb_serial_departures(void);
+
+/* Takes the oldest chunk from the program, copies up to `capacity` of its bytes, and returns the count of copied bytes.
+ * Returns zero without a chunk, and the chunk names the count of departures at its arrival. */
+size_t knob_usb_serial_read(uint8_t *bytes, size_t capacity, uint32_t *departures);
+
+/* Queues the bytes in chunks for the program that the count of departures names.
+ * Returns false for another program, a closed interface, or too little room for every chunk, and queues nothing then.
+ * The device task discards a chunk whose count differs from the present one before the bus takes it. */
+bool knob_usb_serial_write(const uint8_t *bytes, size_t length, uint32_t departures);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,5 +1,4 @@
 use crate::{
-    absent::NoSerial,
     controller::Controller,
     ffi::{guard::Guard, usb::UsbDevice},
     link::UsbLink,
@@ -7,6 +6,7 @@ use crate::{
     output::output,
     panel::Panel,
     sampler::{Keys, Knob, Sampler, Switches},
+    serial::SerialLink,
     store::{NvsProfiles, NvsStore},
     time::SystemTime,
 };
@@ -44,7 +44,7 @@ impl Ports for Onboard {
     type Store = NvsStore;
     type Hid = UsbLink;
     type Profiles = NvsProfiles;
-    type Serial = NoSerial;
+    type Serial = SerialLink;
 }
 
 /// The lines that stay at their inactive level until their adapters exist.
@@ -147,7 +147,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             store,
             hid: UsbLink::new(usb),
             profiles,
-            serial: NoSerial,
+            serial: SerialLink::new(usb),
         },
         resting,
         sampler,

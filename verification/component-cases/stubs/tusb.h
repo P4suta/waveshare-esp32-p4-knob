@@ -19,6 +19,14 @@ bool tud_mounted(void);
 bool tud_ready(void);
 bool tud_hid_ready(void);
 bool tud_hid_report(uint8_t report_id, const void *report, uint16_t length);
+bool tud_cdc_connected(void);
+uint32_t tud_cdc_available(void);
+uint32_t tud_cdc_read(void *buffer, uint32_t size);
+void tud_cdc_read_flush(void);
+uint32_t tud_cdc_write(const void *buffer, uint32_t size);
+uint32_t tud_cdc_write_flush(void);
+uint32_t tud_cdc_write_available(void);
+bool tud_cdc_write_clear(void);
 
 void tud_umount_cb(void);
 void tud_suspend_cb(bool remote_wakeup_en);
