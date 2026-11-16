@@ -21,7 +21,9 @@ use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
-    screen::{Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolView, ValueList},
+    screen::{
+        DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolView, ValueList,
+    },
 };
 use host_link::{
     FRAME_CAPACITY, frame,
@@ -185,9 +187,38 @@ fn cell(index: usize) -> io::Result<Point> {
     }
 }
 
-/// The row of a setting on the system list.
+/// The row of the system list that leads to a setting, which is the display row for a setting of the display list.
 const fn row(setting: Setting) -> SystemRow {
-    SystemRow::Setting(setting)
+    if setting.on_display() {
+        SystemRow::Display
+    } else {
+        SystemRow::Setting(setting)
+    }
+}
+
+/// The place of a setting on the display list.
+fn display_place(setting: Setting) -> io::Result<usize> {
+    Setting::DISPLAY
+        .iter()
+        .position(|listed| *listed == setting)
+        .ok_or_else(|| io::Error::other("the display list lacks the setting"))
+}
+
+/// The frame of the display list as the panel takes it, with one setting highlighted.
+fn display_frame(chosen: Setting, settings: Settings) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    DisplayList { chosen, settings }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The frame of the list that holds a setting, with the setting highlighted.
+fn list_frame(setting: Setting, settings: Settings) -> io::Result<Vec<u8>> {
+    if setting.on_display() {
+        display_frame(setting, settings)
+    } else {
+        system_frame(SystemRow::Setting(setting), settings)
+    }
 }
 
 /// Opens the system list of the built-in profile and moves its highlight to a row.
@@ -218,10 +249,28 @@ fn way_to(row: SystemRow, settings: Settings) -> io::Result<Vec<Vec<u8>>> {
         .collect()
 }
 
-/// Opens the values of a setting from the layer view.
+/// Opens the values of a setting from the layer view, through the display list for a setting of that list.
 fn open_values(bench: &mut Bench<'_>, setting: Setting) -> io::Result<()> {
     open_row(bench, row(setting))?;
+    if setting.on_display() {
+        bench.press(Key::Boot)?;
+        for _ in 0..display_place(setting)? {
+            bench.detent(Turn::Clockwise)?;
+            bench.advance_us(200_000)?;
+        }
+    }
     bench.press(Key::Boot)
+}
+
+/// The frames that the way to the values of a setting shows, through the display list for a setting of that list.
+fn way_to_values(setting: Setting, settings: Settings) -> io::Result<Vec<Vec<u8>>> {
+    let mut frames = way_to(row(setting), settings)?;
+    if setting.on_display() {
+        for passed in Setting::DISPLAY.iter().take(display_place(setting)? + 1) {
+            frames.push(display_frame(*passed, settings)?);
+        }
+    }
+    Ok(frames)
 }
 
 /// The frame of the values of one setting as the panel takes it, with one value highlighted.
@@ -634,7 +683,7 @@ fn the_key_row_opens_the_grid_and_a_press_of_a_key_reaches_the_host() -> io::Res
 }
 
 #[test]
-fn the_values_of_a_setting_show_and_the_kept_one_returns_to_the_system_list() -> io::Result<()> {
+fn the_values_of_a_setting_show_and_the_kept_one_returns_to_its_list() -> io::Result<()> {
     bench!(_rig, bench, DESK);
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
@@ -643,11 +692,11 @@ fn the_values_of_a_setting_show_and_the_kept_one_returns_to_the_system_list() ->
     bench.press(Key::Boot)?;
     let brighter = Setting::Brightness.with(Settings::DEFAULT, 3);
     let mut frames = Vec::from([layer_frame(&DESK, 0, Icon::VolumeUp)?]);
-    frames.extend(way_to(row(Setting::Brightness), Settings::DEFAULT)?);
+    frames.extend(way_to_values(Setting::Brightness, Settings::DEFAULT)?);
     frames.extend([
         values_frame(Setting::Brightness, 2)?,
         values_frame(Setting::Brightness, 3)?,
-        system_frame(row(Setting::Brightness), brighter)?,
+        list_frame(Setting::Brightness, brighter)?,
     ]);
     assert_eq!(bench.frames.len(), frames.len());
     for (index, (shown, expected)) in bench.frames.iter().zip(&frames).enumerate() {
@@ -1314,7 +1363,7 @@ fn a_rotation_turns_the_frames_once_a_key_keeps_it() -> io::Result<()> {
     assert!(
         *shown
             == turned(
-                &system_frame(row(Setting::Rotation), quarter())?,
+                &list_frame(Setting::Rotation, quarter())?,
                 Rotation::Quarter
             ),
         "the kept rotation has to turn the next frame"
@@ -1569,7 +1618,7 @@ fn a_store_that_takes_no_write_keeps_the_value_and_the_next_keep_writes_again() 
         .last()
         .ok_or_else(|| io::Error::other("the panel showed no frame"))?;
     assert!(
-        *shown == system_frame(row(Setting::Brightness), brighter)?,
+        *shown == list_frame(Setting::Brightness, brighter)?,
         "a failed write dropped the kept value"
     );
 

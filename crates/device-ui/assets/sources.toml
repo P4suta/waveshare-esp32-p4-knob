@@ -171,6 +171,17 @@ local_file = "upstream/material-symbols/hourglass_top.svg"
 sha256 = "a66be8d5451c531685b2af8249ce08285b76be1059b7d402e47562882d3b3055"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/display_settings/materialsymbolsrounded/display_settings_fill1_48px.svg"
+title = "Material Symbols Rounded: display_settings"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the display row of the system list"
+local_file = "upstream/material-symbols/display_settings.svg"
+sha256 = "cdd758b35cb3678dd8bbeee01cf38cc5c36840248ddffa3e4ff0d96f85a1d682"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/info/materialsymbolsrounded/info_fill1_48px.svg"
 title = "Material Symbols Rounded: info"
 publisher = "Google"

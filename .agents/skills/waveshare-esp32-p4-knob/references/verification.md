@@ -104,8 +104,9 @@ Its log shows Command alone, both strokes under Command, and one release at the 
 `system-list` ends on the system list with the vibration row highlighted.
 `brightness-values` previews and keeps a brightness, so its log shows the command of the preview and the stored record.
 `vibration-values` highlights the strong vibration, so its log shows the longer pulse of that strength.
-`rotation` keeps a quarter turn, so its last frame shows the turned system list.
+`rotation` keeps a quarter turn, so its last frame shows the turned display list.
 The four settings scripts pass the key row on their way to their rows.
+`brightness-values` and `rotation` open the display row and then the display list.
 `edit-keys` opens the page `Edit` of the built-in profile and taps its copy key.
 Its log shows that chord, and its last frame shows the key highlighted.
 `function-keys` changes to the page `Function` by a tap on the key `More`, highlights the key F16 with the knob, and sends it with the `BOOT` key.
@@ -115,7 +116,7 @@ Its last frame shows the end over that layer, and its log shows the three pulses
 `panel-sleep` waits two minutes, so its log shows the dim brightness and the pixels off.
 Its step then wakes the panel, and its log shows the full brightness, the pixels on, and no report.
 The fixture test passed in a Linux container with the pinned toolchain, so each of the sixteen scripts gave the log of the development host there.
-`timer-end` and `panel-sleep` came after that run and haven't run in the container.
+Seven scripts took new logs after that run, and `timer-end` and `panel-sleep` came after it, so nine logs haven't run in the container.
 The container ran on the processor architecture of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
@@ -420,6 +421,8 @@ The drawing tests pin the words of each state and the digits of each time, and a
 The runtime cases end a timer under the setting that turns the ticks off, so the motor plays the three pulses of the signal alone.
 A host time sets the clock that the panel shows, and the device sends no reply to it.
 The light tests dim and darken the panel at the kept times, keep it lit under a zero time, and wake it with each input.
+The display tests open the display list, move it to both ends, keep each quiet time, and return each list to the one before it.
+Seven temporary changes failed them, among them a tie that takes the shorter time, a display list that wraps, and a quiet time that previews.
 Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
 The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.
 The serial cases run the greeting, the selection of a filled and of an empty slot, the read, and the write.

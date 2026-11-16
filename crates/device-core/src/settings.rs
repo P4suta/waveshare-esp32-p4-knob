@@ -184,17 +184,34 @@ impl Settings {
     }
 }
 
-/// One setting that the system list shows.
+/// One setting that a list of settings shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
     Brightness,
+    /// The time without input before the panel dims.
+    DimAfter,
+    /// The time without input before the panel turns its pixels off.
+    SleepAfter,
     Haptics,
     Rotation,
 }
 
 impl Setting {
-    /// The settings in the order of the system list.
-    pub const ALL: [Self; 3] = [Self::Brightness, Self::Haptics, Self::Rotation];
+    /// Every setting.
+    pub const ALL: [Self; 5] = [
+        Self::Brightness,
+        Self::DimAfter,
+        Self::SleepAfter,
+        Self::Haptics,
+        Self::Rotation,
+    ];
+    /// The settings of the display list, in its order.
+    pub const DISPLAY: [Self; 4] = [
+        Self::Brightness,
+        Self::DimAfter,
+        Self::SleepAfter,
+        Self::Rotation,
+    ];
     /// The most values that one setting offers.
     pub const MOST_CHOICES: u8 = 5;
 
@@ -203,8 +220,19 @@ impl Setting {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Brightness => "brightness",
+            Self::DimAfter => "dim_after",
+            Self::SleepAfter => "sleep_after",
             Self::Haptics => "haptics",
             Self::Rotation => "rotation",
+        }
+    }
+
+    /// Whether the display list holds the setting, which the system list holds otherwise.
+    #[must_use]
+    pub const fn on_display(self) -> bool {
+        match self {
+            Self::Brightness | Self::DimAfter | Self::SleepAfter | Self::Rotation => true,
+            Self::Haptics => false,
         }
     }
 
@@ -213,8 +241,44 @@ impl Setting {
     pub const fn choices(self) -> u8 {
         match self {
             Self::Brightness => Percent::FULL / Percent::STEP,
+            Self::DimAfter | Self::SleepAfter => 5,
             Self::Haptics | Self::Rotation => 4,
         }
+    }
+
+    /// The seconds that a choice of a quiet time offers, with zero for never and for every other setting.
+    ///
+    /// Every time to dim is shorter than every time to turn off, so each pair of choices makes valid settings.
+    #[must_use]
+    pub const fn quiet_s(self, choice: u8) -> u16 {
+        match (self, choice) {
+            (Self::DimAfter, 1) => 10,
+            (Self::DimAfter, 2) => 20,
+            (Self::DimAfter, 3) => 30,
+            (Self::DimAfter, 4..) => 45,
+            (Self::SleepAfter, 1) => 60,
+            (Self::SleepAfter, 2) => 120,
+            (Self::SleepAfter, 3) => 300,
+            (Self::SleepAfter, 4..) => 600,
+            (Self::DimAfter | Self::SleepAfter, 0)
+            | (Self::Brightness | Self::Haptics | Self::Rotation, _) => 0,
+        }
+    }
+
+    /// The choice of a quiet time nearest to a time, the longer one at an equal distance, and never for zero alone.
+    const fn nearest(self, value: u16) -> u8 {
+        if value == 0 {
+            return 0;
+        }
+        let mut best = 1;
+        let mut choice = 2;
+        while choice < self.choices() {
+            if value.abs_diff(self.quiet_s(choice)) <= value.abs_diff(self.quiet_s(best)) {
+                best = choice;
+            }
+            choice += 1;
+        }
+        best
     }
 
     /// The offered value nearest to the present one, and the higher one at an equal distance.
@@ -225,6 +289,8 @@ impl Setting {
                 let steps = (settings.brightness.0 + Percent::STEP / 2) / Percent::STEP;
                 if steps == 0 { 0 } else { steps - 1 }
             }
+            Self::DimAfter => self.nearest(settings.dim_after_s),
+            Self::SleepAfter => self.nearest(settings.sleep_after_s),
             Self::Haptics => match settings.haptics {
                 Haptics::Off => 0,
                 Haptics::Light => 1,
@@ -242,12 +308,12 @@ impl Setting {
 
     /// Reports whether the highlight of its values applies before a key keeps it.
     ///
-    /// A rotation waits for the key, so the screen never turns under the knob.
+    /// A rotation waits for the key, so the screen never turns under the knob, and a quiet time has nothing to preview.
     #[must_use]
     pub const fn previews(self) -> bool {
         match self {
             Self::Brightness | Self::Haptics => true,
-            Self::Rotation => false,
+            Self::DimAfter | Self::SleepAfter | Self::Rotation => false,
         }
     }
 
@@ -258,6 +324,8 @@ impl Setting {
         let choice = if choice > last { last } else { choice };
         match self {
             Self::Brightness => settings.brightness = Percent((choice + 1) * Percent::STEP),
+            Self::DimAfter => settings.dim_after_s = self.quiet_s(choice),
+            Self::SleepAfter => settings.sleep_after_s = self.quiet_s(choice),
             Self::Haptics => {
                 settings.haptics = match choice {
                     0 => Haptics::Off,
@@ -278,6 +346,29 @@ impl Setting {
         settings
     }
 }
+
+// Each pair of offered quiet times makes valid settings, so a kept choice never breaks the record.
+const _: () = {
+    let mut dim = 0;
+    while dim < Setting::DimAfter.choices() {
+        let mut sleep = 0;
+        while sleep < Setting::SleepAfter.choices() {
+            assert!(
+                Settings::new(
+                    Settings::DEFAULT.brightness,
+                    Setting::DimAfter.quiet_s(dim),
+                    Setting::SleepAfter.quiet_s(sleep),
+                    Settings::DEFAULT.haptics,
+                    Settings::DEFAULT.layout,
+                    Settings::DEFAULT.rotation,
+                )
+                .is_some()
+            );
+            sleep += 1;
+        }
+        dim += 1;
+    }
+};
 
 /// Writes the settings as one record and returns its length.
 ///

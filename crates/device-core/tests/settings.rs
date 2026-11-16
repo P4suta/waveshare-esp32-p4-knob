@@ -136,21 +136,95 @@ fn a_point_off_the_square_of_the_panel_stays_where_it_is() {
 }
 
 #[test]
-fn the_system_list_names_three_settings_in_a_fixed_order() {
+fn every_setting_keeps_its_name_and_the_display_list_holds_four_of_them() {
     assert_eq!(
         Setting::ALL,
-        [Setting::Brightness, Setting::Haptics, Setting::Rotation]
+        [
+            Setting::Brightness,
+            Setting::DimAfter,
+            Setting::SleepAfter,
+            Setting::Haptics,
+            Setting::Rotation
+        ]
     );
     assert_eq!(
         Setting::ALL.map(Setting::name),
-        ["brightness", "haptics", "rotation"]
+        [
+            "brightness",
+            "dim_after",
+            "sleep_after",
+            "haptics",
+            "rotation"
+        ]
+    );
+    assert_eq!(
+        Setting::DISPLAY,
+        [
+            Setting::Brightness,
+            Setting::DimAfter,
+            Setting::SleepAfter,
+            Setting::Rotation
+        ]
     );
 }
 
 #[test]
 fn each_setting_offers_five_values_or_fewer() {
-    assert_eq!(Setting::ALL.map(Setting::choices), [5, 4, 4]);
+    assert_eq!(Setting::ALL.map(Setting::choices), [5, 5, 5, 4, 4]);
     assert_eq!(Setting::MOST_CHOICES, 5);
+}
+
+#[test]
+fn the_quiet_times_offer_never_and_rising_times_and_every_pair_stays_valid() {
+    let choices = [0, 1, 2, 3, 4];
+    let dims = choices.map(|choice| Setting::DimAfter.with(Settings::DEFAULT, choice));
+    assert_eq!(dims.map(Settings::dim_after_s), [0, 10, 20, 30, 45]);
+    let sleeps = choices.map(|choice| Setting::SleepAfter.with(Settings::DEFAULT, choice));
+    assert_eq!(sleeps.map(Settings::sleep_after_s), [0, 60, 120, 300, 600]);
+    for dim in choices {
+        for sleep in choices {
+            let pair =
+                Setting::DimAfter.with(Setting::SleepAfter.with(Settings::DEFAULT, sleep), dim);
+            assert!(
+                settings(pair.dim_after_s(), pair.sleep_after_s()).is_some(),
+                "{dim} {sleep}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_quiet_time_between_two_values_names_the_nearer_one_and_the_longer_one_at_a_tie() {
+    for (dim, choice) in [
+        (0, 0),
+        (5, 1),
+        (10, 1),
+        (14, 1),
+        (15, 2),
+        (25, 3),
+        (37, 3),
+        (38, 4),
+        (45, 4),
+        (90, 4),
+    ] {
+        let kept = settings(dim, 120).unwrap_or(Settings::DEFAULT);
+        assert_eq!(Setting::DimAfter.chosen(kept), choice, "{dim}");
+    }
+    for (sleep, choice) in [
+        (0, 0),
+        (30, 1),
+        (60, 1),
+        (89, 1),
+        (90, 2),
+        (209, 2),
+        (210, 3),
+        (449, 3),
+        (450, 4),
+        (3_600, 4),
+    ] {
+        let kept = settings(0, sleep).unwrap_or(Settings::DEFAULT);
+        assert_eq!(Setting::SleepAfter.chosen(kept), choice, "{sleep}");
+    }
 }
 
 #[test]
@@ -167,8 +241,12 @@ fn each_choice_changes_its_own_field_and_reads_back() {
                         assert_eq!(other.chosen(changed), other.chosen(base), "{setting:?}");
                     }
                 }
-                assert_eq!(changed.dim_after_s(), base.dim_after_s());
-                assert_eq!(changed.sleep_after_s(), base.sleep_after_s());
+                if setting != Setting::DimAfter {
+                    assert_eq!(changed.dim_after_s(), base.dim_after_s(), "{setting:?}");
+                }
+                if setting != Setting::SleepAfter {
+                    assert_eq!(changed.sleep_after_s(), base.sleep_after_s(), "{setting:?}");
+                }
                 assert_eq!(changed.layout(), base.layout());
             }
         }
@@ -254,8 +332,11 @@ fn a_choice_past_the_last_value_counts_as_the_last_value() {
 }
 
 #[test]
-fn a_brightness_and_a_strength_preview_and_a_rotation_waits_for_its_key() {
-    assert_eq!(Setting::ALL.map(Setting::previews), [true, true, false]);
+fn a_brightness_and_a_strength_preview_and_the_quiet_times_and_a_rotation_wait_for_its_key() {
+    assert_eq!(
+        Setting::ALL.map(Setting::previews),
+        [true, false, false, true, false]
+    );
 }
 
 #[test]

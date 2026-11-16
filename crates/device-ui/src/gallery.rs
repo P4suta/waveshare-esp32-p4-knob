@@ -4,10 +4,15 @@ use crate::{
     canvas::{Canvas, Ink},
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
-    screen::{Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, ToolList, ToolView},
+    screen::{
+        DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, ToolList, ToolView,
+    },
     text::{Align, TextStyle},
 };
-use device_core::tools::{Phase, Readout, TimeOfDay, Tool};
+use device_core::{
+    settings::{Setting, Settings},
+    tools::{Phase, Readout, TimeOfDay, Tool},
+};
 
 /// One named frame.
 #[derive(Debug, Clone, Copy)]
@@ -17,7 +22,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 15] = [
+pub const SAMPLES: [Sample; 16] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -53,6 +58,16 @@ pub const SAMPLES: [Sample; 15] = [
     Sample {
         name: "diagnostics-list",
         draw: diagnostics_list,
+    },
+    Sample {
+        name: "display-list",
+        draw: |canvas| {
+            DisplayList {
+                chosen: Setting::DimAfter,
+                settings: Settings::DEFAULT,
+            }
+            .draw(canvas);
+        },
     },
     Sample {
         name: "tool-list",
@@ -285,17 +300,35 @@ fn text(canvas: &mut Canvas<'_>) {
     }
 }
 
+/// The column and the row of the middle of the panel.
+const MIDDLE: i32 = 233;
+/// The icons of each row of the icon sheet, fewer near the top and the bottom of the round panel.
+const SHEET_ROWS: [usize; 6] = [5, 7, 7, 7, 7, 3];
+
+const _: () = {
+    let mut places = 0;
+    let mut row = 0;
+    while row < SHEET_ROWS.len() {
+        places += SHEET_ROWS[row];
+        row += 1;
+    }
+    assert!(places >= Icon::ALL.len(), "the icon sheet holds every icon");
+};
+
 fn icons(canvas: &mut Canvas<'_>) {
-    const COLUMNS: i32 = 7;
     const COLUMN_PITCH: i32 = 58;
     const ROW_PITCH: i32 = 56;
-    for (index, icon) in (0_i32..).zip(Icon::ALL) {
-        let (column, row) = (index % COLUMNS, index / COLUMNS);
-        canvas.icon(
-            icon,
-            IconSize::Small,
-            Position::px(59 + column * COLUMN_PITCH, 121 + row * ROW_PITCH),
-            Ink::White,
-        );
+    let rows = i32::try_from(SHEET_ROWS.len()).unwrap_or(0);
+    let mut icons = Icon::ALL.iter();
+    for (row, count) in (0_i32..).zip(SHEET_ROWS) {
+        let count = i32::try_from(count).unwrap_or(0);
+        let y = MIDDLE + (2 * row - (rows - 1)) * ROW_PITCH / 2;
+        for column in 0..count {
+            let Some(icon) = icons.next() else {
+                return;
+            };
+            let x = MIDDLE + (2 * column - (count - 1)) * COLUMN_PITCH / 2;
+            canvas.icon(*icon, IconSize::Small, Position::px(x, y), Ink::White);
+        }
     }
 }

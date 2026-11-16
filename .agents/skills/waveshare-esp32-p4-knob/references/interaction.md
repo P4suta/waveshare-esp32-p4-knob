@@ -187,22 +187,27 @@ The built-in profile holds no temporary layer, so the host link issue has to add
 ## System list
 
 The `PWR` key opens the system list on the layer view, with its first row highlighted.
-The list holds the settings `Brightness`, `Vibration`, and `Rotation` in that order, and the chosen row shows its present value.
-The row `Keys` comes before the settings when the profile holds a page of soft keys, and it shows no value.
-The row `Tools` follows the settings and shows no value.
-A setting stays out of the list until it has an effect on the device.
+The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Display`, `Vibration`, and `Tools`.
+The chosen row `Vibration` shows its present value, and the other rows show no value.
+The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
+The chosen row of the display list shows its present value, and that list moves and takes taps like the system list.
+A setting stays out of the lists until it has an effect on the device.
 A knob step moves the highlight by one row and stops at both ends.
 The motor ticks when the highlight moves, so a step at an end ticks nothing.
 The `BOOT` key or a tap on the chosen row opens the values of that setting, with the kept value highlighted.
 A tap on a row beside the chosen one moves the highlight there, and a tap on an empty row place does nothing.
 The brightness offers five values from 20 to 100 percent, and the vibration and the rotation offer four values each.
+The time to dim offers never, 10, 20, 30, and 45 seconds.
+The time to turn off offers never, 1, 2, 5, and 10 minutes, so every pair turns the panel off after it dims.
 A kept brightness between two values highlights the nearer one, and the brighter one at an equal distance.
+A kept quiet time between two values highlights the nearer one, and the longer one at an equal distance.
 The highlight of the values previews a brightness and a strength once it has moved.
-A rotation waits for the key, so the screen never turns under the knob.
-The `BOOT` key or a tap on the chosen value keeps that value and returns to the system list.
-The `PWR` key restores the kept value and returns to the system list, and from the system list it returns to the layer view.
-Both screens expect neither `LongPress` nor a second tap, so a finger that rests on a row and lifts counts as a tap.
-Both screens set no time limit, a link change changes nothing on them, and a temporary layer stays under them.
+A quiet time and a rotation wait for the key, so the screen never turns under the knob.
+The `BOOT` key or a tap on the chosen value keeps that value and returns to the list that holds the setting.
+The `PWR` key restores the kept value and returns to that list.
+The display list returns to the system list with the row `Display` highlighted, and the system list returns to the layer view.
+These screens expect neither `LongPress` nor a second tap, so a finger that rests on a row and lifts counts as a tap.
+These screens set no time limit, a link change changes nothing on them, and a temporary layer stays under them.
 The runtime writes the kept settings when they differ from the record that the store last gave or took.
 A store that takes no write leaves the kept value in effect until the restart, and the next keep writes again.
 A panel that starts again takes the brightness of that time, and a brightness that the panel refuses starts the panel again.
@@ -214,8 +219,9 @@ Success criterion [2.4.11](https://www.w3.org/TR/WCAG22/#focus-not-obscured-mini
 The [grid pattern](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) starts an edit on Enter and lets Escape undo it, which the `BOOT` key and the `PWR` key do here.
 The [listbox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) sets the focus on the selected option, so the values open on the kept one.
 The listbox pattern recommends keys for the first and the last option of a list with more than five options.
-Each setting offers five values or fewer for that reason, and a system list past five rows has to add a way to both ends.
-The built-in profile fills the five rows with `Keys`, the three settings, and `Tools`.
+Each setting offers five values or fewer for that reason, and each list holds five rows or fewer.
+A list past five rows has to add a way to both ends.
+The [display decision record](../../../../docs/adr/group-the-display-settings-under-one-row-of-the-system-list.md) states why the four display settings share one row.
 Three Apple pages on the crown, the settings, and sliders returned a title alone on 2026-11-16, so no Apple source supports these rules.
 
 ## Soft keys

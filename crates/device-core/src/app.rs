@@ -76,6 +76,8 @@ pub enum View {
     Menu { chosen: u8 },
     /// The system list with one row highlighted.
     System { chosen: SystemRow },
+    /// The display list with one setting highlighted.
+    Display { chosen: Setting },
     /// The values that one setting offers, with one of them highlighted.
     Values { setting: Setting, chosen: u8 },
     /// One page of soft keys with one cell highlighted, from the first key to the sixth cell.
@@ -151,6 +153,8 @@ enum Screen {
     Menu { chosen: u8 },
     /// The system list with one row highlighted.
     System { chosen: SystemRow },
+    /// The display list with one setting highlighted.
+    Display { chosen: Setting },
     /// The values of one setting with one value highlighted.
     ///
     /// A highlight that has moved previews its value.
@@ -305,6 +309,7 @@ impl App {
                             true
                         }
                         Screen::System { .. }
+                        | Screen::Display { .. }
                         | Screen::Values { .. }
                         | Screen::Tools { .. }
                         | Screen::Tool(_) => self.scroll(profile, step == KnobStep::Clockwise),
@@ -528,6 +533,7 @@ impl App {
             },
             Screen::Menu { .. }
             | Screen::System { .. }
+            | Screen::Display { .. }
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }
@@ -552,6 +558,11 @@ impl App {
             } => Destination::Screen(Screen::Tools {
                 chosen: Tool::Clock,
             }),
+            Screen::System {
+                chosen: SystemRow::Display,
+            } => Destination::Screen(Screen::Display {
+                chosen: Setting::Brightness,
+            }),
             Screen::Tools { chosen } => Destination::Screen(Screen::Tool(chosen)),
             Screen::Tool(tool) => {
                 let at = self.previous_at.unwrap_or(Micros(0));
@@ -561,7 +572,8 @@ impl App {
             Screen::Keys { page, chosen } => return self.press(profile, page, chosen),
             Screen::System {
                 chosen: SystemRow::Setting(setting),
-            } => Destination::Screen(Screen::Values {
+            }
+            | Screen::Display { chosen: setting } => Destination::Screen(Screen::Values {
                 setting,
                 chosen: setting.chosen(self.kept),
                 moved: false,
@@ -571,9 +583,7 @@ impl App {
             } => {
                 self.kept = setting.with(self.kept, chosen);
                 asked.keep = true;
-                Destination::Screen(Screen::System {
-                    chosen: SystemRow::Setting(setting),
-                })
+                Destination::Screen(Self::list_of(setting))
             }
         };
         self.go(profile, to);
@@ -593,8 +603,9 @@ impl App {
             Screen::Keys { .. } => Screen::System {
                 chosen: SystemRow::Keys,
             },
-            Screen::Values { setting, .. } => Screen::System {
-                chosen: SystemRow::Setting(setting),
+            Screen::Values { setting, .. } => Self::list_of(setting),
+            Screen::Display { .. } => Screen::System {
+                chosen: SystemRow::Display,
             },
             Screen::Tools { .. } => Screen::System {
                 chosen: SystemRow::Tools,
@@ -602,6 +613,17 @@ impl App {
             Screen::Tool(tool) => Screen::Tools { chosen: tool },
         };
         self.go(profile, Destination::Screen(to));
+    }
+
+    /// The list that holds a setting, with the setting highlighted.
+    const fn list_of(setting: Setting) -> Screen {
+        if setting.on_display() {
+            Screen::Display { chosen: setting }
+        } else {
+            Screen::System {
+                chosen: SystemRow::Setting(setting),
+            }
+        }
     }
 
     /// Moves the highlight of a list by one row and reports whether it moved.
@@ -612,6 +634,19 @@ impl App {
             Screen::System { chosen } => SystemRows::of(profile)
                 .beside(chosen, forward)
                 .map(|chosen| Screen::System { chosen }),
+            Screen::Display { chosen } => {
+                let place = Setting::DISPLAY
+                    .iter()
+                    .position(|setting| *setting == chosen)
+                    .unwrap_or(0);
+                let next = if forward {
+                    place.checked_add(1)
+                } else {
+                    place.checked_sub(1)
+                };
+                next.and_then(|next| Setting::DISPLAY.get(next))
+                    .map(|chosen| Screen::Display { chosen: *chosen })
+            }
             Screen::Values {
                 setting, chosen, ..
             } => {
@@ -742,6 +777,7 @@ impl App {
             }
             Screen::Layer
             | Screen::Menu { .. }
+            | Screen::Display { .. }
             | Screen::Values { .. }
             | Screen::Tools { .. }
             | Screen::Tool(_) => return,
@@ -848,6 +884,13 @@ impl App {
                 let rows = SystemRows::of(profile);
                 let row = rows.position(chosen).unwrap_or(0);
                 self.touch(profile, gesture, rows.as_slice().len(), row)
+            }
+            Screen::Display { chosen } => {
+                let place = Setting::DISPLAY
+                    .iter()
+                    .position(|setting| *setting == chosen)
+                    .unwrap_or(0);
+                self.touch(profile, gesture, Setting::DISPLAY.len(), place)
             }
             Screen::Values {
                 setting, chosen, ..
@@ -989,6 +1032,7 @@ impl App {
             Screen::Layer => View::Layer(self.layer),
             Screen::Menu { chosen } => View::Menu { chosen },
             Screen::System { chosen } => View::System { chosen },
+            Screen::Display { chosen } => View::Display { chosen },
             Screen::Values {
                 setting, chosen, ..
             } => View::Values { setting, chosen },
@@ -1010,6 +1054,7 @@ impl App {
             Screen::Layer
             | Screen::Menu { .. }
             | Screen::System { .. }
+            | Screen::Display { .. }
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }

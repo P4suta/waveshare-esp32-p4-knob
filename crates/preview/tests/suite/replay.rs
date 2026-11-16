@@ -60,15 +60,30 @@ fn the_log_holds_each_drive_of_the_motor_with_its_time() -> io::Result<()> {
 
 /// The script lines that open the values of a setting of the built-in profile from the layer view.
 fn open_values(setting: Setting) -> io::Result<String> {
-    let place = SystemRows::of(&DESK)
-        .position(SystemRow::Setting(setting))
-        .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
-    let steps = if place == 0 {
-        String::new()
-    } else {
-        format!("turn cw {place}\n")
+    let turns = |place: usize| {
+        if place == 0 {
+            String::new()
+        } else {
+            format!("turn cw {place}\n")
+        }
     };
-    Ok(format!("press power\n{steps}press boot\n"))
+    let row = if setting.on_display() {
+        SystemRow::Display
+    } else {
+        SystemRow::Setting(setting)
+    };
+    let place = SystemRows::of(&DESK)
+        .position(row)
+        .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
+    let mut script = format!("press power\n{}press boot\n", turns(place));
+    if setting.on_display() {
+        let listed = Setting::DISPLAY
+            .iter()
+            .position(|listed| *listed == setting)
+            .ok_or_else(|| io::Error::other("the display list lacks the setting"))?;
+        script.push_str(&format!("{}press boot\n", turns(listed)));
+    }
+    Ok(script)
 }
 
 /// The lines of a kind without their times.

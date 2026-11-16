@@ -71,6 +71,9 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
             for row in SystemRows::of(profile).as_slice() {
                 views.push((View::System { chosen: *row }, settings));
             }
+            for chosen in Setting::DISPLAY {
+                views.push((View::Display { chosen }, settings));
+            }
             views.push((View::Values { setting, chosen }, Settings::DEFAULT));
         }
     }

@@ -160,7 +160,7 @@ cases = [
   "the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back",
   "each_step_in_the_ring_menu_presents_the_ring_with_the_next_highlight",
   "the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight",
-  "the_values_of_a_setting_show_and_the_kept_one_returns_to_the_system_list",
+  "the_values_of_a_setting_show_and_the_kept_one_returns_to_its_list",
   "the_key_row_opens_the_grid_and_a_press_of_a_key_reaches_the_host",
   "the_highlighted_brightness_reaches_the_panel_and_the_power_key_restores_it",
   "a_kept_brightness_stays_on_the_panel_without_another_command",
@@ -180,7 +180,7 @@ cases = [
 ]
 simulator = { outputs = ["frame", "brightness", "pixels"] }
 diagnostics = { deferred = "desk tools" }
-settings = { items = ["brightness", "rotation"] }
+settings = { items = ["brightness", "dim_after", "sleep_after", "rotation"] }
 firmware = { adapter = "Panel" }
 
 [[peripheral]]

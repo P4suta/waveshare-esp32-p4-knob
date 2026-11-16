@@ -52,6 +52,7 @@ icons! {
     ContentCopy = 6,
     ContentCut = 28,
     ContentPaste = 7,
+    DisplaySettings = 36,
     HourglassTop = 33,
     Info = 8,
     Keyboard = 9,

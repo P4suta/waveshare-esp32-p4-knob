@@ -9,8 +9,8 @@ use device_ui::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, SystemList, ToolList, ToolView,
-        ValueList,
+        DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, SystemList,
+        ToolList, ToolView, ValueList,
     },
 };
 
@@ -349,7 +349,8 @@ fn the_system_list_names_each_setting_with_its_present_value() {
             (Icon::Vibration, "Vibration", values[1]),
             (Icon::ScreenRotation, "Rotation", values[2]),
         ];
-        let system_rows = Setting::ALL.map(SystemRow::Setting);
+        let system_rows =
+            [Setting::Brightness, Setting::Haptics, Setting::Rotation].map(SystemRow::Setting);
         for (index, chosen) in system_rows.into_iter().enumerate() {
             let list = SystemList {
                 rows: &system_rows,
@@ -394,12 +395,21 @@ fn the_values_of_a_setting_show_in_their_order_under_its_name() {
     let brightness = ["20%", "40%", "60%", "80%", "100%"];
     let strengths = ["Off", "Light", "Medium", "Strong"];
     let rotations = ["0 deg", "90 deg", "180 deg", "270 deg"];
+    let dims = ["Never", "10 s", "20 s", "30 s", "45 s"];
+    let sleeps = ["Never", "1 min", "2 min", "5 min", "10 min"];
     for (setting, icon, title, labels) in [
         (
             Setting::Brightness,
             Icon::LightMode,
             "Brightness",
             &brightness[..],
+        ),
+        (Setting::DimAfter, Icon::Timer, "Dim after", &dims[..]),
+        (
+            Setting::SleepAfter,
+            Icon::Bedtime,
+            "Screen off",
+            &sleeps[..],
         ),
         (
             Setting::Haptics,
@@ -828,4 +838,51 @@ fn a_tool_draws_its_share_of_the_time_along_the_rim() {
         0,
         "a clock without a time has no share to draw"
     );
+}
+
+#[test]
+fn the_system_list_names_the_display_row_with_its_own_icon_and_no_value() {
+    let system_rows = [
+        SystemRow::Keys,
+        SystemRow::Display,
+        SystemRow::Setting(Setting::Haptics),
+        SystemRow::Tools,
+    ];
+    let rows = [
+        (Icon::Apps, "Keys", ""),
+        (Icon::DisplaySettings, "Display", ""),
+        (Icon::Vibration, "Vibration", "Medium"),
+        (Icon::Build, "Tools", ""),
+    ];
+    for (index, chosen) in system_rows.into_iter().enumerate() {
+        let list = SystemList {
+            rows: &system_rows,
+            chosen,
+            settings: Settings::DEFAULT,
+        };
+        assert!(
+            drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
+            "{chosen:?}"
+        );
+    }
+}
+
+#[test]
+fn the_display_list_names_each_display_setting_with_its_present_value() {
+    let rows = [
+        (Icon::LightMode, "Brightness", "60%"),
+        (Icon::Timer, "Dim after", "30 s"),
+        (Icon::Bedtime, "Screen off", "2 min"),
+        (Icon::ScreenRotation, "Rotation", "0 deg"),
+    ];
+    for (index, chosen) in Setting::DISPLAY.into_iter().enumerate() {
+        let list = DisplayList {
+            chosen,
+            settings: Settings::DEFAULT,
+        };
+        assert!(
+            drawn(|canvas| list.draw(canvas)) == listed("Display", &rows, index),
+            "{chosen:?}"
+        );
+    }
 }

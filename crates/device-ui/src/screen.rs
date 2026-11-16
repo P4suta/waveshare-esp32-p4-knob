@@ -528,14 +528,27 @@ pub struct SystemList<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Words {
     Fixed(&'static str),
-    /// A percentage as its digits and the `%` character.
-    Percent {
-        bytes: [u8; 4],
+    /// Words built from digits, such as a percentage or a quiet time.
+    Built {
+        bytes: [u8; Self::LONGEST],
         length: usize,
     },
 }
 
 impl Words {
+    /// The longest built words, which a quiet time of ten minutes or more takes.
+    const LONGEST: usize = 6;
+
+    fn built(characters: impl Iterator<Item = u8>) -> Self {
+        let mut bytes = [0; Self::LONGEST];
+        let mut length = 0;
+        for (place, character) in bytes.iter_mut().zip(characters) {
+            *place = character;
+            length += 1;
+        }
+        Self::Built { bytes, length }
+    }
+
     fn percent(value: u8) -> Self {
         let characters = [
             (value >= 100).then_some(b'1'),
@@ -543,19 +556,31 @@ impl Words {
             Some(b'0' + value % 10),
             Some(b'%'),
         ];
-        let mut bytes = [0; 4];
-        let mut length = 0;
-        for (place, character) in bytes.iter_mut().zip(characters.into_iter().flatten()) {
-            *place = character;
-            length += 1;
+        Self::built(characters.into_iter().flatten())
+    }
+
+    /// A quiet time: never for zero, seconds under a minute, and whole minutes from a minute.
+    fn quiet(seconds: u16) -> Self {
+        if seconds == 0 {
+            return Self::Fixed("Never");
         }
-        Self::Percent { bytes, length }
+        let (value, unit): (u16, &[u8]) = if seconds < 60 {
+            (seconds, b" s")
+        } else {
+            (seconds / 60, b" min")
+        };
+        let digit = |value: u16| b'0' + u8::try_from(value % 10).unwrap_or(0);
+        let digits = [(value >= 10).then(|| digit(value / 10)), Some(digit(value))];
+        Self::built(digits.into_iter().flatten().chain(unit.iter().copied()))
     }
 
     /// The words for the value that the settings hold for one setting.
     fn of(setting: Setting, settings: Settings) -> Self {
         match setting {
             Setting::Brightness => Self::percent(settings.brightness().value()),
+            Setting::DimAfter | Setting::SleepAfter => {
+                Self::quiet(setting.quiet_s(setting.chosen(settings)))
+            }
             Setting::Haptics => Self::Fixed(match settings.haptics() {
                 Haptics::Off => "Off",
                 Haptics::Light => "Light",
@@ -574,7 +599,7 @@ impl Words {
     fn as_str(&self) -> &str {
         match self {
             Self::Fixed(text) => text,
-            Self::Percent { bytes, length } => bytes
+            Self::Built { bytes, length } => bytes
                 .get(..*length)
                 .and_then(|bytes| core::str::from_utf8(bytes).ok())
                 .unwrap_or(""),
@@ -586,6 +611,8 @@ impl Words {
 const fn named(setting: Setting) -> Entry<'static> {
     let (icon, label) = match setting {
         Setting::Brightness => (Icon::LightMode, "Brightness"),
+        Setting::DimAfter => (Icon::Timer, "Dim after"),
+        Setting::SleepAfter => (Icon::Bedtime, "Screen off"),
         Setting::Haptics => (Icon::Vibration, "Vibration"),
         Setting::Rotation => (Icon::ScreenRotation, "Rotation"),
     };
@@ -604,6 +631,11 @@ impl SystemList<'_> {
         icon: Icon::Build,
         label: ToolList::TITLE,
     };
+    /// The row that opens the display list.
+    const DISPLAY: Entry<'static> = Entry {
+        icon: Icon::DisplaySettings,
+        label: DisplayList::TITLE,
+    };
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let blank = Words::Fixed("");
@@ -614,7 +646,7 @@ impl SystemList<'_> {
         }; SystemRows::MOST];
         for (words, listed) in words.iter_mut().zip(self.rows) {
             *words = match listed {
-                SystemRow::Keys | SystemRow::Tools => blank,
+                SystemRow::Keys | SystemRow::Display | SystemRow::Tools => blank,
                 SystemRow::Setting(setting) => Words::of(*setting, self.settings),
             };
         }
@@ -626,6 +658,10 @@ impl SystemList<'_> {
                 },
                 SystemRow::Tools => Row {
                     entry: Self::TOOLS,
+                    value: "",
+                },
+                SystemRow::Display => Row {
+                    entry: Self::DISPLAY,
                     value: "",
                 },
                 SystemRow::Setting(setting) => Row {
@@ -643,6 +679,39 @@ impl SystemList<'_> {
         ListView {
             title: Self::TITLE,
             rows: rows.get(..count).unwrap_or(&rows),
+            chosen,
+        }
+        .draw(canvas);
+    }
+}
+
+/// The display list, whose chosen row shows the present value of its setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DisplayList {
+    pub chosen: Setting,
+    /// The settings in effect.
+    pub settings: Settings,
+}
+
+impl DisplayList {
+    const TITLE: &'static str = "Display";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let words = Setting::DISPLAY.map(|setting| Words::of(setting, self.settings));
+        let mut rows = Setting::DISPLAY.map(|setting| Row {
+            entry: named(setting),
+            value: "",
+        });
+        for (row, words) in rows.iter_mut().zip(&words) {
+            row.value = words.as_str();
+        }
+        let chosen = Setting::DISPLAY
+            .iter()
+            .position(|setting| *setting == self.chosen)
+            .unwrap_or(0);
+        ListView {
+            title: Self::TITLE,
+            rows: &rows,
             chosen,
         }
         .draw(canvas);

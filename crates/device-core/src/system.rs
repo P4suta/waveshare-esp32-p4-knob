@@ -5,6 +5,8 @@ use crate::{binding::Profile, settings::Setting};
 pub enum SystemRow {
     /// The pages of soft keys that the profile holds.
     Keys,
+    /// The settings of the panel.
+    Display,
     /// The tools that work without a host.
     Tools,
     /// One setting with the values that it offers.
@@ -20,15 +22,20 @@ pub struct SystemRows {
 
 impl SystemRows {
     /// The most rows that a system list holds.
-    pub const MOST: usize = 2 + Setting::ALL.len();
+    pub const MOST: usize = 4;
 
-    /// The rows for a profile, with the key row first when the profile holds a page of soft keys, and the tools row last.
+    /// The rows for a profile: the key row when the profile holds a page of soft keys, the display row, the settings off the display list, and the tools row.
     #[must_use]
     pub fn of(profile: &Profile) -> Self {
         let keys = (profile.page_count() > 0).then_some(SystemRow::Keys);
+        let settings = Setting::ALL
+            .into_iter()
+            .filter(|setting| !setting.on_display())
+            .map(SystemRow::Setting);
         let listed = keys
             .into_iter()
-            .chain(Setting::ALL.map(SystemRow::Setting))
+            .chain([SystemRow::Display])
+            .chain(settings)
             .chain([SystemRow::Tools]);
         let mut rows = [SystemRow::Keys; Self::MOST];
         let mut count = 0;
