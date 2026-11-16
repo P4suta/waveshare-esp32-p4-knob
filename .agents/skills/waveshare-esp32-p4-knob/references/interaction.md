@@ -206,9 +206,14 @@ A grid whose page the profile no longer holds shows the first page, and a grid w
 A system list whose highlighted row the profile no longer holds highlights its first row.
 [Pointer Gestures](https://www.w3.org/TR/WCAG22/#pointer-gestures) asks that a single pointer without a path operates each function that a path operates.
 The grid changes its page by a key for that reason and uses no finger path.
-[Pointer Cancellation](https://www.w3.org/TR/WCAG22/#pointer-cancellation) asks that a function completes on the up-event with a way to cancel it.
+The grid follows the up-event option of [Pointer Cancellation](https://www.w3.org/TR/WCAG22/#pointer-cancellation), which needs a way to cancel a function before it completes.
 A key runs when the finger lifts, and a finger that moves away runs nothing.
-The key `More` keeps the sixth cell on every page, because Consistent Navigation asks for one relative order of a repeated mechanism.
+That criterion counts a function that emulates a key press as essential, so it would also accept a key that runs at the first contact.
+The grid keeps the up-event option, so a soft key acts like every other tap on the device.
+[Keyboard](https://www.w3.org/TR/WCAG22/#keyboard) asks that a keyboard operates every function.
+The knob with the `BOOT` key reaches every key of every page, so the grid needs no finger.
+[Consistent Navigation](https://www.w3.org/TR/WCAG22/#consistent-navigation) asks that a repeated navigation mechanism keeps its relative order.
+The key `More` keeps the sixth cell on every page for that reason.
 
 ## Rotation
 

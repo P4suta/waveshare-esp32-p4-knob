@@ -84,7 +84,8 @@ The last three also turn one step under a resting finger.
 The four settings scripts pass the key row on their way to their rows.
 `edit-keys` opens the page `Edit` of the built-in profile and taps its copy key.
 Its log shows that chord, and its last frame shows the key highlighted.
-The fixture test passed in a Linux container with the pinned toolchain, so each of the fourteen scripts gave the log of the development host there.
+`function-keys` changes to the page `Function` by a tap on the key `More`, highlights the key F16 with the knob, and sends it with the `BOOT` key.
+The fixture test passed in a Linux container with the pinned toolchain, so each of the fifteen scripts gave the log of the development host there.
 The container ran on the processor architecture of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
@@ -245,7 +246,8 @@ They reject a tap between the keys or on an empty cell that sends a report or mo
 They reject a view that changes under a finger on a key, and a finger path that runs a key.
 They reject the key `More` on a profile with one page, and a change of page that opens another page than the next one.
 They reject a grid that closes on a link change or after a quiet time, and a temporary layer that returns under it.
-They reject a screen that stays on a page, a cell, or a row that the profile no longer holds.
+They reject a screen that stays on a page, a cell, a row, or a menu entry that the profile no longer holds.
+They reject a repair that names no view for the panel.
 The random input test runs under a profile with pages, taps three cells of the grid among its inputs, and rejects a run that seldom shows the grid.
 The built-in profile tests reject a soft key with other bytes than its cited chord or key, and a page with other names or icons.
 The screen tests reject a key row with another icon or with a value.
@@ -261,12 +263,14 @@ A row place at the first row failed the list test of the interface crate, and tw
 The end stop of a list and its empty row place both stop a tap past an end, and a change of both failed the test of that tap.
 A first store that writes at each keep failed the test of an unchanged value.
 A first mapping without its guard failed the test of a point off the square.
-Fourteen temporary changes failed the grid tests for their reason.
+Sixteen temporary changes failed the grid tests for their reason.
 Two changed a knob step, which also turned the layer or ticked at an end.
+A link loss closed the grid in one change, and a quiet time closed it in another.
 Three changed a press, which ticked no motor, closed the grid, or came from a tap off the cells.
 Three changed a finger, whose path pressed a key, whose first contact moved the highlight, or whose long rest counted as `LongPress`.
 Three changed the key `More`, which opened a page past the last one, showed for a single page, or sat after the last key.
 Three more were a lost page that stays, a temporary layer that returns under the grid, and a key row for a profile without a page.
+A starting view taken after the repair and a lost menu entry that stays each failed the test of the lost screens.
 A page that takes no key, a key record that takes any icon code, and a key whose action skips its check each failed the page tests.
 A sixth key in the cell of the change of page failed the layout test, and a key row with another icon failed the screen test.
 A display task without the grid failed the runtime case at its first grid frame, and a press that runs no action failed its reports.

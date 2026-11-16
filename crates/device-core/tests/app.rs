@@ -1384,6 +1384,14 @@ const fn keys(page: u8, chosen: u8) -> View {
 }
 
 impl Bench {
+    /// Gives the app another profile and returns what its next transitions ask of the adapters.
+    fn swap(&mut self, profile: Profile) -> Vec<Logged> {
+        self.profile = profile;
+        let seen = self.effects.len();
+        self.tick(10_000);
+        self.effects.get(seen..).unwrap_or(&[]).to_vec()
+    }
+
     /// Starts on the key grid of a profile, at the first key of its first page.
     fn on_the_grid(profile: Profile) -> Self {
         let mut bench = Self::linked(Self::offline_under(profile, VOLUME));
@@ -1654,44 +1662,59 @@ fn a_screen_that_the_profile_no_longer_holds_gives_way_to_one_that_it_holds() {
     bench.tap_at(cell(5));
     bench.detent(true);
     assert_eq!(bench.app.view(), keys(SPARE, 1));
-    bench.profile = single();
-    bench.tick(10_000);
     assert_eq!(
-        bench.app.view(),
-        keys(EDIT, 0),
+        bench.swap(single()),
+        [Logged::Keys(EDIT, 0)],
         "a lost page has to give way to the first page"
     );
-    bench.profile = profile();
-    bench.tick(10_000);
+    assert_eq!(bench.app.view(), keys(EDIT, 0));
     assert_eq!(
-        bench.app.view(),
-        system(Setting::Brightness),
+        bench.swap(profile()),
+        [Logged::System(SystemRow::Setting(Setting::Brightness))],
         "a grid without a page has to give way to the system list"
     );
+    assert_eq!(bench.app.view(), system(Setting::Brightness));
 
     let mut bench = Bench::linked(Bench::offline_under(paged(), VOLUME));
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), KEY_ROW);
-    bench.profile = profile();
-    bench.tick(10_000);
     assert_eq!(
-        bench.app.view(),
-        system(Setting::Brightness),
+        bench.swap(profile()),
+        [Logged::System(SystemRow::Setting(Setting::Brightness))],
         "a lost row has to give way to the first row"
     );
+    assert_eq!(bench.app.view(), system(Setting::Brightness));
 
     let mut bench = Bench::on_the_grid(paged());
     for _ in 0..3 {
         bench.detent(true);
     }
     assert_eq!(bench.app.view(), keys(EDIT, MORE));
-    bench.profile = single();
-    bench.tick(10_000);
     assert_eq!(
-        bench.app.view(),
-        keys(EDIT, 0),
+        bench.swap(single()),
+        [Logged::Keys(EDIT, 0)],
         "a lost change of page has to give way to the first key"
     );
+    assert_eq!(bench.app.view(), keys(EDIT, 0));
+
+    let mut bench = Bench::linked(Bench::offline_under(profile(), VOLUME));
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+    assert_eq!(
+        bench.swap(alone()),
+        [Logged::Menu(HOME)],
+        "a lost menu entry has to give way to the active layer"
+    );
+    assert_eq!(bench.app.view(), View::Menu { chosen: HOME });
+
+    let mut bench = Bench::linked(Bench::offline_under(profile(), SCROLL));
+    assert_eq!(
+        bench.swap(alone()),
+        [Logged::Layer(HOME)],
+        "a lost layer has to give way to the home layer"
+    );
+    assert_eq!(bench.app.view(), View::Layer(HOME));
 }
 
 /// The middle of the ring place of one layer of the test profile.
