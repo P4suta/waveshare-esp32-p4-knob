@@ -284,7 +284,10 @@ A departure of the program resets the frame decoder, and a reply or a host actio
 `--port PATH` opens the serial port of the device in raw mode, and `--simulator PATH` connects to the socket of the simulator.
 `status` prints the active slot, the filled slots, and the firmware, and `select SLOT` selects a slot.
 `export SLOT` writes the profile of a slot as text, and `apply FILE SLOT` writes the profile of a text file into a slot.
-The text form names no instrument action and no channel yet, so `export` refuses a profile that holds either instead of dropping it.
+A layer of the text takes a `channel` from 1 to 16 and leaves it out for the first channel.
+A binding or a soft key takes a `midi` action, such as `{ midi = { relative = { controller = 16, encoding = "binary_offset" } } }`.
+A note takes `note` and `velocity`, a control change takes `controller` and `value`, and a program change takes its number.
+A field outside its range fails with its name, and a relative control change off the knob steps fails as a profile that the core refuses.
 An apply waits up to 20 s for the device to return after its restart, greets it, and compares the stored record with the written one.
 A write without a confirmation counts as unknown, because the device can restart before the confirmation leaves, so the read back decides.
 The knob program waits 300 ms after a profile write before it restarts the chip, so the confirmation can leave the serial interface.

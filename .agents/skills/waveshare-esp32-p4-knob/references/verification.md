@@ -479,6 +479,9 @@ They also check the clamp, the packet of each message, the channel of each layer
 Ten temporary changes failed them, among them a relative change on a tap, a channel written as the first, a flipped count, and a count without the factor of acceleration.
 The rest exchanged the tags of two encodings, let a velocity of zero pass, and dropped the clamp.
 The last two forgot the channel in the host text and put a note-off before its note-on.
+The host text tests build the profile of a written text with all four instrument actions and carry it back through `export`.
+They refuse each field outside its range, an unknown encoding, and a relative change on a double tap.
+Five temporary changes failed them, among them a channel written or read as the first and two encodings in each other's place.
 Four temporary changes failed the core cases of the keys and the steps, among them a held step that leaves the finger free and a departure that keeps nothing.
 The runtime cases show a firing that plays the signal and takes the view, and an armed tool that reaches the store and returns after a restart.
 The settings tests refuse a record of format 1, a set minute past 23:59, and an armed flag of 2.

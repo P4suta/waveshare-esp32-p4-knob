@@ -7,7 +7,7 @@ use device_core::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
         PointerReport, Report,
     },
-    midi::Channel,
+    midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
@@ -23,8 +23,6 @@ pub enum TextFault {
     Value { field: &'static str },
     /// The parts of the text build no profile, such as too many layers.
     Profile,
-    /// The profile holds a MIDI binding or channel, which the text form doesn't name yet.
-    Midi,
 }
 
 impl fmt::Display for TextFault {
@@ -34,7 +32,6 @@ impl fmt::Display for TextFault {
             Self::Name { kind, name } => write!(formatter, "unknown {kind} {name:?}"),
             Self::Value { field } => write!(formatter, "the {field} is outside its range"),
             Self::Profile => formatter.write_str("the layers, macros, and pages build no profile"),
-            Self::Midi => formatter.write_str("the text form names no MIDI binding or channel yet"),
         }
     }
 }
@@ -58,6 +55,18 @@ const fn yes() -> bool {
     true
 }
 
+const fn first_channel() -> u8 {
+    1
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes the field by reference to its skip test"
+)]
+const fn is_first_channel(channel: &u8) -> bool {
+    *channel == 1
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LayerText {
@@ -72,6 +81,9 @@ struct LayerText {
     temporary: bool,
     #[serde(default)]
     accelerates: bool,
+    /// The MIDI channel from 1 to 16, which the text leaves out for the first channel.
+    #[serde(default = "first_channel", skip_serializing_if = "is_first_channel")]
+    channel: u8,
     #[serde(default)]
     bindings: BTreeMap<String, ActionText>,
 }
@@ -87,6 +99,33 @@ enum ActionText {
     Layer(String),
     Hold(HoldText),
     Host(u16),
+    Midi(MidiText),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+enum MidiText {
+    Relative {
+        controller: u8,
+        encoding: EncodingText,
+    },
+    Control {
+        controller: u8,
+        value: u8,
+    },
+    Note {
+        note: u8,
+        velocity: u8,
+    },
+    Program(u8),
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum EncodingText {
+    TwosComplement,
+    BinaryOffset,
+    SignedBit,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -225,7 +264,72 @@ fn action(text: &ActionText, layers: &[LayerText]) -> Result<Action, TextFault> 
             .ok_or(TextFault::Value { field: "hold" })?,
         ),
         ActionText::Host(id) => Action::Host(*id),
+        ActionText::Midi(midi) => Action::Midi(midi_action(midi)?),
     })
+}
+
+/// A data byte of a field from 0 through 127.
+fn data(field: &'static str, value: u8) -> Result<Data, TextFault> {
+    Data::new(value).ok_or(TextFault::Value { field })
+}
+
+fn controller(number: u8) -> Result<Controller, TextFault> {
+    Controller::new(number).ok_or(TextFault::Value {
+        field: "controller",
+    })
+}
+
+fn midi_action(text: &MidiText) -> Result<MidiAction, TextFault> {
+    Ok(match *text {
+        MidiText::Relative {
+            controller: number,
+            encoding,
+        } => MidiAction::Relative {
+            controller: controller(number)?,
+            encoding: match encoding {
+                EncodingText::TwosComplement => Encoding::TwosComplement,
+                EncodingText::BinaryOffset => Encoding::BinaryOffset,
+                EncodingText::SignedBit => Encoding::SignedBit,
+            },
+        },
+        MidiText::Control {
+            controller: number,
+            value,
+        } => MidiAction::Control {
+            controller: controller(number)?,
+            value: data("value", value)?,
+        },
+        MidiText::Note { note, velocity } => MidiAction::Note {
+            note: data("note", note)?,
+            velocity: Velocity::new(velocity).ok_or(TextFault::Value { field: "velocity" })?,
+        },
+        MidiText::Program(program) => MidiAction::Program(data("program", program)?),
+    })
+}
+
+fn midi_text(action: MidiAction) -> MidiText {
+    match action {
+        MidiAction::Relative {
+            controller,
+            encoding,
+        } => MidiText::Relative {
+            controller: controller.number(),
+            encoding: match encoding {
+                Encoding::TwosComplement => EncodingText::TwosComplement,
+                Encoding::BinaryOffset => EncodingText::BinaryOffset,
+                Encoding::SignedBit => EncodingText::SignedBit,
+            },
+        },
+        MidiAction::Control { controller, value } => MidiText::Control {
+            controller: controller.number(),
+            value: value.value(),
+        },
+        MidiAction::Note { note, velocity } => MidiText::Note {
+            note: note.value(),
+            velocity: velocity.value(),
+        },
+        MidiAction::Program(program) => MidiText::Program(program.value()),
+    }
 }
 
 fn layer_index(layers: &[LayerText], name: &str) -> Result<u8, TextFault> {
@@ -252,9 +356,11 @@ fn layer(text: &LayerText, layers: &[LayerText]) -> Result<Layer, TextFault> {
     } else {
         feel
     };
+    let channel = Channel::new(text.channel).ok_or(TextFault::Value { field: "channel" })?;
     let mut built = Layer::new(label(&text.name)?)
         .with_icon(icon(&text.icon).ok_or_else(|| unknown("icon", &text.icon))?)
-        .with_feel(feel);
+        .with_feel(feel)
+        .with_channel(channel);
     if text.temporary {
         built = built.temporary();
     }
@@ -366,7 +472,7 @@ fn action_text(action: Action, profile: &Profile) -> Result<Option<ActionText>, 
             moves: key_name(hold.moves().usage()),
         }),
         Action::Host(id) => ActionText::Host(id),
-        Action::Midi(_) => return Err(TextFault::Midi),
+        Action::Midi(midi) => ActionText::Midi(midi_text(midi)),
     }))
 }
 
@@ -391,9 +497,6 @@ pub fn to_text(profile: &Profile) -> Result<String, TextFault> {
     let layers = (0..profile.layer_count())
         .filter_map(|index| profile.layer(index))
         .map(|layer| {
-            if layer.channel() != Channel::FIRST {
-                return Err(TextFault::Midi);
-            }
             let feel = layer.feel();
             let mut bindings = BTreeMap::new();
             for (name, trigger) in TRIGGERS {
@@ -409,6 +512,7 @@ pub fn to_text(profile: &Profile) -> Result<String, TextFault> {
                 haptic: feel.haptic(),
                 temporary: layer.is_temporary(),
                 accelerates: feel.accelerates(),
+                channel: layer.channel().number(),
                 bindings,
             })
         })

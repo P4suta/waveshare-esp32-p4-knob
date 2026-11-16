@@ -1,8 +1,8 @@
 use device_core::{
-    binding::{Action, Hold, KnobFeel, Layer, LayerChange, Name, Profile, Trigger},
+    binding::{Action, Hold, KnobFeel, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     hid::{ConsumerUsage, KeyCode, KeyboardReport, Modifiers},
     icon::Icon,
-    midi::{Channel, Data, MidiAction},
+    midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     registry::DESK,
 };
 use knobctl::text::{TextFault, from_text, to_text};
@@ -108,17 +108,125 @@ clockwise = { consumer = "louder" }
     );
 }
 
+/// The text of a mixer layer on channel 10 with each kind of MIDI action, with a soft key that plays a note.
+const MIXER_TEXT: &str = r#"
+name = "Mixer"
+home = "Mixer"
+
+[[layer]]
+name = "Mixer"
+icon = "VolumeUp"
+strokes = 1
+channel = 10
+
+[layer.bindings]
+clockwise = { midi = { relative = { controller = 16, encoding = "binary_offset" } } }
+held_counterclockwise = { midi = { relative = { controller = 17, encoding = "signed_bit" } } }
+tap = { midi = { note = { note = 36, velocity = 100 } } }
+double_tap = { midi = { program = 5 } }
+swipe_up = { midi = { control = { controller = 64, value = 127 } } }
+
+[[page]]
+name = "Pads"
+
+[[page.keys]]
+name = "Snare"
+icon = "PlayPause"
+action = { midi = { note = { note = 38, velocity = 90 } } }
+"#;
+
+/// The profile that the mixer text describes, as code builds it.
+fn mixer() -> Profile {
+    let byte =
+        |value| Data::new(value).unwrap_or_else(|| unreachable!("test data bytes are valid"));
+    let controller = |number| {
+        Controller::new(number).unwrap_or_else(|| unreachable!("test controllers are valid"))
+    };
+    let note = |number, velocity| {
+        Action::Midi(MidiAction::Note {
+            note: byte(number),
+            velocity: Velocity::new(velocity)
+                .unwrap_or_else(|| unreachable!("test velocities are valid")),
+        })
+    };
+    let layer = Layer::new(name("Mixer"))
+        .with_icon(Icon::VolumeUp)
+        .with_channel(Channel::new(10).unwrap_or_else(|| unreachable!("10 is a channel")))
+        .bind(
+            Trigger::Clockwise,
+            Action::Midi(MidiAction::Relative {
+                controller: controller(16),
+                encoding: Encoding::BinaryOffset,
+            }),
+        )
+        .bind(
+            Trigger::HeldCounterclockwise,
+            Action::Midi(MidiAction::Relative {
+                controller: controller(17),
+                encoding: Encoding::SignedBit,
+            }),
+        )
+        .bind(Trigger::Tap, note(36, 100))
+        .bind(
+            Trigger::DoubleTap,
+            Action::Midi(MidiAction::Program(byte(5))),
+        )
+        .bind(
+            Trigger::SwipeUp,
+            Action::Midi(MidiAction::Control {
+                controller: controller(64),
+                value: byte(127),
+            }),
+        );
+    let page = Page::new(
+        name("Pads"),
+        &[SoftKey::new(name("Snare"), Icon::PlayPause, note(38, 90))],
+    )
+    .unwrap_or_else(|| unreachable!("the pad page is valid"));
+    Profile::new(name("Mixer"), &[layer], &[], 0)
+        .and_then(|profile| profile.with_pages(&[page]))
+        .unwrap_or_else(|fault| unreachable!("the mixer profile is valid: {fault:?}"))
+}
+
 #[test]
-fn a_profile_with_a_midi_binding_or_channel_turns_into_no_text_until_the_text_form_names_them() {
-    let note = Action::Midi(MidiAction::Program(
-        Data::new(5).unwrap_or_else(|| unreachable!("5 is a program")),
-    ));
-    let bound = Layer::new(name("Pads")).bind(Trigger::Tap, note);
-    let channeled = Layer::new(name("Pads"))
-        .with_channel(Channel::new(10).unwrap_or_else(|| unreachable!("10 is a channel")));
-    for layer in [bound, channeled] {
-        let profile = Profile::new(name("Pads"), &[layer], &[], 0)
-            .unwrap_or_else(|fault| unreachable!("the pad profile is valid: {fault:?}"));
-        assert_eq!(to_text(&profile), Err(TextFault::Midi));
+fn a_written_midi_text_builds_the_profile_that_code_builds_and_turns_back_unchanged() {
+    assert_eq!(from_text(MIXER_TEXT), Ok(mixer()));
+    let text = to_text(&mixer());
+    assert!(
+        text.as_ref()
+            .is_ok_and(|text| text.contains("channel = 10")),
+        "{text:?}"
+    );
+    assert_eq!(text.and_then(|text| from_text(&text)), Ok(mixer()));
+}
+
+#[test]
+fn each_midi_field_outside_its_range_fails_with_its_field() {
+    for (from, to, field) in [
+        ("channel = 10", "channel = 0", "channel"),
+        ("channel = 10", "channel = 17", "channel"),
+        ("controller = 16", "controller = 120", "controller"),
+        ("note = 36", "note = 128", "note"),
+        ("velocity = 100", "velocity = 0", "velocity"),
+        ("value = 127", "value = 128", "value"),
+        ("program = 5", "program = 128", "program"),
+    ] {
+        assert_eq!(
+            from_text(&MIXER_TEXT.replace(from, to)),
+            Err(TextFault::Value { field }),
+            "{to}"
+        );
     }
+    assert!(matches!(
+        from_text(&MIXER_TEXT.replace("binary_offset", "gray_code")),
+        Err(TextFault::Syntax(_))
+    ));
+    assert_eq!(
+        from_text(&MIXER_TEXT.replace(
+            "double_tap = { midi = { program = 5 } }",
+            "double_tap = { midi = { relative = { controller = 1, encoding = \"signed_bit\" } } }"
+        )),
+        Err(TextFault::Profile),
+        "a relative control change on a double tap"
+    );
 }
