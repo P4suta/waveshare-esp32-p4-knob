@@ -44,6 +44,7 @@ fn report_status() {
 fn start(frame: &mut [u8; PIXELS]) -> Result<Infallible, EspError> {
     let Started {
         board,
+        resting: _resting,
         sampler: _sampler,
         boot_key_high,
         power_key_high,

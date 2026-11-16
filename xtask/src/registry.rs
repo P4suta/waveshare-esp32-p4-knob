@@ -253,7 +253,7 @@ pub struct Coverage {
     /// The records that defer the whole peripheral.
     pub deferred: usize,
     /// The records of wires that the firmware adapters own without a port.
-    pub adapters: usize,
+    pub portless: usize,
     pub cases: usize,
     /// The script commands and log outputs that the records name.
     pub simulated: usize,
@@ -305,7 +305,7 @@ pub fn check(
     let mut coverage = Coverage {
         implemented: 0,
         deferred: 0,
-        adapters: 0,
+        portless: 0,
         cases: 0,
         simulated: 0,
         settings: 0,
@@ -368,8 +368,8 @@ pub fn check(
             coverage.deferred += 1;
             continue;
         }
-        if text(record, "adapter").is_some() {
-            coverage.adapters += 1;
+        if text(record, "portless").is_some() {
+            coverage.portless += 1;
             continue;
         }
 

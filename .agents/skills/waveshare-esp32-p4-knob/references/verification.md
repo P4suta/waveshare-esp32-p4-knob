@@ -58,11 +58,16 @@ It rejects a fake without the named port.
 It also rejects a port, a type that fills a port, a case, a wire, or a bus device without a record.
 A record can defer its peripheral or one of its three later facets to work that the registry lists with a reason.
 The gate rejects a deferral that no record uses, so a finished piece of work has to leave the list.
-A record can leave wires to the firmware adapters with a reason, as the shared bus does.
+A record can leave wires to the firmware adapters with a reason under `portless`, as the shared bus does.
 A simulator facet names the script commands and the log outputs of its peripheral.
 The gate rejects a name that the simulator lacks, and a command or an output that no record names.
 A settings facet names the settings of the core that change its peripheral.
 The gate rejects a setting that the core lacks, and a setting that no record names.
+A firmware facet names the firmware adapter that fills the port of its record.
+A placeholder can stand for that adapter with the deferral of the work that adds it.
+The gate rejects a named type that fills no port of its record in its place, where a placeholder lives in the module `absent.rs` and an adapter outside it.
+It rejects a placeholder without a deferral and a firmware type that fills a port without a record.
+A finished adapter leaves its deferral unused, so the gate rejects the list until that deferral leaves.
 
 ## Simulator fixtures
 
@@ -289,7 +294,14 @@ A canvas that records no cut failed that test and the cut test of the text modul
 The sampling tests reject a settle rule that drops the first sample, a changed sample, or a settle sample.
 They reject a rule that passes an unchanged sample after the settle samples, and a sample without room that counts as taken.
 They reject an offer that reaches the queue without a due sample.
-They reject a clock rule that gives an earlier instant than it gave.
+They reject a clock rule that gives an earlier instant than it gave, and one that stands still after a step back of the timer.
+They reject a wait that ends at another reading of the timer than its instant has after a step back.
+A trace test reads a knob that turns in bursts through the clock rule and the settle rule into the knob decoder of the core.
+It rejects another count than one step for each detent, with a steady timer and with a timer that steps back by seconds three times.
+A decoder behind the clock has to count each detent after the timer steps back.
+The first clock rule repeated its furthest instant until the timer caught up, and no test fed its instants to the knob decoder.
+The trace test gave 5 of 20 steps under that rule, because a level holds for no time while the clock stands still.
+The clock repeats one instant at a step back and runs on with the timer since then.
 The device probe tests reject a transcript without the start of the program or with a future over its bound.
 They reject fewer than three status statements, a read count that stands still, and a panel start count that stands still.
 The registry tests reject a port without a firmware facet and a firmware type that fills no port of its record in its place.
@@ -366,6 +378,8 @@ No Mac has shown the app switcher under a hold, and none has taken Command with 
 No hand has turned the knob with a finger at rest on the panel.
 No device has run the `knob` program, and no host test runs the sampler, the board module, or a placeholder.
 No device has shown the resting level of the `PWR` key, the period of the sampler callback, or a queue under a stalled thread.
+The `knob` program drives neither reset line, so the panel and the capacitive controller keep the level of an undriven pin until their issues.
+No device has shown a frame, a link, or a contact from that program, because the placeholders stand for the panel, the link, and the controller.
 No hand has shown whether a finger comes to rest and turns the knob within the `LongPress` time, before the ring menu opens.
 No session has shown what a host does while a contact that never ends keeps Command down.
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.

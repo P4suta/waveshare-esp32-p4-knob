@@ -6,13 +6,16 @@ use crate::{
 use device_runtime::board::{Board, Ports};
 use esp_idf_svc::{
     hal::{
-        gpio::{PinDriver, Pull},
+        gpio::{Output, OutputPin, PinDriver, Pull},
         peripherals::Peripherals,
     },
     sys::EspError,
 };
 use p4knob_bsp::{
-    pins::{BOOT_KEY, KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, POWER_KEY},
+    pins::{
+        AMPLIFIER_ENABLE, AMPLIFIER_ENABLED, BOOT_KEY, KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE,
+        Level, MOTOR_INPUTS, POWER_KEY, RADIO_ENABLE, RADIO_ENABLED,
+    },
     wire,
 };
 
@@ -31,9 +34,28 @@ impl Ports for Onboard {
     type Hid = NoLink;
 }
 
+/// The lines that stay at their inactive level until their adapters exist.
+///
+/// The amplifier and the coprocessor stay off, and the lines return to their reset state when this value drops.
+pub struct Resting {
+    _lines: [PinDriver<'static, Output>; 2],
+}
+
+/// Drives one enable line to its inactive level.
+fn resting(
+    pin: impl OutputPin + 'static,
+    enabled: Level,
+) -> Result<PinDriver<'static, Output>, EspError> {
+    let mut line = PinDriver::output(pin)?;
+    line.set_level(enabled.when(false).is_high().into())?;
+    Ok(line)
+}
+
 /// The board with its ports, its running sampler, and the key levels at its start.
 pub struct Started {
     pub board: Board<Onboard>,
+    /// The enable lines that the program keeps inactive.
+    pub resting: Resting,
     /// The sampler, which reads the switches until it drops.
     pub sampler: Sampler,
     /// Whether the pin of the boot key read high at the start.
@@ -59,6 +81,12 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         PinDriver::output(wire!(pins.gpio22, MOTOR_INPUTS[0]))?,
         PinDriver::output(wire!(pins.gpio23, MOTOR_INPUTS[1]))?,
     ])?;
+    let resting = Resting {
+        _lines: [
+            resting(wire!(pins.gpio53, AMPLIFIER_ENABLE), AMPLIFIER_ENABLED)?,
+            resting(wire!(pins.gpio54, RADIO_ENABLE), RADIO_ENABLED)?,
+        ],
+    };
     let sampler = Sampler::start(Switches {
         clockwise: PinDriver::input(wire!(pins.gpio20, KNOB_CLOCKWISE), Pull::Up)?,
         counterclockwise: PinDriver::input(wire!(pins.gpio21, KNOB_COUNTERCLOCKWISE), Pull::Up)?,
@@ -76,6 +104,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             store: NoStore,
             hid: NoLink,
         },
+        resting,
         sampler,
         boot_key_high,
         power_key_high,

@@ -166,7 +166,7 @@ wires = ["clock interrupt"]
 [[peripheral]]
 name = "shared bus"
 wires = ["bus data"]
-adapter = "Each bus device port shares the bus inside the firmware adapters."
+portless = "Each bus device port shares the bus inside the firmware adapters."
 "#;
 
 fn with(from: &str, to: &str) -> String {
@@ -189,7 +189,7 @@ fn a_registry_that_matches_its_sources_passes() {
         Ok(Coverage {
             implemented: 2,
             deferred: 2,
-            adapters: 1,
+            portless: 1,
             cases: 2,
             simulated: 0,
             settings: 0,
@@ -319,7 +319,7 @@ fn a_simulator_facet_names_script_commands_and_log_outputs() {
         Ok(Coverage {
             implemented: 2,
             deferred: 2,
-            adapters: 1,
+            portless: 1,
             cases: 2,
             simulated: 3,
             settings: 0,
@@ -407,7 +407,7 @@ fn a_settings_facet_names_the_settings_of_the_core() {
         Ok(Coverage {
             implemented: 2,
             deferred: 2,
-            adapters: 1,
+            portless: 1,
             cases: 2,
             simulated: 0,
             settings: 2,
@@ -515,16 +515,16 @@ fn a_simulator_facet_holds_a_name_and_no_other_key() {
 
 #[test]
 fn a_record_of_the_adapters_alone_states_its_reason() {
-    let reason = "adapter = \"Each bus device port shares the bus inside the firmware adapters.\"";
+    let reason = "portless = \"Each bus device port shares the bus inside the firmware adapters.\"";
     assert_eq!(
-        checked(&with(reason, "adapter = \"\"")),
+        checked(&with(reason, "portless = \"\"")),
         Err(RegistryFault::MissingField {
             peripheral: text("shared bus"),
             field: "port",
         })
     );
     assert_eq!(
-        checked(&with(reason, "adapter = true")),
+        checked(&with(reason, "portless = true")),
         Err(RegistryFault::MissingField {
             peripheral: text("shared bus"),
             field: "port",

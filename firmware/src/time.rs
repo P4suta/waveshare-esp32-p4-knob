@@ -5,23 +5,29 @@ use device_runtime::ports::Timebase;
 use embassy_time::{Instant, Timer};
 use p4knob_bsp::sampling::Forward;
 
-/// The furthest instant that the clock gave.
+/// The clock rule of the board, which every reading of the timer passes.
 static CLOCK: Mutex<Cell<Forward>> = Mutex::new(Cell::new(Forward::new()));
 
 /// The time since the device started, which never moves backward.
 ///
-/// The timer of the chip can step back while the motor spins, and the clock then repeats the furthest instant that it gave.
-/// No guard restores that timer yet, so a wait lasts longer by such a step.
+/// The timer of the chip can step back while the motor spins, and the clock then runs on from the instant that it gave last.
+/// No guard restores that timer yet, so a wait that such a step interrupts lasts longer by the step.
 #[must_use]
 pub fn now() -> Micros {
-    let raw = Micros(Instant::now().as_micros());
+    let reading = Micros(Instant::now().as_micros());
     critical_section::with(|section| {
         let cell = CLOCK.borrow(section);
         let mut clock = cell.get();
-        let at = clock.at(raw);
+        let at = clock.at(reading);
         cell.set(clock);
         at
     })
+}
+
+/// The reading of the timer at which the clock reaches an instant.
+fn timer(at: Micros) -> Instant {
+    let reading = critical_section::with(|section| CLOCK.borrow(section).get().timer(at));
+    Instant::from_micros(reading.0)
 }
 
 /// The clock of the device, which the framework's timer drives.
@@ -34,6 +40,6 @@ impl Timebase for SystemTime {
     }
 
     fn wait_until(&self, at: Micros) -> impl Future<Output = ()> {
-        Timer::at(Instant::from_micros(at.0))
+        Timer::at(timer(at))
     }
 }

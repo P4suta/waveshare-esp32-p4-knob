@@ -136,9 +136,12 @@ The future measures 2,928 bytes on the development host with the fake ports.
 The future measures 1,848 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
 The `knob` program of the firmware takes the peripherals once and runs `run` with the built-in profile on the main task.
 Its board module binds each pin through `wire!` and builds the ports.
+The module keeps the enable lines of the amplifier and of the coprocessor at their inactive level until their adapters exist.
 The frame of the screens lives on the heap, so the main stack holds the future of the tasks alone.
 The clock of the firmware reads the framework's timer through the clock rule of the board crate, so it never moves backward.
-No guard restores that timer yet, so a wait lasts longer by a step back until the motor issue adds the guard.
+That clock repeats one instant when the timer steps back and then runs on with the timer.
+A wait ends at the timer reading of its instant, so a step back before a wait changes no later wait.
+No guard restores that timer yet, so a step back during a wait stretches that wait until the motor issue adds the guard.
 One timer callback reads both knob switches every 500 µs and both side keys every 10 ms, and it stamps each sample with that clock.
 The settle rule of the board crate offers each sample to the queue of its port, so the firmware decides nothing about a sample.
 A full queue counts its loss, and the present levels enter once the queue has room.

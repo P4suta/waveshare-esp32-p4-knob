@@ -67,28 +67,43 @@ pub enum Offer {
     Lost,
 }
 
-/// A clock reading that never moves backward.
+/// A clock that follows the timer of the chip and never moves backward.
 ///
-/// The timer of the chip can step back, and the reading then repeats the furthest instant that it gave.
+/// The timer can step back by seconds while the motor spins.
+/// The clock repeats one instant at such a step and then runs on with the timer, so a decoder loses the time of one sample.
+/// A clock that waited for the timer to catch up would stand still for those seconds, and a level would hold for no time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Forward {
-    furthest: Micros,
+    /// The last reading of the timer.
+    reading: Micros,
+    /// How far the clock runs ahead of the timer, which is the sum of its steps back.
+    ahead_us: u64,
 }
 
 impl Forward {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            furthest: Micros(0),
+            reading: Micros(0),
+            ahead_us: 0,
         }
     }
 
-    /// Takes a reading of the timer and gives the furthest reading so far.
-    pub fn at(&mut self, raw: Micros) -> Micros {
-        if raw.0 > self.furthest.0 {
-            self.furthest = raw;
+    /// The reading of the timer at which the clock reaches an instant.
+    ///
+    /// A wait that ends at an instant of the clock has to end at this reading.
+    #[must_use]
+    pub const fn timer(&self, at: Micros) -> Micros {
+        Micros(at.0.saturating_sub(self.ahead_us))
+    }
+
+    /// Takes a reading of the timer and gives the instant of the clock.
+    pub const fn at(&mut self, reading: Micros) -> Micros {
+        if reading.0 < self.reading.0 {
+            self.ahead_us = self.ahead_us.saturating_add(self.reading.0 - reading.0);
         }
-        self.furthest
+        self.reading = reading;
+        Micros(reading.0.saturating_add(self.ahead_us))
     }
 }
 

@@ -2,6 +2,7 @@
 # A record names the wires and the bus device of the board crate that belong to it.
 # A simulator facet names the script commands and the log outputs that drive and show the peripheral.
 # A settings facet names the settings of the core that change the peripheral.
+# A record of wires without a port states under `portless` why the firmware adapters own them.
 # A firmware facet names the firmware adapter that fills the port.
 # A placeholder stands for an adapter that later work adds, and it names that work.
 # A deferral names later work, and the gate rejects one that no record uses.
@@ -96,7 +97,7 @@ firmware = { placeholder = "NoLink", deferred = "link adapter" }
 [[peripheral]]
 name = "shared bus"
 wires = ["bus data", "bus clock"]
-adapter = "Each bus device port shares the bus inside the firmware adapters, which run every transfer on one thread."
+portless = "Each bus device port shares the bus inside the firmware adapters, which run every transfer on one thread."
 
 [[peripheral]]
 name = "capacitive controller"

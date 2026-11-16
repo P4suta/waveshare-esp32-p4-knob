@@ -106,15 +106,38 @@ fn an_offer_reaches_the_queue_for_a_due_sample_alone_and_counts_a_refusal_as_los
 }
 
 #[test]
-fn the_clock_gives_no_earlier_instant_than_it_gave() {
+fn the_clock_gives_no_earlier_instant_and_runs_on_after_a_step_back() {
     let mut clock = Forward::new();
-    let raw = [100, 250, 240, 10, 251, 251, 5_000_000, 4_000_000, 5_000_001];
-    let given: Vec<u64> = raw.iter().map(|raw| clock.at(Micros(*raw)).0).collect();
+    let timer = [100, 250, 240, 10, 251, 251, 5_000_000, 4_000_000, 4_000_001];
+    let given: Vec<u64> = timer
+        .iter()
+        .map(|reading| clock.at(Micros(*reading)).0)
+        .collect();
     assert_eq!(
         given,
         [
-            100, 250, 250, 250, 251, 251, 5_000_000, 5_000_000, 5_000_001
-        ]
+            100, 250, 250, 250, 491, 491, 5_000_240, 5_000_240, 5_000_241
+        ],
+        "a step back repeats one instant, and the clock then follows the timer again"
     );
     assert_eq!(Forward::default(), Forward::new());
+}
+
+#[test]
+fn the_clock_names_the_timer_reading_of_an_instant() {
+    let mut clock = Forward::new();
+    assert_eq!(clock.timer(Micros(700)), Micros(700));
+    assert_eq!(clock.at(Micros(1_000)), Micros(1_000));
+    assert_eq!(clock.at(Micros(400)), Micros(1_000));
+    assert_eq!(
+        clock.timer(Micros(1_500)),
+        Micros(900),
+        "a wait of 500 after the step back has to end 500 after the reading of that time"
+    );
+    assert_eq!(clock.at(Micros(900)), Micros(1_500));
+    assert_eq!(
+        clock.timer(Micros(100)),
+        Micros(0),
+        "an instant before the start of the timer names its start"
+    );
 }
