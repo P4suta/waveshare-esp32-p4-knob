@@ -3,8 +3,13 @@
 
 [[module]]
 path = "firmware/src/ffi/chip.rs"
-reason = "The framework reports chip identity and free memory through C alone."
-functions = ["esp_chip_info", "esp_get_free_heap_size"]
+reason = "The framework reports chip identity, free memory, and the free stack of a task through C alone."
+functions = [
+  "esp_chip_info",
+  "esp_get_free_heap_size",
+  "xTaskGetHandle",
+  "uxTaskGetStackHighWaterMark",
+]
 
 [[module]]
 path = "firmware/src/ffi/extconn.rs"
@@ -14,7 +19,12 @@ functions = ["esp_extconn_init"]
 [[module]]
 path = "firmware/src/ffi/guard.rs"
 reason = "The guard component writes the system timer counters from an interrupt handler through C alone."
-functions = ["knob_guard_init", "knob_guard_hold", "knob_guard_release", "knob_guard_repairs"]
+functions = [
+  "knob_guard_init",
+  "knob_guard_hold",
+  "knob_guard_release",
+  "knob_guard_repairs",
+]
 
 [[module]]
 path = "firmware/src/ffi/hid.rs"

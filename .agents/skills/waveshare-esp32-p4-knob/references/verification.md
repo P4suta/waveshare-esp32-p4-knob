@@ -161,6 +161,7 @@ Read the framework source for every driver default on a new peripheral path, bec
 The command then runs the `knob` program on the emulated chip.
 It fails unless the transcript shows the start of the program and a future of `run` within the bound of the board crate.
 It fails unless three status statements show a read count of the sampler that grows from each one to the following one.
+Each status statement also gives the fewest free bytes of the main stack, and the probe reports the last one.
 It also fails unless the start count of the placeholder panel grows from the first statement to the third one.
 The read count shows that the timer callback runs, and the start count shows that the thread polls the tasks.
 The emulated pins hold one level, so the run shows no sample of a turning knob and no key press.
@@ -350,6 +351,7 @@ Without the repair, the trace test ended 9 s ahead of the timer.
 A rule that repairs at every forward move failed the trace test of a timer that stays back.
 The device probe tests reject a transcript without the start of the program or with a future over its bound.
 They reject fewer than three status statements, a read count that stands still, and a panel start count that stands still.
+A status statement without the free bytes of the main stack doesn't count among the three.
 The registry tests reject a port without a firmware facet and a firmware type that fills no port of its record in its place.
 They reject a placeholder without its deferral, a deferral that outlives its placeholder, and a firmware type that fills a port without a record.
 The stuffing tests compare the published examples of the Wikipedia article on consistent overhead byte stuffing and decode 92 generated payloads.
@@ -651,5 +653,8 @@ The `Alarm` tool brought the host size to 4,448 bytes and the emulated size to 3
 The instrument effect brought the host size to 4,464 bytes and the emulated size to 3,656 bytes.
 The instrument port brought the host size to 4,560 bytes and the emulated size to 3,664 bytes.
 The USB sheet brought the host size to 4,696 bytes and the emulated size to 3,736 bytes, which leaves 424 bytes under the bound.
+The main stack then grew to 64 KiB, so the bound of an eighth became 8 KiB, as the [stack record](../../../../docs/adr/give-the-main-stack-64-kib-and-keep-the-task-future-at-an-eighth.md) decides.
+Two emulated runs kept 49,736 and 49,752 of the 65,536 bytes of the main stack free during the start and the first seconds of the tasks.
+No console shows the stack after a profile write, because the host link takes the other plug orientation.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

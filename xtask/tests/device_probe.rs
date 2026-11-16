@@ -9,9 +9,9 @@ ESP-ROM:esp32p4-eco5-20250219
 I (391) main_task: Calling app_main()
 knob started boot_key_high=true power_key_high=false usb=false guard=true store=true
 knob future bytes=2104
-knob status reads=2950 waits=2 lost=0
-knob status reads=4950 waits=3 lost=0
-knob status reads=6950 waits=4 lost=0
+knob status reads=2950 waits=2 lost=0 main_stack_free=31200
+knob status reads=4950 waits=3 lost=0 main_stack_free=30800
+knob status reads=6950 waits=4 lost=0 main_stack_free=30776
 ";
 
 fn replacing(line: &str, replacement: &str) -> String {
@@ -32,6 +32,7 @@ fn a_complete_transcript_yields_the_observation() {
             future_bytes: 2104,
             reads: 6950,
             waits: 4,
+            main_stack_free: 30776,
             boot_key_high: true,
             power_key_high: false,
             usb_started: false,
@@ -45,7 +46,7 @@ fn a_complete_transcript_yields_the_observation() {
 fn a_transcript_settles_with_its_last_status_or_a_crash() {
     assert!(device_settled(COMPLETE));
     assert!(!device_settled(&without(
-        "knob status reads=6950 waits=4 lost=0"
+        "knob status reads=6950 waits=4 lost=0 main_stack_free=30776"
     )));
     assert!(!device_settled(""));
     assert!(device_settled(
@@ -124,7 +125,7 @@ fn a_future_over_its_bound_fails() {
 fn too_few_status_statements_fail() {
     assert_eq!(
         device_verdict(
-            &without("knob status reads=6950 waits=4 lost=0"),
+            &without("knob status reads=6950 waits=4 lost=0 main_stack_free=30776"),
             FUTURE_BOUND
         ),
         Err(DeviceFault::FewStatuses { seen: 2 })
@@ -134,6 +135,10 @@ fn too_few_status_statements_fail() {
             &replacing("reads=4950 waits=3", "reads=x waits=3"),
             FUTURE_BOUND
         ),
+        Err(DeviceFault::FewStatuses { seen: 2 })
+    );
+    assert_eq!(
+        device_verdict(&replacing(" main_stack_free=30800", ""), FUTURE_BOUND),
         Err(DeviceFault::FewStatuses { seen: 2 })
     );
 }

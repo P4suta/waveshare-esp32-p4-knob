@@ -1,6 +1,6 @@
 #![expect(
     unsafe_code,
-    reason = "the framework reports chip identity and memory through C alone"
+    reason = "the framework reports chip identity, free memory, and the free stack of a task through C alone"
 )]
 
 use esp_idf_svc::sys;
@@ -26,4 +26,16 @@ impl ChipReport {
             free_heap_bytes,
         }
     }
+}
+
+/// The fewest bytes that have stayed free on the stack of the main task since it started, or none without that task.
+#[must_use]
+pub fn main_stack_free() -> Option<u32> {
+    // SAFETY: the name is a valid NUL-terminated string, and the function only reads the task list.
+    let task = unsafe { sys::xTaskGetHandle(c"main".as_ptr()) };
+    if task.is_null() {
+        return None;
+    }
+    // SAFETY: `task` names the main task, which runs as long as the program does.
+    Some(unsafe { sys::uxTaskGetStackHighWaterMark(task) })
 }

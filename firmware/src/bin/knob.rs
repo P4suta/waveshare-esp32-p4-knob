@@ -11,6 +11,7 @@ use esp_idf_svc::{
 use host_link::{FRAME_CAPACITY, message::PAYLOAD_CAPACITY};
 use p4knob_firmware::{
     board::{self, Started},
+    ffi::chip,
     panel::Panel,
     sampler::Sampler,
     store::NvsProfiles,
@@ -24,7 +25,12 @@ const STATUSES: u32 = 3;
 const STATUS_PERIOD: Duration = Duration::from_millis(1500);
 const STATUS_STACK_BYTES: usize = 4096;
 
-/// Prints how often the sampler read and how often the display task began a start.
+/// The fewest free bytes of the main stack so far, as a field of a statement.
+fn main_stack_free() -> String {
+    chip::main_stack_free().map_or_else(|| "unknown".to_owned(), |bytes| bytes.to_string())
+}
+
+/// Prints how often the sampler read, how often the display task began a start, and the fewest free bytes of the main stack.
 ///
 /// Both counts grow while the timer callback and the tasks run.
 fn report_status() {
@@ -34,11 +40,12 @@ fn report_status() {
             for _ in 0..STATUSES {
                 thread::sleep(STATUS_PERIOD);
                 println!(
-                    "knob status reads={} waits={} panel_resets={} lost={}",
+                    "knob status reads={} waits={} panel_resets={} lost={} main_stack_free={}",
                     Sampler::reads(),
                     time::waits(),
                     Panel::resets(),
-                    Sampler::lost()
+                    Sampler::lost(),
+                    main_stack_free()
                 );
             }
         });

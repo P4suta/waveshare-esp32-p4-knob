@@ -1,7 +1,8 @@
 /// The stack of the main task, where the firmware keeps the future of the device tasks.
 ///
 /// A profile takes 2,806 bytes, and the serial task decodes a written profile record on this stack under the future.
-pub const MAIN_STACK_BYTES: u32 = 40 * 1024;
+/// The coming ports add tasks to that future, so the stack grew from 40 KiB, as `docs/adr/give-the-main-stack-64-kib-and-keep-the-task-future-at-an-eighth.md` records.
+pub const MAIN_STACK_BYTES: u32 = 64 * 1024;
 
 /// The most bytes that the future of the device tasks takes, an eighth of the main stack.
 ///

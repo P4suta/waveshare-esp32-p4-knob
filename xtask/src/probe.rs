@@ -219,6 +219,8 @@ pub struct DeviceObservation {
     pub reads: u32,
     /// The waits of the tasks that the last status statement counts.
     pub waits: u32,
+    /// The fewest free bytes of the main stack since the start, as the last status statement reports them.
+    pub main_stack_free: u32,
     pub boot_key_high: bool,
     pub power_key_high: bool,
     /// Whether the USB port started, which the emulated chip lacks.
@@ -282,11 +284,26 @@ fn device_statements(transcript: &str) -> impl Iterator<Item = &str> {
         .filter_map(|line| line.trim_end().strip_prefix(DEVICE_PREFIX))
 }
 
-/// The read count and the count of waits of each status statement.
-fn statuses(transcript: &str) -> impl Iterator<Item = (u32, u32)> {
+/// One status statement of the device program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Status {
+    reads: u32,
+    waits: u32,
+    /// The fewest free bytes of the main stack since the start.
+    main_stack_free: u32,
+}
+
+/// Each status statement that names every field.
+fn statuses(transcript: &str) -> impl Iterator<Item = Status> {
     device_statements(transcript)
         .filter_map(|statement| statement.strip_prefix("status "))
-        .filter_map(|fields| Some((field(fields, "reads")?, field(fields, "waits")?)))
+        .filter_map(|fields| {
+            Some(Status {
+                reads: field(fields, "reads")?,
+                waits: field(fields, "waits")?,
+                main_stack_free: field(fields, "main_stack_free")?,
+            })
+        })
 }
 
 /// Judges one emulator transcript of the device program.
@@ -324,32 +341,33 @@ pub fn device_verdict(
             bound: future_bound,
         });
     }
-    let seen: Vec<(u32, u32)> = statuses(transcript).take(DEVICE_STATUSES).collect();
-    let (Some((_, first)), Some((reads, last)), true) =
+    let seen: Vec<Status> = statuses(transcript).take(DEVICE_STATUSES).collect();
+    let (Some(first), Some(last), true) =
         (seen.first(), seen.last(), seen.len() == DEVICE_STATUSES)
     else {
         return Err(DeviceFault::FewStatuses { seen: seen.len() });
     };
-    if let Some(((earlier, _), (later, _))) = seen
+    if let Some((earlier, later)) = seen
         .iter()
         .zip(seen.iter().skip(1))
-        .find(|((earlier, _), (later, _))| later <= earlier)
+        .find(|(earlier, later)| later.reads <= earlier.reads)
     {
         return Err(DeviceFault::ReadsStandStill {
-            earlier: *earlier,
-            later: *later,
+            earlier: earlier.reads,
+            later: later.reads,
         });
     }
-    if last <= first {
+    if last.waits <= first.waits {
         return Err(DeviceFault::WaitsStandStill {
-            first: *first,
-            last: *last,
+            first: first.waits,
+            last: last.waits,
         });
     }
     Ok(DeviceObservation {
         future_bytes,
-        reads: *reads,
-        waits: *last,
+        reads: last.reads,
+        waits: last.waits,
+        main_stack_free: last.main_stack_free,
         boot_key_high,
         power_key_high,
         usb_started,

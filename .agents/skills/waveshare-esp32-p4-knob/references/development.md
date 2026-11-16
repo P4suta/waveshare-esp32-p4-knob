@@ -104,7 +104,7 @@ It also owns the sample periods and the limits that the decoders of the core tak
 It stops the build when two wires share a pin or two devices share a bus address.
 Its `wire!` takes a pin field of the framework crates and stops the build unless the field is the pin of the named wire.
 Its sampling module holds the settle rule and the clock rule that the firmware adapters apply.
-Its stack module holds the main stack of the firmware, 40 KiB, and the bound of the future of `run`, an eighth of that stack.
+Its stack module holds the main stack of the firmware, 64 KiB, and the bound of the future of `run`, an eighth of that stack.
 The rest of the stack holds the decode of a written profile record, which the serial task runs under the future.
 The firmware gate requires the generated configuration to carry that main stack.
 Its haptics module holds the levels of the two motor driver inputs for spin, brake, and coast.

@@ -55,6 +55,7 @@ mise x -- espflash monitor --chip esp32p4 --port PORT
 The program prints a start line with the levels of both keys and the start of the USB port, the timer guard, and the store.
 The level of the `PWR` key at rest settles its open polarity, and the `BOOT` key reads high at rest.
 Three status lines follow at intervals of 1.5 s with the counts of switch reads, clock waits, panel resets, and lost samples.
+Each status line also gives the fewest free bytes of the main stack so far, and the device record keeps the last one.
 The growth of the read count between two status lines gives the period of the sampler callback, which the program sets to 500 µs.
 
 ## Look at the panel
