@@ -955,6 +955,110 @@ fn brightness_levels(steps: &[PanelStep]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// The default settings with one clockwise quarter turn.
+fn quarter() -> Settings {
+    Setting::Rotation.with(Settings::DEFAULT, 1)
+}
+
+/// A frame as the panel takes it when the content turns by a rotation.
+fn turned(frame: &[u8], rotation: Rotation) -> Vec<u8> {
+    let side = layout::PANEL.diameter;
+    (0..side)
+        .flat_map(|y| (0..side).map(move |x| Point { x, y }))
+        .flat_map(|pixel| {
+            let content = rotation.to_content(pixel, layout::PANEL);
+            let at = 2 * (usize::from(content.y) * usize::from(side) + usize::from(content.x));
+            [frame[at], frame[at + 1]]
+        })
+        .collect()
+}
+
+#[test]
+fn a_stored_rotation_turns_each_frame_and_each_tap_together() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&quarter()));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Boot)?;
+    let media = match layout::ring(usize::from(DESK.layer_count()))
+        .get(2)
+        .copied()
+        .flatten()
+    {
+        Some(Target::Disc { center, .. }) => center,
+        Some(Target::Box { .. }) | None => return Err(io::Error::other("no ring place")),
+    };
+    bench.rest(Rotation::Quarter.to_panel(media, layout::PANEL), 60_000)?;
+    bench.lift()?;
+    let frames = [
+        layer_frame(&DESK, 0, Icon::VolumeUp)?,
+        menu_frame(&DESK, 0)?,
+        layer_frame(&DESK, 2, Icon::PlayPause)?,
+    ];
+    assert_eq!(bench.frames.len(), frames.len());
+    for (index, (shown, upright)) in bench.frames.iter().zip(&frames).enumerate() {
+        assert!(
+            *shown == turned(upright, Rotation::Quarter),
+            "frame {index} differs"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_path_on_a_turned_panel_enters_the_layer_that_it_points_to() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&quarter()));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.swipe(Point { x: 233, y: 366 }, Point { x: 233, y: 100 }, 150_000)?;
+    let shown = bench
+        .frames
+        .last()
+        .ok_or_else(|| io::Error::other("the panel showed no frame"))?;
+    assert!(
+        *shown == turned(&layer_frame(&DESK, 1, Icon::SwapVert)?, Rotation::Quarter),
+        "a path up the panel shows a move to the left of the content"
+    );
+    next_layer(&mut bench)?;
+    assert_eq!(
+        bench.frames.len(),
+        2,
+        "a path down the content changed the layer"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_rotation_turns_the_frames_once_a_key_keeps_it() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    let before = bench.frames.len();
+    assert!(
+        bench.frames.last() == Some(&values_frame(Setting::Rotation, 1)?),
+        "a rotation showed before a key kept it"
+    );
+    bench.press(Key::Boot)?;
+    assert_eq!(bench.frames.len(), before + 1);
+    let shown = bench
+        .frames
+        .last()
+        .ok_or_else(|| io::Error::other("the panel showed no frame"))?;
+    assert!(
+        *shown
+            == turned(
+                &system_frame(Setting::Rotation, quarter())?,
+                Rotation::Quarter
+            ),
+        "the kept rotation has to turn the next frame"
+    );
+    assert_eq!(rig.store.settings(), Some(quarter()));
+    Ok(())
+}
+
 /// The parameter bytes of the brightness command for a percentage.
 fn level(percent: u8) -> Vec<u8> {
     Brightness::percent(percent).map_or_else(Vec::new, |brightness| {

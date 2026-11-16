@@ -108,6 +108,8 @@ An unreadable report changes no contact, and five of them in a row cancel the co
 The display task starts the panel, draws the scene that the core names into a canvas that the caller lends, and presents one frame per change.
 A scene holds the view and the settings in effect as one value, so a value and its redraw arrive together.
 The display task sends the brightness of a scene before its frame when that brightness differs from the one that the panel took last.
+The copy of a frame to the panel turns the content by the rotation of its scene, and the core turns each contact back by the same rotation.
+The [rotation decision record](../../../../docs/adr/turn-the-content-and-the-contacts-by-one-kept-rotation.md) states why both mappings sit at those two edges.
 It keeps starting when the identity read fails, where the publisher's driver stops, because those bytes serve diagnostics alone.
 The runtime reads the settings once at its start and takes the defaults when the store gives no valid record.
 The core task writes the settings that a key kept when they differ from the record that the store last gave or took.

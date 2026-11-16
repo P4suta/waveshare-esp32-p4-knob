@@ -1,4 +1,7 @@
-use crate::record::{self, CHECKSUM_BYTES, HEADER_BYTES, RecordFault};
+use crate::{
+    input::contact::{Panel, Point},
+    record::{self, CHECKSUM_BYTES, HEADER_BYTES, RecordFault},
+};
 
 /// The first bytes of every settings record.
 pub const MAGIC: [u8; 4] = *b"P4KS";
@@ -55,6 +58,47 @@ pub enum Rotation {
     Quarter,
     Half,
     ThreeQuarter,
+}
+
+impl Rotation {
+    /// The panel pixel that shows a content pixel under the rotation.
+    ///
+    /// A point off the square of the panel keeps its place, so it stays off the panel.
+    #[must_use]
+    pub const fn to_panel(self, content: Point, panel: Panel) -> Point {
+        let Point { x, y } = content;
+        if x >= panel.diameter || y >= panel.diameter {
+            return content;
+        }
+        let last = panel.diameter - 1;
+        match self {
+            Self::Upright => content,
+            Self::Quarter => Point { x: last - y, y: x },
+            Self::Half => Point {
+                x: last - x,
+                y: last - y,
+            },
+            Self::ThreeQuarter => Point { x: y, y: last - x },
+        }
+    }
+
+    /// The content pixel that a panel pixel shows under the rotation.
+    ///
+    /// A point off the square of the panel keeps its place, so it stays off the panel.
+    #[must_use]
+    pub const fn to_content(self, shown: Point, panel: Panel) -> Point {
+        self.reverse().to_panel(shown, panel)
+    }
+
+    /// The rotation that turns the content back.
+    const fn reverse(self) -> Self {
+        match self {
+            Self::Upright => Self::Upright,
+            Self::Quarter => Self::ThreeQuarter,
+            Self::Half => Self::Half,
+            Self::ThreeQuarter => Self::Quarter,
+        }
+    }
 }
 
 /// The device settings that outlive a restart.

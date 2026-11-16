@@ -39,6 +39,9 @@ pub struct Tuning {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     Knob(KnobSample),
+    /// One reading of the capacitive controller, with its position on the panel.
+    ///
+    /// The core turns the position into the upright space of the content by the kept rotation.
     Contact(ContactSample),
     /// The capacitive controller stopped answering, so the contact has no known state.
     ContactLost(Micros),
@@ -241,6 +244,13 @@ impl App {
             }
             Event::Contact(sample) => {
                 self.pass(sample.at);
+                let rotation = self.settings().rotation();
+                let sample = ContactSample {
+                    at: sample.at,
+                    contact: sample
+                        .contact
+                        .map(|shown| rotation.to_content(shown, self.tuning.panel)),
+                };
                 let (gestures, gesture) = self.gestures.sample(sample, self.expect(profile));
                 self.gestures = gestures;
                 asked = self.complete(profile, gesture);

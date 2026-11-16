@@ -174,6 +174,18 @@ The listbox pattern recommends keys for the first and the last option of a list 
 Each setting offers five values or fewer for that reason, and a system list past five rows has to add a way to both ends.
 Three Apple pages on the crown, the settings, and sliders returned a title alone on 2026-11-16, so no Apple source supports these rules.
 
+## Rotation
+
+The screens, the layouts, and the hit tests share one upright space.
+A kept rotation turns the content clockwise by its quarter turns on the panel.
+Under one quarter turn, the content pixel at column 300 and row 100 shows at column 365 and row 300 of the panel.
+The core turns each contact into the upright space before the recognizer takes it, so a tap and a finger path follow what the panel shows.
+The display turns each frame out of that space while it copies the pixels to the panel.
+A contact off the square of the panel keeps its place, so it stays off the panel.
+A finger that rests across a kept rotation completes nothing, as with any change of view.
+The knob keeps its directions under every rotation.
+[Orientation](https://www.w3.org/TR/WCAG22/#orientation) asks that content works in more than one display orientation, so every screen works under each rotation.
+
 ## Settings
 
 The settings hold the panel brightness from 1 to 100 percent.

@@ -89,6 +89,8 @@ cases = [
   "a_controller_fault_never_lifts_the_finger",
   "a_silent_controller_cancels_the_contact_and_starts_again",
   "a_position_past_the_panel_reaches_no_binding",
+  "a_stored_rotation_turns_each_frame_and_each_tap_together",
+  "a_path_on_a_turned_panel_enters_the_layer_that_it_points_to",
   "the_knob_reaches_the_host_without_a_controller",
 ]
 simulator = { commands = ["touch", "lift", "tap", "swipe"] }
@@ -113,6 +115,8 @@ cases = [
   "a_panel_that_starts_again_takes_the_brightness_of_that_time",
   "a_panel_that_starts_again_after_another_change_takes_the_latest_brightness",
   "a_brightness_that_the_panel_refuses_starts_the_panel_again",
+  "a_stored_rotation_turns_each_frame_and_each_tap_together",
+  "a_rotation_turns_the_frames_once_a_key_keeps_it",
   "a_layer_shows_the_icon_that_it_holds",
   "a_detent_inside_a_stalled_frame_steps_once",
   "a_failed_identity_read_still_starts_the_panel",

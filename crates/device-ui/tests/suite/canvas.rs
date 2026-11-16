@@ -1,4 +1,5 @@
-use device_ui::canvas::{Ink, PIXELS, SIDE, panel_pixel, span};
+use device_core::{input::contact::Point, settings::Rotation};
+use device_ui::canvas::{Ink, PANEL, PIXELS, SIDE, panel_pixel, span};
 
 use crate::support::{Frame, at, every_pixel};
 
@@ -124,6 +125,55 @@ fn a_luminance_expands_to_a_panel_pixel_without_a_tint() {
         assert!(pixel >= previous, "{luminance}");
         previous = pixel;
     }
+}
+
+#[test]
+fn a_quarter_turn_shows_the_content_pixel_at_300_100_at_the_panel_pixel_365_300() {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    canvas.blend(300, 100, Ink::White, 255);
+    let turned: Vec<u16> = canvas.turned_pixels(Rotation::Quarter).collect();
+    assert_eq!(turned.len(), PIXELS);
+    let lit: Vec<usize> = turned
+        .iter()
+        .enumerate()
+        .filter(|(_, pixel)| **pixel != 0)
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(lit, [300 * usize::from(SIDE) + 365]);
+}
+
+#[test]
+fn each_turned_frame_shows_every_content_pixel_where_the_core_maps_it() {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    for (x, y, _) in every_pixel() {
+        let coverage = u8::try_from((u32::from(x) * 7 + u32::from(y) * 13) % 255 + 1).unwrap_or(1);
+        canvas.blend(i32::from(x), i32::from(y), Ink::White, coverage);
+    }
+    for rotation in [
+        Rotation::Upright,
+        Rotation::Quarter,
+        Rotation::Half,
+        Rotation::ThreeQuarter,
+    ] {
+        let turned: Vec<u16> = canvas.turned_pixels(rotation).collect();
+        assert_eq!(turned.len(), PIXELS);
+        for (x, y, _) in every_pixel() {
+            let shown = rotation.to_panel(Point { x, y }, PANEL);
+            let index = usize::from(shown.y) * usize::from(SIDE) + usize::from(shown.x);
+            assert_eq!(
+                turned[index],
+                panel_pixel(at(&canvas, x, y)),
+                "{rotation:?} at {x}, {y}"
+            );
+        }
+    }
+    assert!(
+        canvas
+            .turned_pixels(Rotation::Upright)
+            .eq(canvas.panel_pixels())
+    );
 }
 
 #[test]

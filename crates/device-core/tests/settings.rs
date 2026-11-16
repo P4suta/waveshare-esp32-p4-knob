@@ -1,4 +1,5 @@
 use device_core::{
+    input::contact::{Panel, Point},
     record::{RecordFault, crc32},
     settings::{
         FORMAT, Haptics, KeyboardLayout, MAGIC, Percent, RECORD_BYTES, Rotation, Setting, Settings,
@@ -50,6 +51,88 @@ fn rejected(changes: &[(usize, u8)]) -> Option<RecordFault> {
         record[*offset] = *value;
     }
     decode(&sealed(record)).err()
+}
+
+const ROTATIONS: [Rotation; 4] = [
+    Rotation::Upright,
+    Rotation::Quarter,
+    Rotation::Half,
+    Rotation::ThreeQuarter,
+];
+const ROUND: Panel = Panel { diameter: 466 };
+
+const fn point(x: u16, y: u16) -> Point {
+    Point { x, y }
+}
+
+#[test]
+fn a_quarter_turn_shows_the_content_pixel_at_300_100_at_the_panel_pixel_365_300() {
+    assert_eq!(
+        Rotation::Quarter.to_panel(point(300, 100), ROUND),
+        point(365, 300)
+    );
+    assert_eq!(
+        Rotation::Quarter.to_content(point(365, 300), ROUND),
+        point(300, 100)
+    );
+}
+
+#[test]
+fn each_rotation_turns_the_top_of_the_content_to_its_own_side_of_the_panel() {
+    let top = point(233, 0);
+    assert_eq!(
+        ROTATIONS.map(|rotation| rotation.to_panel(top, ROUND)),
+        [
+            point(233, 0),
+            point(465, 233),
+            point(232, 465),
+            point(0, 232)
+        ]
+    );
+}
+
+#[test]
+fn a_rotation_and_its_reverse_return_every_pixel_and_quarter_turns_add_up() {
+    let quarter = |pixel| Rotation::Quarter.to_panel(pixel, ROUND);
+    for y in 0..ROUND.diameter {
+        for x in 0..ROUND.diameter {
+            let pixel = point(x, y);
+            for rotation in ROTATIONS {
+                let shown = rotation.to_panel(pixel, ROUND);
+                assert_eq!(rotation.to_content(shown, ROUND), pixel, "{rotation:?}");
+                assert_eq!(
+                    ROUND.contains(shown),
+                    ROUND.contains(pixel),
+                    "{rotation:?} at {pixel:?}"
+                );
+            }
+            let twice = quarter(quarter(pixel));
+            assert_eq!(twice, Rotation::Half.to_panel(pixel, ROUND));
+            assert_eq!(
+                quarter(twice),
+                Rotation::ThreeQuarter.to_panel(pixel, ROUND)
+            );
+            assert_eq!(quarter(quarter(twice)), pixel);
+            assert_eq!(Rotation::Upright.to_panel(pixel, ROUND), pixel);
+        }
+    }
+}
+
+#[test]
+fn a_point_off_the_square_of_the_panel_stays_where_it_is() {
+    for off in [
+        point(466, 233),
+        point(233, 466),
+        point(600, 600),
+        point(u16::MAX, 0),
+        point(0, u16::MAX),
+    ] {
+        for rotation in ROTATIONS {
+            assert_eq!(rotation.to_content(off, ROUND), off, "{rotation:?}");
+            assert_eq!(rotation.to_panel(off, ROUND), off, "{rotation:?}");
+            assert!(!ROUND.contains(rotation.to_content(off, ROUND)));
+        }
+    }
 }
 
 #[test]

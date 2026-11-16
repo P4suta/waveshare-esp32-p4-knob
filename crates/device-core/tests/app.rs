@@ -441,6 +441,21 @@ impl Bench {
         self.lift();
     }
 
+    /// Moves a finger in a straight line across the panel and lifts it.
+    fn path(&mut self, from: Point, to: Point) {
+        for step in 0..=10_i32 {
+            let along = |start: u16, end: u16| {
+                let travelled = (i32::from(end) - i32::from(start)) * step / 10;
+                u16::try_from(i32::from(start) + travelled).unwrap_or(start)
+            };
+            self.contact(Some(Point {
+                x: along(from.x, to.x),
+                y: along(from.y, to.y),
+            }));
+        }
+        self.lift();
+    }
+
     fn tick(&mut self, micros: u64) {
         let mut offset = 0;
         while offset < micros {
@@ -1212,6 +1227,70 @@ fn both_side_keys_of_one_sample_on_the_system_list_open_the_values_and_go_back()
     assert_eq!(bench.app.view(), system(Setting::Brightness));
     assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
     assert_eq!(bench.kept, []);
+}
+
+#[test]
+fn a_tap_at_the_turned_place_of_a_ring_entry_chooses_that_entry() {
+    for choice in 0..Setting::Rotation.choices() {
+        let settings = with(Setting::Rotation, choice);
+        let rotation = settings.rotation();
+        let mut bench = Bench::keeping(settings);
+        bench.key(BOOT_KEY);
+        bench.tap_at(rotation.to_panel(place(SCROLL), TUNING.panel));
+        assert_eq!(bench.app.view(), View::Layer(SCROLL), "{rotation:?}");
+    }
+    let mut bench = Bench::keeping(with(Setting::Rotation, 1));
+    bench.key(BOOT_KEY);
+    bench.tap_at(place(SCROLL));
+    assert_eq!(
+        bench.app.view(),
+        View::Menu { chosen: VOLUME },
+        "an upright place chose under a quarter turn"
+    );
+}
+
+#[test]
+fn a_path_on_a_turned_panel_runs_the_binding_of_the_direction_that_it_shows() {
+    let (left, right) = (Point { x: 133, y: 233 }, Point { x: 333, y: 233 });
+    let (top, bottom) = (Point { x: 233, y: 133 }, Point { x: 233, y: 333 });
+    for (choice, from, to) in [
+        (0, right, left),
+        (1, bottom, top),
+        (2, left, right),
+        (3, top, bottom),
+    ] {
+        let mut bench = Bench::keeping(with(Setting::Rotation, choice));
+        bench.path(from, to);
+        assert_eq!(
+            bench.app.layer(),
+            SCROLL,
+            "rotation {choice}: the path shows a move to the left"
+        );
+        bench.path(to, from);
+        assert_eq!(bench.app.layer(), VOLUME, "rotation {choice}");
+    }
+    let mut bench = Bench::keeping(with(Setting::Rotation, 1));
+    bench.path(right, left);
+    assert_eq!(
+        bench.app.layer(),
+        VOLUME,
+        "a path down the content changed the layer"
+    );
+}
+
+#[test]
+fn a_kept_rotation_turns_the_taps_that_follow_it() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tap_at(row(1));
+    assert_eq!(bench.app.settings().rotation(), Rotation::Quarter);
+    assert_eq!(bench.app.view(), system(Setting::Rotation));
+    bench.tap_at(Rotation::Quarter.to_panel(row(0), TUNING.panel));
+    assert_eq!(bench.app.view(), system(Setting::Haptics));
 }
 
 /// The middle of the ring place of one layer of the test profile.

@@ -47,6 +47,8 @@ async fn begin(
 }
 
 /// Draws the scene into the frame of the panel and shows it.
+///
+/// The screens draw upright, and the copy to the panel turns them by the rotation of the settings.
 async fn show(
     panel: &mut impl PanelIo,
     pixels: &mut [u8; PIXELS],
@@ -110,7 +112,8 @@ async fn show(
         return Err(PanelFault);
     }
     let (pairs, _) = frame.as_chunks_mut::<2>();
-    for (bytes, pixel) in pairs.iter_mut().zip(canvas.panel_pixels()) {
+    let turned = canvas.turned_pixels(scene.settings.rotation());
+    for (bytes, pixel) in pairs.iter_mut().zip(turned) {
         *bytes = pixel.to_le_bytes();
     }
     panel.present().await

@@ -1,6 +1,9 @@
 use core::ops::Range;
 
-use device_core::input::contact::{Panel, Point};
+use device_core::{
+    input::contact::{Panel, Point},
+    settings::Rotation,
+};
 
 /// The round panel that the canvas draws on.
 pub const PANEL: Panel = device_core::layout::PANEL;
@@ -109,6 +112,16 @@ impl<'a> Canvas<'a> {
     /// The frame as the panel takes it, one 16-bit pixel per luminance byte in row order.
     pub fn panel_pixels(&self) -> impl Iterator<Item = u16> + '_ {
         self.pixels.iter().map(|luminance| panel_pixel(*luminance))
+    }
+
+    /// The frame as the panel takes it when the content turns by a rotation, in the row order of the panel.
+    pub fn turned_pixels(&self, rotation: Rotation) -> impl Iterator<Item = u16> + '_ {
+        (0..SIDE)
+            .flat_map(|y| (0..SIDE).map(move |x| Point { x, y }))
+            .map(move |shown| {
+                let content = rotation.to_content(shown, PANEL);
+                panel_pixel(self.luminance(content.x, content.y).unwrap_or(0))
+            })
     }
 
     /// The luminance of a pixel from black at 0 to white at 255, or `None` outside the square.
