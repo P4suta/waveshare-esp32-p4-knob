@@ -499,7 +499,7 @@ No Mac has shown the app switcher under a hold, and none has taken Command with 
 No hand has turned the knob with a finger at rest on the panel.
 No device has run the `knob` program, and no host test runs the sampler or the board module.
 No device has shown the resting level of the `PWR` key, the period of the sampler callback, or a queue under a stalled thread.
-The panel and controller adapters drive their reset lines, and no device has shown either chip leave its reset under the `knob` program.
+The panel and bus adapters drive their reset lines, and no device has shown either chip leave its reset under the `knob` program.
 The display link never arrives on the emulated chip, because the emulator reports no locked clock generator, so the panel task faults there and the other tasks run.
 The emulated chip holds no external memory, and an early frame of 434,312 bytes stopped the program there with a failed allocation.
 The frame takes its memory when the link arrives since then.
@@ -512,8 +512,8 @@ No hand has felt a tick from the motor adapter, and no device has shown the time
 No hand has felt the signal of an end, and no device has shown a clock with a time from a host.
 No device has shown that the panel takes the display-off command over the display link, so no session has seen a quiet panel go dark.
 The emulator models no motor, so its run shows the guard start and no repair.
-The emulator holds no device at the address of the capacitive controller, so the controller task faults and starts again there.
-No device has given a contact through the controller adapter, and no session has shown the timing of its bus transfers.
+The emulator holds no device at the address of the capacitive controller, so the bus task faults and starts again there.
+No device has given a contact through the bus adapter, and no session has shown the timing of its bus transfers.
 No hand has shown whether a finger comes to rest and turns the knob within the `LongPress` time, before the ring menu opens.
 No session has shown what a host does while a contact that never ends keeps Command down.
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.

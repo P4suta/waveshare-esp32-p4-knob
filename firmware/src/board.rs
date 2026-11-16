@@ -1,5 +1,5 @@
 use crate::{
-    controller::Controller,
+    bus::Bus,
     ffi::{guard::Guard, usb::UsbDevice},
     link::UsbLink,
     motor::Motor,
@@ -38,7 +38,7 @@ impl Ports for Onboard {
     type Time = SystemTime;
     type Knob = Knob;
     type Keys = Keys;
-    type Controller = Controller;
+    type Bus = Bus;
     type Panel = Panel;
     type Motor = Motor;
     type Store = NvsStore;
@@ -105,14 +105,14 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             output(wire!(pins.gpio54, RADIO_ENABLE), RADIO_ENABLE)?,
         ],
     };
-    let bus = I2cDriver::new(
+    let i2c = I2cDriver::new(
         peripherals.i2c1,
         wire!(pins.gpio7, BUS_DATA),
         wire!(pins.gpio8, BUS_CLOCK),
         &I2cConfig::new().baudrate(Hertz(bus::HERTZ)),
     )?;
-    let controller = Controller::new(
-        bus,
+    let bus = Bus::new(
+        i2c,
         output(wire!(pins.gpio27, CONTROLLER_RESET), CONTROLLER_RESET)?,
     );
     let panel = Panel::start(
@@ -141,7 +141,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             time: SystemTime,
             knob: Knob,
             keys: Keys,
-            controller,
+            bus,
             panel,
             motor,
             store,

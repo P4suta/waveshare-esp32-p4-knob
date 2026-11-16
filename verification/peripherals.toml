@@ -128,7 +128,7 @@ name = "capacitive controller"
 bus_device = "capacitive controller"
 wires = ["controller interrupt", "controller reset"]
 port = "ControllerIo"
-fake = "FakeController"
+fake = "FakeBus"
 cases = [
   "a_tap_on_the_panel_reaches_the_host_as_its_binding",
   "a_long_rest_opens_the_ring_menu_and_a_tap_on_an_entry_chooses_it",
@@ -147,7 +147,7 @@ cases = [
 simulator = { commands = ["touch", "lift", "tap", "swipe"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["rotation"] }
-firmware = { adapter = "Controller" }
+firmware = { adapter = "Bus" }
 
 [[peripheral]]
 name = "panel"

@@ -4,7 +4,7 @@
 #![no_std]
 
 pub mod board;
-mod controller;
+mod bus;
 mod display;
 mod motor;
 mod pace;

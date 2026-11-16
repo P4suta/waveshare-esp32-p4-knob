@@ -1,6 +1,6 @@
 use crate::{
     board::{Board, Ports},
-    controller::controller_task,
+    bus::bus_task,
     display::display_task,
     motor::motor_task,
     ports::{HidIo, KeysIo, KnobIo, SettingsStore, Timebase},
@@ -36,7 +36,7 @@ pub async fn run<P: Ports>(
         time,
         knob,
         keys,
-        controller,
+        bus,
         panel,
         motor,
         mut store,
@@ -50,7 +50,7 @@ pub async fn run<P: Ports>(
     let inputs = join4(
         knob_task(&system, knob),
         keys_task(&system, keys),
-        controller_task(&system, &time, controller),
+        bus_task(&system, &time, bus),
         tick_task(&system, &time),
     );
     let outputs = join3(

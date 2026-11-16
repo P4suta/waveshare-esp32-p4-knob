@@ -126,17 +126,18 @@ async fn follow(system: &System, time: &impl Timebase, controller: &mut impl Con
     }
 }
 
-/// Starts the capacitive controller and passes each of its readings to the core.
+/// Owns the shared bus, starts the capacitive controller, and passes each of its readings to the core.
 ///
 /// The task reads on a period, as the publisher's examples do, so a lift arrives without an interrupt.
-pub async fn controller_task(
+/// The bus has this one owner, so each later device of the bus joins this task between two readings.
+pub async fn bus_task(
     system: &System,
     time: &impl Timebase,
-    mut controller: impl ControllerIo,
+    mut bus: impl ControllerIo,
 ) -> Infallible {
     loop {
-        if start(&mut controller, time).await.is_ok() {
-            follow(system, time, &mut controller).await;
+        if start(&mut bus, time).await.is_ok() {
+            follow(system, time, &mut bus).await;
         } else {
             pause(time, RESTART_PAUSE_US).await;
         }

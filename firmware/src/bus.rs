@@ -9,21 +9,21 @@ use p4knob_bsp::{bus::CAPACITIVE_CONTROLLER, pins::CONTROLLER_IN_RESET};
 /// The longest wait of one bus transfer, so a stuck bus faults instead of holding the thread.
 const TRANSFER_TIMEOUT_MS: u64 = 20;
 
-/// The capacitive controller behind its reset line on the shared bus.
-pub struct Controller {
+/// The shared bus with the reset line of the capacitive controller, which one task owns.
+pub struct Bus {
     bus: I2cDriver<'static>,
     reset: PinDriver<'static, Output>,
 }
 
-impl Controller {
-    /// Takes the shared bus and the reset line, which the output helper built in reset.
+impl Bus {
+    /// Takes the shared bus and the reset line of the capacitive controller, which the output helper built in reset.
     #[must_use]
     pub const fn new(bus: I2cDriver<'static>, reset: PinDriver<'static, Output>) -> Self {
         Self { bus, reset }
     }
 }
 
-impl ControllerIo for Controller {
+impl ControllerIo for Bus {
     fn reset(&mut self, asserted: bool) -> Result<(), ControllerFault> {
         self.reset
             .set_level(CONTROLLER_IN_RESET.when(asserted).is_high().into())

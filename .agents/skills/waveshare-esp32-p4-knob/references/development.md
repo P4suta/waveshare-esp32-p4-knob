@@ -140,7 +140,8 @@ A task that draws or talks to a chip can hold the thread without losing a detent
 The core runs in one task and hands each report to the link task with the number of link changes that it has taken.
 The link task drops a report from before a change that the core hasn't taken yet, so no press from an earlier link reaches the next one.
 `HidIo::send` completes when the host took the report or the link dropped, so an acknowledgement belongs to its report.
-The controller task starts the capacitive controller and reads it every 10 ms.
+The bus task owns the shared bus, starts the capacitive controller, and reads it every 10 ms.
+Each later device of the bus joins that task between two readings, because the lint policy refuses shared interior mutability.
 An unreadable report changes no contact, and five of them in a row cancel the contact and start the controller again.
 The display task starts the panel, draws the scene that the core names into a canvas that the caller lends, and presents one frame per change.
 A scene holds the view and the settings in effect as one value, so a value and its redraw arrive together.
@@ -193,7 +194,7 @@ The link has one frame, so the copier writes into the frame that the stream read
 The framework sends a command and a read over the command channel at low power speed.
 A command waits for room in the command queue of the link without a time limit, and that path checks nothing about the stream.
 No placeholder remains, so the module `absent.rs` left the firmware again.
-The controller port takes the adapter of `controller.rs`, which holds the shared bus and the reset line of the capacitive controller.
+The controller port takes the adapter of `bus.rs`, which holds the shared bus and the reset line of the capacitive controller.
 Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.
 The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.
 The framework warns at the start that the first generation is old.

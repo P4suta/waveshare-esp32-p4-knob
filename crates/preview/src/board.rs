@@ -133,32 +133,38 @@ impl Controller {
     }
 }
 
-pub struct FakeController<'a>(&'a Controller);
+/// The shared bus behind its adapter, with the devices that the bench models on it.
+pub struct FakeBus<'a> {
+    controller: &'a Controller,
+}
 
-impl ControllerIo for FakeController<'_> {
+impl ControllerIo for FakeBus<'_> {
     fn reset(&mut self, asserted: bool) -> Result<(), ControllerFault> {
-        if self.0.held_in_reset.replace(asserted) && !asserted {
-            self.0.resets.set(self.0.resets.get() + 1);
+        let controller = self.controller;
+        if controller.held_in_reset.replace(asserted) && !asserted {
+            controller.resets.set(controller.resets.get() + 1);
         }
         Ok(())
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), ControllerFault> {
-        if self.0.silent.get() || self.0.held_in_reset.get() {
+        let controller = self.controller;
+        if controller.silent.get() || controller.held_in_reset.get() {
             return Err(ControllerFault);
         }
         let selected = bytes.try_into().map_err(|_| ControllerFault)?;
-        self.0.selected.set(selected);
+        controller.selected.set(selected);
         Ok(())
     }
 
     fn read(&mut self, bytes: &mut [u8]) -> Result<(), ControllerFault> {
-        if self.0.silent.get() || self.0.held_in_reset.get() {
+        let controller = self.controller;
+        if controller.silent.get() || controller.held_in_reset.get() {
             return Err(ControllerFault);
         }
         let side = PANEL.diameter.to_le_bytes();
-        match (self.0.selected.get(), bytes.len()) {
-            (REPORT_REGISTER, REPORT_BYTES) => bytes.copy_from_slice(&self.0.report()),
+        match (controller.selected.get(), bytes.len()) {
+            (REPORT_REGISTER, REPORT_BYTES) => bytes.copy_from_slice(&controller.report()),
             (RESOLUTION_REGISTER, ANSWER_BYTES) => {
                 bytes.copy_from_slice(&[side[0], side[1], side[0], side[1]]);
             }
@@ -788,7 +794,7 @@ impl<'a> Ports for Fakes<'a> {
     type Time = FakeTime<'a>;
     type Knob = FakeKnob;
     type Keys = FakeKeys;
-    type Controller = FakeController<'a>;
+    type Bus = FakeBus<'a>;
     type Panel = FakePanel<'a>;
     type Motor = FakeMotor<'a>;
     type Store = FakeStore<'a>;
@@ -834,7 +840,9 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             keys: FakeKeys {
                 samples: key_samples,
             },
-            controller: FakeController(&rig.controller),
+            bus: FakeBus {
+                controller: &rig.controller,
+            },
             panel: FakePanel {
                 panel: &rig.panel,
                 clock: &rig.clock,

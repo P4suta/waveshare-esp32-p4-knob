@@ -1,5 +1,5 @@
 pub mod board;
-pub mod controller;
+pub mod bus;
 pub mod display;
 pub mod ffi;
 pub mod link;
