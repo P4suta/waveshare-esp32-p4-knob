@@ -60,10 +60,11 @@ pub enum Event {
     Sent,
     /// A host selected the profile that this transition and the later ones take.
     Selected,
-    /// A host gave the seconds since the Unix epoch and the local offset in minutes at the last instant.
+    /// A host or the real-time clock gave the seconds since the Unix epoch and the local offset in minutes at an instant.
     Time {
         seconds: u64,
         offset_minutes: i16,
+        at: Micros,
     },
 }
 
@@ -384,8 +385,9 @@ impl App {
             Event::Time {
                 seconds,
                 offset_minutes,
+                at,
             } => {
-                let at = self.previous_at.unwrap_or(Micros(0));
+                self.pass(at);
                 self.tools.set_time(seconds, offset_minutes, at);
             }
         }

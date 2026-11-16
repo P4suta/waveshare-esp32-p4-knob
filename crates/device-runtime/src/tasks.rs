@@ -59,7 +59,7 @@ pub async fn run<P: Ports>(
         motor_task(&system, &time, motor),
     );
     let core = app_task(&system, slots, settings, store, written);
-    let host = serial_task(&system, serial, profiles, slots, memory);
+    let host = serial_task(&system, &time, serial, profiles, slots, memory);
     match select(join3(inputs, core, outputs), host).await {
         Either::First(((never, ..), ..)) => match never {},
         Either::Second(restart) => restart,

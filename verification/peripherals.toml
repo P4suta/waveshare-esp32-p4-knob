@@ -229,7 +229,18 @@ deferred = "desk tools"
 name = "clock"
 bus_device = "clock"
 wires = ["clock interrupt"]
-deferred = "desk tools"
+port = "ClockIo"
+fake = "FakeBus"
+cases = [
+  "a_kept_time_sets_the_clock_at_the_start",
+  "a_host_time_reaches_the_real_time_clock",
+  "a_stopped_oscillator_leaves_the_clock_unset",
+  "a_dead_real_time_clock_costs_one_read_in_each_run_and_drops_a_write",
+]
+simulator = { none = "No script command moves the real-time clock, and a host time reaches it through the serial socket." }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "The real-time clock takes no setting of the core." }
+firmware = { adapter = "Bus" }
 
 [[peripheral]]
 name = "motion sensor"

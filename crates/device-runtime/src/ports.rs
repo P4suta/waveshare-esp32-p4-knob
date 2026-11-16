@@ -71,6 +71,29 @@ pub trait ControllerIo {
     fn read(&mut self, bytes: &mut [u8]) -> Result<(), ControllerFault>;
 }
 
+/// The real-time clock took no bus transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockFault;
+
+/// The real-time clock behind its bus address.
+///
+/// A write names the first register in its first byte, and a read takes the registers from the one that the last write named.
+pub trait ClockIo {
+    /// Writes the bytes in one bus transfer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the clock takes no transfer.
+    fn write(&mut self, bytes: &[u8]) -> Result<(), ClockFault>;
+
+    /// Reads the bytes in one bus transfer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the clock gives no transfer.
+    fn read(&mut self, bytes: &mut [u8]) -> Result<(), ClockFault>;
+}
+
 /// The panel took no level, no command, or no frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PanelFault;

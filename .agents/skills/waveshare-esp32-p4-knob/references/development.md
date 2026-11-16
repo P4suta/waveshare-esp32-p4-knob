@@ -104,6 +104,11 @@ Its console module collects bytes into lines and reads a line as a command.
 The console drops a whole line that exceeds its buffer, that isn't UTF-8 text, or that holds a control character other than a tab.
 A join passes the network name and the password unchanged, and a tab separates the two.
 The debug forms of a command and of the line buffer show no password and no broker address.
+`crates/pcf85063` is a `no_std` crate without dependencies that turns the registers of the real-time clock into universal time and an offset.
+It reads `Control_1` through the years register and refuses a stopped clock, hours of twelve, a stopped oscillator, an unknown free byte, and each field outside its range.
+It writes the free byte and the time in one access and refuses a time outside 2000 through 2099 and an offset off the quarter hours.
+The free byte holds the offset in quarter hours plus `80h`, so the reset value `00h` names no offset.
+The [clock decision record](../../../../docs/adr/keep-universal-time-in-the-real-time-clock-and-the-offset-in-its-free-byte.md) states why the offset lives in that byte.
 
 ## Host link crate
 
@@ -142,6 +147,9 @@ The link task drops a report from before a change that the core hasn't taken yet
 `HidIo::send` completes when the host took the report or the link dropped, so an acknowledgement belongs to its report.
 The bus task owns the shared bus, starts the capacitive controller, and reads it every 10 ms.
 Each later device of the bus joins that task between two readings, because the lint policy refuses shared interior mutability.
+The bus task reads the real-time clock once in each run, and a kept time reaches the core with the instant of the read.
+A host time reaches the core and the clock with the instant of its arrival.
+The bus task writes it between two readings or after a restart pause, moved on by the whole seconds since then, and a refused write leaves without a retry.
 An unreadable report changes no contact, and five of them in a row cancel the contact and start the controller again.
 The display task starts the panel, draws the scene that the core names into a canvas that the caller lends, and presents one frame per change.
 A scene holds the view and the settings in effect as one value, so a value and its redraw arrive together.

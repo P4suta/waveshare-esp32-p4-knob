@@ -81,3 +81,12 @@ Hold a contact that keeps Command down and watch what the Mac does.
 In the console orientation, a tick on each step of the knob shows the motor adapter.
 The timer guard then logs how often it restored a counter when its tail ends.
 Change a setting, flip the plug twice, and check that the setting stays.
+
+## Quiet panel and clock
+
+Leave the device alone for two minutes, and check that the panel dims after 30 seconds and turns dark after two minutes.
+The dark panel shows that it takes the display-off command over the display link, which no driver of the publisher sends there.
+A step of the knob then lights the panel and changes no volume.
+Run `knobctl daemon` once, so the device takes the time of the Mac, and write a profile, so the device restarts.
+The clock tool shows the time before the daemon greets the device again, because the real-time clock kept it.
+A clock that shows dashes after the restart points at the oscillator flag or at the free byte of the clock.

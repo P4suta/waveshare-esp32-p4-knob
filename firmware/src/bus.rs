@@ -1,10 +1,13 @@
-use device_runtime::ports::{ControllerFault, ControllerIo};
+use device_runtime::ports::{ClockFault, ClockIo, ControllerFault, ControllerIo};
 use esp_idf_svc::hal::{
     delay::TickType,
     gpio::{Output, PinDriver},
     i2c::I2cDriver,
 };
-use p4knob_bsp::{bus::CAPACITIVE_CONTROLLER, pins::CONTROLLER_IN_RESET};
+use p4knob_bsp::{
+    bus::{CAPACITIVE_CONTROLLER, CLOCK},
+    pins::CONTROLLER_IN_RESET,
+};
 
 /// The longest wait of one bus transfer, so a stuck bus faults instead of holding the thread.
 const TRANSFER_TIMEOUT_MS: u64 = 20;
@@ -48,5 +51,27 @@ impl ControllerIo for Bus {
                 TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
             )
             .map_err(|_| ControllerFault)
+    }
+}
+
+impl ClockIo for Bus {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), ClockFault> {
+        self.bus
+            .write(
+                CLOCK.address.value(),
+                bytes,
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| ClockFault)
+    }
+
+    fn read(&mut self, bytes: &mut [u8]) -> Result<(), ClockFault> {
+        self.bus
+            .read(
+                CLOCK.address.value(),
+                bytes,
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| ClockFault)
     }
 }

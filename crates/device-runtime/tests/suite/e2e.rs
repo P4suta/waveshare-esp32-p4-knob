@@ -30,6 +30,7 @@ use host_link::{
     message::{Kind, Level as HostLevel, Message, Offset, Refusal, Slot},
 };
 use p4knob_bsp::{haptics::pulse, timing::TUNING};
+use pcf85063::{Kept, write};
 use std::io;
 
 /// The frame of one layer as the panel takes it, with the icon that the test expects.
@@ -2194,6 +2195,117 @@ fn a_quiet_panel_dims_turns_off_and_a_detent_wakes_it_without_a_report() -> io::
         bench.motor,
         [(0, Drive::Coast)],
         "the waking detent ticks nothing"
+    );
+    Ok(())
+}
+
+/// 2026-11-16 12:34:56 in universal time with the offset of Japan, which the clock tool shows as 21:34.
+const KEPT: Kept = Kept {
+    seconds: 1_794_832_496,
+    offset_minutes: 540,
+};
+
+/// Opens the clock tool from the layer view of the built-in profile.
+fn open_clock(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Tools)?;
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)
+}
+
+/// Whether a frame shows the clock tool at 21:34 with any second.
+fn shows_twenty_one_thirty_four(frame: Option<&Vec<u8>>) -> io::Result<bool> {
+    for second in 0..60 {
+        let at = tool_frame(Readout::Clock(Some(TimeOfDay {
+            hour: 21,
+            minute: 34,
+            second,
+        })))?;
+        if frame == Some(&at) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The write of the kept time: the first register, the RAM byte of the offset, and the time of a Monday.
+const KEPT_BYTES: [u8; 9] = [0x03, 0xA4, 0x56, 0x34, 0x12, 0x16, 0x01, 0x11, 0x26];
+
+#[test]
+fn a_kept_time_sets_the_clock_at_the_start() -> io::Result<()> {
+    assert_eq!(write(KEPT), Ok(KEPT_BYTES));
+    bench!(_rig, bench, DESK, |rig| rig.calendar.keep(&KEPT_BYTES));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_clock(&mut bench)?;
+    assert!(
+        shows_twenty_one_thirty_four(bench.frames.last())?,
+        "the clock shows the kept time before any host time"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_host_time_reaches_the_real_time_clock() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.host(Incoming::Arrive)?;
+    let offset = Offset::new(KEPT.offset_minutes)
+        .ok_or_else(|| io::Error::other("the offset is in range"))?;
+    bench.host_sends(&Message::Time {
+        seconds: KEPT.seconds,
+        offset,
+    })?;
+    bench.advance_us(100_000)?;
+    assert_eq!(
+        rig.calendar.registers()[3..],
+        KEPT_BYTES[1..],
+        "the RAM byte of the offset and the time of 2026-11-16 12:34:56"
+    );
+    Ok(())
+}
+
+/// The kept time with the flag of a stopped oscillator in the seconds register.
+const LOST_BYTES: [u8; 9] = [0x03, 0xA4, 0xD6, 0x34, 0x12, 0x16, 0x01, 0x11, 0x26];
+
+#[test]
+fn a_stopped_oscillator_leaves_the_clock_unset() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.calendar.keep(&LOST_BYTES));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_clock(&mut bench)?;
+    assert!(
+        bench.frames.last() == Some(&tool_frame(Readout::Clock(None))?),
+        "a time that the oscillator lost names no time"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_dead_real_time_clock_costs_one_read_in_each_run_and_drops_a_write() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.calendar.silence(true);
+        rig.controller.silence(true);
+    });
+    bench.link(true)?;
+    bench.advance_us(5_000_000)?;
+    assert_eq!(
+        rig.calendar.transfers(),
+        1,
+        "the restarts of a silent controller read the clock again"
+    );
+    bench.host(Incoming::Arrive)?;
+    let offset = Offset::new(KEPT.offset_minutes)
+        .ok_or_else(|| io::Error::other("the offset is in range"))?;
+    bench.host_sends(&Message::Time {
+        seconds: KEPT.seconds,
+        offset,
+    })?;
+    bench.advance_us(3_000_000)?;
+    assert_eq!(
+        rig.calendar.transfers(),
+        2,
+        "a refused write of the clock has to leave without a retry"
     );
     Ok(())
 }

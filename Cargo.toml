@@ -10,6 +10,7 @@ members = [
   "crates/knobctl",
   "crates/native-preview",
   "crates/p4knob-bsp",
+  "crates/pcf85063",
   "crates/preview",
   "crates/vendor-trace",
   "xtask",

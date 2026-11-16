@@ -11,8 +11,8 @@ use device_core::{
 use device_runtime::{
     board::{Board, Ports},
     ports::{
-        ByteLink, ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo, LinkLost, MotorIo,
-        PanelFault, PanelIo, ProfileStore, SettingsStore, StoreFault, Timebase,
+        ByteLink, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo,
+        LinkLost, MotorIo, PanelFault, PanelIo, ProfileStore, SettingsStore, StoreFault, Timebase,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -133,9 +133,123 @@ impl Controller {
     }
 }
 
+/// The real-time clock behind the bus, as the registers that a write sets and a read takes.
+///
+/// The model counts no time, so a read gives the time of the last write.
+pub struct Calendar {
+    registers: Cell<[u8; Self::REGISTERS]>,
+    /// The register that the next transfer starts from.
+    pointer: Cell<u8>,
+    silent: Cell<bool>,
+    transfers: Cell<u32>,
+}
+
+impl Calendar {
+    /// The registers `00h` through `11h`, after which the address wraps to `00h`.
+    const REGISTERS: usize = 0x12;
+    /// The registers after a start of the chip: the oscillator flag set and 2000-01-01, a Saturday.
+    const RESET: [u8; Self::REGISTERS] = [
+        0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x01, 0x06, 0x01, 0x00, 0x80, 0x80, 0x80, 0x80,
+        0x80, 0x00, 0x18,
+    ];
+
+    const fn new() -> Self {
+        Self {
+            registers: Cell::new(Self::RESET),
+            pointer: Cell::new(0),
+            silent: Cell::new(false),
+            transfers: Cell::new(0),
+        }
+    }
+
+    /// Takes the bytes of a write as a chip that kept them before the start.
+    pub fn keep(&self, written: &[u8]) {
+        self.store(written);
+    }
+
+    /// The registers from `Control_1` through the years register.
+    pub fn registers(&self) -> [u8; 11] {
+        let mut shown = [0; 11];
+        shown.copy_from_slice(&self.registers.get()[..11]);
+        shown
+    }
+
+    /// Makes the chip take no transfer, or lets it answer again.
+    pub fn silence(&self, silent: bool) {
+        self.silent.set(silent);
+    }
+
+    /// How many transfers the bus task began with the chip, the refused ones included.
+    pub fn transfers(&self) -> u32 {
+        self.transfers.get()
+    }
+
+    /// The register after one, which wraps from the last register to the first.
+    fn next(register: u8) -> u8 {
+        if usize::from(register) + 1 >= Self::REGISTERS {
+            0
+        } else {
+            register + 1
+        }
+    }
+
+    fn store(&self, written: &[u8]) {
+        let Some((first, bytes)) = written.split_first() else {
+            return;
+        };
+        let mut registers = self.registers.get();
+        let mut register = *first;
+        for byte in bytes {
+            if let Some(place) = registers.get_mut(usize::from(register)) {
+                *place = *byte;
+            }
+            register = Self::next(register);
+        }
+        self.registers.set(registers);
+        self.pointer.set(register);
+    }
+
+    fn begin(&self) -> Result<(), ClockFault> {
+        self.transfers.set(self.transfers.get() + 1);
+        if self.silent.get() {
+            Err(ClockFault)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// The shared bus behind its adapter, with the devices that the bench models on it.
 pub struct FakeBus<'a> {
     controller: &'a Controller,
+    calendar: &'a Calendar,
+}
+
+impl ClockIo for FakeBus<'_> {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), ClockFault> {
+        self.calendar.begin()?;
+        if bytes.is_empty() {
+            return Err(ClockFault);
+        }
+        self.calendar.store(bytes);
+        Ok(())
+    }
+
+    fn read(&mut self, bytes: &mut [u8]) -> Result<(), ClockFault> {
+        let calendar = self.calendar;
+        calendar.begin()?;
+        let registers = calendar.registers.get();
+        let mut register = calendar.pointer.get();
+        for byte in bytes {
+            *byte = registers
+                .get(usize::from(register))
+                .copied()
+                .unwrap_or_default();
+            register = Calendar::next(register);
+        }
+        calendar.pointer.set(register);
+        Ok(())
+    }
 }
 
 impl ControllerIo for FakeBus<'_> {
@@ -661,6 +775,7 @@ fn detent_samples(start: Micros, turn: Turn) -> impl Iterator<Item = KnobSample>
 pub struct Rig {
     clock: Clock,
     pub controller: Controller,
+    pub calendar: Calendar,
     pub panel: Panel,
     pub store: Store,
     pub profiles: Shelf,
@@ -672,6 +787,7 @@ impl Rig {
         Self {
             clock: Clock::new(),
             controller: Controller::new(),
+            calendar: Calendar::new(),
             panel: Panel::new(),
             store: Store::new(),
             profiles: Shelf::new(),
@@ -842,6 +958,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             },
             bus: FakeBus {
                 controller: &rig.controller,
+                calendar: &rig.calendar,
             },
             panel: FakePanel {
                 panel: &rig.panel,

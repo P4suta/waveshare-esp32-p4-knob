@@ -1,7 +1,7 @@
 //! The task that answers the messages of a program on the host.
 
 use crate::{
-    ports::{ByteLink, LinkLost, ProfileStore},
+    ports::{ByteLink, LinkLost, ProfileStore, Timebase},
     slots::{LinkMemory, Restart, Slots},
     state::System,
 };
@@ -14,6 +14,7 @@ use host_link::{
     frame::{self, Decoder, Feed},
     message::{self, Kind, Message, MessageFault, Refusal, Slot},
 };
+use pcf85063::Kept;
 
 /// The name that the device gives in its welcome.
 const FIRMWARE: &[u8] = concat!("knob ", env!("CARGO_PKG_VERSION")).as_bytes();
@@ -118,8 +119,10 @@ async fn send(
 ///
 /// A departure of the program drops the frame that it began, and a message that finds no program goes nowhere.
 /// The run ends once the store took a written profile, even when its confirmation finds no program.
+/// A host time reaches the core and the real-time clock with the instant of its arrival.
 pub async fn serial_task(
     system: &System,
+    time: &impl Timebase,
     mut serial: impl ByteLink,
     mut store: impl ProfileStore,
     slots: Slots<'_>,
@@ -174,11 +177,20 @@ pub async fn serial_task(
                     seconds,
                     offset_minutes,
                 } => {
+                    let at = time.now();
+                    system.clock_writes.signal((
+                        Kept {
+                            seconds,
+                            offset_minutes,
+                        },
+                        at,
+                    ));
                     system
                         .events
                         .send(Event::Time {
                             seconds,
                             offset_minutes,
+                            at,
                         })
                         .await;
                 }

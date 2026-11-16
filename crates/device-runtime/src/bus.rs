@@ -1,6 +1,6 @@
 use crate::{
     pace::{RESTART_PAUSE_US, pause, pause_ms},
-    ports::{ControllerFault, ControllerIo, Timebase},
+    ports::{ClockIo, ControllerFault, ControllerIo, Timebase},
     state::System,
 };
 use core::convert::Infallible;
@@ -13,6 +13,46 @@ use device_core::{
     time::Micros,
 };
 use p4knob_bsp::{contact::point, timing::CONTROLLER_PERIOD_US};
+use pcf85063::{Kept, READ_BYTES, READ_START};
+
+const SECOND_US: u64 = 1_000_000;
+
+/// Reads the real-time clock once, and a kept time sets the clock of the core with the instant of the read.
+///
+/// A refused transfer or a reading without a time leaves the clock of the core as it is.
+async fn keep_time(system: &System, time: &impl Timebase, clock: &mut impl ClockIo) {
+    let mut registers = [0; READ_BYTES];
+    if clock.write(&[READ_START]).is_err() || clock.read(&mut registers).is_err() {
+        return;
+    }
+    if let Ok(kept) = pcf85063::read(&registers) {
+        let at = time.now();
+        system
+            .events
+            .send(Event::Time {
+                seconds: kept.seconds,
+                offset_minutes: kept.offset_minutes,
+                at,
+            })
+            .await;
+    }
+}
+
+/// Writes the host time that the clock is owed, moved on by the whole seconds since its arrival.
+///
+/// A refused write leaves without a retry, so a dead chip costs one transfer for each host time.
+fn write_owed(system: &System, time: &impl Timebase, clock: &mut impl ClockIo) {
+    let Some((kept, arrived)) = system.clock_writes.try_take() else {
+        return;
+    };
+    let moved = Kept {
+        seconds: kept.seconds + time.now().forward_since(arrived) / SECOND_US,
+        ..kept
+    };
+    if let Ok(bytes) = pcf85063::write(moved) {
+        let _dropped = clock.write(&bytes);
+    }
+}
 
 /// The bytes of the three answers that the start sequence reads.
 const START_ANSWER_BYTES: usize = 12;
@@ -80,7 +120,11 @@ async fn read(controller: &mut impl ControllerIo, time: &impl Timebase) -> Readi
 ///
 /// An unreadable report says nothing about the finger, so it changes no contact.
 /// After as many unreadable reports in a row as the publisher's driver tries, the task cancels the contact.
-async fn follow(system: &System, time: &impl Timebase, controller: &mut impl ControllerIo) {
+async fn follow(
+    system: &System,
+    time: &impl Timebase,
+    controller: &mut (impl ControllerIo + ClockIo),
+) {
     let mut resting = false;
     let mut unreadable = 0_u8;
     let mut next = time.now();
@@ -88,6 +132,7 @@ async fn follow(system: &System, time: &impl Timebase, controller: &mut impl Con
         next = Micros(next.0.saturating_add(u64::from(CONTROLLER_PERIOD_US)));
         time.wait_until(next).await;
         let reading = read(controller, time).await;
+        write_owed(system, time, controller);
         let at = time.now();
         if at > next {
             next = at;
@@ -130,16 +175,19 @@ async fn follow(system: &System, time: &impl Timebase, controller: &mut impl Con
 ///
 /// The task reads on a period, as the publisher's examples do, so a lift arrives without an interrupt.
 /// The bus has this one owner, so each later device of the bus joins this task between two readings.
+/// It reads the real-time clock once in each run, and it writes each owed host time between two readings or after a restart pause.
 pub async fn bus_task(
     system: &System,
     time: &impl Timebase,
-    mut bus: impl ControllerIo,
+    mut bus: impl ControllerIo + ClockIo,
 ) -> Infallible {
+    keep_time(system, time, &mut bus).await;
     loop {
         if start(&mut bus, time).await.is_ok() {
             follow(system, time, &mut bus).await;
         } else {
             pause(time, RESTART_PAUSE_US).await;
         }
+        write_owed(system, time, &mut bus);
     }
 }

@@ -14,6 +14,7 @@ The saved files of the three drivers equal the files of their registry archives.
 The audio codec component uses a license that limits it to Espressif products, so the catalog saves none of its files.
 The publisher's documentation site states no reuse license, so the inventory cites its pages without saved bytes.
 The inventory cites the boot mode page of the esptool documentation without saved bytes too, because the session page relies on it for the download mode of the chip.
+It cites the data sheets of both variants of the real-time clock without saved bytes, because NXP states no reuse license, and each revision names the digest of the read file.
 
 The pin configuration, the peripheral and device definitions, and the transport configuration establish pin ownership.
 The knob and vibration services establish switch timing and motor control.
@@ -25,3 +26,4 @@ The panel driver establishes the reset, start, brightness, and display switch se
 The controller driver establishes the start sequence, the report layout, and the retry numbers.
 The generic layer establishes how the publisher's build mirrors a position.
 The framework files establish the bytes of each bus transfer, the command numbers, and the operations of the pixel stream panel.
+The clock data sheets establish the registers of the real-time clock, its free byte, its oscillator flag, and the one access of each time transfer.

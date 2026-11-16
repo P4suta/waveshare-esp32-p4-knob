@@ -3,8 +3,10 @@ use device_core::{
     app::{Event, Light, View},
     hid::Report,
     settings::{Haptics, Settings},
+    time::Micros,
 };
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::Signal};
+use pcf85063::Kept;
 
 /// The most inputs that wait for the core at once.
 pub const EVENTS: usize = 16;
@@ -43,6 +45,8 @@ pub struct System {
     pub scene: Signal<NoopRawMutex, Scene>,
     /// The strength of a haptic tick that the motor task owes.
     pub haptic: Signal<NoopRawMutex, Haptics>,
+    /// The host time that the bus task owes the real-time clock, with the instant of its arrival.
+    pub clock_writes: Signal<NoopRawMutex, (Kept, Micros)>,
     /// The end of a countdown or a phase, whose signal the motor task owes.
     ///
     /// The signal has its own slot, so a tick of the same transition keeps its own.
@@ -67,6 +71,7 @@ impl System {
             scene: Signal::new(),
             haptic: Signal::new(),
             signal: Signal::new(),
+            clock_writes: Signal::new(),
             active: Cell::new(0),
             selections: Signal::new(),
             volumes: Signal::new(),

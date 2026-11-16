@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 co5300 = { path = "../co5300", version = "=0.1.0" }
 cst9217 = { path = "../cst9217", version = "=0.1.0" }
+pcf85063 = { path = "../pcf85063", version = "=0.1.0" }
 device-core = { path = "../device-core", version = "=0.1.0" }
 device-ui = { path = "../device-ui", version = "=0.1.0" }
 embassy-futures = "=0.1.2"

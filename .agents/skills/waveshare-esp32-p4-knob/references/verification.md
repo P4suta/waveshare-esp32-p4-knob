@@ -423,6 +423,12 @@ A host time sets the clock that the panel shows, and the device sends no reply t
 The light tests dim and darken the panel at the kept times, keep it lit under a zero time, and wake it with each input.
 The display tests open the display list, move it to both ends, keep each quiet time, and return each list to the one before it.
 Seven temporary changes failed them, among them a tie that takes the shorter time, a display list that wraps, and a quiet time that previews.
+The clock codec tests compare four anchor days with their literal registers and weekdays and read back every day from 2000 through 2099.
+They refuse a stopped clock, hours of twelve, a lost time, a foreign free byte, each field out of range, and the twenty-ninth of February of a common year.
+Seven temporary changes failed them, among them a calendar without leap years, a Saturday taken for a Friday, and a free byte without its bias.
+The clock runtime cases keep a time before the start, take a host time into the registers, and keep the clock unset after a lost time.
+A dead clock costs one read in each run and one write for each host time, and four temporary changes failed those cases.
+A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
 Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
 The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.
 The serial cases run the greeting, the selection of a filled and of an empty slot, the read, and the write.
@@ -511,6 +517,7 @@ No session has shown the delay of a report, the suspend of a host, or a quick de
 No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.
 No hand has felt the signal of an end, and no device has shown a clock with a time from a host.
 No device has shown that the panel takes the display-off command over the display link, so no session has seen a quiet panel go dark.
+No device has shown the oscillator flag clear after a write, and no session has shown which variant of the real-time clock the unit carries.
 The emulator models no motor, so its run shows the guard start and no repair.
 The emulator holds no device at the address of the capacitive controller, so the bus task faults and starts again there.
 No device has given a contact through the bus adapter, and no session has shown the timing of its bus transfers.

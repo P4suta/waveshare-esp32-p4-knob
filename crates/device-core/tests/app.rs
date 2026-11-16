@@ -3283,6 +3283,7 @@ fn a_host_time_sets_the_clock() {
     bench.dispatch(Event::Time {
         seconds: 1_794_832_496,
         offset_minutes: 540,
+        at: Micros(bench.at),
     });
     assert!(matches!(
         bench.readout(),
@@ -3742,6 +3743,7 @@ fn a_host_message_changes_no_light() {
         Event::Time {
             seconds: 1_794_832_496,
             offset_minutes: 540,
+            at: Micros(bench.at),
         },
         Event::LinkDown,
         Event::LinkUp,
@@ -3893,4 +3895,34 @@ fn the_vibration_stays_on_the_system_list_and_its_values_return_there() {
     bench.key(BOOT_KEY);
     bench.key(BOOT_KEY);
     assert_eq!(bench.app.view(), system(Setting::Haptics));
+}
+
+#[test]
+fn a_time_counts_from_the_instant_that_it_names() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Clock);
+    bench.at += 5 * SECOND_US;
+    bench.dispatch(Event::Time {
+        seconds: 1_794_832_496,
+        offset_minutes: 540,
+        at: Micros(bench.at),
+    });
+    assert_eq!(
+        bench.readout(),
+        Some(Readout::Clock(Some(TimeOfDay {
+            hour: 21,
+            minute: 34,
+            second: 56
+        }))),
+        "a time that arrives after a quiet while shows the second that it names"
+    );
+    bench.jump(2 * SECOND_US);
+    assert_eq!(
+        bench.readout(),
+        Some(Readout::Clock(Some(TimeOfDay {
+            hour: 21,
+            minute: 34,
+            second: 58
+        })))
+    );
 }

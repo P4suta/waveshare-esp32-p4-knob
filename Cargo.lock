@@ -187,6 +187,7 @@ dependencies = [
  "embassy-sync",
  "host-link",
  "p4knob-bsp",
+ "pcf85063",
 ]
 
 [[package]]
@@ -680,6 +681,10 @@ dependencies = [
  "device-core",
  "vendor-trace",
 ]
+
+[[package]]
+name = "pcf85063"
+version = "0.1.0"
 
 [[package]]
 name = "pin-project-lite"

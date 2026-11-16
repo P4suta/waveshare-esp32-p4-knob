@@ -70,6 +70,20 @@ The [saved power example](upstream/knob/examples/esp-idf/05_axp2101/main/main.c)
 The [saved clock example](upstream/knob/examples/esp-idf/09_rtc/main/main.c) runs the bus at 100 kHz.
 One bus owner task serializes every transaction.
 
+## Real-time clock
+
+The [PCF85063A data sheet](https://www.nxp.com/docs/en/data-sheet/PCF85063A.pdf) and the [PCF85063TP data sheet](https://www.nxp.com/docs/en/data-sheet/PCF85063TP.pdf) place a free RAM byte at `03h`.
+Both place seconds, minutes, hours, days, weekdays, months, and years at `04h` to `0Ah` in binary-coded decimal.
+The product documentation names the chip PCF85063 without its suffix, so the variant on the delivered unit stays unverified, and both variants share those registers.
+Bit 7 of the seconds register flags a stopped oscillator, which a start of the chip sets and a write of the seconds clears.
+Bit 5 of `Control_1` stops the clock and bit 1 counts the hours from 1 to 12, and a reset clears both.
+The time registers block while a transfer reads or writes them, so a reading and a write each take one access that ends within one second.
+The chip takes every year divisible by four as a leap year, so its years 0 to 99 run from 2000 through 2099.
+The data sheet of the A variant gives the weekday 0 to Sunday and 6 to Saturday, and its reset sets 2000-01-01, a Saturday.
+The saved clock example reads seven registers from `04h` and writes none.
+The firmware reads `00h` through `0Ah` in one access and writes `03h` through `0Ah` in one access, so it never changes the load capacitance bit of `Control_1`.
+The chip answers at 400 kHz, which the A variant states for supply voltages from 1.8 V to 5.5 V.
+
 ## Display link
 
 The saved device definition configures one data lane at 480 Mbit/s and a pixel clock of 16 MHz.

@@ -264,7 +264,8 @@ The rim shows the share of the time that remains on the timer and in a phase, an
 The `BOOT` key starts or pauses the timer, the stopwatch, and the focus cycle.
 A knob step sets a paused timer by one minute from 1 to 99 minutes, resets a paused stopwatch, and skips a paused phase of the focus cycle.
 A step on a running tool, on the clock, or at a limit of the timer changes nothing and ticks nothing.
-The clock shows the hours and the minutes of the local time that a host gave last, and it shows dashes over `Not set` before a host gives a time.
+The clock shows the hours and the minutes of the local time that a host gave last or that the real-time clock kept through a restart.
+It shows dashes over `Not set` before either gives a time.
 The stopwatch adds the hours from one hour and holds at 99 hours, 59 minutes, and 59 seconds.
 The `BOOT` key gives the start that each phase of the focus cycle waits for.
 Four marks under the state count the works of the present round.
