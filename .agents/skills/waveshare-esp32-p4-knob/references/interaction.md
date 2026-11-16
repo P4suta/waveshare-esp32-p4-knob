@@ -48,7 +48,9 @@ It also ends when the screen or the layer changes and when the link goes down.
 A stroke of another binding ends the hold first, so a layer with a hold in one direction sends its plain stroke after the release.
 A step whose opening stroke finds no room in the pump opens again, so no moving key leaves before its opening key.
 A step under the same finger opens again after a link has come back.
-The hold sets no time limit, because Timing Adjustable covers each time limit and the project adds none here.
+The hold sets no time limit, because [Timing Adjustable](https://www.w3.org/TR/WCAG22/#timing-adjustable) covers each time limit and the project adds none here.
+A contact that never ends keeps the modifiers down, which the project accepts as the cost of that choice.
+A contact that rests longer than the `LongPress` time before its first step opens the ring menu and begins no hold.
 A keyboard firmware [macro page](https://github.com/qmk/qmk_firmware/blob/6facb7a079740f975c41c9ae8d95f0735097933e/docs/feature_macros.md) releases its modifier 1000 ms after the last tap instead.
 The hold needs a finger and the knob at once, so the knob with both keys alone runs no hold.
 The recognizer then treats the contact as consumed, and it completes no gesture when the finger lifts.
@@ -326,7 +328,6 @@ The project converts those sizes at 163 points per inch, which gives 2.5 mm and 
 The reading distance is a project judgment until a device session checks it.
 A text that exceeds its place takes the next smaller style, and a text too wide for the smallest style ends in three periods.
 The canvas records such a cut, and no view of the built-in profile cuts a text.
-A page of the built-in profile was first named `Switch` with the keys `Space left` and `Space right`, and the grid cut the second label.
 The tables hold the printable characters from the space to the tilde, and any other character shows as a question mark.
 
 ## Screens

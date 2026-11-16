@@ -274,7 +274,8 @@ A built-in label has to show in full.
 The key grid cut the label `Space right` of a first page, and no check compared a built-in name with the width of its place.
 The canvas records a text that lost its end since then.
 A test draws every view of the built-in profile with each value of each setting and rejects a cut.
-The same test rejects a canvas that reports no cut for a name too wide for the grid.
+A second test rejects a canvas that reports no cut for a name too wide for the grid.
+A canvas that records no cut failed that test and the cut test of the text module.
 Seven temporary changes failed the system list tests for their reason.
 Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
 Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
@@ -339,5 +340,8 @@ No device has shown a page of soft keys, and no host has taken a report of a sof
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
 No hand has turned the knob with a finger at rest on the panel.
+No hand has shown whether a finger comes to rest and turns the knob within the `LongPress` time, before the ring menu opens.
+No session has shown what a host does while a contact that never ends keeps Command down.
+No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.
 The firmware has no store adapter yet, so a kept setting lasts until the restart of a device.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
