@@ -1,7 +1,7 @@
 use device_core::{
     app::{Event, View},
     hid::Report,
-    settings::Settings,
+    settings::{Haptics, Settings},
 };
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::Signal};
 
@@ -32,8 +32,8 @@ pub struct System {
     pub outbox: Channel<NoopRawMutex, Outgoing, 1>,
     /// The scene that the core entered last, for the display task to show.
     pub scene: Signal<NoopRawMutex, Scene>,
-    /// A haptic tick that the motor task owes.
-    pub haptic: Signal<NoopRawMutex, ()>,
+    /// The strength of a haptic tick that the motor task owes.
+    pub haptic: Signal<NoopRawMutex, Haptics>,
 }
 
 impl System {

@@ -107,6 +107,12 @@ cases = [
   "each_step_in_the_ring_menu_presents_the_ring_with_the_next_highlight",
   "the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight",
   "the_values_of_a_setting_show_and_the_kept_one_returns_to_the_system_list",
+  "the_highlighted_brightness_reaches_the_panel_and_the_power_key_restores_it",
+  "a_kept_brightness_stays_on_the_panel_without_another_command",
+  "a_stored_brightness_between_two_values_stays_until_the_highlight_moves",
+  "a_panel_that_starts_again_takes_the_brightness_of_that_time",
+  "a_panel_that_starts_again_after_another_change_takes_the_latest_brightness",
+  "a_brightness_that_the_panel_refuses_starts_the_panel_again",
   "a_layer_shows_the_icon_that_it_holds",
   "a_detent_inside_a_stalled_frame_steps_once",
   "a_failed_identity_read_still_starts_the_panel",
@@ -127,6 +133,7 @@ cases = [
   "a_detent_ticks_the_motor_once_with_the_default_strength",
   "ticks_inside_one_pulse_join_into_the_next_pulse",
   "haptics_that_the_settings_turn_off_drive_nothing",
+  "the_highlighted_strength_shapes_the_tick_of_the_vibration_values",
 ]
 simulator = { outputs = ["motor"] }
 diagnostics = { deferred = "desk tools" }
@@ -142,6 +149,10 @@ cases = [
   "haptics_that_the_settings_turn_off_drive_nothing",
   "a_damaged_settings_record_yields_the_defaults",
   "a_store_that_fails_yields_the_defaults",
+  "a_kept_value_reaches_the_store_once",
+  "a_kept_value_that_the_store_holds_writes_nothing",
+  "a_keep_writes_the_first_record_of_an_empty_store",
+  "a_store_that_takes_no_write_keeps_the_value_and_the_next_keep_writes_again",
 ]
 simulator = { deferred = "presets" }
 diagnostics = { deferred = "desk tools" }

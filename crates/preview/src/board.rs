@@ -3,7 +3,7 @@ use device_core::{
     hid::Report,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
-    settings::{RECORD_BYTES, Settings, encode},
+    settings::{RECORD_BYTES, Settings, decode, encode},
     time::Micros,
 };
 pub use device_runtime::run;
@@ -177,6 +177,7 @@ pub struct Panel {
     broken: Cell<bool>,
     blind: Cell<bool>,
     refused_frames: Cell<u32>,
+    refused_writes: Cell<u32>,
     stall_us: Cell<u64>,
     turn_in_stall: Cell<Option<Turn>>,
 }
@@ -187,6 +188,7 @@ impl Panel {
             broken: Cell::new(false),
             blind: Cell::new(false),
             refused_frames: Cell::new(0),
+            refused_writes: Cell::new(0),
             stall_us: Cell::new(0),
             turn_in_stall: Cell::new(None),
         }
@@ -205,6 +207,11 @@ impl Panel {
     /// Makes the panel refuse the next frames.
     pub fn refuse_frames(&self, frames: u32) {
         self.refused_frames.set(frames);
+    }
+
+    /// Makes the panel refuse the next commands that carry parameters.
+    pub fn refuse_writes(&self, writes: u32) {
+        self.refused_writes.set(writes);
     }
 
     /// Makes each frame block the thread for a time, as a slow display link does.
@@ -246,6 +253,11 @@ impl PanelIo for FakePanel<'_> {
     }
 
     fn write(&mut self, opcode: u8, parameters: &[u8]) -> Result<(), PanelFault> {
+        let refused = self.panel.refused_writes.get();
+        if refused > 0 {
+            self.panel.refused_writes.set(refused - 1);
+            return Err(PanelFault);
+        }
         self.command(PanelStep::Write(opcode, parameters.to_vec()))
     }
 
@@ -291,6 +303,8 @@ impl PanelIo for FakePanel<'_> {
 pub struct Store {
     record: Cell<Option<[u8; RECORD_BYTES]>>,
     broken: Cell<bool>,
+    refuses_writes: Cell<bool>,
+    writes: Cell<u32>,
 }
 
 impl Store {
@@ -298,7 +312,24 @@ impl Store {
         Self {
             record: Cell::new(None),
             broken: Cell::new(false),
+            refuses_writes: Cell::new(false),
+            writes: Cell::new(0),
         }
+    }
+
+    /// The settings of the record that the store holds, when it holds a valid one.
+    pub fn settings(&self) -> Option<Settings> {
+        self.record.get().and_then(|record| decode(&record).ok())
+    }
+
+    /// How many records the device wrote.
+    pub fn writes(&self) -> u32 {
+        self.writes.get()
+    }
+
+    /// Makes the store take no record, or lets it take records again.
+    pub fn break_writes(&self, broken: bool) {
+        self.refuses_writes.set(broken);
     }
 
     /// Stores the record of the settings.
@@ -330,6 +361,15 @@ impl SettingsStore for FakeStore<'_> {
             return Err(StoreFault);
         }
         *record = self.0.record.get().ok_or(StoreFault)?;
+        Ok(())
+    }
+
+    fn save(&mut self, record: &[u8; RECORD_BYTES]) -> Result<(), StoreFault> {
+        if self.0.refuses_writes.get() {
+            return Err(StoreFault);
+        }
+        self.0.record.set(Some(*record));
+        self.0.writes.set(self.0.writes.get() + 1);
         Ok(())
     }
 }

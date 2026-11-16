@@ -105,16 +105,19 @@ The link task drops a report from before a change that the core hasn't taken yet
 `HidIo::send` completes when the host took the report or the link dropped, so an acknowledgement belongs to its report.
 The controller task starts the capacitive controller and reads it every 10 ms.
 An unreadable report changes no contact, and five of them in a row cancel the contact and start the controller again.
-The display task starts the panel, draws the view that the core names into a canvas that the caller lends, and presents one frame per change of view.
+The display task starts the panel, draws the scene that the core names into a canvas that the caller lends, and presents one frame per change.
+A scene holds the view and the settings in effect as one value, so a value and its redraw arrive together.
+The display task sends the brightness of a scene before its frame when that brightness differs from the one that the panel took last.
 It keeps starting when the identity read fails, where the publisher's driver stops, because those bytes serve diagnostics alone.
 The runtime reads the settings once at its start and takes the defaults when the store gives no valid record.
-The motor task spins and brakes the motor once per haptic tick, and ticks inside one pulse share the next pulse.
+The core task writes the settings that a key kept when they differ from the record that the store last gave or took.
+The motor task spins and brakes the motor once per haptic tick with the strength that the tick carries, and ticks inside one pulse share the next pulse.
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
 A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
-The future measures 2,736 bytes on the development host with the fake ports, and no test measures it on the target.
+The future measures 2,840 bytes on the development host with the fake ports, and no test measures it on the target.
 The firmware build type-checks `run` for the target and instantiates it with no board yet.
 The firmware holds one adapter so far, a clock over the framework's timer, and no guard keeps that timer from stepping back yet.
-The settings store port reads alone, and the issue that changes settings adds the write.
+The settings store port reads and writes one record, and a write blocks the thread until the store has taken it.
 
 ## Simulator
 

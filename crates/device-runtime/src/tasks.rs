@@ -2,9 +2,10 @@ use crate::{
     board::{Board, Ports},
     controller::controller_task,
     display::display_task,
-    motor::{motor_task, stored},
-    ports::{HidIo, KeysIo, KnobIo, Timebase},
+    motor::motor_task,
+    ports::{HidIo, KeysIo, KnobIo, SettingsStore, Timebase},
     state::{Outgoing, Scene, System},
+    store::{load, save},
 };
 use core::convert::Infallible;
 use device_core::{
@@ -40,7 +41,8 @@ pub async fn run<P: Ports>(
         hid,
     } = board;
     let system = System::new();
-    let settings = stored(&mut store);
+    let written = load(&mut store);
+    let settings = written.unwrap_or(Settings::DEFAULT);
     let inputs = join4(
         knob_task(&system, knob),
         keys_task(&system, keys),
@@ -50,9 +52,10 @@ pub async fn run<P: Ports>(
     let outputs = join3(
         hid_task(&system, hid),
         display_task(&system, &time, panel, pixels, profile, settings),
-        motor_task(&system, &time, motor, settings.haptics()),
+        motor_task(&system, &time, motor),
     );
-    let ((never, ..), ..) = join3(inputs, app_task(&system, profile, settings), outputs).await;
+    let core = app_task(&system, profile, settings, store, written);
+    let ((never, ..), ..) = join3(inputs, core, outputs).await;
     never
 }
 
@@ -87,8 +90,16 @@ async fn tick_task(system: &System, time: &impl Timebase) -> Infallible {
     }
 }
 
-/// Runs the core and hands each report that it asks for to the link task.
-async fn app_task(system: &System, profile: &Profile, settings: Settings) -> Infallible {
+/// Runs the core, hands each report that it asks for to the link task, and writes the settings that a key kept.
+///
+/// The store takes the kept settings when they differ from the record that it last gave or took.
+async fn app_task(
+    system: &System,
+    profile: &Profile,
+    settings: Settings,
+    mut store: impl SettingsStore,
+    mut written: Option<Settings>,
+) -> Infallible {
     let mut app = App::new(TUNING, profile.home(), settings);
     let mut link_changes = 0_u32;
     loop {
@@ -98,8 +109,14 @@ async fn app_task(system: &System, profile: &Profile, settings: Settings) -> Inf
         }
         let Transition { state, effects } = app.transition(profile, event);
         app = state;
-        if effects.haptic.is_some() {
-            system.haptic.signal(());
+        if let Some(strength) = effects.haptic {
+            system.haptic.signal(strength);
+        }
+        if let Some(kept) = effects.kept
+            && written != Some(kept)
+        {
+            // The kept value applies without its record, so a failed write leaves the next keep to write.
+            written = save(&mut store, &kept).ok().map(|()| kept);
         }
         if effects.view.is_some() || effects.settings.is_some() {
             system.scene.signal(Scene {

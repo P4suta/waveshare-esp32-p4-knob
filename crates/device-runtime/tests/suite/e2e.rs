@@ -17,7 +17,7 @@ use device_ui::{
     icon::Icon,
     screen::{Entry, LayerView, RingMenu, SystemList, ValueList},
 };
-use p4knob_bsp::timing::TUNING;
+use p4knob_bsp::{haptics::pulse, timing::TUNING};
 use std::io;
 
 /// The frame of one layer as the panel takes it, with the icon that the test expects.
@@ -940,7 +940,7 @@ const STRONG: Settings = settings(60, Haptics::Strong);
 /// The brightness command of the panel.
 const BRIGHTNESS: u8 = 0x51;
 
-/// The brightness levels that the panel took at its start.
+/// The brightness levels that the panel took.
 fn brightness_levels(steps: &[PanelStep]) -> Vec<Vec<u8>> {
     steps
         .iter()
@@ -953,6 +953,272 @@ fn brightness_levels(steps: &[PanelStep]) -> Vec<Vec<u8>> {
             | PanelStep::Present => None,
         })
         .collect()
+}
+
+/// The parameter bytes of the brightness command for a percentage.
+fn level(percent: u8) -> Vec<u8> {
+    Brightness::percent(percent).map_or_else(Vec::new, |brightness| {
+        brightness.command().parameters().to_vec()
+    })
+}
+
+/// The spin and brake times of the pulse of a strength.
+fn pulse_us(strength: Haptics) -> io::Result<(u64, u64)> {
+    let pulse = pulse(strength).ok_or_else(|| io::Error::other("the strength has no pulse"))?;
+    Ok((
+        u64::from(pulse.spin_ms) * 1_000,
+        u64::from(pulse.brake_ms) * 1_000,
+    ))
+}
+
+/// How many times the panel started its pixel stream.
+fn streams(steps: &[PanelStep]) -> usize {
+    steps
+        .iter()
+        .filter(|step| **step == PanelStep::Stream)
+        .count()
+}
+
+#[test]
+fn the_highlighted_brightness_reaches_the_panel_and_the_power_key_restores_it() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    assert_eq!(
+        brightness_levels(&bench.panel),
+        [level(60)],
+        "the values changed the panel as they opened"
+    );
+    for _ in 0..3 {
+        bench.detent(Turn::Clockwise)?;
+    }
+    assert_eq!(
+        brightness_levels(&bench.panel),
+        [level(60), level(80), level(100)]
+    );
+    bench.press(Key::Power)?;
+    assert_eq!(
+        brightness_levels(&bench.panel),
+        [level(60), level(80), level(100), level(60)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_kept_brightness_stays_on_the_panel_without_another_command() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.press(Key::Boot)?;
+    bench.press(Key::Power)?;
+    assert_eq!(brightness_levels(&bench.panel), [level(60), level(80)]);
+    Ok(())
+}
+
+#[test]
+fn a_stored_brightness_between_two_values_stays_until_the_highlight_moves() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&DIM_AND_STILL));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    assert_eq!(brightness_levels(&bench.panel), [level(30)]);
+    bench.detent(Turn::Counterclockwise)?;
+    bench.press(Key::Power)?;
+    assert_eq!(
+        brightness_levels(&bench.panel),
+        [level(30), level(20), level(30)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_panel_that_starts_again_takes_the_brightness_of_that_time() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    rig.panel.refuse_frames(1);
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(RESTART_US + panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(streams(&bench.panel), 2);
+    assert_eq!(
+        brightness_levels(&bench.panel),
+        [level(60), level(80), level(100), level(100)],
+        "the second start has to take the brightness of that time"
+    );
+    let shown = bench
+        .frames
+        .last()
+        .ok_or_else(|| io::Error::other("the panel showed no frame"))?;
+    assert!(*shown == values_frame(Setting::Brightness, 4)?);
+    Ok(())
+}
+
+#[test]
+fn a_panel_that_starts_again_after_another_change_takes_the_latest_brightness() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    rig.panel.refuse_frames(1);
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Counterclockwise)?;
+    bench.advance_us(RESTART_US + panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(streams(&bench.panel), 2);
+    assert_eq!(
+        brightness_levels(&bench.panel),
+        [level(60), level(80), level(100), level(80)],
+        "the second start has to take the brightness of its own time"
+    );
+    let shown = bench
+        .frames
+        .last()
+        .ok_or_else(|| io::Error::other("the panel showed no frame"))?;
+    assert!(*shown == values_frame(Setting::Brightness, 3)?);
+    Ok(())
+}
+
+#[test]
+fn a_brightness_that_the_panel_refuses_starts_the_panel_again() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    rig.panel.refuse_writes(1);
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(brightness_levels(&bench.panel), [level(60)]);
+    bench.advance_us(RESTART_US + panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(
+        streams(&bench.panel),
+        2,
+        "a refused brightness has to start the panel again"
+    );
+    assert_eq!(brightness_levels(&bench.panel), [level(60), level(80)]);
+    let shown = bench
+        .frames
+        .last()
+        .ok_or_else(|| io::Error::other("the panel showed no frame"))?;
+    assert!(*shown == values_frame(Setting::Brightness, 3)?);
+    Ok(())
+}
+
+#[test]
+fn the_highlighted_strength_shapes_the_tick_of_the_vibration_values() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    bench.press(Key::Boot)?;
+    for turn in [
+        Turn::Clockwise,
+        Turn::Counterclockwise,
+        Turn::Counterclockwise,
+        Turn::Counterclockwise,
+    ] {
+        bench.detent(turn)?;
+        bench.advance_us(200_000)?;
+    }
+    assert_eq!(
+        pulses(&bench.motor)?,
+        [
+            pulse_us(Haptics::Medium)?,
+            pulse_us(Haptics::Strong)?,
+            pulse_us(Haptics::Medium)?,
+            pulse_us(Haptics::Light)?
+        ],
+        "the highlight of no vibration has to stay still"
+    );
+    bench.press(Key::Power)?;
+    bench.detent(Turn::Counterclockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(
+        pulses(&bench.motor)?.last(),
+        Some(&pulse_us(Haptics::Medium)?),
+        "the power key has to restore the kept strength"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_kept_value_reaches_the_store_once() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(rig.store.writes(), 0, "a preview reached the store");
+    bench.press(Key::Boot)?;
+    let brighter = Setting::Brightness.with(Settings::DEFAULT, 3);
+    assert_eq!(rig.store.settings(), Some(brighter));
+    assert_eq!(rig.store.writes(), 1);
+
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Power)?;
+    assert_eq!(rig.store.settings(), Some(brighter));
+    assert_eq!(rig.store.writes(), 1, "a restored value reached the store");
+    Ok(())
+}
+
+#[test]
+fn a_kept_value_that_the_store_holds_writes_nothing() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.store.keep(&STRONG));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)?;
+    assert_eq!(rig.store.writes(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_keep_writes_the_first_record_of_an_empty_store() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)?;
+    assert_eq!(rig.store.settings(), Some(Settings::DEFAULT));
+    assert_eq!(rig.store.writes(), 1);
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)?;
+    assert_eq!(rig.store.writes(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_store_that_takes_no_write_keeps_the_value_and_the_next_keep_writes_again() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    rig.store.break_writes(true);
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.press(Key::Boot)?;
+    let brighter = Setting::Brightness.with(Settings::DEFAULT, 3);
+    assert_eq!(rig.store.settings(), None);
+    assert_eq!(brightness_levels(&bench.panel).last(), Some(&level(80)));
+    let shown = bench
+        .frames
+        .last()
+        .ok_or_else(|| io::Error::other("the panel showed no frame"))?;
+    assert!(
+        *shown == system_frame(Setting::Brightness, brighter)?,
+        "a failed write dropped the kept value"
+    );
+
+    rig.store.break_writes(false);
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)?;
+    assert_eq!(rig.store.settings(), Some(brighter));
+    Ok(())
 }
 
 /// The spin and brake times of each pulse in a motor log that starts and ends at rest.

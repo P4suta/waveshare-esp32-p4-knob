@@ -10,6 +10,7 @@ mod motor;
 mod pace;
 pub mod ports;
 mod state;
+mod store;
 mod tasks;
 
 pub use tasks::run;

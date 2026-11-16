@@ -116,9 +116,14 @@ async fn show(
     panel.present().await
 }
 
-/// Starts the panel and shows the scene that the core is in.
+/// The brightness that the settings ask of the panel.
+fn brightness(settings: Settings) -> Brightness {
+    Brightness::percent(settings.brightness().value()).unwrap_or(Brightness::FULL)
+}
+
+/// Starts the panel and shows the scene that the core is in, with the brightness of its settings.
 ///
-/// A panel that takes no start or no frame starts again after a pause, with the scene of that time.
+/// A panel that takes no start, no brightness, or no frame starts again after a pause, with the scene of that time.
 pub async fn display_task(
     system: &System,
     time: &impl Timebase,
@@ -127,16 +132,27 @@ pub async fn display_task(
     profile: &Profile,
     settings: Settings,
 ) -> Infallible {
-    let brightness = Brightness::percent(settings.brightness().value()).unwrap_or(Brightness::FULL);
     let mut scene = Scene {
         view: View::Layer(profile.home()),
         settings,
     };
     loop {
-        if begin(&mut panel, time, brightness).await.is_ok() {
+        if let Some(entered) = system.scene.try_take() {
+            scene = entered;
+        }
+        let mut taken = brightness(scene.settings);
+        if begin(&mut panel, time, taken).await.is_ok() {
             loop {
                 if let Some(entered) = system.scene.try_take() {
                     scene = entered;
+                }
+                let wanted = brightness(scene.settings);
+                if wanted != taken {
+                    let command = wanted.command();
+                    if panel.write(command.opcode(), command.parameters()).is_err() {
+                        break;
+                    }
+                    taken = wanted;
                 }
                 if show(&mut panel, pixels, profile, scene).await.is_err() {
                     break;

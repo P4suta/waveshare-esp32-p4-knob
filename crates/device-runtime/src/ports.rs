@@ -137,7 +137,7 @@ pub trait MotorIo {
     fn drive(&mut self, drive: Drive);
 }
 
-/// The store gave no settings record.
+/// The store gave or took no settings record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreFault;
 
@@ -149,6 +149,13 @@ pub trait SettingsStore {
     ///
     /// Returns a fault when the store holds no record or gives none.
     fn load(&mut self, record: &mut [u8; RECORD_BYTES]) -> Result<(), StoreFault>;
+
+    /// Writes the record, which every later [`SettingsStore::load`] has to give back.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store takes no record.
+    fn save(&mut self, record: &[u8; RECORD_BYTES]) -> Result<(), StoreFault>;
 }
 
 /// The link dropped before the host took a report.

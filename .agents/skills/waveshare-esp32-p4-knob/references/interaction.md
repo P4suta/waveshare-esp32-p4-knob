@@ -160,6 +160,9 @@ The `BOOT` key or a tap on the chosen value keeps that value and returns to the 
 The `PWR` key restores the kept value and returns to the system list, and from the system list it returns to the layer view.
 Both screens expect neither `LongPress` nor a second tap, so a finger that rests on a row and lifts counts as a tap.
 Both screens set no time limit, a link change changes nothing on them, and a temporary layer stays under them.
+The runtime writes the kept settings when they differ from the record that the store last gave or took.
+A store that takes no write leaves the kept value in effect until the restart, and the next keep writes again.
+A panel that starts again takes the brightness of that time, and a brightness that the panel refuses starts the panel again.
 The project adopts four more criteria of the accessibility guidelines and two W3C patterns for those rules.
 [On Focus](https://www.w3.org/TR/WCAG22/#on-focus) asks that focus starts no change of context, so a highlight on the system list changes no setting.
 [On Input](https://www.w3.org/TR/WCAG22/#on-input) asks that a changed setting causes no change of context without advice, so a rotation waits for its key.
