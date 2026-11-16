@@ -510,6 +510,8 @@ impl App {
         if self.tools.advance(at) {
             self.signaled = true;
             self.idle_us = 0;
+            // The end lights the panel itself, so the next input ends the showing instead of a wake.
+            self.stirred = false;
         }
     }
 

@@ -4071,3 +4071,43 @@ fn a_motion_ends_no_end() {
     bench.motion();
     assert!(ended(&bench), "the end still shows after a motion");
 }
+
+#[test]
+fn an_end_after_a_motion_wake_ends_with_one_input() {
+    for input in ["step", "boot", "power", "tap"] {
+        let mut bench = Bench::quiet(5, 10);
+        bench.open_tool(Tool::Countdown);
+        for _ in 0..4 {
+            bench.detent(false);
+        }
+        bench.key(BOOT_KEY);
+        bench.key(POWER_KEY);
+        bench.jump(56 * SECOND_US);
+        assert_eq!(bench.app.light(), Light::Off, "{input}");
+        bench.motion();
+        bench.jump(5 * SECOND_US);
+        assert!(
+            matches!(
+                bench.app.view(),
+                View::Tool(Readout::Countdown { done: true, .. })
+            ),
+            "the countdown of a minute ends while the motion keeps the panel lit before the {input}"
+        );
+        let sent = bench.sent().len();
+        match input {
+            "step" => bench.detent(true),
+            "boot" => bench.key(BOOT_KEY),
+            "power" => bench.key(POWER_KEY),
+            _ => bench.tap_at(CENTER),
+        }
+        bench.tick(500_000);
+        assert_eq!(
+            bench.app.view(),
+            View::Tools {
+                chosen: Tool::Countdown
+            },
+            "one {input} ends the showing and does nothing else"
+        );
+        assert_eq!(bench.sent().len(), sent, "{input}");
+    }
+}

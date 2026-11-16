@@ -446,6 +446,10 @@ They count a reading every 100 ms after the start and the readings of a silent c
 Eight temporary changes failed them, among them a setup without the identity read, a period that runs from each reading, and a motion event for each reading.
 The motion fake gives its reading after the identity read and the three setup writes of the example alone, so a setup that skips a step wakes nothing.
 A replay case lights a dark panel with the `tilt` command, and a replay without the turn of the sensor failed it.
+A review found that an end after a motion wake needed two inputs, because the wake took the first one.
+The violated contract was the rule that the next knob step, key, or tap ends the showing.
+The motion cases gave a motion while an end showed, and no case gave the motion before the end, so the flag of the wake shadowed the end unseen.
+An end now clears that flag where it lights the panel, and a core case ends the showing with one input of each kind.
 A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
 Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
 The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.
