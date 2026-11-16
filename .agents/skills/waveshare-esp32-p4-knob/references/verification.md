@@ -335,6 +335,10 @@ The device probe tests reject a transcript without the start of the program or w
 They reject fewer than three status statements, a read count that stands still, and a panel start count that stands still.
 The registry tests reject a port without a firmware facet and a firmware type that fills no port of its record in its place.
 They reject a placeholder without its deferral, a deferral that outlives its placeholder, and a firmware type that fills a port without a record.
+The stuffing tests compare the published examples of the Wikipedia article on consistent overhead byte stuffing and decode 92 generated payloads.
+The frame tests compare the check with its published value and decode frames byte by byte, back to back, after a damaged frame, and after an overlong one.
+The message tests decode every kind to what it encoded and refuse each layout fault and each field outside its range.
+Five temporary changes failed those tests: an eager block after a full block, a skipped check, an overlong frame that keeps its bytes, and two unbounded fields.
 The link tests reject a rule that merges a down and an up into no change or reports a change twice.
 They reject a lost report that leaves the link up, and one that shows a change on a link that stays down.
 They reject a delivery that completes without a taken report, or that ends as lost after the host took the report.

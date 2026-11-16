@@ -99,6 +99,18 @@ The console drops a whole line that exceeds its buffer, that isn't UTF-8 text, o
 A join passes the network name and the password unchanged, and a tab separates the two.
 The debug forms of a command and of the line buffer show no password and no broker address.
 
+## Host link crate
+
+`crates/host-link` is a `no_std` crate without dependencies that holds the messages between a host and the device.
+The [profile selection decision record](../../../../docs/adr/select-a-stored-profile-on-a-host-message-and-restart-after-a-write.md) states which messages change a profile and when the device starts again.
+A frame stuffs the payload and its 32-bit check, so the only zero of a frame ends it.
+The decoder fills a buffer that its owner provides, drops a frame that outgrows it up to the next zero, and reports each fault once.
+Each message starts with the format byte and a kind byte, and the fields of the kind follow in little-endian order.
+A host sends a greeting, a selection, a write, a read, its volume, and the time.
+The device sends a welcome, a record, a host action number, a write confirmation, and a refusal with its reason.
+The decoder refuses another format, an unknown kind, a payload of another length than the layout of its kind, and a field outside its range.
+A slot, a volume level, and a local offset have types that hold their range, so an encoder never writes a message that the decoder refuses.
+
 `crates/co5300` and `crates/cst9217` are `no_std` crates without dependencies that hold the sequences of the panel and of the capacitive controller.
 A reset sequence holds line levels and waits, and every other sequence holds waits with commands or bus transfers.
 The crates perform no effect, so an adapter walks the steps and stops at the first one that fails.
