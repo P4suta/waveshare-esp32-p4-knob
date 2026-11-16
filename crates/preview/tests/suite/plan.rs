@@ -85,7 +85,8 @@ fn no_argument_opens_the_window() {
         plan(&[]),
         Ok(Plan::Window {
             script: None,
-            frames: None
+            frames: None,
+            serial: None
         })
     );
 }
@@ -96,21 +97,32 @@ fn a_script_without_a_file_to_write_plays_in_the_window() {
         plan(&["--replay", "desk steps.events"]),
         Ok(Plan::Window {
             script: path("desk steps.events"),
-            frames: None
+            frames: None,
+            serial: None
         })
     );
     assert_eq!(
         plan(&["--frames", "3", "--replay", "steps.events"]),
         Ok(Plan::Window {
             script: path("steps.events"),
-            frames: NonZeroU32::new(3)
+            frames: NonZeroU32::new(3),
+            serial: None
         })
     );
     assert_eq!(
         plan(&["--frames", "1"]),
         Ok(Plan::Window {
             script: None,
-            frames: NonZeroU32::new(1)
+            frames: NonZeroU32::new(1),
+            serial: None
+        })
+    );
+    assert_eq!(
+        plan(&["--serial", "knob sim.sock"]),
+        Ok(Plan::Window {
+            script: None,
+            frames: None,
+            serial: path("knob sim.sock")
         })
     );
 }
@@ -210,8 +222,15 @@ fn a_faulty_list_of_arguments_fails_with_its_reason() {
         (&["--log", "outputs.log"], PlanFault::NeedsScript("--log")),
         (
             &["--replay", "s.events", "--png", "f.png", "--frames", "2"],
-            PlanFault::NeedsWindow,
+            PlanFault::NeedsWindow("--frames"),
         ),
+        (
+            &[
+                "--replay", "s.events", "--log", "o.log", "--serial", "s.sock",
+            ],
+            PlanFault::NeedsWindow("--serial"),
+        ),
+        (&["--serial"], PlanFault::Missing("--serial")),
     ];
     for (arguments, fault) in cases {
         assert_eq!(plan(arguments), Err(fault.clone()), "{arguments:?}");
@@ -233,7 +252,7 @@ fn each_fault_names_its_cause_for_a_person() {
         ),
         (PlanFault::NeedsScript("--log"), "--log needs --replay"),
         (
-            PlanFault::NeedsWindow,
+            PlanFault::NeedsWindow("--frames"),
             "--frames applies to a run with a window",
         ),
     ] {

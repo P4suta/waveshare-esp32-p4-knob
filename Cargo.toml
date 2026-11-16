@@ -7,6 +7,7 @@ members = [
   "crates/device-runtime",
   "crates/device-ui",
   "crates/host-link",
+  "crates/knobctl",
   "crates/native-preview",
   "crates/p4knob-bsp",
   "crates/preview",

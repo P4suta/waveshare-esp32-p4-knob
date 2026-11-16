@@ -408,6 +408,11 @@ They also run a host action before and after a departure, a burst of host action
 Six temporary changes failed them, starting with a decoder that keeps a cut frame and a selection without a new scene.
 The others were a selection of an empty slot, a write without the profile decoder, a run that ends only after a confirmation, and a welcome at the first slot.
 The burst case shows that the fake drains the queue, and no case shows a core that waits on a full queue, because the fake refuses each write at once.
+The text tests turn the built-in profile into text and back unchanged, build a written profile, and refuse an unknown usage, trigger, and home layer.
+The client tests greet, select, read, and write through the production tasks on the host board, and they refuse an empty slot and a damaged record.
+A scripted channel shows that a late answer of an earlier request falls on no later request.
+The socket test greets the tasks through a local socket and shows that a new program hears nothing of the earlier one.
+Three temporary changes failed those tests: a shifted letter usage, a socket that passes the earlier bytes, and a client that takes any answer.
 Four temporary changes failed the link tests.
 They were a watch that ignores the count of downs or a lost report, and a delivery that ignores a failed report or prefers a down.
 A send read the counts of the port and then queued its report.
@@ -478,6 +483,7 @@ No session has shown what a host does while a contact that never ends keeps Comm
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.
 No device has kept a setting across a restart, and no session has shown the wear of the storage partition.
 No program has talked to a device over the serial interface, and no session has shown the line state that a program on a Mac sets.
+No test opens a serial port in raw mode, and no session has run `knobctl` on a Mac with a device or the window of the simulator.
 No device has loaded a profile from a slot or restarted after a profile write.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

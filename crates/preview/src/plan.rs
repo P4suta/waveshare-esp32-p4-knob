@@ -11,12 +11,13 @@ use std::{
 
 /// How a person calls the simulator.
 pub const HELP: &str = "\
-Usage: sim [--replay SCRIPT] [--frames COUNT]
+Usage: sim [--replay SCRIPT] [--frames COUNT] [--serial SOCKET]
        sim --replay SCRIPT [--png FILE] [--raw FILE] [--log FILE]
 
 Without a file to write, a window shows the panel.
   --replay SCRIPT  play an event script first
   --frames COUNT   close the window after this many frames
+  --serial SOCKET  listen on a local socket that stands in for the serial port of the device
 With a file to write, no window opens.
   --png FILE       write the last frame as an image
   --raw FILE       write the last frame as the panel took it
@@ -84,6 +85,8 @@ pub enum Plan {
     Window {
         script: Option<PathBuf>,
         frames: Option<NonZeroU32>,
+        /// The local socket that stands in for the serial port of the device.
+        serial: Option<PathBuf>,
     },
 }
 
@@ -100,8 +103,8 @@ pub enum PlanFault {
     Malformed(&'static str),
     /// The option writes a file, and no script gives it a replay.
     NeedsScript(&'static str),
-    /// A frame count came with a file to write, and such a run opens no window.
-    NeedsWindow,
+    /// An option of the window came with a file to write, and such a run opens no window.
+    NeedsWindow(&'static str),
 }
 
 impl fmt::Display for PlanFault {
@@ -112,7 +115,9 @@ impl fmt::Display for PlanFault {
             Self::Repeated(option) => write!(formatter, "{option} appears twice"),
             Self::Malformed(option) => write!(formatter, "{option} takes a whole number from 1"),
             Self::NeedsScript(option) => write!(formatter, "{option} needs --replay"),
-            Self::NeedsWindow => formatter.write_str("--frames applies to a run with a window"),
+            Self::NeedsWindow(option) => {
+                write!(formatter, "{option} applies to a run with a window")
+            }
         }
     }
 }
@@ -153,17 +158,25 @@ impl Plan {
             .map(|text| whole(&text).ok_or(PlanFault::Malformed("--frames")))
             .transpose()?;
         let script = values.replay.map(PathBuf::from);
+        let serial = values.serial.map(PathBuf::from);
         let written = [
             ("--png", values.png.is_some()),
             ("--raw", values.raw.is_some()),
             ("--log", values.log.is_some()),
         ];
         let Some((option, _)) = written.into_iter().find(|(_, stated)| *stated) else {
-            return Ok(Self::Window { script, frames });
+            return Ok(Self::Window {
+                script,
+                frames,
+                serial,
+            });
         };
         let script = script.ok_or(PlanFault::NeedsScript(option))?;
         if frames.is_some() {
-            return Err(PlanFault::NeedsWindow);
+            return Err(PlanFault::NeedsWindow("--frames"));
+        }
+        if serial.is_some() {
+            return Err(PlanFault::NeedsWindow("--serial"));
         }
         Ok(Self::Export(Export {
             script,
@@ -182,6 +195,7 @@ struct Values {
     png: Option<OsString>,
     raw: Option<OsString>,
     log: Option<OsString>,
+    serial: Option<OsString>,
 }
 
 impl Values {
@@ -193,6 +207,7 @@ impl Values {
             "--png" => Some(("--png", &mut self.png)),
             "--raw" => Some(("--raw", &mut self.raw)),
             "--log" => Some(("--log", &mut self.log)),
+            "--serial" => Some(("--serial", &mut self.serial)),
             _ => None,
         }
     }

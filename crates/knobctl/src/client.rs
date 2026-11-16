@@ -1,0 +1,353 @@
+//! The host side of the host link: one request at a time, and the answer that belongs to it.
+
+use host_link::{
+    FRAME_CAPACITY,
+    frame::{self, Decoder, Feed},
+    message::{self, Kind, Message, PAYLOAD_CAPACITY, Refusal, Slot},
+};
+use std::{collections::VecDeque, fmt, io, time::Duration};
+
+/// A byte channel to the device.
+pub trait Transport {
+    /// Sends the bytes to the device.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the channel.
+    fn send(&mut self, bytes: &[u8]) -> io::Result<()>;
+
+    /// Waits up to `wait` for bytes from the device and returns how many arrived, which is zero after the wait.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the channel.
+    fn receive(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<usize>;
+}
+
+/// What the device said, with the variable fields that it owns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Welcome {
+        active: u8,
+        filled: [bool; Slot::COUNT as usize],
+        firmware: String,
+    },
+    Record {
+        slot: u8,
+        record: Vec<u8>,
+    },
+    Action {
+        id: u16,
+    },
+    Written {
+        slot: u8,
+    },
+    Refused {
+        kind: Kind,
+        reason: Refusal,
+    },
+}
+
+/// Why a request got no answer that it expects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClientFault {
+    /// The channel failed with an error of this sort.
+    Channel(io::ErrorKind),
+    /// The device gave no answer within the wait.
+    Silent,
+    /// The device refused the request.
+    Refused(Refusal),
+    /// The slot is outside the slots of the device.
+    Slot(u8),
+    /// The record is empty or too long for one message.
+    Record,
+}
+
+impl fmt::Display for ClientFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Channel(kind) => write!(formatter, "the channel failed: {kind}"),
+            Self::Silent => formatter.write_str("the device gave no answer"),
+            Self::Refused(reason) => {
+                write!(formatter, "the device refused the request: {reason:?}")
+            }
+            Self::Slot(slot) => write!(formatter, "slot {slot} is outside the slots of the device"),
+            Self::Record => formatter.write_str("the record doesn't fit one message"),
+        }
+    }
+}
+
+impl std::error::Error for ClientFault {}
+
+impl From<io::Error> for ClientFault {
+    fn from(error: io::Error) -> Self {
+        Self::Channel(error.kind())
+    }
+}
+
+/// The greeting answer of the device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Welcome {
+    pub active: u8,
+    pub filled: [bool; Slot::COUNT as usize],
+    pub firmware: String,
+}
+
+/// How long a request waits for its answer.
+const ANSWER_WAIT: Duration = Duration::from_secs(2);
+/// How long one receive of the channel waits.
+const RECEIVE_WAIT: Duration = Duration::from_millis(100);
+
+/// The client of the host link over one transport.
+pub struct Client<T> {
+    transport: T,
+    /// The bytes since the last zero, which end in a frame.
+    pending: Vec<u8>,
+    /// The answers that arrived and no call took yet.
+    answers: VecDeque<Answer>,
+    /// The host actions that arrived while a request waited.
+    actions: VecDeque<u16>,
+}
+
+fn owned(message: Message<'_>) -> Answer {
+    match message {
+        Message::Welcome {
+            active,
+            filled,
+            firmware,
+        } => Answer::Welcome {
+            active: active.index(),
+            filled,
+            firmware: firmware.escape_ascii().to_string(),
+        },
+        Message::Record { slot, record } => Answer::Record {
+            slot: slot.index(),
+            record: record.to_vec(),
+        },
+        Message::Action { id } => Answer::Action { id },
+        Message::Written { slot } => Answer::Written { slot: slot.index() },
+        Message::Refused { kind, reason } => Answer::Refused { kind, reason },
+        Message::Hello
+        | Message::Select { .. }
+        | Message::Write { .. }
+        | Message::Read { .. }
+        | Message::Volume { .. }
+        | Message::Time { .. } => Answer::Refused {
+            kind: message.kind(),
+            reason: Refusal::Unexpected,
+        },
+    }
+}
+
+impl<T: Transport> Client<T> {
+    pub fn new(transport: T) -> Self {
+        Self {
+            transport,
+            pending: Vec::new(),
+            answers: VecDeque::new(),
+            actions: VecDeque::new(),
+        }
+    }
+
+    /// Gives back the transport.
+    pub fn into_transport(self) -> T {
+        self.transport
+    }
+
+    /// Sends one message in a frame.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the message has no frame or the channel fails.
+    pub fn send(&mut self, message: &Message<'_>) -> Result<(), ClientFault> {
+        let mut payload = vec![0; PAYLOAD_CAPACITY];
+        let length = message
+            .encode(&mut payload)
+            .map_err(|_| ClientFault::Record)?;
+        let mut out = vec![0; FRAME_CAPACITY];
+        let framed = frame::encode(payload.get(..length).unwrap_or_default(), &mut out)
+            .map_err(|_| ClientFault::Record)?;
+        self.transport.send(out.get(..framed).unwrap_or_default())?;
+        Ok(())
+    }
+
+    /// Waits up to `wait` for the next answer of the device.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the channel fails.
+    pub fn next_answer(&mut self, wait: Duration) -> Result<Option<Answer>, ClientFault> {
+        let mut waited = Duration::ZERO;
+        let mut bytes = [0; 64];
+        loop {
+            if let Some(answer) = self.answers.pop_front() {
+                return Ok(Some(answer));
+            }
+            if waited >= wait {
+                return Ok(None);
+            }
+            let slice = RECEIVE_WAIT.min(wait);
+            let count = self.transport.receive(&mut bytes, slice)?;
+            if count == 0 {
+                waited += slice;
+            }
+            for &byte in bytes.get(..count).unwrap_or_default() {
+                self.take(byte);
+            }
+        }
+    }
+
+    /// Collects one byte, and decodes the frame that a zero ends.
+    ///
+    /// The bytes of a frame that outgrows the longest frame drop up to the next zero.
+    fn take(&mut self, byte: u8) {
+        self.pending.push(byte);
+        if byte != 0 {
+            if self.pending.len() > FRAME_CAPACITY {
+                self.pending.clear();
+            }
+            return;
+        }
+        let stream = core::mem::take(&mut self.pending);
+        let mut buffer = vec![0; FRAME_CAPACITY];
+        let mut decoder = Decoder::new(&mut buffer);
+        for &byte in &stream {
+            if let Feed::Frame(payload) = decoder.feed(byte)
+                && let Ok(message) = message::decode(payload)
+            {
+                self.answers.push_back(owned(message));
+            }
+        }
+    }
+
+    /// Waits for the answer to a request of a kind and keeps the host actions that arrive before it.
+    ///
+    /// An answer to a request of another kind belongs to an earlier request that waited too short, so it drops.
+    fn answer(&mut self, request: Kind) -> Result<Answer, ClientFault> {
+        loop {
+            match self.next_answer(ANSWER_WAIT)? {
+                None => return Err(ClientFault::Silent),
+                Some(Answer::Action { id }) => self.actions.push_back(id),
+                Some(Answer::Refused { kind, reason }) if kind == request => {
+                    return Err(ClientFault::Refused(reason));
+                }
+                Some(answer @ Answer::Welcome { .. }) if request == Kind::Hello => {
+                    return Ok(answer);
+                }
+                Some(answer @ Answer::Record { .. }) if request == Kind::Read => return Ok(answer),
+                Some(answer @ Answer::Written { .. }) if request == Kind::Write => {
+                    return Ok(answer);
+                }
+                Some(
+                    Answer::Welcome { .. }
+                    | Answer::Record { .. }
+                    | Answer::Written { .. }
+                    | Answer::Refused { .. },
+                ) => {}
+            }
+        }
+    }
+
+    /// Takes the oldest host action that arrived while a request waited.
+    pub fn take_action(&mut self) -> Option<u16> {
+        self.actions.pop_front()
+    }
+
+    /// Greets the device.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the device gives no welcome.
+    pub fn hello(&mut self) -> Result<Welcome, ClientFault> {
+        self.forget_stale();
+        self.send(&Message::Hello)?;
+        match self.answer(Kind::Hello)? {
+            Answer::Welcome {
+                active,
+                filled,
+                firmware,
+            } => Ok(Welcome {
+                active,
+                filled,
+                firmware,
+            }),
+            Answer::Record { .. }
+            | Answer::Action { .. }
+            | Answer::Written { .. }
+            | Answer::Refused { .. } => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+
+    /// Selects the profile in a slot, and the next greeting names it as active.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault for a slot outside the device and for a slot that the device refuses.
+    pub fn select(&mut self, slot: u8) -> Result<(), ClientFault> {
+        let slot = Slot::new(slot).ok_or(ClientFault::Slot(slot))?;
+        self.forget_stale();
+        self.send(&Message::Select { slot })?;
+        self.send(&Message::Hello)?;
+        let mut refusal = None;
+        loop {
+            match self.next_answer(ANSWER_WAIT)? {
+                None => return Err(ClientFault::Silent),
+                Some(Answer::Action { id }) => self.actions.push_back(id),
+                Some(Answer::Refused { reason, .. }) => refusal = Some(reason),
+                Some(Answer::Welcome { active, .. }) => {
+                    return match refusal {
+                        Some(reason) => Err(ClientFault::Refused(reason)),
+                        None if active == slot.index() => Ok(()),
+                        None => Err(ClientFault::Refused(Refusal::Slot)),
+                    };
+                }
+                Some(Answer::Record { .. } | Answer::Written { .. }) => {}
+            }
+        }
+    }
+
+    /// Keeps the host actions that arrived before a request and drops every other answer, which belongs to an earlier request.
+    fn forget_stale(&mut self) {
+        while let Some(answer) = self.answers.pop_front() {
+            if let Answer::Action { id } = answer {
+                self.actions.push_back(id);
+            }
+        }
+    }
+
+    /// Reads the profile record in a slot.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault for a slot outside the device and for an empty slot.
+    pub fn read(&mut self, slot: u8) -> Result<Vec<u8>, ClientFault> {
+        let slot = Slot::new(slot).ok_or(ClientFault::Slot(slot))?;
+        self.forget_stale();
+        self.send(&Message::Read { slot })?;
+        match self.answer(Kind::Read)? {
+            Answer::Record { record, .. } => Ok(record),
+            Answer::Welcome { .. }
+            | Answer::Action { .. }
+            | Answer::Written { .. }
+            | Answer::Refused { .. } => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+
+    /// Writes a profile record into a slot, after which the device starts again.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault for a slot outside the device, a record that the device refuses, and a missing confirmation.
+    pub fn write(&mut self, slot: u8, record: &[u8]) -> Result<(), ClientFault> {
+        let slot = Slot::new(slot).ok_or(ClientFault::Slot(slot))?;
+        self.forget_stale();
+        self.send(&Message::Write { slot, record })?;
+        match self.answer(Kind::Write)? {
+            Answer::Written { .. } => Ok(()),
+            Answer::Welcome { .. }
+            | Answer::Record { .. }
+            | Answer::Action { .. }
+            | Answer::Refused { .. } => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+}

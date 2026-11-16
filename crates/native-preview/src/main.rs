@@ -65,9 +65,13 @@ fn run() -> Result<(), Fault> {
             Ok(())
         }
         Plan::Export(plan) => export(&plan),
-        Plan::Window { script, frames } => {
+        Plan::Window {
+            script,
+            frames,
+            serial,
+        } => {
             let steps = script.as_deref().map(steps).transpose()?;
-            window::show(&steps.unwrap_or_default(), frames).map_err(Fault::Run)
+            window::show(&steps.unwrap_or_default(), frames, serial.as_deref()).map_err(Fault::Run)
         }
     }
 }

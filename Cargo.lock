@@ -490,6 +490,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "knobctl"
+version = "0.1.0"
+dependencies = [
+ "device-core",
+ "device-preview",
+ "host-link",
+ "rustix",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

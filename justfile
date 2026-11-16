@@ -32,6 +32,11 @@ sim *args:
 sim-arguments:
     cargo run --locked --target-dir target/xtask -p xtask -- sim-arguments
 
+# Talks to the device or the simulator over the host link, for example `just knobctl --port /dev/cu.usbmodem1101 status`.
+[positional-arguments]
+knobctl *args:
+    cargo run --locked -p knobctl -- "$@"
+
 firmware variant="all":
     cargo run --locked --target-dir target/xtask -p xtask -- firmware {{ variant }}
 

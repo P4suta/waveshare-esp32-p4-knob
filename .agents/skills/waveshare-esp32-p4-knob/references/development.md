@@ -228,11 +228,27 @@ A selection of a filled slot reaches the core task, which takes the profile of t
 The core task drops a host action when the queue of four host actions is full, so no wait for the host holds the core.
 A departure of the program resets the frame decoder, and a reply or a host action that finds no program goes nowhere.
 
+## Host program
+
+`crates/knobctl` is the program on a Mac that talks to the device over the host link, and `mise x -- just knobctl` runs it.
+`--port PATH` opens the serial port of the device in raw mode, and `--simulator PATH` connects to the socket of the simulator.
+`status` prints the active slot, the filled slots, and the firmware, and `select SLOT` selects a slot.
+`export SLOT` writes the profile of a slot as text, and `apply FILE SLOT` writes the profile of a text file into a slot.
+An apply waits up to 20 s for the device to return after its restart, greets it, and compares the stored record with the written one.
+The client sends one request at a time and takes the answer that matches that request, so a late answer of an earlier request drops.
+It keeps the host actions that arrive while a request waits.
+The text form is TOML with one `[[layer]]` table for each layer, a `[layer.bindings]` table of triggers, and optional `[[macro]]` and `[[page]]` tables.
+It names keys, modifiers, consumer controls, icons, and triggers by name, and it takes a number such as `0x238` for a usage without a name.
+The key and control numbers follow the keyboard and consumer pages of the usage tables of the Human Interface Device class.
+
 ## Simulator
 
 `crates/preview` is the library `device-preview`, which owns the host board that the runtime tests and the simulator share.
 The board holds one fake for each port, and a bench runs the production `run` on it under a clock that the bench moves.
 The [simulator decision record](../../../../docs/adr/simulate-the-device-with-the-production-tasks-on-a-host-board.md) states why the simulator runs the tasks.
+`--serial SOCKET` makes the window listen on a local socket that stands in for the serial port of the device.
+A program that connects arrives on the serial fake, its bytes reach the serial task, and the bytes of the device reach the program.
+A new program hears no byte from before its arrival, and a profile write starts the tasks again with the stored profiles and drops the program.
 An event script holds one command on each line, and a line that starts with `#` is a comment.
 `wait` lets milliseconds pass, `turn` turns the knob by detents, and `press` presses the `boot` or the `power` key.
 `link` raises or drops the host link, and `touch`, `lift`, `tap`, and `swipe` move a finger over panel pixels.

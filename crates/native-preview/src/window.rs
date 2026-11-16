@@ -1,13 +1,14 @@
 use device_core::registry::DESK;
 use device_preview::{
-    board::{Bench, Key, Turn},
+    board::{Bench, Key, Memory, PIXELS, Rig, Slots, Turn, canvas, fakes, run, slots},
     image::{SIDE, window_pixels},
     input::{Wheel, catch_up_us, point},
-    replay::{play, session, take},
+    replay::{play, take},
     script::Step,
+    socket::SerialSocket,
 };
 use minifb::{Key as WindowKey, KeyRepeat, MouseButton, MouseMode, Window, WindowOptions};
-use std::{io, num::NonZeroU32, time::Instant};
+use std::{io, num::NonZeroU32, path::Path, pin::pin, time::Instant};
 
 const TITLE: &str = "Knob: wheel or arrows turn, mouse touches, B and P press, L links, Esc closes";
 /// How often the window shows the panel in one second.
@@ -57,42 +58,64 @@ fn input(bench: &mut Bench<'_>, window: &Window, desk: &mut Desk) -> io::Result<
 ///
 /// The link to the host starts raised, so the first turn already prints its reports.
 /// The bench clock follows the wall clock while the window stays open.
-pub fn show(steps: &[Step], frames: Option<NonZeroU32>) -> io::Result<()> {
+/// A profile write ends the run, and the window starts the tasks again with the stored profiles, as the device does.
+pub fn show(steps: &[Step], frames: Option<NonZeroU32>, serial: Option<&Path>) -> io::Result<()> {
     let side = usize::from(SIDE);
-    session(&DESK, |bench| {
-        play(bench, steps)?;
+    let rig = Rig::new();
+    let mut socket = serial.map(SerialSocket::bind).transpose()?;
+    let mut window =
+        Window::new(TITLE, side, side, WindowOptions::default()).map_err(io::Error::other)?;
+    window.set_target_fps(UPDATES_PER_SECOND);
+    let mut window_pixels_shown = vec![0_u32; side * side];
+    let mut updates = 0_u32;
+    let mut steps = steps;
+    loop {
+        let (mut board, wires) = fakes(&rig);
+        let profiles = slots(&mut board.profiles, DESK);
+        let slots = Slots::new(&profiles).ok_or_else(|| io::Error::other("no first profile"))?;
+        let mut memory = Memory::new();
+        let mut panel = vec![0; PIXELS];
+        let root = pin!(run(board, slots, canvas(&mut panel)?, memory.lend()?));
+        let mut bench = Bench::new(root, &rig, wires)?;
+        play(&mut bench, steps)?;
+        steps = &[];
         let mut desk = Desk {
             wheel: Wheel::default(),
             linked: true,
         };
         bench.link(desk.linked)?;
-        let mut window =
-            Window::new(TITLE, side, side, WindowOptions::default()).map_err(io::Error::other)?;
-        window.set_target_fps(UPDATES_PER_SECOND);
-        let mut pixels = vec![0_u32; side * side];
         let started = Instant::now();
         let origin = bench.now_us();
-        let mut updates = 0_u32;
-        while window.is_open()
-            && !window.is_key_down(WindowKey::Escape)
-            && frames.is_none_or(|limit| updates < limit.get())
-        {
-            input(bench, &window, &mut desk)?;
+        while !bench.restarted() {
+            if !window.is_open()
+                || window.is_key_down(WindowKey::Escape)
+                || frames.is_some_and(|limit| updates >= limit.get())
+            {
+                return Ok(());
+            }
+            input(&mut bench, &window, &mut desk)?;
+            if let Some(socket) = socket.as_mut() {
+                socket.pass(&mut bench)?;
+            }
             let passed = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
             let wanted = origin.saturating_add(passed);
             bench.advance_us(catch_up_us(bench.now_us(), wanted))?;
-            let taken = take(bench)?;
+            let taken = take(&mut bench)?;
             for line in &taken.lines {
                 println!("{line}");
             }
             if let Some(frame) = taken.frame {
-                pixels = window_pixels(&frame).map_err(io::Error::other)?;
+                window_pixels_shown = window_pixels(&frame).map_err(io::Error::other)?;
             }
             window
-                .update_with_buffer(&pixels, side, side)
+                .update_with_buffer(&window_pixels_shown, side, side)
                 .map_err(io::Error::other)?;
             updates = updates.saturating_add(1);
         }
-        Ok(())
-    })
+        println!("knob restarts after a profile write");
+        // The USB port of the device leaves the host at a restart, so the program has to open the port again.
+        if let Some(socket) = socket.as_mut() {
+            socket.drop_program();
+        }
+    }
 }

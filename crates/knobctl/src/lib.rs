@@ -1,0 +1,6 @@
+//! The program on a Mac that reads, selects, and writes the profiles of the device over the host link.
+
+pub mod client;
+pub mod names;
+pub mod text;
+pub mod transport;
