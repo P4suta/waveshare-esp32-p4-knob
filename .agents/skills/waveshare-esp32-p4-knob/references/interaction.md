@@ -381,6 +381,19 @@ A device session has to observe a host that suspends between a press and its rel
 The adapter raises a link after every report of the earlier link has left or failed.
 An acknowledgement that arrived later would count for the first report of the next link.
 
+## Instrument messages
+
+A layer binds a trigger to a Musical Instrument Digital Interface (MIDI) action, and each layer names one channel from 1 to 16 for its actions.
+A relative control change binds to the knob steps alone, and the profile constructor and the record decoder refuse it on any other trigger or on a soft key.
+Each step sends one control change whose value carries the count of its strokes, so a quick step of an accelerating layer carries a larger count instead of more messages.
+The count clamps to 63, the largest count that all three encodings carry, and a count of zero sends nothing.
+Two's complement sends 1 to 63 up and 127 down to 65, and binary offset sends 64 plus the count.
+The signed bit encoding sends the count in the low six bits and sets bit 6 for a step down.
+A control change with a fixed value, a note, and a program change bind to any trigger and to a soft key.
+A note sends its note-on and its note-off in one transition, so the runtime queues the pair together or drops it together.
+The [MIDI decision record](../../../../docs/adr/send-relative-control-changes-in-three-encodings-and-notes-as-pairs.md) states why.
+No session has matched the three encodings with the relative modes of a host, and no device sends MIDI until the port and its adapter land.
+
 ## Tools
 
 The core holds five tools that work without a host: a countdown, a stopwatch, a focus cycle, a wall clock, and `Alarm`.

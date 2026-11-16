@@ -16,6 +16,7 @@ use device_core::{
         target::Target,
     },
     layout::{self, GRID_CELLS, LIST},
+    midi::{Channel, Controller, Data, Encoding, Message, Midi, MidiAction, Velocity},
     pump::ReportPump,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     shift::Shift,
@@ -265,6 +266,8 @@ enum Logged {
     Light(Light),
     /// The frame took another offset.
     Shift(Shift),
+    /// The transition sent these MIDI messages.
+    Midi(Midi),
 }
 
 /// Drives the app the way the adapters do and keeps every effect in order.
@@ -363,6 +366,7 @@ impl Bench {
             settings,
             kept,
             host,
+            midi,
             signal,
             light,
             shift,
@@ -400,6 +404,7 @@ impl Bench {
             effects.push(Logged::Send(report));
         }
         effects.extend(host.map(Logged::Host));
+        effects.extend(midi.map(Logged::Midi));
         self.effects.extend(&effects);
         effects
     }
@@ -540,6 +545,7 @@ impl Bench {
                 | Logged::Signal
                 | Logged::Light(_)
                 | Logged::Shift(_)
+                | Logged::Midi(_)
                 | Logged::Battery => None,
             })
             .collect()
@@ -567,6 +573,7 @@ impl Bench {
                 | Logged::Signal
                 | Logged::Light(_)
                 | Logged::Shift(_)
+                | Logged::Midi(_)
                 | Logged::Battery => None,
             })
             .collect()
@@ -4428,4 +4435,137 @@ fn an_armed_alarm_fires_on_the_layer_view_and_shows_until_an_input_that_does_not
         "the input ends the showing"
     );
     assert_eq!(bench.kept, [], "the input arms or disarms nothing");
+}
+
+const MIXER_CHANNEL: Channel = match Channel::new(10) {
+    Some(channel) => channel,
+    None => unreachable!(),
+};
+const FADER: Controller = match Controller::new(16) {
+    Some(controller) => controller,
+    None => unreachable!(),
+};
+const KICK: Data = match Data::new(36) {
+    Some(note) => note,
+    None => unreachable!(),
+};
+const SOFT: Velocity = match Velocity::new(100) {
+    Some(velocity) => velocity,
+    None => unreachable!(),
+};
+const FIFTH: Data = match Data::new(5) {
+    Some(program) => program,
+    None => unreachable!(),
+};
+
+/// One accelerating layer on channel 10 that turns a fader, plays a kick on a tap, and changes the program on a double tap.
+fn mixer() -> Profile {
+    let fader = Action::Midi(MidiAction::Relative {
+        controller: FADER,
+        encoding: Encoding::BinaryOffset,
+    });
+    let layer = Layer::new(name("Mixer"))
+        .with_channel(MIXER_CHANNEL)
+        .with_feel(KnobFeel::PLAIN.accelerated())
+        .bind(Trigger::Clockwise, fader)
+        .bind(Trigger::Counterclockwise, fader)
+        .bind(
+            Trigger::Tap,
+            Action::Midi(MidiAction::Note {
+                note: KICK,
+                velocity: SOFT,
+            }),
+        )
+        .bind(Trigger::DoubleTap, Action::Midi(MidiAction::Program(FIFTH)));
+    Profile::new(name("Mixer"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the mixer profile is valid: {fault:?}"))
+}
+
+/// The control change of the fader with a value.
+fn fader(value: u8) -> Midi {
+    Midi::One(Message::ControlChange {
+        channel: MIXER_CHANNEL,
+        controller: FADER,
+        value: Data::new(value).unwrap_or_else(|| unreachable!("test values are data bytes")),
+    })
+}
+
+impl Bench {
+    fn midi(&self) -> Vec<Midi> {
+        self.effects
+            .iter()
+            .filter_map(|effect| {
+                if let Logged::Midi(midi) = effect {
+                    Some(*midi)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Leaves the knob open for a time, closes one switch for a detent, and gives the MIDI messages that leave.
+    fn midi_after(&mut self, open_us: u64, clockwise: bool) -> Vec<Midi> {
+        self.knob(false, false, open_us);
+        let before = self.midi().len();
+        self.knob(clockwise, !clockwise, 5_000);
+        self.midi().get(before..).unwrap_or_default().to_vec()
+    }
+}
+
+#[test]
+fn a_step_under_a_relative_control_change_sends_its_signed_count_on_the_channel_of_the_layer() {
+    let mut bench = Bench::linked(Bench::offline_under(mixer(), 0));
+    assert_eq!(bench.midi_after(195_000, true), [fader(65)]);
+    assert_eq!(bench.midi_after(195_000, false), [fader(63)]);
+    assert_eq!(bench.midi_after(195_000, true), [fader(65)]);
+    assert_eq!(
+        bench.midi_after(55_000, true),
+        [fader(66)],
+        "a quick step carries a count of two"
+    );
+    assert_eq!(
+        bench.midi_after(15_000, true),
+        [fader(68)],
+        "a quicker step carries a count of four"
+    );
+    bench.settle();
+    assert_eq!(bench.sent(), [], "a MIDI step sends no report");
+}
+
+#[test]
+fn a_tap_sends_the_note_on_and_the_note_off_of_its_note_together() {
+    let mut bench = Bench::offline_under(mixer(), 0);
+    bench.tap();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(
+        bench.midi(),
+        [Midi::Pair(
+            Message::NoteOn {
+                channel: MIXER_CHANNEL,
+                note: KICK,
+                velocity: SOFT,
+            },
+            Message::NoteOff {
+                channel: MIXER_CHANNEL,
+                note: KICK,
+            },
+        )]
+    );
+    bench.tap();
+    bench.tick(100_000);
+    bench.tap();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(
+        bench.midi().get(1..),
+        Some(
+            &[Midi::One(Message::ProgramChange {
+                channel: MIXER_CHANNEL,
+                program: FIFTH,
+            })][..]
+        ),
+        "a double tap changes the program"
+    );
 }

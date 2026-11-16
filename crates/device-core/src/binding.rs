@@ -1,6 +1,7 @@
 use crate::{
     hid::{ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport, Report},
     icon::Icon,
+    midi::{Channel, MidiAction},
 };
 
 /// An input that a layer binds to an action.
@@ -47,6 +48,18 @@ impl Trigger {
     #[must_use]
     pub const fn is_held(self) -> bool {
         matches!(self, Self::HeldClockwise | Self::HeldCounterclockwise)
+    }
+
+    /// Whether the trigger is a knob step, with or without a modifier contact.
+    #[must_use]
+    pub const fn is_step(self) -> bool {
+        matches!(
+            self,
+            Self::Clockwise
+                | Self::Counterclockwise
+                | Self::HeldClockwise
+                | Self::HeldCounterclockwise
+        )
     }
 }
 
@@ -114,6 +127,8 @@ pub enum Action {
     Hold(Hold),
     /// Asks the host over the host link to run the command that the host maps to this number.
     Host(u16),
+    /// Sends a MIDI message on the channel of the layer.
+    Midi(MidiAction),
 }
 
 /// A label of printable ASCII.
@@ -232,10 +247,11 @@ pub struct Layer {
     feel: KnobFeel,
     temporary: bool,
     bindings: [Action; Trigger::COUNT],
+    channel: Channel,
 }
 
 impl Layer {
-    /// A lasting layer that binds nothing, feels plain, and shows the information icon.
+    /// A lasting layer that binds nothing, feels plain, shows the information icon, and sends MIDI on the first channel.
     #[must_use]
     pub const fn new(name: Name) -> Self {
         Self {
@@ -244,7 +260,20 @@ impl Layer {
             feel: KnobFeel::PLAIN,
             temporary: false,
             bindings: [Action::None; Trigger::COUNT],
+            channel: Channel::FIRST,
         }
+    }
+
+    /// Gives the layer the channel that its MIDI actions send on.
+    #[must_use]
+    pub const fn with_channel(mut self, channel: Channel) -> Self {
+        self.channel = channel;
+        self
+    }
+
+    #[must_use]
+    pub const fn channel(&self) -> Channel {
+        self.channel
     }
 
     #[must_use]
@@ -430,6 +459,8 @@ pub enum ActionFault {
     EmptyStroke,
     /// The action holds modifiers under a contact, and its place has no modifier contact.
     Unheld,
+    /// The action sends a relative control change, and its place is no knob step.
+    Unstepped,
 }
 
 /// Why a set of layers, macros, and pages is no profile.
@@ -465,6 +496,11 @@ pub enum ProfileFault {
     },
     /// A binding holds modifiers under a contact, and its trigger has no modifier contact.
     Unheld {
+        layer: u8,
+        trigger: Trigger,
+    },
+    /// A binding sends a relative control change, and its trigger is no knob step.
+    Unstepped {
         layer: u8,
         trigger: Trigger,
     },
@@ -505,15 +541,17 @@ impl Profile {
 
     /// Why an action fits no profile with the given counts of layers and macros.
     ///
-    /// `held` states whether a modifier contact rests when the action runs.
+    /// `held` states whether a modifier contact rests when the action runs, and `stepped` whether a knob step runs it.
     const fn unfit(
         action: Action,
         layer_count: usize,
         macro_count: usize,
         held: bool,
+        stepped: bool,
     ) -> Option<ActionFault> {
         match action {
             Action::Hold(_) if !held => Some(ActionFault::Unheld),
+            Action::Midi(MidiAction::Relative { .. }) if !stepped => Some(ActionFault::Unstepped),
             Action::Layer(LayerChange::To(target)) if target as usize >= layer_count => {
                 Some(ActionFault::Layer(target))
             }
@@ -533,7 +571,8 @@ impl Profile {
             | Action::Macro(_)
             | Action::Layer(_)
             | Action::Hold(_)
-            | Action::Host(_) => None,
+            | Action::Host(_)
+            | Action::Midi(_) => None,
         }
     }
 
@@ -611,6 +650,7 @@ impl Profile {
                     layer_count,
                     macro_count,
                     trigger.is_held(),
+                    trigger.is_step(),
                 ) {
                     Some(ActionFault::Layer(target)) => {
                         return Err(ProfileFault::LayerReference {
@@ -638,6 +678,12 @@ impl Profile {
                             trigger,
                         });
                     }
+                    Some(ActionFault::Unstepped) => {
+                        return Err(ProfileFault::Unstepped {
+                            layer: index as u8,
+                            trigger,
+                        });
+                    }
                     None => {}
                 }
                 slot += 1;
@@ -649,7 +695,8 @@ impl Profile {
             let mut key = 0;
             while let (Some(held), true) = (&pages[page], key < Page::KEYS) {
                 if let Some(soft) = &held.keys[key]
-                    && let Some(fault) = Self::unfit(soft.action, layer_count, macro_count, false)
+                    && let Some(fault) =
+                        Self::unfit(soft.action, layer_count, macro_count, false, false)
                 {
                     return Err(ProfileFault::Key {
                         page: page as u8,

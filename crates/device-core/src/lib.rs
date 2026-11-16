@@ -8,6 +8,7 @@ pub mod hid;
 pub mod icon;
 pub mod input;
 pub mod layout;
+pub mod midi;
 pub mod power;
 pub mod profile;
 pub mod pump;

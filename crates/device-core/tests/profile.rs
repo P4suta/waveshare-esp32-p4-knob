@@ -8,6 +8,7 @@ use device_core::{
         PointerReport, Report,
     },
     icon::Icon,
+    midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     profile::{FORMAT, MAGIC, RECORD_CAPACITY, decode, encode},
     record::{RecordFault, crc32},
 };
@@ -23,7 +24,8 @@ const LAYER_NAME: usize = 12;
 const LAYER_ICON: usize = 13;
 const FLAGS: usize = 14;
 const STROKES: usize = 15;
-const ACTION: usize = 16;
+const CHANNEL: usize = 16;
+const ACTION: usize = 17;
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap_or_else(|| unreachable!("test names are valid"))
@@ -258,9 +260,9 @@ fn the_smallest_record_has_the_documented_layout() {
         &[],
     ));
     let mut expected = Vec::from(*b"P4KP");
-    expected.extend([FORMAT, 23, 0]);
+    expected.extend([FORMAT, 24, 0]);
     expected.extend([1, b'T', 0, 1]);
-    expected.extend([1, b'L', Icon::Info.code(), 0b010, 1]);
+    expected.extend([1, b'L', Icon::Info.code(), 0b010, 1, 0]);
     expected.extend([1, 0xE9, 0x00]);
     expected.extend([0; Trigger::COUNT - 1]);
     expected.extend([0, 0]);
@@ -278,10 +280,11 @@ fn the_smallest_record_has_the_documented_layout() {
             LAYER_ICON,
             FLAGS,
             STROKES,
+            CHANNEL,
             ACTION
         ]
         .map(|offset| record[offset]),
-        [1, b'T', 0, 1, 1, b'L', 8, 0b010, 1, 1]
+        [1, b'T', 0, 1, 1, b'L', 8, 0b010, 1, 0, 1]
     );
 }
 
@@ -445,7 +448,7 @@ fn the_fields_of_a_page_are_checked() {
 #[test]
 fn the_largest_profile_fills_the_record_capacity() {
     assert_eq!(encoded(&largest()).len(), RECORD_CAPACITY);
-    assert_eq!(RECORD_CAPACITY, 1976);
+    assert_eq!(RECORD_CAPACITY, 1984);
     assert!(encoded(&rich()).len() < RECORD_CAPACITY);
 }
 
@@ -606,7 +609,7 @@ fn an_icon_code_without_an_icon_is_rejected_with_its_value() {
 #[test]
 fn an_unknown_tag_is_rejected_with_its_value() {
     let plain = tiny(Action::None, &[]);
-    for tag in [8, 9, 0x80, 0xFF] {
+    for tag in [9, 10, 0x80, 0xFF] {
         assert_eq!(
             rejected(&plain, &[(ACTION, tag)]),
             Some(RecordFault::Tag(tag))
@@ -897,5 +900,125 @@ fn the_fields_of_a_hold_are_checked() {
             key: 0,
             fault: ActionFault::Unheld
         }))
+    );
+}
+
+fn channel(number: u8) -> Channel {
+    Channel::new(number).unwrap_or_else(|| unreachable!("test channels are valid"))
+}
+
+fn controller(number: u8) -> Controller {
+    Controller::new(number).unwrap_or_else(|| unreachable!("test controllers are valid"))
+}
+
+fn data(value: u8) -> Data {
+    Data::new(value).unwrap_or_else(|| unreachable!("test data bytes are valid"))
+}
+
+fn relative(encoding: Encoding) -> Action {
+    Action::Midi(MidiAction::Relative {
+        controller: controller(16),
+        encoding,
+    })
+}
+
+fn note() -> Action {
+    Action::Midi(MidiAction::Note {
+        note: data(36),
+        velocity: Velocity::new(100).unwrap_or_else(|| unreachable!("100 is a velocity")),
+    })
+}
+
+#[test]
+fn a_midi_layer_keeps_its_channel_and_its_actions_through_a_record() {
+    let layer = Layer::new(name("Mixer"))
+        .with_channel(channel(10))
+        .bind(Trigger::Clockwise, relative(Encoding::BinaryOffset))
+        .bind(Trigger::HeldCounterclockwise, relative(Encoding::SignedBit))
+        .bind(Trigger::Tap, note())
+        .bind(
+            Trigger::DoubleTap,
+            Action::Midi(MidiAction::Program(data(5))),
+        )
+        .bind(
+            Trigger::SwipeUp,
+            Action::Midi(MidiAction::Control {
+                controller: controller(64),
+                value: data(127),
+            }),
+        );
+    let profile = built(&[layer], &[], 0);
+    assert_eq!(profile.layer(0).map(Layer::channel), Some(channel(10)));
+    assert_eq!(decode(&encoded(&profile)), Ok(profile));
+}
+
+#[test]
+fn each_midi_action_and_the_channel_have_their_documented_bytes() {
+    let action = |action: Action, length: usize| {
+        encoded(&tiny(action, &[]))[ACTION..ACTION + length].to_vec()
+    };
+    assert_eq!(action(relative(Encoding::TwosComplement), 4), [8, 0, 16, 0]);
+    assert_eq!(action(relative(Encoding::BinaryOffset), 4), [8, 0, 16, 1]);
+    assert_eq!(action(relative(Encoding::SignedBit), 4), [8, 0, 16, 2]);
+    assert_eq!(
+        action(
+            Action::Midi(MidiAction::Control {
+                controller: controller(64),
+                value: data(127),
+            }),
+            4
+        ),
+        [8, 1, 64, 127]
+    );
+    assert_eq!(action(note(), 4), [8, 2, 36, 100]);
+    assert_eq!(
+        action(Action::Midi(MidiAction::Program(data(5))), 3),
+        [8, 3, 5]
+    );
+    let sixteenth = built(&[Layer::new(name("L")).with_channel(channel(16))], &[], 0);
+    assert_eq!(encoded(&sixteenth)[CHANNEL], 15);
+}
+
+#[test]
+fn a_record_refuses_each_midi_field_outside_its_range() {
+    for byte in [16, 255] {
+        assert_eq!(
+            rejected(&tiny(Action::None, &[]), &[(CHANNEL, byte)]),
+            Some(RecordFault::Usage),
+            "channel byte {byte}"
+        );
+    }
+    let turning = tiny(relative(Encoding::TwosComplement), &[]);
+    assert_eq!(
+        rejected(&turning, &[(ACTION + 2, 120)]),
+        Some(RecordFault::Usage),
+        "a controller of the channel mode messages"
+    );
+    assert_eq!(
+        rejected(&turning, &[(ACTION + 3, 3)]),
+        Some(RecordFault::Tag(3))
+    );
+    assert_eq!(
+        rejected(&turning, &[(ACTION + 1, 4)]),
+        Some(RecordFault::Tag(4))
+    );
+    let noted = tiny(note(), &[]);
+    for (offset, value) in [(ACTION + 2, 128), (ACTION + 3, 0), (ACTION + 3, 128)] {
+        assert_eq!(
+            rejected(&noted, &[(offset, value)]),
+            Some(RecordFault::Usage),
+            "{offset} {value}"
+        );
+    }
+    let tapped = built(&[Layer::new(name("L")).bind(Trigger::Tap, note())], &[], 0);
+    let tap = ACTION + Trigger::Tap.index();
+    assert_eq!(encoded(&tapped)[tap..tap + 4], [8, 2, 36, 100]);
+    assert_eq!(
+        rejected(&tapped, &[(tap + 1, 0), (tap + 3, 0)]),
+        Some(RecordFault::Profile(ProfileFault::Unstepped {
+            layer: 0,
+            trigger: Trigger::Tap
+        })),
+        "a relative control change on a tap"
     );
 }

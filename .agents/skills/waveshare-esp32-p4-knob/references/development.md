@@ -22,6 +22,7 @@ The USB component receives the descriptor from the core at start, and the Blueto
 `xtask` derives the probe's expected reports from the core's layouts.
 `App::transition` takes one event and returns the next state with one effect record.
 The record holds at most one report to send, one haptic tick with its strength, one signal of an end, one view to show, and one light of the panel.
+It also holds at most one set of instrument messages, which is one message or the note-on and note-off of one note.
 The [light decision record](../../../../docs/adr/dim-and-turn-off-the-panel-and-wake-it-without-an-action.md) states how the core dims, darkens, and wakes the panel.
 It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
@@ -56,6 +57,11 @@ The decoder rejects a page without a key, and a key whose action fits no layer, 
 It rejects a release inside a macro, bytes left over, and a reference to a layer or a macro that the profile lacks.
 It rejects a binding whose report presses nothing, as the profile constructor does.
 A hold action takes the tag 6 with its modifiers, its opening key, and its moving key.
+Each layer holds its channel as one byte from 0 to 15 after its strokes per step, and the decoder rejects a larger byte.
+An instrument action takes the tag 8 with its kind and its fields.
+Kind 0 is a relative control change with its controller and encoding, and kind 1 a control change with its value.
+Kind 2 is a note with its velocity, and kind 3 a program change.
+The decoder rejects a controller past 119, a data byte past 127, a velocity of zero, an unknown kind, and an unknown encoding.
 The decoder rejects a hold without a modifier or with an unknown key.
 It rejects a hold on a soft key and on a trigger without a modifier contact, as the profile constructor does.
 An accepted profile record encodes back to the same bytes.
@@ -278,6 +284,7 @@ A departure of the program resets the frame decoder, and a reply or a host actio
 `--port PATH` opens the serial port of the device in raw mode, and `--simulator PATH` connects to the socket of the simulator.
 `status` prints the active slot, the filled slots, and the firmware, and `select SLOT` selects a slot.
 `export SLOT` writes the profile of a slot as text, and `apply FILE SLOT` writes the profile of a text file into a slot.
+The text form names no instrument action and no channel yet, so `export` refuses a profile that holds either instead of dropping it.
 An apply waits up to 20 s for the device to return after its restart, greets it, and compares the stored record with the written one.
 A write without a confirmation counts as unknown, because the device can restart before the confirmation leaves, so the read back decides.
 The knob program waits 300 ms after a profile write before it restarts the chip, so the confirmation can leave the serial interface.

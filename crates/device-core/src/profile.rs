@@ -7,6 +7,7 @@ use crate::{
         PointerReport, Report, ReportId,
     },
     icon::Icon,
+    midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     record::{self, CHECKSUM_BYTES, HEADER_BYTES, Reader, RecordFault, Writer},
 };
 
@@ -17,7 +18,7 @@ pub const FORMAT: u8 = 1;
 
 const NAME_BYTES: usize = 1 + Name::CAPACITY;
 const KEYBOARD_BYTES: usize = 2 + KeyboardReport::KEYS;
-const LAYER_BYTES: usize = NAME_BYTES + 3 + Trigger::COUNT * (1 + KEYBOARD_BYTES);
+const LAYER_BYTES: usize = NAME_BYTES + 4 + Trigger::COUNT * (1 + KEYBOARD_BYTES);
 const MACRO_BYTES: usize = 1 + Macro::STEPS * (1 + KEYBOARD_BYTES);
 const KEY_BYTES: usize = NAME_BYTES + 1 + 1 + KEYBOARD_BYTES;
 const PAGE_BYTES: usize = NAME_BYTES + 1 + Page::KEYS * KEY_BYTES;
@@ -47,6 +48,11 @@ const ACTION_MACRO: u8 = 4;
 const ACTION_LAYER: u8 = 5;
 const ACTION_HOLD: u8 = 6;
 const ACTION_HOST: u8 = 7;
+const ACTION_MIDI: u8 = 8;
+const MIDI_RELATIVE: u8 = 0;
+const MIDI_CONTROL: u8 = 1;
+const MIDI_NOTE: u8 = 2;
+const MIDI_PROGRAM: u8 = 3;
 const CHANGE_NEXT: u8 = 0;
 const CHANGE_PREVIOUS: u8 = 1;
 const CHANGE_TO: u8 = 2;
@@ -107,7 +113,12 @@ fn write_layer(writer: &mut Writer<'_>, layer: &Layer) {
     .filter(|(set, _)| *set)
     .fold(0, |flags, (_, flag)| flags | flag);
     write_name(writer, layer.name());
-    writer.bytes(&[layer.icon().code(), flags, feel.strokes_per_step()]);
+    writer.bytes(&[
+        layer.icon().code(),
+        flags,
+        feel.strokes_per_step(),
+        layer.channel().number() - 1,
+    ]);
     for trigger in Trigger::ALL {
         write_action(writer, layer.action(trigger));
     }
@@ -145,6 +156,33 @@ fn write_action(writer: &mut Writer<'_>, action: Action) {
         Action::Host(id) => {
             writer.byte(ACTION_HOST);
             writer.bytes(&id.to_le_bytes());
+        }
+        Action::Midi(MidiAction::Relative {
+            controller,
+            encoding,
+        }) => writer.bytes(&[
+            ACTION_MIDI,
+            MIDI_RELATIVE,
+            controller.number(),
+            match encoding {
+                Encoding::TwosComplement => 0,
+                Encoding::BinaryOffset => 1,
+                Encoding::SignedBit => 2,
+            },
+        ]),
+        Action::Midi(MidiAction::Control { controller, value }) => {
+            writer.bytes(&[
+                ACTION_MIDI,
+                MIDI_CONTROL,
+                controller.number(),
+                value.value(),
+            ]);
+        }
+        Action::Midi(MidiAction::Note { note, velocity }) => {
+            writer.bytes(&[ACTION_MIDI, MIDI_NOTE, note.value(), velocity.value()]);
+        }
+        Action::Midi(MidiAction::Program(program)) => {
+            writer.bytes(&[ACTION_MIDI, MIDI_PROGRAM, program.value()]);
         }
     }
 }
@@ -238,7 +276,15 @@ fn read_layer(reader: &mut Reader<'_>) -> Result<Layer, RecordFault> {
     } else {
         feel
     };
-    let mut layer = Layer::new(name).with_icon(icon).with_feel(feel);
+    let channel = reader
+        .byte()?
+        .checked_add(1)
+        .and_then(Channel::new)
+        .ok_or(RecordFault::Usage)?;
+    let mut layer = Layer::new(name)
+        .with_icon(icon)
+        .with_feel(feel)
+        .with_channel(channel);
     if flags & FLAG_TEMPORARY != 0 {
         layer = layer.temporary();
     }
@@ -278,6 +324,41 @@ fn read_action(reader: &mut Reader<'_>) -> Result<Action, RecordFault> {
             reader.byte()?,
             reader.byte()?,
         ]))),
+        ACTION_MIDI => read_midi(reader).map(Action::Midi),
+        tag => Err(RecordFault::Tag(tag)),
+    }
+}
+
+fn read_midi(reader: &mut Reader<'_>) -> Result<MidiAction, RecordFault> {
+    let kind = reader.byte()?;
+    let mut controller = || Controller::new(reader.byte()?).ok_or(RecordFault::Usage);
+    match kind {
+        MIDI_RELATIVE => {
+            let controller = controller()?;
+            let encoding = match reader.byte()? {
+                0 => Encoding::TwosComplement,
+                1 => Encoding::BinaryOffset,
+                2 => Encoding::SignedBit,
+                tag => return Err(RecordFault::Tag(tag)),
+            };
+            Ok(MidiAction::Relative {
+                controller,
+                encoding,
+            })
+        }
+        MIDI_CONTROL => {
+            let controller = controller()?;
+            let value = Data::new(reader.byte()?).ok_or(RecordFault::Usage)?;
+            Ok(MidiAction::Control { controller, value })
+        }
+        MIDI_NOTE => {
+            let note = Data::new(reader.byte()?).ok_or(RecordFault::Usage)?;
+            let velocity = Velocity::new(reader.byte()?).ok_or(RecordFault::Usage)?;
+            Ok(MidiAction::Note { note, velocity })
+        }
+        MIDI_PROGRAM => Data::new(reader.byte()?)
+            .map(MidiAction::Program)
+            .ok_or(RecordFault::Usage),
         tag => Err(RecordFault::Tag(tag)),
     }
 }

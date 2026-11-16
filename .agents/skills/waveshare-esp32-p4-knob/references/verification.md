@@ -474,6 +474,11 @@ No check had tried a second set time on one day for that reason.
 The guard now holds the start of the fired minute, and a case fires at a second set time on the same day.
 Seven temporary changes failed the tool cases, among them a firing without a reading before the minute, no guard, a guard of the day, and a minute without an end.
 A case keeps an armed set time through every choice of every setting, and a brightness that resets it failed that case.
+The instrument tests read every count of every encoding back through a decoder written apart from the encoder.
+They also check the clamp, the packet of each message, the channel of each layer, the record round trip, and its refusals.
+Ten temporary changes failed them, among them a relative change on a tap, a channel written as the first, a flipped count, and a count without the factor of acceleration.
+The rest exchanged the tags of two encodings, let a velocity of zero pass, and dropped the clamp.
+The last two forgot the channel in the host text and put a note-off before its note-on.
 Four temporary changes failed the core cases of the keys and the steps, among them a held step that leaves the finger free and a departure that keeps nothing.
 The runtime cases show a firing that plays the signal and takes the view, and an armed tool that reaches the store and returns after a restart.
 The settings tests refuse a record of format 1, a set minute past 23:59, and an armed flag of 2.
@@ -550,6 +555,7 @@ The simulator program built and linked in a Linux container without window syste
 Its window found no display there, so the window stays untried on Linux.
 No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.
 No device has signaled a firing of `Alarm`, and no session has measured how far the set minute lies from the minute of a host clock.
+No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
@@ -592,5 +598,6 @@ The main stack then grew to 40 KiB, so the bound of an eighth became 5 KiB, and 
 The motion sensor brought the host size to 4,272 bytes and the emulated size to 3,464 bytes.
 The bus sheet brought the host size to 4,376 bytes and the emulated size to 3,576 bytes.
 The `Alarm` tool brought the host size to 4,448 bytes and the emulated size to 3,640 bytes.
+The instrument effect brought the host size to 4,464 bytes and the emulated size to 3,656 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

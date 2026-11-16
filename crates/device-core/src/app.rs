@@ -8,6 +8,7 @@ use crate::{
         knob::{KnobDecoder, KnobSample, KnobStep, KnobTiming},
     },
     layout::{self, RING_CENTER},
+    midi::{Channel, Message, Midi, MidiAction},
     pump::ReportPump,
     settings::{Haptics, Percent, Setting, Settings},
     shift::Shift,
@@ -146,6 +147,8 @@ pub struct Effects {
     pub kept: Option<Settings>,
     /// Ask the host over the host link to run the command of this number.
     pub host: Option<u16>,
+    /// Send these MIDI messages, which travel together.
+    pub midi: Option<Midi>,
     /// A countdown, a phase, or the alarm ended, so the motor plays its signal.
     pub signal: bool,
     /// The light that the panel takes from this transition.
@@ -265,6 +268,8 @@ pub struct App {
     kept: Settings,
     /// The host action that the current transition asked for.
     host: Option<u16>,
+    /// The MIDI messages that the current transition asked for.
+    midi: Option<Midi>,
     tools: Tools,
     /// A countdown, a phase, or the alarm ended during the current transition.
     signaled: bool,
@@ -299,6 +304,7 @@ impl App {
             screen: Screen::Layer,
             kept: settings,
             host: None,
+            midi: None,
             tools: Tools::new(),
             signaled: false,
             light: Light::Full,
@@ -462,6 +468,7 @@ impl App {
         let settings = self.settings();
         let strength = settings.haptics();
         let host = self.host.take();
+        let midi = self.midi.take();
         let signal = core::mem::take(&mut self.signaled);
         self.light = self.lit();
         self.stirred &= self.light == Light::Full;
@@ -474,6 +481,7 @@ impl App {
                 settings: (settings != began_with).then_some(settings),
                 kept: asked.keep.then_some(self.kept),
                 host,
+                midi,
                 signal,
                 light: (self.light != began_light).then_some(self.light),
                 shift: (self.shift() != began_shift).then_some(self.shift()),
@@ -967,12 +975,33 @@ impl App {
         let most = KnobFeel::MOST_STROKES_PER_STEP
             .min(self.tuning.longest_run)
             .max(1);
+        if let Action::Midi(MidiAction::Relative {
+            controller,
+            encoding,
+        }) = action
+        {
+            // One control change carries the count of the strokes, so a quick step sends no more messages than a slow one.
+            let count = i16::from(feel.strokes_per_step().saturating_mul(factor).min(most));
+            if let Some(value) = encoding.value(if clockwise { count } else { -count }) {
+                self.midi = self.midi.or(Some(Midi::One(Message::ControlChange {
+                    channel: layer.channel(),
+                    controller,
+                    value,
+                })));
+            }
+            self.quiet_us = 0;
+            return feel.haptic();
+        }
         let repeats = match action {
             Action::Consumer(_) | Action::Keys(_) | Action::Pointer(_) => {
                 feel.strokes_per_step().saturating_mul(factor).min(most)
             }
             Action::Macro(_) => feel.strokes_per_step(),
-            Action::None | Action::Layer(_) | Action::Hold(_) | Action::Host(_) => 1,
+            Action::None
+            | Action::Layer(_)
+            | Action::Hold(_)
+            | Action::Host(_)
+            | Action::Midi(_) => 1,
         };
         for _ in 0..repeats {
             self.run(profile, action);
@@ -1140,6 +1169,34 @@ impl App {
             Action::Layer(change) => self.go(profile, Destination::Changed(change)),
             Action::Hold(hold) => self.hold(hold),
             Action::Host(id) => self.host = Some(id),
+            Action::Midi(action) => {
+                let channel = profile
+                    .layer(self.layer)
+                    .map_or(Channel::FIRST, |layer| layer.channel());
+                let midi = match action {
+                    // The profile admits a relative control change on knob steps alone, which `turn` sends with their count.
+                    MidiAction::Relative { .. } => None,
+                    MidiAction::Control { controller, value } => {
+                        Some(Midi::One(Message::ControlChange {
+                            channel,
+                            controller,
+                            value,
+                        }))
+                    }
+                    MidiAction::Note { note, velocity } => Some(Midi::Pair(
+                        Message::NoteOn {
+                            channel,
+                            note,
+                            velocity,
+                        },
+                        Message::NoteOff { channel, note },
+                    )),
+                    MidiAction::Program(program) => {
+                        Some(Midi::One(Message::ProgramChange { channel, program }))
+                    }
+                };
+                self.midi = self.midi.or(midi);
+            }
         }
     }
 

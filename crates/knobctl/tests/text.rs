@@ -2,6 +2,7 @@ use device_core::{
     binding::{Action, Hold, KnobFeel, Layer, LayerChange, Name, Profile, Trigger},
     hid::{ConsumerUsage, KeyCode, KeyboardReport, Modifiers},
     icon::Icon,
+    midi::{Channel, Data, MidiAction},
     registry::DESK,
 };
 use knobctl::text::{TextFault, from_text, to_text};
@@ -105,4 +106,19 @@ clockwise = { consumer = "louder" }
             name: "Scroll".to_owned(),
         })
     );
+}
+
+#[test]
+fn a_profile_with_a_midi_binding_or_channel_turns_into_no_text_until_the_text_form_names_them() {
+    let note = Action::Midi(MidiAction::Program(
+        Data::new(5).unwrap_or_else(|| unreachable!("5 is a program")),
+    ));
+    let bound = Layer::new(name("Pads")).bind(Trigger::Tap, note);
+    let channeled = Layer::new(name("Pads"))
+        .with_channel(Channel::new(10).unwrap_or_else(|| unreachable!("10 is a channel")));
+    for layer in [bound, channeled] {
+        let profile = Profile::new(name("Pads"), &[layer], &[], 0)
+            .unwrap_or_else(|fault| unreachable!("the pad profile is valid: {fault:?}"));
+        assert_eq!(to_text(&profile), Err(TextFault::Midi));
+    }
 }

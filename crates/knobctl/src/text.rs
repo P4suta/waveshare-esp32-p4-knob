@@ -7,6 +7,7 @@ use device_core::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
         PointerReport, Report,
     },
+    midi::Channel,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
@@ -22,6 +23,8 @@ pub enum TextFault {
     Value { field: &'static str },
     /// The parts of the text build no profile, such as too many layers.
     Profile,
+    /// The profile holds a MIDI binding or channel, which the text form doesn't name yet.
+    Midi,
 }
 
 impl fmt::Display for TextFault {
@@ -31,6 +34,7 @@ impl fmt::Display for TextFault {
             Self::Name { kind, name } => write!(formatter, "unknown {kind} {name:?}"),
             Self::Value { field } => write!(formatter, "the {field} is outside its range"),
             Self::Profile => formatter.write_str("the layers, macros, and pages build no profile"),
+            Self::Midi => formatter.write_str("the text form names no MIDI binding or channel yet"),
         }
     }
 }
@@ -338,25 +342,32 @@ fn pointer_text(report: PointerReport) -> PointerText {
     }
 }
 
-fn action_text(action: Action, profile: &Profile) -> Option<ActionText> {
-    Some(match action {
-        Action::None => return None,
+/// The text of an action, none for no action, or a fault for an action that the text form doesn't name.
+fn action_text(action: Action, profile: &Profile) -> Result<Option<ActionText>, TextFault> {
+    Ok(Some(match action {
+        Action::None => return Ok(None),
         Action::Consumer(usage) => ActionText::Consumer(control_name(usage.usage())),
         Action::Keys(report) => ActionText::Keys(keys_text(report)),
         Action::Pointer(report) => ActionText::Pointer(pointer_text(report)),
         Action::Macro(index) => ActionText::Macro(index),
         Action::Layer(LayerChange::Next) => ActionText::Layer("next".to_owned()),
         Action::Layer(LayerChange::Previous) => ActionText::Layer("previous".to_owned()),
-        Action::Layer(LayerChange::To(index)) => {
-            ActionText::Layer(profile.layer(index)?.name().as_str().to_owned())
-        }
+        Action::Layer(LayerChange::To(index)) => ActionText::Layer(
+            profile
+                .layer(index)
+                .ok_or(TextFault::Profile)?
+                .name()
+                .as_str()
+                .to_owned(),
+        ),
         Action::Hold(hold) => ActionText::Hold(HoldText {
             modifiers: modifier_names(hold.modifiers()),
             opens: key_name(hold.opens().usage()),
             moves: key_name(hold.moves().usage()),
         }),
         Action::Host(id) => ActionText::Host(id),
-    })
+        Action::Midi(_) => return Err(TextFault::Midi),
+    }))
 }
 
 fn step_text(report: Report) -> StepText {
@@ -377,11 +388,20 @@ fn step_text(report: Report) -> StepText {
 ///
 /// Returns a fault when a layer change names a layer that the profile lacks.
 pub fn to_text(profile: &Profile) -> Result<String, TextFault> {
-    let layers: Vec<LayerText> = (0..profile.layer_count())
+    let layers = (0..profile.layer_count())
         .filter_map(|index| profile.layer(index))
         .map(|layer| {
+            if layer.channel() != Channel::FIRST {
+                return Err(TextFault::Midi);
+            }
             let feel = layer.feel();
-            LayerText {
+            let mut bindings = BTreeMap::new();
+            for (name, trigger) in TRIGGERS {
+                if let Some(action) = action_text(layer.action(trigger), profile)? {
+                    bindings.insert(name.to_owned(), action);
+                }
+            }
+            Ok(LayerText {
                 name: layer.name().as_str().to_owned(),
                 icon: layer.icon().name().to_owned(),
                 strokes: feel.strokes_per_step(),
@@ -389,16 +409,10 @@ pub fn to_text(profile: &Profile) -> Result<String, TextFault> {
                 haptic: feel.haptic(),
                 temporary: layer.is_temporary(),
                 accelerates: feel.accelerates(),
-                bindings: TRIGGERS
-                    .iter()
-                    .filter_map(|(name, trigger)| {
-                        action_text(layer.action(*trigger), profile)
-                            .map(|action| ((*name).to_owned(), action))
-                    })
-                    .collect(),
-            }
+                bindings,
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
     let home = layers
         .get(usize::from(profile.home()))
         .map(|layer| layer.name.clone())
@@ -415,20 +429,23 @@ pub fn to_text(profile: &Profile) -> Result<String, TextFault> {
             .collect(),
         pages: (0..profile.page_count())
             .filter_map(|index| profile.page(index))
-            .map(|page| PageText {
-                name: page.name().as_str().to_owned(),
-                keys: (0..page.key_count())
-                    .filter_map(|index| page.key(index))
-                    .filter_map(|soft| {
-                        Some(SoftKeyText {
+            .map(|page| {
+                let mut keys = Vec::new();
+                for soft in (0..page.key_count()).filter_map(|index| page.key(index)) {
+                    if let Some(action) = action_text(soft.action(), profile)? {
+                        keys.push(SoftKeyText {
                             name: soft.name().as_str().to_owned(),
                             icon: soft.icon().name().to_owned(),
-                            action: action_text(soft.action(), profile)?,
-                        })
-                    })
-                    .collect(),
+                            action,
+                        });
+                    }
+                }
+                Ok(PageText {
+                    name: page.name().as_str().to_owned(),
+                    keys,
+                })
             })
-            .collect(),
+            .collect::<Result<_, TextFault>>()?,
     };
     toml::to_string(&text).map_err(|error| TextFault::Syntax(error.to_string()))
 }

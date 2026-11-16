@@ -8,6 +8,7 @@ use device_core::{
         Report, ReportId,
     },
     icon::Icon,
+    midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
 };
 
 const VOLUME_UP: Action = Action::Consumer(ConsumerUsage::VOLUME_INCREMENT);
@@ -528,4 +529,65 @@ fn a_soft_key_keeps_no_hold() -> Result<(), ProfileFault> {
         })
     );
     Ok(())
+}
+
+fn relative() -> Action {
+    Action::Midi(MidiAction::Relative {
+        controller: Controller::new(16).unwrap_or_else(|| unreachable!("16 is a controller")),
+        encoding: Encoding::TwosComplement,
+    })
+}
+
+fn note() -> Action {
+    Action::Midi(MidiAction::Note {
+        note: Data::new(36).unwrap_or_else(|| unreachable!("36 is a note")),
+        velocity: Velocity::new(100).unwrap_or_else(|| unreachable!("100 is a velocity")),
+    })
+}
+
+#[test]
+fn a_relative_control_change_binds_to_the_knob_steps_alone() -> Result<(), ProfileFault> {
+    for trigger in Trigger::ALL {
+        let built = profile(&[layer("Mixer").bind(trigger, relative())], &[], 0);
+        if trigger.is_step() {
+            assert!(built.is_ok(), "{trigger:?}");
+        } else {
+            assert_eq!(
+                built.err(),
+                Some(ProfileFault::Unstepped { layer: 0, trigger }),
+                "{trigger:?}"
+            );
+        }
+        assert!(
+            profile(&[layer("Pads").bind(trigger, note())], &[], 0).is_ok(),
+            "a note binds to {trigger:?}"
+        );
+    }
+    let keyed = |action| {
+        Page::new(
+            name("Pads"),
+            &[SoftKey::new(name("Pad"), Icon::Info, action)],
+        )
+        .ok_or(ProfileFault::NoLayer)
+        .and_then(|page| profile(&[layer("Pads")], &[], 0)?.with_pages(&[page]))
+    };
+    assert_eq!(
+        keyed(relative()).err(),
+        Some(ProfileFault::Key {
+            page: 0,
+            key: 0,
+            fault: ActionFault::Unstepped
+        })
+    );
+    assert!(keyed(note()).is_ok(), "a soft key plays a note");
+    Ok(())
+}
+
+#[test]
+fn a_layer_sends_on_the_first_channel_until_it_names_another() {
+    assert_eq!(layer("Plain").channel(), Channel::FIRST);
+    let ten = Channel::new(10).unwrap_or_else(|| unreachable!("10 is a channel"));
+    let drums = layer("Drums").with_channel(ten);
+    assert_eq!(drums.channel(), ten);
+    assert_eq!(drums.name(), layer("Drums").name());
 }
