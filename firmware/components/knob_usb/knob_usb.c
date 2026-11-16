@@ -18,6 +18,8 @@
 #define TASK_WAIT_MILLISECONDS 1
 
 typedef struct {
+    /* The count of downs when the report entered the queue, so a report of an earlier link never leaves. */
+    uint32_t downs;
     uint8_t id;
     uint8_t length;
     uint8_t bytes[KNOB_USB_REPORT_CAPACITY];
@@ -31,7 +33,8 @@ static atomic_uint s_taken;
 static atomic_uint s_downs;
 static atomic_uint s_failed;
 
-/* Runs on the device task, which also takes reports from the queue, so no report of the earlier link leaves after the reset. */
+/* Runs on the device task, which also takes reports from the queue.
+ * A report can still enter after the reset when its sender read the counts before the down, so each report carries its count. */
 static void link_down(void)
 {
     atomic_fetch_add(&s_downs, 1);
@@ -69,16 +72,27 @@ void tud_hid_report_failed_cb(uint8_t instance, hid_report_type_t report_type, u
     atomic_fetch_add(&s_failed, 1);
 }
 
+/* Runs one round of the device task, which the host cases of the component also run.
+ * A report of an earlier link leaves the queue unsent before the next host arrives, and no counter changes.
+ * Its sender already reads the changed count of downs, so a count would fall on the delivery after it. */
+static void device_step(void)
+{
+    report_t report;
+    tud_task_ext(TASK_WAIT_MILLISECONDS, false);
+    while (xQueuePeek(s_reports, &report, 0) == pdTRUE && report.downs != atomic_load(&s_downs)) {
+        (void)xQueueReceive(s_reports, &report, 0);
+    }
+    if (tud_mounted() && tud_hid_ready() && xQueueReceive(s_reports, &report, 0) == pdTRUE &&
+        report.downs == atomic_load(&s_downs) && !tud_hid_report(report.id, report.bytes, report.length)) {
+        atomic_fetch_add(&s_failed, 1);
+    }
+}
+
 static void device_task(void *argument)
 {
     (void)argument;
-    report_t report;
     while (true) {
-        tud_task_ext(TASK_WAIT_MILLISECONDS, false);
-        if (tud_mounted() && tud_hid_ready() && xQueueReceive(s_reports, &report, 0) == pdTRUE &&
-            !tud_hid_report(report.id, report.bytes, report.length)) {
-            atomic_fetch_add(&s_failed, 1);
-        }
+        device_step();
     }
 }
 
@@ -139,12 +153,12 @@ uint32_t knob_usb_failed(void)
     return atomic_load(&s_failed);
 }
 
-bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t length)
+bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t length, uint32_t downs)
 {
     if (s_reports == NULL || report == NULL || length > KNOB_USB_REPORT_CAPACITY) {
         return false;
     }
-    report_t item = {.id = report_id, .length = length};
+    report_t item = {.downs = downs, .id = report_id, .length = length};
     memcpy(item.bytes, report, length);
     return xQueueSend(s_reports, &item, 0) == pdTRUE;
 }

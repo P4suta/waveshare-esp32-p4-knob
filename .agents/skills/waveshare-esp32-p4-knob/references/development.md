@@ -182,6 +182,8 @@ A departure and a return between two reads show as a down and an up.
 A send queues one report and completes when the count of taken reports grows, and the delivery rule of the board crate decides that outcome.
 A down or a failed report before the host took the report ends the send as lost, and the link then reports a down.
 The USB component empties its report queue on the device task when the host leaves or suspends the bus.
+Each report carries the count of downs that its sender read, because a report can enter the queue after that reset.
+The device task discards a report with an earlier count before the next host arrives, and no counter changes, so no report of an earlier link reaches a later host.
 A port that fails to start leaves a link that stays down, and the tasks keep running.
 The settings store port reads and writes one record, and a write blocks the thread until the store has taken it.
 

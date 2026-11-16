@@ -157,10 +157,10 @@ impl Bench {
     fn poll_boot_key(&mut self) {
         let closed = BOOT_KEY_PRESSED.matches(self.boot_key.is_high());
         if closed && !self.boot_key_closed {
-            let queued = self
-                .usb
-                .as_ref()
-                .is_some_and(|usb| VOLUME_STEP.iter().all(|report| usb.report(*report)));
+            let queued = self.usb.as_ref().is_some_and(|usb| {
+                let downs = usb.counts().downs;
+                VOLUME_STEP.iter().all(|report| usb.report(*report, downs))
+            });
             println!(
                 "boot key closed, usb report queued={queued}, radio report={:?}",
                 self.wireless.send(&VOLUME_STEP)

@@ -44,7 +44,10 @@ impl HidIo for UsbLink {
             return Err(LinkLost);
         };
         let start = device.counts();
-        if !self.watch.up() || start.downs != self.watch.downs() || !device.report(report) {
+        if !self.watch.up()
+            || start.downs != self.watch.downs()
+            || !device.report(report, start.downs)
+        {
             self.watch.lose();
             return Err(LinkLost);
         }

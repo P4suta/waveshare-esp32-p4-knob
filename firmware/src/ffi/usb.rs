@@ -65,14 +65,16 @@ impl UsbDevice {
     }
 
     /// Queues one input report and returns false when the queue is full.
+    ///
+    /// The report carries the count of downs that the caller read, and the port discards it unsent after a later down.
     #[must_use]
-    pub fn report(&self, report: Report) -> bool {
+    pub fn report(&self, report: Report, downs: u32) -> bool {
         let payload = report.payload();
         let bytes = payload.as_bytes();
         let Ok(length) = u8::try_from(bytes.len()) else {
             return false;
         };
         // SAFETY: `bytes` stays valid during the call, and the component copies it.
-        unsafe { sys::knob_usb_hid_report(report.id() as u8, bytes.as_ptr(), length) }
+        unsafe { sys::knob_usb_hid_report(report.id() as u8, bytes.as_ptr(), length, downs) }
     }
 }

@@ -4,7 +4,7 @@
 
 Run `mise x -- just check` for formatting, strict Clippy, host tests, the documentation gate, and the coverage table comparison.
 The formatting check covers the root workspace and the firmware workspace.
-The same command runs the driver trace comparison, the pin binding check, the peripheral registry gate, the simulator argument check, and workflow linting.
+The same command runs the driver trace comparison, the component cases, the pin binding check, the peripheral registry gate, the simulator argument check, and workflow linting.
 Run `mise x -- just dependencies` to check the lockfile, the license and source policy, and secrets.
 The dependency task clones an isolated RustSec snapshot and prints its commit.
 Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and maintenance advisories stay visible as warnings.
@@ -30,6 +30,16 @@ It rejects a trace that lacks a section, holds a section out of place, or differ
 The codec tests write each step in the format of the trace and compare both line by line.
 A trace shows what the publisher's source does on a host compiler, and it shows nothing about the delivered chips.
 The driver writes the controller's identity answers to its log alone, so the identity reading follows the source without a trace.
+
+## Component cases
+
+`verification/component-cases` holds a case program for each C component of the firmware that a host can run.
+The fast gate compiles each program with its stubs and the source of its component, runs it under the address and undefined behavior sanitizers, and counts its passed cases.
+A program without cases, with a case twice, or with any other line fails the gate.
+The program of the USB component includes the source of the component, so its cases reach the queue, the counters, and one round of the device task.
+A scripted bus runs the callbacks of TinyUSB inside that round, as the device task runs them.
+The cases show what the source does under the scripted bus, and they show nothing about TinyUSB or the bus of the device.
+The timer guard has no case program, because its repair reads and writes the counters of the chip.
 
 ## Runtime bench
 
@@ -364,6 +374,17 @@ A hold that stays on another screen failed no test, because every change of scre
 A hold that the core never strokes and a lift that ends no hold each failed the runtime case of the hold.
 Four temporary changes failed the link tests.
 They were a watch that ignores the count of downs or a lost report, and a delivery that ignores a failed report or prefers a down.
+A send read the counts of the port and then queued its report.
+A host that left between both steps left a report of the earlier link in the queue.
+That report waited for the next host, and its completion fell on the delivery after it, so every later send took the outcome of the report before it.
+The violated contract was the delivery rule of the board crate, which takes the next report that the host takes for the one in flight.
+The link tests drive that rule with counts alone, and no host check ran the component, so no check saw a report outlive its link.
+Each report carries the count of downs that its sender read since then, and the device task discards a report with another count before the next host arrives.
+A discard changes no counter, because its sender already reads the changed count of downs, and a count would fall on the delivery after it.
+The component cases reject a report of an earlier link that waits in the queue, reaches a host, or changes a counter.
+They cover a departure, a suspend, and a return within one round of the device task.
+Four temporary changes failed the cases.
+They were a component without the comparison, a discard that counts a failure, the comparison at the send alone, and the discard alone.
 Three temporary changes failed the foreign call tests.
 They were a scan that counts the keyword inside a string, a scan that reads comments, and a gate without the check of stale calls.
 The first gate test held no comment that names the keyword outside the directory, so the change that reads comments passed it.

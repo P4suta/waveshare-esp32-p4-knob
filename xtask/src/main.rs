@@ -18,7 +18,7 @@ use std::{
 use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace, compare};
 use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
-    decisions,
+    components, decisions,
     firmware::{Selection, swapped_buses, unbound_pins, unhelped_outputs},
     foreign,
     registry::{self, Board, Simulator, Sources},
@@ -64,6 +64,11 @@ const CASES: &str = "crates/device-runtime/tests/suite/e2e.rs";
 const SIMULATOR_SCRATCH: &str = "target/sim arguments";
 /// A script that raises the link, shows two layers, and turns the knob.
 const SIMULATOR_SCRIPT: &str = "link up\nwait 600\nturn cw\npress boot\nwait 100\n";
+/// The case programs and stubs that run the C components of the firmware on the host.
+const COMPONENT_CASES: &str = "verification/component-cases";
+const COMPONENT_PROGRAMS: &str = "target/component-cases";
+/// Each C component with a case program, which includes the source of the component.
+const CASED_COMPONENTS: [&str; 1] = ["knob_usb"];
 const TRACES: &str = "verification/vendor-trace";
 const TRACE_PROGRAMS: &str = "target/vendor-trace";
 const COMPILER: &str = "cc";
@@ -586,6 +591,49 @@ fn capture(program: &str, arguments: &[&str]) -> Result<Vec<u8>, TaskError> {
     }
 }
 
+/// Compiles each case program with the stubs and the source of its component, runs it, and counts the passed cases.
+fn component_cases() -> Result<(), TaskError> {
+    let directory = Path::new(COMPONENT_CASES);
+    let programs = Path::new(COMPONENT_PROGRAMS);
+    fs::create_dir_all(programs).map_err(|error| at(programs, error))?;
+    let text = |path: PathBuf| {
+        path.to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| at(&path, "path is not UTF-8"))
+    };
+    let mut passed = 0;
+    for name in CASED_COMPONENTS {
+        let component = Path::new("firmware/components").join(name);
+        let program = text(programs.join(name))?;
+        let mut arguments: Vec<String> = COMPILER_OPTIONS
+            .iter()
+            .map(|&flag| flag.to_owned())
+            .collect();
+        for include in [
+            directory.join("stubs"),
+            component.clone(),
+            component.join("include"),
+        ] {
+            arguments.extend(["-I".to_owned(), text(include)?]);
+        }
+        arguments.extend([
+            "-o".to_owned(),
+            program.clone(),
+            text(directory.join(format!("harness/{name}_cases.c")))?,
+        ]);
+        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        capture(COMPILER, &arguments)?;
+        let printed = String::from_utf8(capture(&program, &[])?)
+            .map_err(|error| TaskError(format!("{program}: {error}")))?;
+        passed += components::passed_cases(&printed).map_err(|fault| at(&component, fault))?;
+    }
+    println!(
+        "C components pass {passed} host cases in {} case programs",
+        CASED_COMPONENTS.len()
+    );
+    Ok(())
+}
+
 /// Compiles the preserved drivers with the recording stubs, runs them, and writes or compares their traces.
 fn traces(mode: Generated) -> Result<(), TaskError> {
     let references = Path::new(REFERENCES);
@@ -983,6 +1031,7 @@ fn check() -> Result<(), TaskError> {
     docs()?;
     tables(Generated::Compare)?;
     traces(Generated::Compare)?;
+    component_cases()?;
     bindings()?;
     foreign_calls()?;
     peripherals()?;

@@ -20,8 +20,10 @@ esp_err_t knob_usb_start(const uint8_t *report_descriptor, size_t length);
 /* Reports whether a host has configured the device. */
 bool knob_usb_mounted(void);
 
-/* Queues one input report for the device task and returns false when the queue is full or the report is too long. */
-bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t length);
+/* Queues one input report for the device task and returns false when the queue is full or the report is too long.
+ * The report carries the count of downs that its sender read, and the device task discards it unsent after a later down.
+ * A discarded report changes no counter, because its sender reads the changed count of downs. */
+bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t length, uint32_t downs);
 
 /* Reports whether a host has configured the device and the bus runs without a suspend. */
 bool knob_usb_ready(void);
