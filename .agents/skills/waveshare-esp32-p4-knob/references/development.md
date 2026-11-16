@@ -160,13 +160,15 @@ The first start of the stream creates the pixel panel of the link, and a later s
 A present draws the frame into the frame of the link and waits for the copy.
 The pixel panel source of framework release `v5.5.6`, `components/esp_lcd/dsi/esp_lcd_panel_dpi.c`, decides how that copy runs.
 The frame of the adapter lies outside the frame of the link, so the driver copies it.
-The vendored driver turns on the 2D copier for that copy and gives the link one frame.
-The copier takes one contiguous block without row padding after a cache write-back that accepts any alignment, and it checks nothing else about the block.
+The vendored driver turns on the 2D copier for that copy and gives the link one frame, and the capabilities of the chip include that copier.
+The copier takes one contiguous block without row padding after a cache write-back that accepts any alignment.
+The copy function of the framework checks only that its arguments exist, and the driver of the 2D engine below it stays unread.
 Its completion comes from an interrupt, and the vendored driver gives a binary semaphore there, which the wait of the adapter takes without a time limit.
 A second draw before that completion fails with an invalid state, and the adapter waits after each draw, so no draw overlaps another.
 The wait runs on the thread of the device tasks, so every task waits for each copy.
 The link has one frame, so the copier writes into the frame that the stream reads.
-The framework sends a command and a read over the command channel at low power speed, and nothing in its source stops a command while the stream runs.
+The framework sends a command and a read over the command channel at low power speed.
+A command waits for room in the command queue of the link without a time limit, and that path checks nothing about the stream.
 No placeholder remains, so the module `absent.rs` left the firmware.
 The controller port takes the adapter of `controller.rs`, which holds the shared bus and the reset line of the capacitive controller.
 Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.

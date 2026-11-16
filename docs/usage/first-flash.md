@@ -41,8 +41,10 @@ The write replaces the factory firmware and the stored settings.
 A second argument such as `radio-b` or `idf61` writes another variant.
 The flasher resets the chip into its serial bootloader through the bridge.
 When it can't connect, hold the `BOOT` key while the plug goes in on the console side, and keep the key down until the flasher connects.
+That step is an inference that no device has confirmed, because the page below describes a key held during a reset, and the plug resets the board.
 The chip enters its serial bootloader when GPIO35 is low on reset, as the [esptool page on boot modes](https://docs.espressif.com/projects/esptool/en/latest/esp32p4/advanced-topics/boot-mode-selection.html#manual-bootloader) states, and the `BOOT` key pulls that pin low.
-The [saved flashing instructions](../../.agents/skills/waveshare-esp32-p4-knob/references/upstream/knob/firmware/README.md) write the factory image back.
+The [saved flashing instructions](../../.agents/skills/waveshare-esp32-p4-knob/references/upstream/knob/firmware/README.md) write the factory image back with esptool.
+The same esptool command takes `target/firmware/knob-radio-a.bin` in place of the factory file when the pinned flasher fails with the delivered chip.
 
 ## Read the console
 

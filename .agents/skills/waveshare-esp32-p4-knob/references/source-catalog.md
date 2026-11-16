@@ -13,6 +13,7 @@ The component registry labels the controller driver's license as custom, and its
 The saved files of the three drivers equal the files of their registry archives.
 The audio codec component uses a license that limits it to Espressif products, so the catalog saves none of its files.
 The publisher's documentation site states no reuse license, so the inventory cites its pages without saved bytes.
+The inventory cites the boot mode page of the esptool documentation without saved bytes too, because the session page relies on it for the download mode of the chip.
 
 The pin configuration, the peripheral and device definitions, and the transport configuration establish pin ownership.
 The knob and vibration services establish switch timing and motor control.

@@ -574,3 +574,13 @@ license = "Apache-2.0"
 local_file = "upstream/esp-idf/components/esp_common/include/esp_check.h"
 sha256 = "08536e94c6adc60fc1bd54961298a373d5fb3ee5cbcd172203f297d8194c379d"
 unverified = "Control flow macros only; they state no measured hardware fact"
+
+[[source]]
+url = "https://docs.espressif.com/projects/esptool/en/latest/esp32p4/advanced-topics/boot-mode-selection.html"
+title = "esptool boot mode selection for the ESP32-P4"
+publisher = "Espressif Systems"
+retrieved = "2026-11-16"
+model = "ESP32-P4"
+revision = "Mutable page of the latest documentation without a stated update date, read through a summarizing fetch on 2026-11-16"
+license = "Documentation of the esptool repository; bytes not saved"
+unverified = "Download mode through the BOOT key and automatic reset through the bridge on the delivered unit, and the anchor of the manual bootloader section"
