@@ -1,0 +1,81 @@
+# First device session
+
+The session writes the `knob` program to the delivered device, reads its console, and then uses the device as a USB knob on a Mac.
+Each step below names the open device checks that it can settle, and the [completion section of the verification reference](../../.agents/skills/waveshare-esp32-p4-knob/references/verification.md#completion-before-device-delivery) lists every open check.
+Record each observation in the [device record](../acceptance/device-measurements.toml) with its command, the commit of the firmware, and its verdict.
+
+## Build the images
+
+Run the fast gate and the firmware gate on the commit that the session writes to the device.
+
+```sh
+mise x -- just check
+mise x -- just firmware
+```
+
+The firmware gate writes the merged image of each variant under `target/firmware`, and `knob-radio-a.bin` holds the `knob` program of the main variant.
+
+## Read the chip
+
+Plug the cable in with the orientation that reaches the console.
+One orientation connects the CH343P bridge to the console pins, and the other connects the USB port of the chip, as the [hardware reference](../../.agents/skills/waveshare-esp32-p4-knob/references/hardware.md#console-and-flashing) states.
+Flipping the plug powers the board up again.
+
+```sh
+mise x -- espflash list-ports
+mise x -- espflash board-info --chip esp32p4 --port PORT
+```
+
+Replace `PORT` with the port of the bridge.
+The board information names the revision of the chip, and the images accept revision 3.0 and later.
+Record the revision, because the hardware reference leaves the revision of the delivered chip open.
+
+## Write the image
+
+```sh
+mise x -- just flash PORT
+```
+
+The recipe checks the image as the firmware gate does and writes all 32 MB at `0x0`.
+The write replaces the factory firmware and the stored settings.
+A second argument such as `radio-b` or `idf61` writes another variant.
+The flasher resets the chip into its serial bootloader through the bridge.
+When it can't connect, hold the `BOOT` key while the plug goes in on the console side, and keep the key down until the flasher connects.
+The chip enters its serial bootloader when GPIO35 is low on reset, as the [esptool page on boot modes](https://docs.espressif.com/projects/esptool/en/latest/esp32p4/advanced-topics/boot-mode-selection.html#manual-bootloader) states, and the `BOOT` key pulls that pin low.
+The [saved flashing instructions](../../.agents/skills/waveshare-esp32-p4-knob/references/upstream/knob/firmware/README.md) write the factory image back.
+
+## Read the console
+
+```sh
+mise x -- espflash monitor --chip esp32p4 --port PORT
+```
+
+The program prints a start line with the levels of both keys and the start of the USB port, the timer guard, and the store.
+The level of the `PWR` key at rest settles its open polarity, and the `BOOT` key reads high at rest.
+Three status lines follow at intervals of 1.5 s with the counts of switch reads, clock waits, panel resets, and lost samples.
+The growth of the read count between two status lines gives the period of the sampler callback, which the program sets to 500 µs.
+
+## Look at the panel
+
+The panel shows a frame once the display link starts, and a turn of the knob changes the frame.
+Look for the brightness of the frame, for a tear while it changes, and for a frame that stays after a turn.
+The display task waits for each copy of a frame on the thread of the device tasks, so a device that stops answering after a frame points at that copy.
+A change of brightness while the frame stays on shows that the panel takes a command during the pixel stream.
+
+## Use the knob on a Mac
+
+Flip the plug to the USB side, which restarts the device without its console.
+The Mac configures the device as one composite device, and a turn of the knob changes the volume under the default profile.
+The [interaction reference](../../.agents/skills/waveshare-esp32-p4-knob/references/interaction.md) states what each turn, contact, and key does on each page.
+The checks of this step are the delay of a report and what the Mac does with the keys F16 to F19.
+They also cover the app switcher under a hold, Command with the Left arrow key without a switcher, and the modifiers of a hold in a report of their own.
+Put the Mac to sleep and wake it, and pull the cable and put it back within a second.
+The link has to come back each time without a key that stays down.
+
+## Contacts, motor, and store
+
+Rest a finger on the panel and turn the knob, and note whether the turn starts before the ring menu opens at the `LongPress` time.
+Hold a contact that keeps Command down and watch what the Mac does.
+In the console orientation, a tick on each step of the knob shows the motor adapter.
+The timer guard then logs how often it restored a counter when its tail ends.
+Change a setting, flip the plug twice, and check that the setting stays.

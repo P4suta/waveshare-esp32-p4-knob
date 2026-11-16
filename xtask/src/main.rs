@@ -131,7 +131,7 @@ const HARNESSES: [Harness; 2] = [
 ];
 const DECISIONS: &str = "docs/adr";
 const VENDORED: &str = "vendor";
-const REQUIRED_DOCUMENTS: [&str; 9] = [
+const REQUIRED_DOCUMENTS: [&str; 10] = [
     "AGENTS.md",
     "NOTICE",
     ".agents/skills/waveshare-esp32-p4-knob/SKILL.md",
@@ -141,6 +141,7 @@ const REQUIRED_DOCUMENTS: [&str; 9] = [
     ".agents/skills/waveshare-esp32-p4-knob/references/verification.md",
     ".agents/skills/waveshare-esp32-p4-knob/references/source-catalog.md",
     "docs/acceptance/device-measurements.toml",
+    "docs/usage/first-flash.md",
 ];
 
 #[derive(Debug)]

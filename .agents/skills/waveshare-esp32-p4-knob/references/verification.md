@@ -432,13 +432,15 @@ No device has shown a page of soft keys, and no host has taken a report of a sof
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
 No hand has turned the knob with a finger at rest on the panel.
-No device has run the `knob` program, and no host test runs the sampler, the board module, or a placeholder.
+No device has run the `knob` program, and no host test runs the sampler or the board module.
 No device has shown the resting level of the `PWR` key, the period of the sampler callback, or a queue under a stalled thread.
-The `knob` program drives neither reset line, so the panel and the capacitive controller keep the level of an undriven pin until their issues.
+The panel and controller adapters drive their reset lines, and no device has shown either chip leave its reset under the `knob` program.
 The display link never arrives on the emulated chip, because the emulator reports no locked clock generator, so the panel task faults there and the other tasks run.
 The emulated chip holds no external memory, and an early frame of 434,312 bytes stopped the program there with a failed allocation.
 The frame takes its memory when the link arrives since then.
 No device has shown a frame from that program.
+No device has shown how long a copy of a frame takes, whether a present tears, or whether the panel takes a command while the stream runs.
+A copy that never completes would stop every device task, because the wait for it has no time limit.
 No host has configured the device under that program, so no host has taken a report from the link adapter.
 No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
 No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.
@@ -450,3 +452,4 @@ No session has shown what a host does while a contact that never ends keeps Comm
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.
 No device has kept a setting across a restart, and no session has shown the wear of the storage partition.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
+The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.
