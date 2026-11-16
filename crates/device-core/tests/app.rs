@@ -13,6 +13,7 @@ use device_core::{
     },
     layout::{self, LIST},
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
+    system::SystemRow,
     time::Micros,
 };
 
@@ -226,8 +227,8 @@ enum Logged {
     Layer(u8),
     /// The menu became the view or moved its highlight to this layer.
     Menu(u8),
-    /// The system list became the view or moved its highlight to this setting.
-    System(Setting),
+    /// The system list became the view or moved its highlight to this row.
+    System(SystemRow),
     /// The values of a setting became the view or moved their highlight to this value.
     Values(Setting, u8),
     Send(Report),
@@ -842,7 +843,9 @@ fn dim() -> Settings {
 }
 
 const fn system(chosen: Setting) -> View {
-    View::System { chosen }
+    View::System {
+        chosen: SystemRow::Setting(chosen),
+    }
 }
 
 const fn values(setting: Setting, chosen: u8) -> View {
@@ -854,7 +857,10 @@ fn the_power_key_opens_the_system_list_at_its_first_row_and_closes_it() {
     let mut bench = Bench::in_layer(SCROLL);
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), system(Setting::Brightness));
-    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
+    assert_eq!(
+        bench.effects,
+        [Logged::System(SystemRow::Setting(Setting::Brightness))]
+    );
     assert_eq!(bench.app.layer(), SCROLL);
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), View::Layer(SCROLL));
@@ -1124,7 +1130,10 @@ fn a_tap_on_an_empty_row_place_and_a_tap_off_the_rows_do_nothing() {
     bench.key(POWER_KEY);
     bench.tap_at(row(0));
     bench.tap_at(Point { x: 233, y: 40 });
-    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
+    assert_eq!(
+        bench.effects,
+        [Logged::System(SystemRow::Setting(Setting::Brightness))]
+    );
     bench.detent(true);
     bench.detent(true);
     bench.tap_at(row(2));
@@ -1171,7 +1180,10 @@ fn a_path_on_a_system_screen_runs_nothing_and_two_taps_count_one_by_one() {
     bench.key(POWER_KEY);
     bench.swipe(-150);
     bench.swipe(150);
-    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
+    assert_eq!(
+        bench.effects,
+        [Logged::System(SystemRow::Setting(Setting::Brightness))]
+    );
     bench.tap_at(row(2));
     bench.tick(100_000);
     bench.tap_at(row(2));
@@ -1225,7 +1237,10 @@ fn both_side_keys_of_one_sample_on_the_system_list_open_the_values_and_go_back()
     bench.key(POWER_KEY);
     bench.key(BOTH_KEYS);
     assert_eq!(bench.app.view(), system(Setting::Brightness));
-    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
+    assert_eq!(
+        bench.effects,
+        [Logged::System(SystemRow::Setting(Setting::Brightness))]
+    );
     assert_eq!(bench.kept, []);
 }
 
@@ -1945,7 +1960,10 @@ fn one_transition_names_the_view_that_it_ends_in_once() {
     bench.effects.clear();
     bench.key(BOTH_KEYS);
     assert_eq!(bench.app.layer(), SCROLL);
-    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
+    assert_eq!(
+        bench.effects,
+        [Logged::System(SystemRow::Setting(Setting::Brightness))]
+    );
 }
 
 #[test]

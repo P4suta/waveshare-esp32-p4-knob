@@ -2,6 +2,7 @@ use device_core::{
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, grid, hit, list, ring},
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
+    system::SystemRow,
 };
 use device_ui::{
     canvas::Canvas,
@@ -310,8 +311,13 @@ fn the_system_list_names_each_setting_with_its_present_value() {
             (Icon::Vibration, "Vibration", values[1]),
             (Icon::ScreenRotation, "Rotation", values[2]),
         ];
-        for (index, chosen) in Setting::ALL.into_iter().enumerate() {
-            let list = SystemList { chosen, settings };
+        let system_rows = Setting::ALL.map(SystemRow::Setting);
+        for (index, chosen) in system_rows.into_iter().enumerate() {
+            let list = SystemList {
+                rows: &system_rows,
+                chosen,
+                settings,
+            };
             assert!(
                 drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
                 "{chosen:?} with {values:?}"

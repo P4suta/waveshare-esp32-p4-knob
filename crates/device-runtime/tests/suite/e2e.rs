@@ -6,6 +6,7 @@ use device_core::{
     layout,
     registry::DESK,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
+    system::{SystemRow, SystemRows},
 };
 use device_preview::{
     bench,
@@ -64,12 +65,43 @@ fn menu_frame(profile: &Profile, chosen: u8) -> io::Result<Vec<u8>> {
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
 }
 
-/// The frame of the system list as the panel takes it, with one setting highlighted.
-fn system_frame(chosen: Setting, settings: Settings) -> io::Result<Vec<u8>> {
+/// The frame of the system list of the built-in profile as the panel takes it, with one row highlighted.
+fn system_frame(chosen: SystemRow, settings: Settings) -> io::Result<Vec<u8>> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(canvas(&mut pixels)?);
-    SystemList { chosen, settings }.draw(&mut canvas);
+    SystemList {
+        rows: SystemRows::of(&DESK).as_slice(),
+        chosen,
+        settings,
+    }
+    .draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The row of a setting on the system list.
+const fn row(setting: Setting) -> SystemRow {
+    SystemRow::Setting(setting)
+}
+
+/// Opens the system list of the built-in profile and moves its highlight to a row.
+///
+/// Each step rests until its tick has ended, so the ticks of two steps stay apart.
+fn open_row(bench: &mut Bench<'_>, row: SystemRow) -> io::Result<()> {
+    let place = SystemRows::of(&DESK)
+        .position(row)
+        .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
+    bench.press(Key::Power)?;
+    for _ in 0..place {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    Ok(())
+}
+
+/// Opens the values of a setting from the layer view.
+fn open_values(bench: &mut Bench<'_>, setting: Setting) -> io::Result<()> {
+    open_row(bench, row(setting))?;
+    bench.press(Key::Boot)
 }
 
 /// The frame of the values of one setting as the panel takes it, with one value highlighted.
@@ -416,6 +448,12 @@ fn the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight() -> io:
     bench!(_rig, bench, DESK);
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let rows = SystemRows::of(&DESK);
+    let [first, second, ..] = rows.as_slice() else {
+        return Err(io::Error::other(
+            "the system list holds fewer than two rows",
+        ));
+    };
     bench.press(Key::Power)?;
     bench.detent(Turn::Clockwise)?;
     bench.detent(Turn::Counterclockwise)?;
@@ -423,9 +461,9 @@ fn the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight() -> io:
     bench.press(Key::Power)?;
     let frames = [
         layer_frame(&DESK, 0, Icon::VolumeUp)?,
-        system_frame(Setting::Brightness, Settings::DEFAULT)?,
-        system_frame(Setting::Haptics, Settings::DEFAULT)?,
-        system_frame(Setting::Brightness, Settings::DEFAULT)?,
+        system_frame(*first, Settings::DEFAULT)?,
+        system_frame(*second, Settings::DEFAULT)?,
+        system_frame(*first, Settings::DEFAULT)?,
         layer_frame(&DESK, 0, Icon::VolumeUp)?,
     ];
     assert_eq!(bench.frames.len(), frames.len());
@@ -444,17 +482,16 @@ fn the_values_of_a_setting_show_and_the_kept_one_returns_to_the_system_list() ->
     bench!(_rig, bench, DESK);
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     bench.detent(Turn::Clockwise)?;
     bench.press(Key::Boot)?;
     let brighter = Setting::Brightness.with(Settings::DEFAULT, 3);
     let frames = [
         layer_frame(&DESK, 0, Icon::VolumeUp)?,
-        system_frame(Setting::Brightness, Settings::DEFAULT)?,
+        system_frame(row(Setting::Brightness), Settings::DEFAULT)?,
         values_frame(Setting::Brightness, 2)?,
         values_frame(Setting::Brightness, 3)?,
-        system_frame(Setting::Brightness, brighter)?,
+        system_frame(row(Setting::Brightness), brighter)?,
     ];
     assert_eq!(bench.frames.len(), frames.len());
     for (index, (shown, expected)) in bench.frames.iter().zip(&frames).enumerate() {
@@ -1031,10 +1068,7 @@ fn a_path_on_a_turned_panel_enters_the_layer_that_it_points_to() -> io::Result<(
 fn a_rotation_turns_the_frames_once_a_key_keeps_it() -> io::Result<()> {
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.detent(Turn::Clockwise)?;
-    bench.detent(Turn::Clockwise)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Rotation)?;
     bench.detent(Turn::Clockwise)?;
     let before = bench.frames.len();
     assert!(
@@ -1050,7 +1084,7 @@ fn a_rotation_turns_the_frames_once_a_key_keeps_it() -> io::Result<()> {
     assert!(
         *shown
             == turned(
-                &system_frame(Setting::Rotation, quarter())?,
+                &system_frame(row(Setting::Rotation), quarter())?,
                 Rotation::Quarter
             ),
         "the kept rotation has to turn the next frame"
@@ -1087,8 +1121,7 @@ fn streams(steps: &[PanelStep]) -> usize {
 fn the_highlighted_brightness_reaches_the_panel_and_the_power_key_restores_it() -> io::Result<()> {
     bench!(_rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     assert_eq!(
         brightness_levels(&bench.panel),
         [level(60)],
@@ -1113,8 +1146,7 @@ fn the_highlighted_brightness_reaches_the_panel_and_the_power_key_restores_it() 
 fn a_kept_brightness_stays_on_the_panel_without_another_command() -> io::Result<()> {
     bench!(_rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     bench.detent(Turn::Clockwise)?;
     bench.press(Key::Boot)?;
     bench.press(Key::Power)?;
@@ -1126,8 +1158,7 @@ fn a_kept_brightness_stays_on_the_panel_without_another_command() -> io::Result<
 fn a_stored_brightness_between_two_values_stays_until_the_highlight_moves() -> io::Result<()> {
     bench!(_rig, bench, DESK, |rig| rig.store.keep(&DIM_AND_STILL));
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     assert_eq!(brightness_levels(&bench.panel), [level(30)]);
     bench.detent(Turn::Counterclockwise)?;
     bench.press(Key::Power)?;
@@ -1142,8 +1173,7 @@ fn a_stored_brightness_between_two_values_stays_until_the_highlight_moves() -> i
 fn a_panel_that_starts_again_takes_the_brightness_of_that_time() -> io::Result<()> {
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     bench.detent(Turn::Clockwise)?;
     rig.panel.refuse_frames(1);
     bench.detent(Turn::Clockwise)?;
@@ -1166,8 +1196,7 @@ fn a_panel_that_starts_again_takes_the_brightness_of_that_time() -> io::Result<(
 fn a_panel_that_starts_again_after_another_change_takes_the_latest_brightness() -> io::Result<()> {
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     bench.detent(Turn::Clockwise)?;
     rig.panel.refuse_frames(1);
     bench.detent(Turn::Clockwise)?;
@@ -1191,8 +1220,7 @@ fn a_panel_that_starts_again_after_another_change_takes_the_latest_brightness() 
 fn a_brightness_that_the_panel_refuses_starts_the_panel_again() -> io::Result<()> {
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     rig.panel.refuse_writes(1);
     bench.detent(Turn::Clockwise)?;
     assert_eq!(brightness_levels(&bench.panel), [level(60)]);
@@ -1215,10 +1243,7 @@ fn a_brightness_that_the_panel_refuses_starts_the_panel_again() -> io::Result<()
 fn the_highlighted_strength_shapes_the_tick_of_the_vibration_values() -> io::Result<()> {
     bench!(_rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.detent(Turn::Clockwise)?;
-    bench.advance_us(200_000)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Haptics)?;
     for turn in [
         Turn::Clockwise,
         Turn::Counterclockwise,
@@ -1228,14 +1253,18 @@ fn the_highlighted_strength_shapes_the_tick_of_the_vibration_values() -> io::Res
         bench.detent(turn)?;
         bench.advance_us(200_000)?;
     }
+    let steps_to_the_row = SystemRows::of(&DESK)
+        .position(row(Setting::Haptics))
+        .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
+    let mut expected = vec![pulse_us(Haptics::Medium)?; steps_to_the_row];
+    expected.extend([
+        pulse_us(Haptics::Strong)?,
+        pulse_us(Haptics::Medium)?,
+        pulse_us(Haptics::Light)?,
+    ]);
     assert_eq!(
         pulses(&bench.motor)?,
-        [
-            pulse_us(Haptics::Medium)?,
-            pulse_us(Haptics::Strong)?,
-            pulse_us(Haptics::Medium)?,
-            pulse_us(Haptics::Light)?
-        ],
+        expected,
         "the highlight of no vibration has to stay still"
     );
     bench.press(Key::Power)?;
@@ -1253,8 +1282,7 @@ fn the_highlighted_strength_shapes_the_tick_of_the_vibration_values() -> io::Res
 fn a_kept_value_reaches_the_store_once() -> io::Result<()> {
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     bench.detent(Turn::Clockwise)?;
     assert_eq!(rig.store.writes(), 0, "a preview reached the store");
     bench.press(Key::Boot)?;
@@ -1275,8 +1303,7 @@ fn a_kept_value_reaches_the_store_once() -> io::Result<()> {
 fn a_kept_value_that_the_store_holds_writes_nothing() -> io::Result<()> {
     bench!(rig, bench, DESK, |rig| rig.store.keep(&STRONG));
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     bench.press(Key::Boot)?;
     assert_eq!(rig.store.writes(), 0);
     Ok(())
@@ -1286,8 +1313,7 @@ fn a_kept_value_that_the_store_holds_writes_nothing() -> io::Result<()> {
 fn a_keep_writes_the_first_record_of_an_empty_store() -> io::Result<()> {
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     bench.press(Key::Boot)?;
     assert_eq!(rig.store.settings(), Some(Settings::DEFAULT));
     assert_eq!(rig.store.writes(), 1);
@@ -1302,8 +1328,7 @@ fn a_store_that_takes_no_write_keeps_the_value_and_the_next_keep_writes_again() 
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     rig.store.break_writes(true);
-    bench.press(Key::Power)?;
-    bench.press(Key::Boot)?;
+    open_values(&mut bench, Setting::Brightness)?;
     bench.detent(Turn::Clockwise)?;
     bench.press(Key::Boot)?;
     let brighter = Setting::Brightness.with(Settings::DEFAULT, 3);
@@ -1314,7 +1339,7 @@ fn a_store_that_takes_no_write_keeps_the_value_and_the_next_keep_writes_again() 
         .last()
         .ok_or_else(|| io::Error::other("the panel showed no frame"))?;
     assert!(
-        *shown == system_frame(Setting::Brightness, brighter)?,
+        *shown == system_frame(row(Setting::Brightness), brighter)?,
         "a failed write dropped the kept value"
     );
 

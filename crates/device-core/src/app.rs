@@ -9,6 +9,7 @@ use crate::{
     layout::{self, RING_CENTER},
     pump::ReportPump,
     settings::{Haptics, Setting, Settings},
+    system::{SystemRow, SystemRows},
     time::Micros,
 };
 
@@ -65,8 +66,8 @@ pub enum View {
     Layer(u8),
     /// The ring menu of the layers with one entry highlighted.
     Menu { chosen: u8 },
-    /// The system list with one setting highlighted.
-    System { chosen: Setting },
+    /// The system list with one row highlighted.
+    System { chosen: SystemRow },
     /// The values that one setting offers, with one of them highlighted.
     Values { setting: Setting, chosen: u8 },
 }
@@ -102,8 +103,8 @@ enum Screen {
     Layer,
     /// The ring menu with one layer highlighted.
     Menu { chosen: u8 },
-    /// The system list with one setting highlighted.
-    System { chosen: Setting },
+    /// The system list with one row highlighted.
+    System { chosen: SystemRow },
     /// The values of one setting with one value highlighted.
     ///
     /// A highlight that has moved previews its value.
@@ -142,17 +143,6 @@ impl Asked {
     const fn tick(tick: bool) -> Self {
         Self { tick, keep: false }
     }
-}
-
-/// The setting one row from another on the system list, or none past an end.
-fn beside(setting: Setting, forward: bool) -> Option<Setting> {
-    let index = Setting::ALL.iter().position(|other| *other == setting)?;
-    let next = if forward {
-        index.checked_add(1)?
-    } else {
-        index.checked_sub(1)?
-    };
-    Setting::ALL.get(next).copied()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,9 +369,11 @@ impl App {
         let to = match self.screen {
             Screen::Layer => Destination::Menu,
             Screen::Menu { chosen } => Destination::Layer(chosen),
-            Screen::System { chosen } => Destination::Screen(Screen::Values {
-                setting: chosen,
-                chosen: chosen.chosen(self.kept),
+            Screen::System {
+                chosen: SystemRow::Setting(setting),
+            } => Destination::Screen(Screen::Values {
+                setting,
+                chosen: setting.chosen(self.kept),
                 moved: false,
             }),
             Screen::Values {
@@ -389,7 +381,9 @@ impl App {
             } => {
                 self.kept = setting.with(self.kept, chosen);
                 asked.keep = true;
-                Destination::Screen(Screen::System { chosen: setting })
+                Destination::Screen(Screen::System {
+                    chosen: SystemRow::Setting(setting),
+                })
             }
         };
         self.go(profile, to);
@@ -400,11 +394,15 @@ impl App {
     ///
     /// The layer view leads to the system list, whose first row the list highlights each time.
     fn back(&mut self, profile: &Profile) {
-        let [first, ..] = Setting::ALL;
         let to = match self.screen {
-            Screen::Layer => Screen::System { chosen: first },
+            Screen::Layer => match SystemRows::of(profile).as_slice().first() {
+                Some(first) => Screen::System { chosen: *first },
+                None => Screen::Layer,
+            },
             Screen::Menu { .. } | Screen::System { .. } => Screen::Layer,
-            Screen::Values { setting, .. } => Screen::System { chosen: setting },
+            Screen::Values { setting, .. } => Screen::System {
+                chosen: SystemRow::Setting(setting),
+            },
         };
         self.go(profile, Destination::Screen(to));
     }
@@ -414,9 +412,9 @@ impl App {
         self.quiet_us = 0;
         self.last_step = None;
         let to = match self.screen {
-            Screen::System { chosen } => {
-                beside(chosen, forward).map(|chosen| Screen::System { chosen })
-            }
+            Screen::System { chosen } => SystemRows::of(profile)
+                .beside(chosen, forward)
+                .map(|chosen| Screen::System { chosen }),
             Screen::Values {
                 setting, chosen, ..
             } => {
@@ -535,11 +533,9 @@ impl App {
                 Asked::default()
             }
             Screen::System { chosen } => {
-                let row = Setting::ALL
-                    .iter()
-                    .position(|setting| *setting == chosen)
-                    .unwrap_or(0);
-                self.touch(profile, gesture, Setting::ALL.len(), row)
+                let rows = SystemRows::of(profile);
+                let row = rows.position(chosen).unwrap_or(0);
+                self.touch(profile, gesture, rows.as_slice().len(), row)
             }
             Screen::Values {
                 setting, chosen, ..

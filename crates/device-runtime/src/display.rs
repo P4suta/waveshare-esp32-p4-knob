@@ -5,7 +5,7 @@ use crate::{
 };
 use co5300::{Brightness, PARAMETER_CAPACITY, RESET, ResetStep, Step, start};
 use core::convert::Infallible;
-use device_core::{app::View, binding::Profile, settings::Settings};
+use device_core::{app::View, binding::Profile, settings::Settings, system::SystemRows};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
@@ -100,6 +100,7 @@ async fn show(
         }
         View::System { chosen } => {
             SystemList {
+                rows: SystemRows::of(profile).as_slice(),
                 chosen,
                 settings: scene.settings,
             }

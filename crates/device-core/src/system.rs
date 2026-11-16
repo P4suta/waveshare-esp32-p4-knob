@@ -1,0 +1,53 @@
+use crate::{binding::Profile, settings::Setting};
+
+/// One row of the system list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemRow {
+    /// One setting with the values that it offers.
+    Setting(Setting),
+}
+
+/// The rows that the system list of a profile shows, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SystemRows {
+    rows: [SystemRow; Self::MOST],
+    count: usize,
+}
+
+impl SystemRows {
+    /// The most rows that a system list holds.
+    pub const MOST: usize = Setting::ALL.len();
+
+    /// The rows for a profile.
+    #[must_use]
+    pub fn of(profile: &Profile) -> Self {
+        let _ = profile;
+        Self {
+            rows: Setting::ALL.map(SystemRow::Setting),
+            count: Setting::ALL.len(),
+        }
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[SystemRow] {
+        self.rows.get(..self.count).unwrap_or(&self.rows)
+    }
+
+    /// The place of a row in the list, from the top.
+    #[must_use]
+    pub fn position(&self, row: SystemRow) -> Option<usize> {
+        self.as_slice().iter().position(|listed| *listed == row)
+    }
+
+    /// The row one place from another, or none past an end of the list.
+    #[must_use]
+    pub fn beside(&self, row: SystemRow, forward: bool) -> Option<SystemRow> {
+        let place = self.position(row)?;
+        let next = if forward {
+            place.checked_add(1)?
+        } else {
+            place.checked_sub(1)?
+        };
+        self.as_slice().get(next).copied()
+    }
+}

@@ -7,6 +7,7 @@ use device_core::{
     input::target::Target,
     layout::{self, RING_CENTER, RING_SLOTS},
     settings::{Haptics, Rotation, Setting, Settings},
+    system::{SystemRow, SystemRows},
 };
 
 use crate::{
@@ -481,8 +482,10 @@ impl ListView<'_> {
 
 /// The system list, whose chosen row shows the present value of its setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SystemList {
-    pub chosen: Setting,
+pub struct SystemList<'a> {
+    /// The rows that the profile gives the list, in their order.
+    pub rows: &'a [SystemRow],
+    pub chosen: SystemRow,
     /// The settings in effect.
     pub settings: Settings,
 }
@@ -555,25 +558,38 @@ const fn named(setting: Setting) -> Entry<'static> {
     Entry { icon, label }
 }
 
-impl SystemList {
+impl SystemList<'_> {
     const TITLE: &'static str = "System";
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let words = Setting::ALL.map(|setting| Words::of(setting, self.settings));
-        let mut rows = Setting::ALL.map(|setting| Row {
-            entry: named(setting),
+        let blank = Words::Fixed("");
+        let mut words = [blank; SystemRows::MOST];
+        let mut rows = [Row {
+            entry: named(Setting::Brightness),
             value: "",
-        });
-        for (row, words) in rows.iter_mut().zip(&words) {
-            row.value = words.as_str();
+        }; SystemRows::MOST];
+        for (words, listed) in words.iter_mut().zip(self.rows) {
+            *words = match listed {
+                SystemRow::Setting(setting) => Words::of(*setting, self.settings),
+            };
         }
-        let chosen = Setting::ALL
+        for ((row, listed), words) in rows.iter_mut().zip(self.rows).zip(&words) {
+            *row = match listed {
+                SystemRow::Setting(setting) => Row {
+                    entry: named(*setting),
+                    value: words.as_str(),
+                },
+            };
+        }
+        let count = self.rows.len().min(SystemRows::MOST);
+        let chosen = self
+            .rows
             .iter()
-            .position(|setting| *setting == self.chosen)
+            .position(|listed| *listed == self.chosen)
             .unwrap_or(0);
         ListView {
             title: Self::TITLE,
-            rows: &rows,
+            rows: rows.get(..count).unwrap_or(&rows),
             chosen,
         }
         .draw(canvas);
