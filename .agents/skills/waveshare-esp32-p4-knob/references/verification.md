@@ -81,7 +81,8 @@ The last three also turn one step under a resting finger.
 `brightness-values` previews and keeps a brightness, so its log shows the command of the preview and the stored record.
 `vibration-values` highlights the strong vibration, so its log shows the longer pulse of that strength.
 `rotation` keeps a quarter turn, so its last frame shows the turned system list.
-Replays of `volume-layer`, `scroll-layer`, and `switch-layer` in a Linux container gave the logs of the development host.
+The fixture test passed in a Linux container with the pinned toolchain, so each of the thirteen scripts gave the log of the development host there.
+The container ran on the processor architecture of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
 The window ran for five updates on the development host without a fault, and nobody has viewed it.
@@ -237,6 +238,7 @@ They were a link loss that closes one, a quiet time that closes one, and a tempo
 Three more failed the runtime cases.
 They were a start with an older scene, a brightness command for every scene, and a failed write that counts as written.
 A row place at the first row failed the list test of the interface crate, and two looser facet checks failed the gate tests.
+The end stop of a list and its empty row place both stop a tap past an end, and a change of both failed the test of that tap.
 A first store that writes at each keep failed the test of an unchanged value.
 A first mapping without its guard failed the test of a point off the square.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.

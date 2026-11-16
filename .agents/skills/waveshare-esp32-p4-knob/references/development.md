@@ -122,7 +122,7 @@ The core task writes the settings that a key kept when they differ from the reco
 The motor task spins and brakes the motor once per haptic tick with the strength that the tick carries, and ticks inside one pulse share the next pulse.
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
 A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
-The future measures 2,840 bytes on the development host with the fake ports, and no test measures it on the target.
+The future measures 2,904 bytes on the development host with the fake ports, and no test measures it on the target.
 The firmware build type-checks `run` for the target and instantiates it with no board yet.
 The firmware holds one adapter so far, a clock over the framework's timer, and no guard keeps that timer from stepping back yet.
 The settings store port reads and writes one record, and a write blocks the thread until the store has taken it.

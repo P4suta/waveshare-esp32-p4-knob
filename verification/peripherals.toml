@@ -92,7 +92,7 @@ cases = [
 ]
 simulator = { commands = ["touch", "lift", "tap", "swipe"] }
 diagnostics = { deferred = "desk tools" }
-settings = { none = "The controller has no setting." }
+settings = { items = ["rotation"] }
 
 [[peripheral]]
 name = "panel"

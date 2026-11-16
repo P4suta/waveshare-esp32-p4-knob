@@ -224,7 +224,9 @@ That period is a project judgment, and it bounds how late they complete.
 ## Haptics
 
 A step ticks the motor when its layer asks for a tick.
+A highlight that moves on the ring menu or on a list ticks the motor too.
 The settings choose one of the publisher's three pulses or none.
+Each tick carries the strength of the settings in effect, so the vibration values tick with the highlighted strength.
 A tick inside a pulse waits for its end, and the ticks that wait share the next pulse.
 Every spin ends in a brake and a rest.
 
