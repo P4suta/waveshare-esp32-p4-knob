@@ -3,7 +3,7 @@ use crate::{
     bus::bus_task,
     display::display_task,
     motor::motor_task,
-    ports::{HidIo, KeysIo, KnobIo, SettingsStore, Timebase},
+    ports::{HidIo, KeysIo, KnobIo, MidiIo, SettingsStore, Timebase},
     serial::serial_task,
     slots::{LinkMemory, Restart, Slots},
     state::{BusReport, Outgoing, Scene, System},
@@ -43,6 +43,7 @@ pub async fn run<P: Ports>(
         motor,
         mut store,
         hid,
+        midi,
         profiles,
         serial,
     } = board;
@@ -60,7 +61,7 @@ pub async fn run<P: Ports>(
         display_task(&system, &time, panel, pixels, slots, settings),
         motor_task(&system, &time, motor),
     );
-    let core = app_task(&system, slots, settings, store, written);
+    let core = app_task(&system, slots, settings, store, midi, written);
     let host = serial_task(&system, &time, serial, profiles, slots, memory);
     match select(join3(inputs, core, outputs), host).await {
         Either::First(((never, ..), ..)) => match never {},
@@ -107,6 +108,7 @@ async fn app_task(
     slots: Slots<'_>,
     settings: Settings,
     mut store: impl SettingsStore,
+    mut midi: impl MidiIo,
     mut written: Option<Settings>,
 ) -> Infallible {
     let mut app = App::new(TUNING, slots.first().home(), settings);
@@ -179,6 +181,10 @@ async fn app_task(
         if let Some(id) = effects.host {
             // A full queue drops the host action, so no wait for the host holds the core.
             let _dropped = system.asks.try_send(id);
+        }
+        if let Some(sent) = effects.midi {
+            // The port queues every packet of the transition or none without waiting, so a refused note drops whole.
+            let _dropped = midi.send(sent.packets().as_slice());
         }
         if let Some(strength) = effects.haptic {
             system.haptic.signal(strength);

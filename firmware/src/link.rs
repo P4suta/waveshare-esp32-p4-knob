@@ -1,7 +1,7 @@
 use crate::ffi::usb::UsbDevice;
 use core::future::pending;
 use device_core::hid::Report;
-use device_runtime::ports::{HidIo, LinkLost};
+use device_runtime::ports::{HidIo, LinkLost, MidiIo, MidiRefused};
 use embassy_time::Timer;
 use p4knob_bsp::link::{Delivery, LinkWatch, Outcome};
 
@@ -23,6 +23,30 @@ impl UsbLink {
             device,
             watch: LinkWatch::new(),
         }
+    }
+}
+
+/// The instrument interface of the USB port.
+///
+/// An interface without a started port refuses every set of packets.
+pub struct UsbMidi {
+    device: Option<UsbDevice>,
+}
+
+impl UsbMidi {
+    #[must_use]
+    pub const fn new(device: Option<UsbDevice>) -> Self {
+        Self { device }
+    }
+}
+
+impl MidiIo for UsbMidi {
+    fn send(&mut self, packets: &[[u8; 4]]) -> Result<(), MidiRefused> {
+        let device = self.device.as_ref().ok_or(MidiRefused)?;
+        device
+            .midi(packets, device.counts().downs)
+            .then_some(())
+            .ok_or(MidiRefused)
     }
 }
 

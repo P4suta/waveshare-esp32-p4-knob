@@ -199,3 +199,36 @@ pub enum Midi {
     One(Message),
     Pair(Message, Message),
 }
+
+/// The event packets of one transition, in the order of their messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Packets {
+    packets: [[u8; 4]; Packets::MOST],
+    count: usize,
+}
+
+impl Packets {
+    /// The most packets that one transition gives.
+    pub const MOST: usize = 2;
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[[u8; 4]] {
+        self.packets.get(..self.count).unwrap_or(&[])
+    }
+}
+
+impl Midi {
+    #[must_use]
+    pub const fn packets(self) -> Packets {
+        match self {
+            Self::One(message) => Packets {
+                packets: [message.packet(), [0; 4]],
+                count: 1,
+            },
+            Self::Pair(first, second) => Packets {
+                packets: [first.packet(), second.packet()],
+                count: 2,
+            },
+        }
+    }
+}

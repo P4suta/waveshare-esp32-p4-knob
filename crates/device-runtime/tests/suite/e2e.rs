@@ -9,6 +9,7 @@ use device_core::{
     },
     input::{contact::Point, target::Target},
     layout,
+    midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
@@ -2856,5 +2857,81 @@ fn an_alarm_armed_on_the_device_reaches_the_store_and_a_restart_keeps_it() -> io
         bench.frames.last() == Some(&restored),
         "the next run shows the armed alarm and the clock that it waits for"
     );
+    Ok(())
+}
+
+/// A profile on channel 10 whose clockwise step turns controller 16 in binary offset and whose tap plays note 36.
+fn mixer() -> Profile {
+    let channel = Channel::new(10).unwrap_or_else(|| unreachable!("10 is a channel"));
+    let controller = Controller::new(16).unwrap_or_else(|| unreachable!("16 is a controller"));
+    let note = Data::new(36).unwrap_or_else(|| unreachable!("36 is a note"));
+    let velocity = Velocity::new(100).unwrap_or_else(|| unreachable!("100 is a velocity"));
+    let layer = Layer::new(label("Mixer"))
+        .with_channel(channel)
+        .bind(
+            Trigger::Clockwise,
+            Action::Midi(MidiAction::Relative {
+                controller,
+                encoding: Encoding::BinaryOffset,
+            }),
+        )
+        .bind(
+            Trigger::Tap,
+            Action::Midi(MidiAction::Note { note, velocity }),
+        );
+    Profile::new(label("Mixer"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the mixer profile is valid: {fault:?}"))
+}
+
+/// The packets that the instrument interface took, without their times.
+fn packets(bench: &Bench<'_>) -> Vec<[u8; 4]> {
+    bench.midi.iter().map(|(_, packet)| *packet).collect()
+}
+
+/// The note-on and the note-off of the tap of the mixer.
+const KICK: [[u8; 4]; 2] = [[0x09, 0x99, 36, 100], [0x08, 0x89, 36, 64]];
+
+#[test]
+fn a_relative_step_reaches_the_instrument_interface_as_one_packet() -> io::Result<()> {
+    bench!(_rig, bench, mixer());
+    bench.advance_us(CONTROLLER_START_US)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(packets(&bench), [[0x0B, 0xB9, 16, 65]]);
+    assert_eq!(bench.sent, [], "a MIDI step sends no report");
+    Ok(())
+}
+
+#[test]
+fn a_note_reaches_the_instrument_interface_as_a_pair() -> io::Result<()> {
+    bench!(_rig, bench, mixer());
+    bench.advance_us(CONTROLLER_START_US)?;
+    bench.rest(CENTER, 60_000)?;
+    bench.lift()?;
+    assert_eq!(packets(&bench), KICK);
+    assert!(
+        bench.midi.first().map(|(at, _)| at) == bench.midi.last().map(|(at, _)| at),
+        "both packets of the pair leave at one instant"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pair_without_room_for_both_packets_drops_whole() -> io::Result<()> {
+    bench!(rig, bench, mixer());
+    bench.advance_us(CONTROLLER_START_US)?;
+    rig.midi.room(1);
+    bench.rest(CENTER, 60_000)?;
+    bench.lift()?;
+    assert_eq!(packets(&bench), Vec::<[u8; 4]>::new(), "no half of a note");
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        packets(&bench),
+        [[0x0B, 0xB9, 16, 65]],
+        "a single packet still fits"
+    );
+    rig.midi.room(2);
+    bench.rest(CENTER, 60_000)?;
+    bench.lift()?;
+    assert_eq!(packets(&bench).get(1..), Some(&KICK[..]));
     Ok(())
 }

@@ -1,7 +1,7 @@
 use crate::{
     bus::Bus,
     ffi::{guard::Guard, usb::UsbDevice},
-    link::UsbLink,
+    link::{UsbLink, UsbMidi},
     motor::Motor,
     output::output,
     panel::Panel,
@@ -43,6 +43,7 @@ impl Ports for Onboard {
     type Motor = Motor;
     type Store = NvsStore;
     type Hid = UsbLink;
+    type Midi = UsbMidi;
     type Profiles = NvsProfiles;
     type Serial = SerialLink;
 }
@@ -146,6 +147,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             motor,
             store,
             hid: UsbLink::new(usb),
+            midi: UsbMidi::new(usb),
             profiles,
             serial: SerialLink::new(usb),
         },

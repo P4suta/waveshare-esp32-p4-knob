@@ -37,6 +37,16 @@ uint32_t knob_usb_downs(void);
 /* Counts the input reports that the bus failed to deliver. */
 uint32_t knob_usb_failed(void);
 
+#define KNOB_USB_MIDI_PACKETS 2
+
+/* Queues the event packets of one transition for the instrument interface, every packet or none.
+ * Returns false for a count outside 1 through KNOB_USB_MIDI_PACKETS or a full queue, and queues nothing then.
+ * The packets carry the count of downs that the sender read, and the device task discards them unsent after a later down. */
+bool knob_usb_midi_send(const uint8_t *packets, size_t count, uint32_t downs);
+
+/* Counts the transitions whose packets found no host on the instrument interface or no room for their first packet. */
+uint32_t knob_usb_midi_failed(void);
+
 #define KNOB_USB_SERIAL_CHUNK 64
 
 /* Reports whether a program on the host holds the serial interface by its line state. */

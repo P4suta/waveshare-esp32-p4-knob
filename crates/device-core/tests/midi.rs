@@ -1,4 +1,4 @@
-use device_core::midi::{Channel, Controller, Data, Encoding, Message, Velocity};
+use device_core::midi::{Channel, Controller, Data, Encoding, Message, Midi, Packets, Velocity};
 
 fn channel(number: u8) -> Channel {
     Channel::new(number).unwrap_or_else(|| unreachable!("test channels are valid"))
@@ -115,4 +115,23 @@ fn each_message_takes_its_event_packet_on_cable_zero() {
     ] {
         assert_eq!(message.packet(), packet, "{message:?}");
     }
+}
+
+#[test]
+fn the_packets_of_a_transition_keep_the_order_of_its_messages() {
+    let on = Message::NoteOn {
+        channel: channel(3),
+        note: data(60),
+        velocity: Velocity::new(90).unwrap_or_else(|| unreachable!("90 is a velocity")),
+    };
+    let off = Message::NoteOff {
+        channel: channel(3),
+        note: data(60),
+    };
+    assert_eq!(Midi::One(off).packets().as_slice(), [off.packet()]);
+    assert_eq!(
+        Midi::Pair(on, off).packets().as_slice(),
+        [on.packet(), off.packet()]
+    );
+    assert_eq!(Packets::MOST, 2);
 }

@@ -51,6 +51,11 @@ static struct {
     uint32_t tx_room;
     /* Runs once inside the next queue send, as the device task can run between a check and a send. */
     void (*before_send)(void);
+    /* Whether a program on the host holds the instrument interface, and the packets that its stream still takes. */
+    bool midi_mounted;
+    uint32_t midi_room;
+    unsigned int midi_written;
+    uint8_t midi[SENT_LIMIT][4];
 } bus;
 
 QueueHandle_t xQueueCreate(UBaseType_t length, UBaseType_t item_bytes)
@@ -196,6 +201,23 @@ bool tud_hid_report(uint8_t report_id, const void *report, uint16_t length)
     return true;
 }
 
+bool tud_midi_mounted(void)
+{
+    return bus.midi_mounted;
+}
+
+uint32_t tud_midi_packet_write_n(const uint8_t packets[], uint32_t n_packets)
+{
+    uint32_t written = n_packets < bus.midi_room ? n_packets : bus.midi_room;
+    for (uint32_t index = 0; index < written; index++) {
+        REQUIRE(bus.midi_written < SENT_LIMIT);
+        memcpy(bus.midi[bus.midi_written], packets + 4 * index, 4);
+        bus.midi_written += 1;
+    }
+    bus.midi_room -= written;
+    return written;
+}
+
 bool tud_cdc_connected(void)
 {
     return tud_ready() && bus.dtr;
@@ -293,9 +315,15 @@ static void start(void)
     atomic_store(&s_departures, 0);
     atomic_store(&s_serial_open, false);
     s_serial_was_open = false;
+    s_midi = NULL;
+    atomic_store(&s_midi_failed, 0);
+    s_midi_holding = false;
+    s_midi_sent = 0;
     queues_made = 0;
     memset(&bus, 0, sizeof bus);
     bus.tx_room = 512;
+    bus.midi_mounted = true;
+    bus.midi_room = 64;
     REQUIRE(knob_usb_start(descriptor, sizeof descriptor) == ESP_OK);
 }
 
@@ -542,6 +570,91 @@ static void a_write_for_the_present_program_reaches_the_bus_in_order(void)
     REQUIRE(memcmp(bus.cdc_tx, frame, sizeof frame) == 0);
 }
 
+/* The note-on and the note-off of one note on channel 10. */
+static const uint8_t kick[2][4] = {{0x09, 0x99, 36, 100}, {0x08, 0x89, 36, 64}};
+
+static void a_pair_reaches_the_instrument_stream_whole_and_in_order(void)
+{
+    start();
+    host_arrives();
+    REQUIRE(knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.midi_written == 2);
+    REQUIRE(memcmp(bus.midi, kick, sizeof kick) == 0);
+    device_step();
+    REQUIRE(bus.midi_written == 2);
+    REQUIRE(knob_usb_midi_failed() == 0);
+}
+
+static void a_pair_that_finds_room_for_its_note_on_alone_sends_its_note_off_next(void)
+{
+    start();
+    host_arrives();
+    bus.midi_room = 1;
+    REQUIRE(knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.midi_written == 1);
+    device_step();
+    REQUIRE(bus.midi_written == 1);
+    bus.midi_room = 4;
+    device_step();
+    REQUIRE(bus.midi_written == 2);
+    REQUIRE(memcmp(bus.midi, kick, sizeof kick) == 0);
+    REQUIRE(knob_usb_midi_failed() == 0);
+}
+
+static void a_set_without_room_for_its_first_packet_or_without_a_host_drops_and_counts(void)
+{
+    start();
+    host_arrives();
+    bus.midi_room = 0;
+    REQUIRE(knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
+    device_step();
+    REQUIRE(knob_usb_midi_failed() == 1);
+    bus.midi_room = 4;
+    device_step();
+    REQUIRE(bus.midi_written == 0);
+    bus.midi_mounted = false;
+    REQUIRE(knob_usb_midi_send(kick[1], 1, knob_usb_downs()));
+    device_step();
+    REQUIRE(knob_usb_midi_failed() == 2);
+    bus.midi_mounted = true;
+    device_step();
+    REQUIRE(bus.midi_written == 0);
+}
+
+static void a_set_stamped_before_a_down_never_reaches_the_instrument_stream(void)
+{
+    start();
+    host_arrives();
+    uint32_t before = knob_usb_downs();
+    bus.event = host_leaves_and_returns;
+    device_step();
+    REQUIRE(knob_usb_midi_send(kick[0], 2, before));
+    device_step();
+    REQUIRE(bus.midi_written == 0);
+    bus.midi_room = 1;
+    REQUIRE(knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.midi_written == 1);
+    bus.event = host_leaves_and_returns;
+    bus.midi_room = 4;
+    device_step();
+    REQUIRE(bus.midi_written == 1);
+}
+
+static void a_set_of_no_packet_or_of_too_many_or_past_a_full_queue_is_refused(void)
+{
+    start();
+    host_arrives();
+    REQUIRE(!knob_usb_midi_send(kick[0], 0, knob_usb_downs()));
+    REQUIRE(!knob_usb_midi_send(kick[0], KNOB_USB_MIDI_PACKETS + 1, knob_usb_downs()));
+    for (int index = 0; index < MIDI_QUEUE_LENGTH; index++) {
+        REQUIRE(knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
+    }
+    REQUIRE(!knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
+}
+
 #define RUN(name)                         \
     do {                                  \
         name();                           \
@@ -566,5 +679,10 @@ int main(void)
     RUN(a_write_without_a_program_or_room_fails_whole);
     RUN(a_bus_departure_counts_as_a_departure_of_the_program);
     RUN(a_write_for_the_present_program_reaches_the_bus_in_order);
+    RUN(a_pair_reaches_the_instrument_stream_whole_and_in_order);
+    RUN(a_pair_that_finds_room_for_its_note_on_alone_sends_its_note_off_next);
+    RUN(a_set_without_room_for_its_first_packet_or_without_a_host_drops_and_counts);
+    RUN(a_set_stamped_before_a_down_never_reaches_the_instrument_stream);
+    RUN(a_set_of_no_packet_or_of_too_many_or_past_a_full_queue_is_refused);
     return 0;
 }

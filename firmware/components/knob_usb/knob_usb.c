@@ -17,6 +17,7 @@
 #define REPORT_QUEUE_LENGTH 16
 #define TASK_WAIT_MILLISECONDS 1
 #define SERIAL_QUEUE_LENGTH 40
+#define MIDI_QUEUE_LENGTH 16
 
 typedef struct {
     /* The count of downs when the report entered the queue, so a report of an earlier link never leaves. */
@@ -33,6 +34,13 @@ typedef struct {
     uint8_t bytes[KNOB_USB_SERIAL_CHUNK];
 } chunk_t;
 
+typedef struct {
+    /* The count of downs when the packets entered the queue. */
+    uint32_t downs;
+    uint8_t count;
+    uint8_t packets[KNOB_USB_MIDI_PACKETS][4];
+} midi_set_t;
+
 static const char *TAG = "knob_usb";
 
 static QueueHandle_t s_reports;
@@ -46,6 +54,12 @@ static atomic_uint s_departures;
 static atomic_bool s_serial_open;
 /* The line state that the device task saw last, which only that task reads and writes. */
 static bool s_serial_was_open;
+static QueueHandle_t s_midi;
+static atomic_uint s_midi_failed;
+/* The set that the device task writes and the count of its packets that left, which only that task reads and writes. */
+static midi_set_t s_midi_set;
+static uint8_t s_midi_sent;
+static bool s_midi_holding;
 
 /* Runs on the device task, which also moves the chunks, so no chunk of the earlier program moves after the reset. */
 static void serial_departure(void)
@@ -132,6 +146,40 @@ static void serial_step(void)
     }
 }
 
+/* Writes the held set of the instrument interface, and takes the next current set when it holds none.
+ * A set whose first packet left keeps its remaining packets for the next round, so a note-off follows its note-on.
+ * A set of an earlier link, a set without a host on the interface, and a set without room for its first packet drop. */
+static void midi_step(void)
+{
+    if (s_midi_holding && s_midi_set.downs != atomic_load(&s_downs)) {
+        s_midi_holding = false;
+    }
+    while (!s_midi_holding) {
+        if (xQueueReceive(s_midi, &s_midi_set, 0) != pdTRUE) {
+            return;
+        }
+        if (s_midi_set.downs != atomic_load(&s_downs)) {
+            continue;
+        }
+        if (!tud_midi_mounted()) {
+            atomic_fetch_add(&s_midi_failed, 1);
+            continue;
+        }
+        s_midi_holding = true;
+        s_midi_sent = 0;
+    }
+    uint32_t written = tud_midi_packet_write_n(s_midi_set.packets[s_midi_sent], s_midi_set.count - s_midi_sent);
+    if (written == 0 && s_midi_sent == 0) {
+        atomic_fetch_add(&s_midi_failed, 1);
+        s_midi_holding = false;
+        return;
+    }
+    s_midi_sent = (uint8_t)(s_midi_sent + written);
+    if (s_midi_sent >= s_midi_set.count) {
+        s_midi_holding = false;
+    }
+}
+
 /* Runs one round of the device task, which the host cases of the component also run.
  * A report of an earlier link leaves the queue unsent before the next host arrives, and no counter changes.
  * Its sender already reads the changed count of downs, so a count would fall on the delivery after it. */
@@ -146,6 +194,7 @@ static void device_step(void)
         report.downs == atomic_load(&s_downs) && !tud_hid_report(report.id, report.bytes, report.length)) {
         atomic_fetch_add(&s_failed, 1);
     }
+    midi_step();
     serial_step();
 }
 
@@ -172,6 +221,8 @@ esp_err_t knob_usb_start(const uint8_t *report_descriptor, size_t length)
     s_serial_out = xQueueCreate(SERIAL_QUEUE_LENGTH, sizeof(chunk_t));
     ESP_RETURN_ON_FALSE(s_serial_in != NULL && s_serial_out != NULL, ESP_ERR_NO_MEM, TAG,
                         "create serial queues failed");
+    s_midi = xQueueCreate(MIDI_QUEUE_LENGTH, sizeof(midi_set_t));
+    ESP_RETURN_ON_FALSE(s_midi != NULL, ESP_ERR_NO_MEM, TAG, "create instrument queue failed");
 
     usb_phy_handle_t phy = NULL;
     const usb_phy_config_t phy_config = {
@@ -216,6 +267,21 @@ uint32_t knob_usb_downs(void)
 uint32_t knob_usb_failed(void)
 {
     return atomic_load(&s_failed);
+}
+
+bool knob_usb_midi_send(const uint8_t *packets, size_t count, uint32_t downs)
+{
+    if (s_midi == NULL || packets == NULL || count == 0 || count > KNOB_USB_MIDI_PACKETS) {
+        return false;
+    }
+    midi_set_t set = {.downs = downs, .count = (uint8_t)count};
+    memcpy(set.packets, packets, count * sizeof set.packets[0]);
+    return xQueueSend(s_midi, &set, 0) == pdTRUE;
+}
+
+uint32_t knob_usb_midi_failed(void)
+{
+    return atomic_load(&s_midi_failed);
 }
 
 bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t length, uint32_t downs)

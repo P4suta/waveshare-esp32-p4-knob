@@ -1,4 +1,6 @@
 use device_core::{
+    binding::{Action, Layer, Name, Profile, Trigger},
+    midi::{Channel, Controller, Encoding, MidiAction},
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{RECORD_BYTES, Setting, Settings, encode},
@@ -190,8 +192,38 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
         }
     }
     kinds.sort_unstable();
-    assert_eq!(kinds, OUTPUTS);
+    let built_in: Vec<&str> = OUTPUTS
+        .iter()
+        .copied()
+        .filter(|kind| *kind != "midi")
+        .collect();
+    assert_eq!(kinds, built_in, "the built-in profile binds no MIDI action");
+    let steps = parse("wait 600\nturn cw\n").map_err(io::Error::other)?;
+    let mixed = replay(&mixer(), &steps)?.log();
+    let packets = lines(&mixed, "midi");
+    assert_eq!(packets.len(), 1, "{mixed}");
+    assert!(
+        packets.iter().all(|line| line.ends_with(" midi 0bb91041")),
+        "{packets:?}"
+    );
     Ok(())
+}
+
+/// A profile on channel 10 whose clockwise step turns controller 16 in binary offset.
+fn mixer() -> Profile {
+    let label = |text| Name::new(text).unwrap_or_else(|| unreachable!("test names are valid"));
+    let layer = Layer::new(label("Mixer"))
+        .with_channel(Channel::new(10).unwrap_or_else(|| unreachable!("10 is a channel")))
+        .bind(
+            Trigger::Clockwise,
+            Action::Midi(MidiAction::Relative {
+                controller: Controller::new(16)
+                    .unwrap_or_else(|| unreachable!("16 is a controller")),
+                encoding: Encoding::BinaryOffset,
+            }),
+        );
+    Profile::new(label("Mixer"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the mixer profile is valid: {fault:?}"))
 }
 
 #[test]

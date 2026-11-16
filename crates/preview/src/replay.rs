@@ -11,7 +11,15 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 6] = ["brightness", "frame", "motor", "pixels", "report", "store"];
+pub const OUTPUTS: [&str; 7] = [
+    "brightness",
+    "frame",
+    "midi",
+    "motor",
+    "pixels",
+    "report",
+    "store",
+];
 
 /// The replay ended before the panel showed a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +173,10 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
             Output::Store { at, record } => {
                 let bytes: String = record.iter().map(|byte| format!("{byte:02x}")).collect();
                 format!("{at} store {bytes}")
+            }
+            Output::Midi { at, packet } => {
+                let bytes: String = packet.iter().map(|byte| format!("{byte:02x}")).collect();
+                format!("{at} midi {bytes}")
             }
         });
     }

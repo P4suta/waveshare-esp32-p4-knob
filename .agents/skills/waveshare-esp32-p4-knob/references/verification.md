@@ -474,6 +474,10 @@ No check had tried a second set time on one day for that reason.
 The guard now holds the start of the fired minute, and a case fires at a second set time on the same day.
 Seven temporary changes failed the tool cases, among them a firing without a reading before the minute, no guard, a guard of the day, and a minute without an end.
 A case keeps an armed set time through every choice of every setting, and a brightness that resets it failed that case.
+Four temporary changes failed the core cases of the keys and the steps, among them a held step that leaves the finger free and a departure that keeps nothing.
+The runtime cases show a firing that plays the signal and takes the view, and an armed tool that reaches the store and returns after a restart.
+The settings tests refuse a record of format 1, a set minute past 23:59, and an armed flag of 2.
+The second settings format changed the store lines of two logs, and every other line of every log stayed the same.
 The instrument tests read every count of every encoding back through a decoder written apart from the encoder.
 They also check the clamp, the packet of each message, the channel of each layer, the record round trip, and its refusals.
 Ten temporary changes failed them, among them a relative change on a tap, a channel written as the first, a flipped count, and a count without the factor of acceleration.
@@ -482,10 +486,11 @@ The last two forgot the channel in the host text and put a note-off before its n
 The host text tests build the profile of a written text with all four instrument actions and carry it back through `export`.
 They refuse each field outside its range, an unknown encoding, and a relative change on a double tap.
 Five temporary changes failed them, among them a channel written or read as the first and two encodings in each other's place.
-Four temporary changes failed the core cases of the keys and the steps, among them a held step that leaves the finger free and a departure that keeps nothing.
-The runtime cases show a firing that plays the signal and takes the view, and an armed tool that reaches the store and returns after a restart.
-The settings tests refuse a record of format 1, a set minute past 23:59, and an armed flag of 2.
-The second settings format changed the store lines of two logs, and every other line of every log stayed the same.
+The runtime cases send the packet of a relative step and the pair of a note, and they drop a pair that finds room for one packet.
+The component cases queue a pair whole, send the note-off of a half-written pair next, and drop a set without room or without a host.
+They also discard a set of an earlier link and refuse a set of no packet, of three packets, and past a full queue.
+Five temporary changes of the component failed them, among them a dropped half-written pair and a held set across a down.
+A replay of the built-in profile logs every output but `midi`, because that profile binds no instrument action, and a replay of a mixer profile logs one packet.
 A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
 Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
 The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.
@@ -559,6 +564,7 @@ Its window found no display there, so the window stays untried on Linux.
 No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.
 No device has signaled a firing of `Alarm`, and no session has measured how far the set minute lies from the minute of a host clock.
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
+No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
@@ -602,5 +608,6 @@ The motion sensor brought the host size to 4,272 bytes and the emulated size to 
 The bus sheet brought the host size to 4,376 bytes and the emulated size to 3,576 bytes.
 The `Alarm` tool brought the host size to 4,448 bytes and the emulated size to 3,640 bytes.
 The instrument effect brought the host size to 4,464 bytes and the emulated size to 3,656 bytes.
+The instrument port brought the host size to 4,560 bytes and the emulated size to 3,664 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

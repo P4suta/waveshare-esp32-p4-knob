@@ -276,3 +276,17 @@ pub trait HidIo {
     /// Returns [`LinkLost`] when the link drops first, and such a report never completes later.
     fn send(&mut self, report: Report) -> impl Future<Output = Result<(), LinkLost>>;
 }
+
+/// The instrument interface refused the packets of one transition, which drop whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MidiRefused;
+
+/// The USB interface that carries Musical Instrument Digital Interface (MIDI) event packets to a host.
+pub trait MidiIo {
+    /// Queues the event packets of one transition, every packet or none, without waiting.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MidiRefused`] when no host holds the interface or its queue lacks room for every packet, and queues nothing then.
+    fn send(&mut self, packets: &[[u8; 4]]) -> Result<(), MidiRefused>;
+}

@@ -4,6 +4,7 @@ use device_core::{
     hid::Report,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
+    midi::Packets,
     power::Charge,
     profile::{self, RECORD_CAPACITY},
     settings::{RECORD_BYTES, Settings, decode, encode},
@@ -13,8 +14,8 @@ use device_runtime::{
     board::{Board, Ports},
     ports::{
         ByteLink, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo,
-        LinkLost, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo, PowerFault, PowerIo,
-        ProfileStore, SettingsStore, StoreFault, Timebase,
+        LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo,
+        PowerFault, PowerIo, ProfileStore, SettingsStore, StoreFault, Timebase,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -944,6 +945,43 @@ pub fn payload(message: &Message<'_>) -> Vec<u8> {
 }
 
 /// A motor that notes each drive with the time of the call.
+/// The instrument interface of the USB port, with the room that its queue has for the packets of one transition.
+pub struct Instrument {
+    room: Cell<usize>,
+}
+
+impl Instrument {
+    const fn new() -> Self {
+        Self {
+            room: Cell::new(Packets::MOST),
+        }
+    }
+
+    /// Gives the queue room for this many packets of one transition.
+    pub fn room(&self, packets: usize) {
+        self.room.set(packets);
+    }
+}
+
+pub struct FakeMidi<'a> {
+    instrument: &'a Instrument,
+    clock: &'a Clock,
+    taken: Sender<(u64, [u8; 4])>,
+}
+
+impl MidiIo for FakeMidi<'_> {
+    fn send(&mut self, packets: &[[u8; 4]]) -> Result<(), MidiRefused> {
+        if packets.len() > self.instrument.room.get() {
+            return Err(MidiRefused);
+        }
+        let at = self.clock.now().0;
+        for packet in packets {
+            self.taken.send((at, *packet)).map_err(|_| MidiRefused)?;
+        }
+        Ok(())
+    }
+}
+
 pub struct FakeMotor<'a> {
     clock: &'a Clock,
     drives: Sender<(u64, Drive)>,
@@ -979,6 +1017,7 @@ pub struct Rig {
     pub panel: Panel,
     pub store: Store,
     pub profiles: Shelf,
+    pub midi: Instrument,
     line: Line,
 }
 
@@ -993,6 +1032,7 @@ impl Rig {
             panel: Panel::new(),
             store: Store::new(),
             profiles: Shelf::new(),
+            midi: Instrument::new(),
             line: Line::new(),
         }
     }
@@ -1117,6 +1157,7 @@ impl<'a> Ports for Fakes<'a> {
     type Motor = FakeMotor<'a>;
     type Store = FakeStore<'a>;
     type Hid = FakeHid;
+    type Midi = FakeMidi<'a>;
     type Profiles = FakeProfiles<'a>;
     type Serial = FakeSerial<'a>;
 }
@@ -1132,6 +1173,7 @@ pub struct Wires {
     frames: Receiver<Vec<u8>>,
     drives: Receiver<(u64, Drive)>,
     saves: Receiver<[u8; RECORD_BYTES]>,
+    midi: Receiver<(u64, [u8; 4])>,
     serial: Sender<Incoming>,
     written: Receiver<Vec<u8>>,
 }
@@ -1147,6 +1189,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (shown_frames, frames) = channel();
     let (motor_drives, drives) = channel();
     let (stored, saves) = channel();
+    let (taken_packets, midi) = channel();
     let (serial, incoming) = channel();
     let (serial_writes, written) = channel();
     (
@@ -1185,6 +1228,11 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 taken: taken_reports,
                 answers: link_answers,
             },
+            midi: FakeMidi {
+                instrument: &rig.midi,
+                clock: &rig.clock,
+                taken: taken_packets,
+            },
             profiles: FakeProfiles {
                 shelf: &rig.profiles,
                 line: &rig.line,
@@ -1206,6 +1254,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             frames,
             drives,
             saves,
+            midi,
             serial,
             written,
         },
@@ -1264,6 +1313,8 @@ pub enum Output {
     Pixels { at: u64, lit: bool },
     /// The store took a settings record.
     Store { at: u64, record: [u8; RECORD_BYTES] },
+    /// The instrument interface took an event packet.
+    Midi { at: u64, packet: [u8; 4] },
 }
 
 /// One side of the knob.
@@ -1303,6 +1354,8 @@ pub struct Bench<'a> {
     pub frames: Vec<Vec<u8>>,
     /// Every drive of the motor with the time of its call, in order.
     pub motor: Vec<(u64, Drive)>,
+    /// Every event packet that the instrument interface took with its time, in order.
+    pub midi: Vec<(u64, [u8; 4])>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
     /// Every stored record, brightness, switch of the pixels, frame, drive, and report with its time, in that order within one poll.
@@ -1335,6 +1388,7 @@ impl<'a> Bench<'a> {
             panel: Vec::new(),
             frames: Vec::new(),
             motor: Vec::new(),
+            midi: Vec::new(),
             prompt: true,
             outputs: Vec::new(),
             lit: true,
@@ -1392,6 +1446,10 @@ impl<'a> Bench<'a> {
             for (at, drive) in self.wires.drives.try_iter() {
                 self.outputs.push(Output::Motor { at, drive });
                 self.motor.push((at, drive));
+            }
+            for (at, packet) in self.wires.midi.try_iter() {
+                self.outputs.push(Output::Midi { at, packet });
+                self.midi.push((at, packet));
             }
             let mut answered = false;
             while let Ok(report) = self.wires.taken.try_recv() {

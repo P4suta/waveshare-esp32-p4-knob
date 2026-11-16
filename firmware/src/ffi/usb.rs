@@ -3,12 +3,16 @@
     reason = "the USB component exposes its device port through C alone"
 )]
 
-use device_core::hid::{Payload, REPORT_DESCRIPTOR, Report};
+use device_core::{
+    hid::{Payload, REPORT_DESCRIPTOR, Report},
+    midi::Packets,
+};
 use esp_idf_svc::sys::{self, EspError, esp};
 
 const _: () = {
     assert!(sys::KNOB_USB_HID_REPORT_BYTES as usize == REPORT_DESCRIPTOR.len());
     assert!(sys::KNOB_USB_REPORT_CAPACITY as usize >= Payload::CAPACITY);
+    assert!(sys::KNOB_USB_MIDI_PACKETS as usize == Packets::MOST);
 };
 
 /// The counters of the USB port at one read.
@@ -81,6 +85,15 @@ impl UsbDevice {
         };
         // SAFETY: `bytes` stays valid during the call, and the component copies it.
         unsafe { sys::knob_usb_hid_report(report.id() as u8, bytes.as_ptr(), length, downs) }
+    }
+
+    /// Queues the event packets of one transition for the instrument interface, every packet or none, and returns false when the port refuses them.
+    ///
+    /// The packets carry the count of downs that the caller read, and the port discards them unsent after a later down.
+    #[must_use]
+    pub fn midi(&self, packets: &[[u8; 4]], downs: u32) -> bool {
+        // SAFETY: the rows of `packets` lie next to each other and stay valid during the call, and the component copies them.
+        unsafe { sys::knob_usb_midi_send(packets.as_ptr().cast(), packets.len(), downs) }
     }
 
     /// Reports whether a program on the host holds the serial interface.

@@ -392,7 +392,9 @@ The signed bit encoding sends the count in the low six bits and sets bit 6 for a
 A control change with a fixed value, a note, and a program change bind to any trigger and to a soft key.
 A note sends its note-on and its note-off in one transition, so the runtime queues the pair together or drops it together.
 The [MIDI decision record](../../../../docs/adr/send-relative-control-changes-in-three-encodings-and-notes-as-pairs.md) states why.
-No session has matched the three encodings with the relative modes of a host, and no device sends MIDI until the port and its adapter land.
+The core task passes the packets of each transition to the instrument interface of the USB port, which queues every packet of the transition or none.
+A refused set drops at once, so no host and no full queue hold the core.
+No session has matched the three encodings with the relative modes of a host.
 
 ## Tools
 

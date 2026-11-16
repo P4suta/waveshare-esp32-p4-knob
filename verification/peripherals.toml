@@ -80,6 +80,20 @@ settings = { deferred = "wireless" }
 firmware = { adapter = "UsbLink" }
 
 [[peripheral]]
+name = "instrument interface"
+port = "MidiIo"
+fake = "FakeMidi"
+cases = [
+  "a_relative_step_reaches_the_instrument_interface_as_one_packet",
+  "a_note_reaches_the_instrument_interface_as_a_pair",
+  "a_pair_without_room_for_both_packets_drops_whole",
+]
+simulator = { outputs = ["midi"] }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "The instrument interface takes no setting of the core." }
+firmware = { adapter = "UsbMidi" }
+
+[[peripheral]]
 name = "host serial"
 port = "ByteLink"
 fake = "FakeSerial"

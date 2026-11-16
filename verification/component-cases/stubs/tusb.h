@@ -27,6 +27,8 @@ uint32_t tud_cdc_write(const void *buffer, uint32_t size);
 uint32_t tud_cdc_write_flush(void);
 uint32_t tud_cdc_write_available(void);
 bool tud_cdc_write_clear(void);
+bool tud_midi_mounted(void);
+uint32_t tud_midi_packet_write_n(const uint8_t packets[], uint32_t n_packets);
 
 void tud_umount_cb(void);
 void tud_suspend_cb(bool remote_wakeup_en);
