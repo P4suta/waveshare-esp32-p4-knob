@@ -238,9 +238,15 @@ No primary source gives those limits and defaults, so they stay project judgment
 
 ## Reports
 
-A stroke is one press report that the report pump follows at once with the release of the same identifier.
+A stroke is one press report that the report pump follows at once with the release of the same identifier, except within a hold.
 Equal strokes in a row share one queue slot up to a limit, and the pump drops and counts a stroke without room.
 The board crate sets that limit to eight strokes, which is a project judgment until a device session tunes it.
+A hold keeps its modifiers down between its strokes, so the report after each press lifts the key alone.
+The first stroke of a hold sends the modifiers alone before its key, as a hand presses a modifier before a key.
+The modifiers go up after the strokes of the hold that wait and before the report of any other stroke.
+The host takes that release between two holds, also when the second one begins while reports of the first one wait.
+A lost link forgets a hold, and the releases of a new link end one.
+The [hold decision record](../../../../docs/adr/keep-a-modifier-down-while-a-contact-holds-the-knob.md) states why a contact holds the modifiers and no time limit does.
 One report is in flight at a time, and the next one leaves after the link acknowledges the previous one.
 The app drops strokes without a link, and a lost link forgets the waiting reports, so no stale input reaches a host later.
 A link that comes up releases every report identifier before any stroke.

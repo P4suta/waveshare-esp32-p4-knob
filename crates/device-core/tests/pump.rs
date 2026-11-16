@@ -268,3 +268,367 @@ fn every_press_is_followed_at_once_by_the_release_of_its_identifier() {
         assert_eq!(release, Report::released(press.id()));
     }
 }
+
+const GUI: Modifiers = Modifiers::LEFT_GUI;
+const ALT: Modifiers = Modifiers::LEFT_ALT;
+
+/// The keyboard report with these modifiers and these keys down.
+fn keys(modifiers: Modifiers, keys: &[KeyCode]) -> Report {
+    Report::Keyboard(KeyboardReport::chord(modifiers, keys).unwrap_or(KeyboardReport::RELEASED))
+}
+
+/// Queues one stroke of a hold that has to find room.
+fn held(pump: ReportPump, modifiers: Modifiers, key: KeyCode) -> ReportPump {
+    let (pump, queued) = pump.held_stroke(modifiers, key);
+    assert!(queued, "the stroke of the hold found no room");
+    pump
+}
+
+#[test]
+fn the_first_stroke_of_a_hold_sends_its_modifiers_alone_and_keeps_them_down() {
+    let (pump, sent) = drain(held(pump(), GUI, KeyCode::TAB));
+    assert_eq!(
+        sent,
+        [keys(GUI, &[]), keys(GUI, &[KeyCode::TAB]), keys(GUI, &[])]
+    );
+    assert!(pump.is_idle(), "a hold between two strokes sends nothing");
+    let (pump, sent) = drain(pump.let_go());
+    assert_eq!(sent, [KEYBOARD_RELEASE]);
+    assert!(pump.is_idle());
+    assert_eq!(
+        drain(pump.let_go()).1,
+        [],
+        "a second end sent a second release"
+    );
+}
+
+#[test]
+fn further_strokes_of_a_hold_send_their_key_under_the_modifiers_that_stayed_down() {
+    let pump = held(pump(), GUI, KeyCode::TAB);
+    let pump = held(pump, GUI, KeyCode::LEFT_ARROW);
+    let (pump, sent) = drain(held(pump, GUI, KeyCode::LEFT_ARROW));
+    assert_eq!(
+        sent,
+        [
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::TAB]),
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::LEFT_ARROW]),
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::LEFT_ARROW]),
+            keys(GUI, &[]),
+        ]
+    );
+    let (_, sent) = drain(held(pump, GUI, KeyCode::TAB));
+    assert_eq!(
+        sent,
+        [keys(GUI, &[KeyCode::TAB]), keys(GUI, &[])],
+        "a stroke after a pause sent its modifiers alone again"
+    );
+}
+
+#[test]
+fn the_end_of_a_hold_follows_every_stroke_that_waits() {
+    let pump = held(pump(), GUI, KeyCode::TAB);
+    let (pump, sent) = drain(held(pump, GUI, KeyCode::LEFT_ARROW).let_go());
+    assert_eq!(
+        sent,
+        [
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::TAB]),
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::LEFT_ARROW]),
+            KEYBOARD_RELEASE,
+        ]
+    );
+    assert!(pump.is_idle());
+
+    let (pump, first) = held(pump, GUI, KeyCode::TAB).next();
+    let (pump, second) = pump.next();
+    assert_eq!(
+        (first, second),
+        (Some(keys(GUI, &[])), Some(keys(GUI, &[KeyCode::TAB])))
+    );
+    let (pump, sent) = drain(pump.let_go());
+    assert_eq!(
+        sent,
+        [KEYBOARD_RELEASE],
+        "an end during the press of the last stroke lifts the key and the modifiers together"
+    );
+
+    let mut shared = pump;
+    for _ in 0..3 {
+        shared = held(shared, GUI, KeyCode::TAB);
+    }
+    let (_, sent) = drain(shared.let_go());
+    assert_eq!(
+        sent,
+        [
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::TAB]),
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::TAB]),
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::TAB]),
+            KEYBOARD_RELEASE,
+        ],
+        "the end has to follow the last of the equal strokes that share a slot"
+    );
+}
+
+#[test]
+fn two_holds_reach_the_link_with_a_release_between_them() {
+    let pump = held(pump(), GUI, KeyCode::TAB).let_go();
+    let (pump, sent) = drain(held(pump, GUI, KeyCode::TAB));
+    assert_eq!(
+        sent,
+        [
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::TAB]),
+            KEYBOARD_RELEASE,
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::TAB]),
+            keys(GUI, &[]),
+        ]
+    );
+    let (_, sent) = drain(pump.let_go());
+    assert_eq!(sent, [KEYBOARD_RELEASE]);
+}
+
+#[test]
+fn a_stroke_of_another_kind_ends_a_hold_before_it_leaves() {
+    for other in [VOLUME_UP, undo(), scroll(1)] {
+        let (pump, sent) = drain(held(pump(), GUI, KeyCode::TAB).stroke(other));
+        assert_eq!(
+            sent,
+            [
+                keys(GUI, &[]),
+                keys(GUI, &[KeyCode::TAB]),
+                KEYBOARD_RELEASE,
+                other,
+                Report::released(other.id()),
+            ],
+            "{other:?}"
+        );
+        assert_eq!(drain(pump.let_go()).1, [], "{other:?}");
+
+        let (pump, _) = drain(held(pump, GUI, KeyCode::TAB));
+        let (_, sent) = drain(pump.stroke(other));
+        assert_eq!(
+            sent,
+            [KEYBOARD_RELEASE, other, Report::released(other.id())],
+            "{other:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hold_with_other_modifiers_ends_the_earlier_hold() {
+    let pump = held(pump(), GUI, KeyCode::TAB);
+    let (_, sent) = drain(held(pump, ALT, KeyCode::TAB));
+    assert_eq!(
+        sent,
+        [
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::TAB]),
+            KEYBOARD_RELEASE,
+            keys(ALT, &[]),
+            keys(ALT, &[KeyCode::TAB]),
+            keys(ALT, &[]),
+        ]
+    );
+}
+
+#[test]
+fn equal_strokes_of_a_hold_share_a_slot_up_to_the_limit() {
+    let mut pump = pump();
+    let mut queued = Vec::new();
+    for _ in 0..usize::from(LONGEST_RUN) + 2 {
+        let (next, found) = pump.held_stroke(GUI, KeyCode::TAB);
+        pump = next;
+        queued.push(found);
+    }
+    assert_eq!(queued, [true, true, true, true, false, false]);
+    assert_eq!(pump.dropped(), 2);
+    let (_, sent) = drain(pump);
+    assert_eq!(sent.len(), 1 + 2 * usize::from(LONGEST_RUN));
+}
+
+#[test]
+fn a_stroke_of_a_hold_without_room_sends_nothing() {
+    let mut pump = pump();
+    for index in 0..ReportPump::SLOTS {
+        pump = pump.stroke(if index % 2 == 0 {
+            VOLUME_UP
+        } else {
+            VOLUME_DOWN
+        });
+    }
+    let (pump, queued) = pump.held_stroke(GUI, KeyCode::TAB);
+    assert!(!queued);
+    assert_eq!(pump.dropped(), 1);
+    let (_, sent) = drain(pump);
+    assert_eq!(sent.len(), 2 * ReportPump::SLOTS);
+    assert!(
+        sent.iter().all(|report| report.id() == ReportId::Consumer),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn a_reset_forgets_a_hold() {
+    let (pump, first) = held(pump(), GUI, KeyCode::TAB).next();
+    assert_eq!(first, Some(keys(GUI, &[])));
+    let pump = pump.reset();
+    assert!(pump.is_idle());
+    assert_eq!(
+        drain(pump.let_go()).1,
+        [],
+        "a forgotten hold owed a release"
+    );
+    let (pump, sent) = drain(held(pump, GUI, KeyCode::TAB));
+    assert_eq!(
+        sent.first(),
+        Some(&keys(GUI, &[])),
+        "a hold after a reset has to send its modifiers again"
+    );
+    let (pump, sent) = drain(pump.reset().release_all());
+    assert_eq!(sent, [KEYBOARD_RELEASE, CONSUMER_RELEASE, POINTER_RELEASE]);
+    assert_eq!(drain(pump.let_go()).1, []);
+}
+
+#[test]
+fn owing_every_release_ends_a_hold() {
+    let (pump, _) = drain(held(pump(), GUI, KeyCode::TAB));
+    let (pump, sent) = drain(pump.release_all());
+    assert_eq!(sent, [KEYBOARD_RELEASE, CONSUMER_RELEASE, POINTER_RELEASE]);
+    let (pump, sent) = drain(held(pump, GUI, KeyCode::LEFT_ARROW));
+    assert_eq!(
+        sent,
+        [
+            keys(GUI, &[]),
+            keys(GUI, &[KeyCode::LEFT_ARROW]),
+            keys(GUI, &[])
+        ]
+    );
+
+    let (pump, press) = held(pump, GUI, KeyCode::TAB).next();
+    assert_eq!(press, Some(keys(GUI, &[KeyCode::TAB])));
+    let (_, sent) = drain(pump.release_all());
+    assert_eq!(
+        sent,
+        [KEYBOARD_RELEASE, CONSUMER_RELEASE, POINTER_RELEASE],
+        "the release that a link asks for kept the modifiers of a hold down"
+    );
+}
+
+#[test]
+fn no_other_press_leaves_while_the_modifiers_of_a_hold_are_down() {
+    let plain = [
+        VOLUME_UP,
+        keys(Modifiers::LEFT_CONTROL, &[KeyCode::TAB]),
+        scroll(1),
+    ];
+    let held_keys = [KeyCode::TAB, KeyCode::LEFT_ARROW];
+    let mut state = 0x1234_5678_u32;
+    let mut pump = pump();
+    let mut host = Host::default();
+    let mut ends = 0;
+    for _ in 0..8_000 {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let choice = usize::try_from(state >> 20).unwrap_or(0);
+        match choice % 8 {
+            0..=3 => {
+                let (next, report) = pump.next();
+                pump = next;
+                report.iter().for_each(|report| host.take(*report));
+            }
+            4 | 5 => {
+                let modifiers = if (choice / 8) % 4 == 0 { ALT } else { GUI };
+                let key = held_keys[(choice / 32) % held_keys.len()];
+                pump = pump.held_stroke(modifiers, key).0;
+            }
+            6 if (choice / 8) % 2 == 0 => pump = pump.let_go(),
+            6 => {
+                let (next, rest) = drain(pump.let_go());
+                pump = next;
+                rest.iter().for_each(|report| host.take(*report));
+                assert_eq!(host.pressed, None);
+                assert_eq!(
+                    host.down,
+                    Modifiers::NONE,
+                    "a modifier stayed down after the end of a hold"
+                );
+                ends += 1;
+            }
+            _ => pump = pump.stroke(plain[(choice / 8) % plain.len()]),
+        }
+    }
+    assert!(host.holds > 100, "{}", host.holds);
+    assert!(ends > 100, "{ends}");
+}
+
+/// The keys and modifiers that a host holds down after the reports of one link.
+#[derive(Default)]
+struct Host {
+    /// The modifiers that the last keyboard report without a key left down.
+    down: Modifiers,
+    /// The press whose key has to go up with the next report.
+    pressed: Option<Report>,
+    /// The reports that put modifiers down alone.
+    holds: u32,
+}
+
+impl Host {
+    /// Takes one report and fails when it breaks the order of a stroke or of a hold.
+    fn take(&mut self, report: Report) {
+        if let Some(press) = self.pressed.take() {
+            assert_eq!(report.id(), press.id(), "a press lost its release");
+            match report {
+                Report::Keyboard(after) => {
+                    assert_eq!(after.keys().count(), 0, "a key stayed down");
+                    self.down = after.modifiers();
+                }
+                Report::Consumer(_) | Report::Pointer(_) => assert!(report.is_released()),
+            }
+            return;
+        }
+        match report {
+            Report::Keyboard(alone) if alone.keys().count() == 0 => {
+                if alone.modifiers() == Modifiers::NONE {
+                    assert_ne!(
+                        self.down,
+                        Modifiers::NONE,
+                        "a release left with nothing down"
+                    );
+                } else {
+                    assert_eq!(
+                        self.down,
+                        Modifiers::NONE,
+                        "a hold began without the release of the earlier one"
+                    );
+                    self.holds += 1;
+                }
+                self.down = alone.modifiers();
+            }
+            Report::Keyboard(press) => {
+                if self.down != Modifiers::NONE {
+                    assert_eq!(
+                        press.modifiers(),
+                        self.down,
+                        "another keyboard stroke left under the modifiers of a hold"
+                    );
+                }
+                self.pressed = Some(report);
+            }
+            Report::Consumer(_) | Report::Pointer(_) => {
+                assert_eq!(
+                    self.down,
+                    Modifiers::NONE,
+                    "a stroke of another kind left under the modifiers of a hold"
+                );
+                self.pressed = Some(report);
+            }
+        }
+    }
+}

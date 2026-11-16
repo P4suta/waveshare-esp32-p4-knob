@@ -536,6 +536,23 @@ fn a_pointer_movement_without_buttons_counts_as_pressed_until_it_returns_to_rest
 }
 
 #[test]
+fn a_stroke_equals_the_chord_of_its_one_key_and_modifiers_alone_hold_no_key() {
+    let gui = Modifiers::LEFT_GUI;
+    assert_eq!(
+        Some(KeyboardReport::stroke(gui, KeyCode::TAB)),
+        KeyboardReport::chord(gui, &[KeyCode::TAB])
+    );
+    assert_eq!(
+        Some(KeyboardReport::modifiers_alone(gui)),
+        KeyboardReport::chord(gui, &[])
+    );
+    assert_eq!(
+        KeyboardReport::modifiers_alone(Modifiers::NONE),
+        KeyboardReport::RELEASED
+    );
+}
+
+#[test]
 fn a_keyboard_report_returns_its_modifiers_and_keys_in_order() {
     let modifiers = Modifiers::LEFT_GUI.with(Modifiers::RIGHT_ALT);
     let report = KeyboardReport::chord(modifiers, &[KeyCode::Z, KeyCode::F13, KeyCode::A]);

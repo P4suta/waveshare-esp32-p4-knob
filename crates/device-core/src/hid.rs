@@ -184,6 +184,23 @@ impl KeyboardReport {
         })
     }
 
+    /// Holds the modifiers down and no key.
+    #[must_use]
+    pub const fn modifiers_alone(modifiers: Modifiers) -> Self {
+        Self {
+            modifiers,
+            keys: [None; Self::KEYS],
+        }
+    }
+
+    /// Holds the modifiers and one key down together.
+    #[must_use]
+    pub const fn stroke(modifiers: Modifiers, key: KeyCode) -> Self {
+        let mut keys = [None; Self::KEYS];
+        keys[0] = Some(key);
+        Self { modifiers, keys }
+    }
+
     #[must_use]
     pub const fn modifiers(self) -> Modifiers {
         self.modifiers
