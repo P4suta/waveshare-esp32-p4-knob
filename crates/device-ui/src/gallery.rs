@@ -104,15 +104,16 @@ fn ring_menu(canvas: &mut Canvas<'_>) {
 
 fn key_grid(canvas: &mut Canvas<'_>) {
     KeyGrid {
+        title: "Edit",
         keys: &[
             entry(Icon::Undo, "Undo"),
             entry(Icon::Redo, "Redo"),
+            entry(Icon::ContentCut, "Cut"),
             entry(Icon::ContentCopy, "Copy"),
             entry(Icon::ContentPaste, "Paste"),
-            entry(Icon::MicOff, "Mute mic"),
-            entry(Icon::Lock, "Lock"),
         ],
-        held: Some(2),
+        more: true,
+        chosen: 2,
     }
     .draw(canvas);
 }
@@ -203,7 +204,7 @@ fn text(canvas: &mut Canvas<'_>) {
 }
 
 fn icons(canvas: &mut Canvas<'_>) {
-    const COLUMNS: i32 = 6;
+    const COLUMNS: i32 = 7;
     const COLUMN_PITCH: i32 = 58;
     const ROW_PITCH: i32 = 56;
     for (index, icon) in (0_i32..).zip(Icon::ALL) {
@@ -211,14 +212,14 @@ fn icons(canvas: &mut Canvas<'_>) {
         canvas.icon(
             icon,
             IconSize::Small,
-            Position::px(88 + column * COLUMN_PITCH, 120 + row * ROW_PITCH),
+            Position::px(59 + column * COLUMN_PITCH, 125 + row * ROW_PITCH),
             Ink::White,
         );
     }
     canvas.icon(
         Icon::VolumeUp,
         IconSize::Large,
-        Position::px(300, 374),
+        Position::px(260, 384),
         Ink::White,
     );
 }

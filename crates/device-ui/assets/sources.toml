@@ -39,6 +39,17 @@ local_file = "upstream/material-symbols/LICENSE"
 sha256 = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/apps/materialsymbolsrounded/apps_fill1_48px.svg"
+title = "Material Symbols Rounded: apps"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the soft key row of the system list"
+local_file = "upstream/material-symbols/apps.svg"
+sha256 = "a4c5ad623cc7696711e378afb668f6c4dd28ee44cb573ea7dc027dc2f9511e9f"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/arrow_back/materialsymbolsrounded/arrow_back_fill1_48px.svg"
 title = "Material Symbols Rounded: arrow_back"
 publisher = "Google"
@@ -48,6 +59,17 @@ license = "Apache-2.0"
 role = "Outline of the icon for going back"
 local_file = "upstream/material-symbols/arrow_back.svg"
 sha256 = "0b7125f954f5ee64b4a4175e0839ea6b3b149b856518fea6bdddbf799bd6a439"
+
+[[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/arrow_forward/materialsymbolsrounded/arrow_forward_fill1_48px.svg"
+title = "Material Symbols Rounded: arrow_forward"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the key that opens the next page"
+local_file = "upstream/material-symbols/arrow_forward.svg"
+sha256 = "ec10604d595bfbccaf758b51ef2d17beeee81beb1f97821a9ab4416ffc465f16"
 
 [[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/battery_full/materialsymbolsrounded/battery_full_fill1_48px.svg"
@@ -103,6 +125,17 @@ license = "Apache-2.0"
 role = "Outline of the icon for copying"
 local_file = "upstream/material-symbols/content_copy.svg"
 sha256 = "a3e59f10dae9624d4c286d93aa1c023f0f100094ab49238b8d44e8db986a6e3e"
+
+[[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/content_cut/materialsymbolsrounded/content_cut_fill1_48px.svg"
+title = "Material Symbols Rounded: content_cut"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the cut key"
+local_file = "upstream/material-symbols/content_cut.svg"
+sha256 = "743ce63ec00c78467504b7289563f127d7da9a85ff9761c6ee46f64addd9d428"
 
 [[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/content_paste/materialsymbolsrounded/content_paste_fill1_48px.svg"

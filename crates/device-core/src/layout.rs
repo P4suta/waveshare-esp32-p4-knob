@@ -142,6 +142,27 @@ pub const fn grid(count: usize) -> [Option<Target>; GRID_CELLS] {
     cells
 }
 
+/// The cells of a page of soft keys.
+///
+/// The keys fill the cells in order from the top left, five at most.
+/// The sixth cell holds the key that opens the next page when the profile has one.
+#[must_use]
+pub const fn page(keys: usize, more: bool) -> [Option<Target>; GRID_CELLS] {
+    let last = GRID_CELLS - 1;
+    let keys = if keys > last { last } else { keys };
+    let full = grid(GRID_CELLS);
+    let mut cells = [None; GRID_CELLS];
+    let mut index = 0;
+    while index < keys {
+        cells[index] = full[index];
+        index += 1;
+    }
+    if more {
+        cells[last] = full[last];
+    }
+    cells
+}
+
 /// The index of the first target that holds the pixel.
 #[must_use]
 pub const fn hit(targets: &[Option<Target>], point: Point) -> Option<usize> {

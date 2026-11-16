@@ -581,7 +581,7 @@ fn reserved_feel_flags_and_a_stroke_count_out_of_range_are_rejected() {
 #[test]
 fn an_icon_code_without_an_icon_is_rejected_with_its_value() {
     let plain = tiny(Action::None, &[]);
-    for code in [0, 27, 200, 255] {
+    for code in [0, 30, 200, 255] {
         assert_eq!(
             rejected(&plain, &[(LAYER_ICON, code)]),
             Some(RecordFault::Icon(code))

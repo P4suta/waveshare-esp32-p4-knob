@@ -72,6 +72,7 @@ The generator uses the scalar path of its rasterizer and one rounding rule.
 Both processor architectures of the development host gave equal table bytes.
 The interface crate reads both tables while it compiles, so a table that the code can't follow stops the build.
 To add an icon, add its record to the inventory, retrieve the file, generate the tables, and then add its variant in the order of the file names.
+The generator links the interface crate, so the icon list has to match the committed tables while the generator runs.
 The variant comes last, because the generator needs the interface crate and that crate refuses a table of another size.
 The core owns the icon list, and each icon has a code that a stored profile keeps, so a new icon takes a new code.
 

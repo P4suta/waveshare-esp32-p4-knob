@@ -19,12 +19,15 @@ fn the_icons_keep_the_order_and_the_names_of_the_pinned_files() {
     assert_eq!(
         names,
         [
+            "Apps",
             "ArrowBack",
+            "ArrowForward",
             "BatteryFull",
             "Bedtime",
             "Bluetooth",
             "Check",
             "ContentCopy",
+            "ContentCut",
             "ContentPaste",
             "Info",
             "Keyboard",

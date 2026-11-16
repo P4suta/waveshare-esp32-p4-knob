@@ -1,6 +1,6 @@
 use device_core::{
     input::{contact::Point, target::Target},
-    layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, grid, hit, list, ring},
+    layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     system::SystemRow,
 };
@@ -147,37 +147,71 @@ fn a_ring_menu_shows_at_most_eight_entries_and_a_valid_choice() {
     );
 }
 
+/// The cells of a page with the band above them that holds its name.
+fn page_targets(keys: usize, more: bool) -> Vec<Option<Target>> {
+    let mut targets = page(keys, more).to_vec();
+    targets.extend(list_targets().pop());
+    targets
+}
+
 #[test]
-fn the_key_grid_draws_each_key_inside_its_cell() {
-    for count in 1..=GRID_CELLS {
-        for held in [None, Some(0), Some(count - 1)] {
-            let keys = KeyGrid {
-                keys: &ENTRIES[..count],
-                held,
-            };
-            let frame = drawn(|canvas| keys.draw(canvas));
-            let (inside, outside) = ink(&frame, &grid(count));
-            assert_eq!(outside, 0, "{count} keys, held {held:?}");
-            for (index, pixels) in inside.iter().enumerate().take(count) {
-                assert!(*pixels > 1_000, "key {index} of {count} has {pixels}");
-                assert_eq!(
-                    *pixels > 9_000,
-                    held == Some(index),
-                    "key {index} of {count} has {pixels}"
-                );
+fn the_key_grid_draws_each_key_and_the_page_change_inside_their_cells() {
+    for count in 1..GRID_CELLS {
+        for more in [false, true] {
+            for chosen in 0..GRID_CELLS {
+                let keys = KeyGrid {
+                    title: "Edit",
+                    keys: &ENTRIES[..count],
+                    more,
+                    chosen,
+                };
+                let frame = drawn(|canvas| keys.draw(canvas));
+                let (inside, outside) = ink(&frame, &page_targets(count, more));
+                let context = format!("{count} keys, more {more}, chosen {chosen}");
+                assert_eq!(outside, 0, "{context}");
+                for (index, pixels) in inside.iter().enumerate().take(GRID_CELLS) {
+                    let shown = index < count || (more && index == GRID_CELLS - 1);
+                    assert_eq!(
+                        *pixels > 1_000,
+                        shown,
+                        "{context}: cell {index} has {pixels}"
+                    );
+                    assert_eq!(
+                        *pixels > 9_000,
+                        shown && index == chosen,
+                        "{context}: cell {index} has {pixels}"
+                    );
+                }
+                assert!(inside[GRID_CELLS] > 300, "{context}: the name has no ink");
             }
         }
     }
-    let seven: Vec<Entry<'_>> = ENTRIES.iter().take(7).copied().collect();
-    let over = KeyGrid {
-        keys: &seven,
-        held: Some(6),
+}
+
+#[test]
+fn the_key_grid_shows_five_keys_at_most_and_names_its_page() {
+    let frame_of = |title: &str, keys: &[Entry<'_>], more: bool| {
+        let keys = KeyGrid {
+            title,
+            keys,
+            more,
+            chosen: 0,
+        };
+        drawn(|canvas| keys.draw(canvas))
     };
-    let six = KeyGrid {
-        keys: &ENTRIES[..6],
-        held: None,
-    };
-    assert!(drawn(|canvas| over.draw(canvas)) == drawn(|canvas| six.draw(canvas)));
+    assert!(frame_of("Edit", &ENTRIES[..6], false) == frame_of("Edit", &ENTRIES[..5], false));
+    assert!(frame_of("Edit", &ENTRIES[..3], false) != frame_of("Keys", &ENTRIES[..3], false));
+    let alone = frame_of("Edit", &ENTRIES[..3], false);
+    let with_more = frame_of("Edit", &ENTRIES[..3], true);
+    let last = page(3, true)[GRID_CELLS - 1];
+    for (x, y, _) in every_pixel() {
+        let point = Point { x, y };
+        let in_the_last_cell = last.is_some_and(|cell| cell.contains(point));
+        if !in_the_last_cell {
+            assert_eq!(lit(&alone, point), lit(&with_more, point), "{x}, {y}");
+        }
+    }
+    assert!(alone != with_more);
 }
 
 fn rows() -> Vec<Row<'static>> {
@@ -561,8 +595,10 @@ fn every_screen_stays_on_the_round_panel() {
         }),
         drawn(|canvas| {
             KeyGrid {
-                keys: &ENTRIES[..6],
-                held: Some(5),
+                title: WIDEST_NAME,
+                keys: &ENTRIES[..5],
+                more: true,
+                chosen: 5,
             }
             .draw(canvas);
         }),

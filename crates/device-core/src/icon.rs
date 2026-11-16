@@ -41,12 +41,15 @@ macro_rules! icons {
 }
 
 icons! {
+    Apps = 27,
     ArrowBack = 1,
+    ArrowForward = 29,
     BatteryFull = 2,
     Bedtime = 3,
     Bluetooth = 4,
     Check = 5,
     ContentCopy = 6,
+    ContentCut = 28,
     ContentPaste = 7,
     Info = 8,
     Keyboard = 9,

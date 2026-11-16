@@ -5,7 +5,7 @@
 use device_core::{
     binding::Profile,
     input::target::Target,
-    layout::{self, RING_CENTER, RING_SLOTS},
+    layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     settings::{Haptics, Rotation, Setting, Settings},
     system::{SystemRow, SystemRows},
 };
@@ -308,12 +308,17 @@ impl RingMenu<'_> {
     }
 }
 
-/// Up to six keys in two columns.
+/// One page of soft keys in two columns under its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyGrid<'a> {
+    /// The name of the page.
+    pub title: &'a str,
+    /// The keys of the page in order, of which the grid shows five at most.
     pub keys: &'a [Entry<'a>],
-    /// The key under a finger, when one rests on a key.
-    pub held: Option<usize>,
+    /// Whether the sixth cell shows the key that opens the next page.
+    pub more: bool,
+    /// The highlighted cell, counted from the first key to the sixth cell.
+    pub chosen: usize,
 }
 
 impl KeyGrid<'_> {
@@ -321,11 +326,32 @@ impl KeyGrid<'_> {
     const ICON_DROP: i32 = 30;
     /// The rows from the top of a cell to the baseline of its label.
     const LABEL_DROP: i32 = 84;
+    /// The key of the sixth cell, which opens the next page.
+    const MORE: Entry<'static> = Entry {
+        icon: Icon::ArrowForward,
+        label: "More",
+    };
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let cells = layout::grid(self.keys.len());
-        for (index, (key, cell)) in self.keys.iter().zip(cells.iter().flatten()).enumerate() {
-            let ink = if self.held == Some(index) {
+        canvas.text_within(
+            &SMALL_STYLES,
+            self.title,
+            ListView::TITLE,
+            Align::Middle,
+            ListView::TITLE_WIDTH,
+            Ink::White,
+        );
+        let cells = layout::page(self.keys.len(), self.more);
+        for (index, cell) in cells.iter().enumerate() {
+            let Some(cell) = cell else {
+                continue;
+            };
+            let key = if index + 1 < GRID_CELLS {
+                self.keys.get(index).unwrap_or(&Self::MORE)
+            } else {
+                &Self::MORE
+            };
+            let ink = if index == self.chosen {
                 canvas.target(*cell, KEY_CORNER, Ink::White);
                 Ink::Black
             } else {

@@ -1,6 +1,9 @@
 use device_core::{
+    binding::Page,
     input::{contact::Point, target::Target},
-    layout::{GRID_CELLS, LIST, LIST_ROWS, PANEL, RING_CENTER, RING_SLOTS, grid, hit, list, ring},
+    layout::{
+        GRID_CELLS, LIST, LIST_ROWS, PANEL, RING_CENTER, RING_SLOTS, grid, hit, list, page, ring,
+    },
 };
 
 const SIDE: u16 = 466;
@@ -320,6 +323,36 @@ fn list_rows_stack_around_the_middle_row() {
         Target::Disc { .. } => 0,
     });
     assert!(widths[1] > widths[0] && widths[0] == widths[2]);
+}
+
+#[test]
+fn the_cells_of_a_page_hold_its_keys_in_order_and_the_page_change_in_the_sixth_cell() {
+    let full = grid(GRID_CELLS);
+    assert!(full.iter().all(Option::is_some));
+    assert_eq!(Page::KEYS, GRID_CELLS - 1);
+    for keys in 0..=Page::KEYS {
+        let alone = page(keys, false);
+        let with_more = page(keys, true);
+        for index in 0..GRID_CELLS {
+            let key = index < keys;
+            assert_eq!(
+                alone[index],
+                if key { full[index] } else { None },
+                "{keys} keys, cell {index}"
+            );
+            assert_eq!(
+                with_more[index],
+                if key || index == GRID_CELLS - 1 {
+                    full[index]
+                } else {
+                    None
+                },
+                "{keys} keys and the page change, cell {index}"
+            );
+        }
+    }
+    assert_eq!(page(9, false), page(Page::KEYS, false));
+    assert_eq!(page(9, true), page(Page::KEYS, true));
 }
 
 #[test]

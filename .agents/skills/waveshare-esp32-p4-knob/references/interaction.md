@@ -241,7 +241,8 @@ The Android [developer guide](https://developer.android.com/guide/topics/ui/acce
 Success criterion [2.5.8](https://www.w3.org/TR/WCAG22/#target-size-minimum) asks for 24 by 24 CSS pixels, and criterion [2.5.5](https://www.w3.org/TR/WCAG22/#target-size-enhanced) asks for 44 by 44.
 Apple's [accessibility guidance](https://developer.apple.com/design/human-interface-guidelines/accessibility) lists a default control size of 44 by 44 points for a watch and 28 by 28 points as the smallest size.
 Two targets stay 14 pixels apart, because the Android help asks for 8 density-independent pixels of space, which is 1.27 mm.
-The ring holds up to eight round targets around a middle target, the key grid holds up to six keys in two columns, and a list shows three rows.
+The ring holds up to eight round targets around a middle target, the key grid holds six cells in two columns, and a list shows three rows.
+A page fills up to five cells with its keys, and the sixth cell holds the change of page.
 Apple's [layout guidance](https://developer.apple.com/design/human-interface-guidelines/layout) for a watch permits two buttons with words in a row, so the key grid has two columns.
 Both Wear OS accessibility addresses returned no page on 2026-11-16, so no Wear OS source supports these sizes.
 
@@ -265,7 +266,8 @@ The icon is the one that the layer holds, and a layer without its own icon shows
 The level shows as an arc along the rim and as a percentage in digits.
 The ring menu shows up to eight choices as icons and names the chosen one in the middle.
 The choices of the ring menu are the layers of the profile.
-The key grid shows each key as an icon over its name.
+The key grid shows the name of its page over its keys and each key as an icon over its name.
+The highlighted key shows filled, and the key `More` with a forward arrow fills the sixth cell when the profile holds another page.
 A list shows the chosen row filled between the outlines of its neighbors, and the chosen row alone shows its value.
 A chosen or held target takes white ink with black content, so the state shows without a gray level.
 Each control carries an icon from the pinned outlines and words that name it.

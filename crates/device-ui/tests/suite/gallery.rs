@@ -17,7 +17,7 @@ const RECORDED: [(&str, &str); 9] = [
     ),
     (
         "icons",
-        "46493cae93e552adbdd2b471a690111554767bbdbf3127489df1d2ced87f1661",
+        "b56f8411794e4f102b1b0b6677e5c337895c154639b6455d789dcd5bcb181f48",
     ),
     (
         "layer-with-level",
@@ -33,7 +33,7 @@ const RECORDED: [(&str, &str); 9] = [
     ),
     (
         "key-grid",
-        "ebbf934a164d68c19104b2ece09c0a86d3cfb14a25c591eedc5b419c39e7fd70",
+        "75ae210a877d4da10733041ab8b332648dd027713f7d490db39d6b630b618b81",
     ),
     (
         "settings-list",
