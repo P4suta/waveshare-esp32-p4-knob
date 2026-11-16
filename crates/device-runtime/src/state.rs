@@ -65,7 +65,7 @@ pub struct System {
     pub reports: Signal<NoopRawMutex, BusReport>,
     /// The host time that the bus task owes the real-time clock, with the instant of its arrival.
     pub clock_writes: Signal<NoopRawMutex, (Kept, Micros)>,
-    /// The end of a countdown or a phase, whose signal the motor task owes.
+    /// The end of a countdown, a phase, or the alarm, whose signal the motor task owes.
     ///
     /// The signal has its own slot, so a tick of the same transition keeps its own.
     pub signal: Signal<NoopRawMutex, ()>,

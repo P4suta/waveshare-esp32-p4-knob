@@ -368,3 +368,23 @@ fn the_alarm_readout_names_the_set_time_the_flag_the_wall_time_and_the_firing() 
         }
     );
 }
+
+#[test]
+fn a_second_set_time_on_the_same_day_fires_at_its_own_minute() {
+    let seven = armed(7, 0);
+    let five_past = armed(7, 5);
+    let mut tools = Tools::new();
+    tools.set_time(utc(6, 59, 59, 0), 0, at(0));
+    assert!(!tools.advance(at(0), seven));
+    assert!(tools.advance(at(SECOND), seven), "07:00:00 fires");
+    tools.acknowledge();
+    assert!(
+        !tools.advance(at(MINUTE), five_past),
+        "07:00:59 arms the later set time"
+    );
+    assert!(!tools.advance(at(5 * MINUTE), five_past), "07:04:59 waits");
+    assert!(
+        tools.advance(at(5 * MINUTE + SECOND), five_past),
+        "07:05:00 fires on the same day"
+    );
+}

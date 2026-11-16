@@ -146,7 +146,7 @@ pub struct Effects {
     pub kept: Option<Settings>,
     /// Ask the host over the host link to run the command of this number.
     pub host: Option<u16>,
-    /// A countdown or a phase ended, so the motor plays its signal.
+    /// A countdown, a phase, or the alarm ended, so the motor plays its signal.
     pub signal: bool,
     /// The light that the panel takes from this transition.
     pub light: Option<Light>,
@@ -266,7 +266,7 @@ pub struct App {
     /// The host action that the current transition asked for.
     host: Option<u16>,
     tools: Tools,
-    /// A countdown or a phase ended during the current transition.
+    /// A countdown, a phase, or the alarm ended during the current transition.
     signaled: bool,
     light: Light,
     /// The time since the last input or end, which decides the light.

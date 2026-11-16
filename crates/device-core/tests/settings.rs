@@ -565,3 +565,21 @@ fn a_longer_or_shorter_body_is_rejected() {
     shorter[5] -= 1;
     assert_eq!(decode(&sealed(shorter)), Err(RecordFault::Truncated));
 }
+
+#[test]
+fn every_choice_of_every_setting_keeps_the_set_time_and_the_armed_flag() {
+    let alarm = Alarm {
+        at: minute(6, 45),
+        armed: true,
+    };
+    let armed = Settings::DEFAULT.with_alarm(alarm);
+    for setting in Setting::ALL {
+        for choice in 0..setting.choices() {
+            assert_eq!(
+                setting.with(armed, choice).alarm(),
+                alarm,
+                "{setting:?} {choice}"
+            );
+        }
+    }
+}

@@ -257,7 +257,7 @@ enum Logged {
     Tools(Tool),
     /// A tool became the view or changed what it shows.
     Tool(Readout),
-    /// A countdown or a phase ended, so the motor plays its signal.
+    /// A countdown, a phase, or the alarm ended, so the motor plays its signal.
     Signal,
     /// The battery view became the view.
     Battery,

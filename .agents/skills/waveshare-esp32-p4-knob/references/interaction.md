@@ -394,7 +394,8 @@ The wall clock takes the seconds since the Unix epoch and the local offset that 
 Each tool keeps the later instant as its start after a backward instant, so a fault of the clock adds no time to a tool.
 The lengths of the focus cycle follow the Pomodoro technique of Francesco Cirillo, which is a project judgment until a session tunes them.
 An armed `Alarm` fires on a reading of the wall clock inside its set minute when the previous reading lies before that minute.
-It fires at most once for each local day, so a host time that corrects the clock back after a firing fires nothing more.
+It fires at most once for each occurrence of its set minute, so a host time that corrects the clock back after a firing fires nothing more.
+Another set time on the same day fires at its own minute.
 A host time that corrects the clock into the minute fires, and a first reading after a start inside the minute fires nothing that day.
 A correction past the whole minute skips the day as well.
 The settings record keeps the set time and the armed flag, and the [daily firing record](../../../../docs/adr/keep-the-alarm-in-the-settings-record-and-fire-it-once-a-day.md) states why.

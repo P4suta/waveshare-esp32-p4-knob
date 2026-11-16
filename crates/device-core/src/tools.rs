@@ -457,7 +457,7 @@ impl Readout {
     }
 }
 
-/// The tools of the device, with the end of a countdown or a phase that shows until the next input.
+/// The tools of the device, with the end of a countdown, a phase, or the alarm that shows until the next input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tools {
     clock: WallClock,
@@ -470,8 +470,8 @@ pub struct Tools {
     now: Micros,
     /// The local second that the wall clock read at the last advance, or none before a wall time in this run.
     read: Option<i64>,
-    /// The local day of the last firing of the alarm.
-    fired_day: Option<i64>,
+    /// The local second of the start of the minute that the alarm fired at last.
+    fired: Option<i64>,
 }
 
 /// The whole seconds of a time, rounded up, so a countdown shows zero only at its end.
@@ -495,7 +495,7 @@ impl Tools {
             ended: None,
             now: Micros(0),
             read: None,
-            fired_day: None,
+            fired: None,
         }
     }
 
@@ -522,7 +522,7 @@ impl Tools {
 
     /// Reads the wall clock at the last instant and reports whether the alarm fires.
     ///
-    /// An armed alarm fires on a reading inside its minute whose previous reading lies before the minute, once for each local day.
+    /// An armed alarm fires on a reading inside its minute whose previous reading lies before the minute, once for each occurrence of the minute.
     /// A host time that corrects the clock into the minute fires, and one that corrects it back after a firing fires nothing more.
     fn fire(&mut self, alarm: Alarm) -> bool {
         let read = self.clock.local_seconds(self.now);
@@ -533,9 +533,9 @@ impl Tools {
         let day = read.div_euclid(DAY_SECONDS);
         let start = day * DAY_SECONDS + i64::from(alarm.at.value()) * 60;
         let fires =
-            previous < start && (start..start + 60).contains(&read) && self.fired_day != Some(day);
+            previous < start && (start..start + 60).contains(&read) && self.fired != Some(start);
         if fires {
-            self.fired_day = Some(day);
+            self.fired = Some(start);
         }
         fires
     }

@@ -18,7 +18,7 @@ pub const COAST: [Level; 2] = [Level::Low, Level::Low];
 /// The longest time that the publisher lets the motor spin in one pulse.
 pub const LONGEST_SPIN_MS: u16 = 500;
 
-/// One pulse of the signal at the end of a countdown or a phase.
+/// One pulse of the signal at the end of a countdown, a phase, or the alarm.
 ///
 /// The settings of the ticks leave the signal alone, so an end reaches a hand that turned the ticks off.
 pub const SIGNAL_PULSE: Pulse = Pulse {

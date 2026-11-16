@@ -15,7 +15,7 @@ The tool has to keep its time across a restart, and the wall clock moves by abou
 ## Decision
 
 The settings record keeps the set minute and the armed flag in format 2, and format 1 reads as no record, since no device stored one.
-An armed tool fires on a reading inside the set minute after a reading before it, once for each local day.
+An armed tool fires on a reading inside the set minute after a reading before it, once for each occurrence of that minute.
 A disarmed tool takes steps of 5 minutes, or an hour under a held contact, and a firing signals like a timer end.
 
 ## Alternatives

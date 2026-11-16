@@ -467,7 +467,13 @@ The scene cut test draws the sheet with three samples at the low end of the rang
 The tool cases of `Alarm` fire at the set minute and on the next day, and fire after a host time that corrects the clock into the minute.
 They fire nothing for a correction back after a firing, a first reading inside the minute, or a correction past it.
 They also fire nothing for a disarmed tool, an unset clock, or an arming inside the minute.
-Six temporary changes failed them, among them a firing without a reading before the minute, a firing without the guard of the day, and a minute without an end.
+The first guard held the local day of a firing, so a second set time on the same day stayed silent.
+That broke the contract that an armed tool fires at its set minute.
+The cases had tried one set time for each day, and the record had named the day as the scope of the guard.
+No check had tried a second set time on one day for that reason.
+The guard now holds the start of the fired minute, and a case fires at a second set time on the same day.
+Seven temporary changes failed the tool cases, among them a firing without a reading before the minute, no guard, a guard of the day, and a minute without an end.
+A case keeps an armed set time through every choice of every setting, and a brightness that resets it failed that case.
 Four temporary changes failed the core cases of the keys and the steps, among them a held step that leaves the finger free and a departure that keeps nothing.
 The runtime cases show a firing that plays the signal and takes the view, and an armed tool that reaches the store and returns after a restart.
 The settings tests refuse a record of format 1, a set minute past 23:59, and an armed flag of 2.
