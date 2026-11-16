@@ -32,6 +32,46 @@ fn fed(buffer: &mut [u8], stream: &[u8]) -> Vec<Seen> {
     seen
 }
 
+/// Feeds a stream to a decoder that the test keeps.
+fn kept(decoder: &mut Decoder<'_>, stream: &[u8]) -> Vec<Seen> {
+    let mut seen = Vec::new();
+    for &byte in stream {
+        match decoder.feed(byte) {
+            Feed::Pending => {}
+            Feed::Frame(payload) => seen.push(Seen::Frame(payload.to_vec())),
+            Feed::Fault(fault) => seen.push(Seen::Fault(fault)),
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_reset_drops_a_partial_frame_and_the_rest_of_an_overlong_one() {
+    let frame = framed(&[0x01, 0x05, 0x02]);
+    let mut buffer = [0; FRAME_CAPACITY];
+    let mut decoder = Decoder::new(&mut buffer);
+    assert_eq!(kept(&mut decoder, frame.get(..3).unwrap_or_default()), []);
+    decoder.reset();
+    assert_eq!(
+        kept(&mut decoder, &frame),
+        [Seen::Frame(Vec::from([0x01, 0x05, 0x02]))],
+        "a partial frame"
+    );
+
+    let mut small = [0; 8];
+    let mut decoder = Decoder::new(&mut small);
+    assert_eq!(
+        kept(&mut decoder, &[0x11; 12]),
+        [Seen::Fault(FrameFault::Overlong)]
+    );
+    decoder.reset();
+    assert_eq!(
+        kept(&mut decoder, &framed(&[0x01])),
+        [Seen::Frame(Vec::from([0x01]))],
+        "an overlong frame"
+    );
+}
+
 #[test]
 fn the_checksum_matches_the_published_check_value() {
     assert_eq!(crc32(b"123456789"), 0xCBF4_3926);

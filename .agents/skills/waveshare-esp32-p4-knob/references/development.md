@@ -105,6 +105,7 @@ The debug forms of a command and of the line buffer show no password and no brok
 The [profile selection decision record](../../../../docs/adr/select-a-stored-profile-on-a-host-message-and-restart-after-a-write.md) states which messages change a profile and when the device starts again.
 A frame stuffs the payload and its 32-bit check, so the only zero of a frame ends it.
 The decoder fills a buffer that its owner provides, drops a frame that outgrows it up to the next zero, and reports each fault once.
+A reset of the decoder drops a partial frame and the rest of an overlong one, so a host that leaves inside a frame leaves nothing for the next frame.
 Each message starts with the format byte and a kind byte, and the fields of the kind follow in little-endian order.
 A host sends a greeting, a selection, a write, a read, its volume, and the time.
 The device sends a welcome, a record, a host action number, a write confirmation, and a refusal with its reason.

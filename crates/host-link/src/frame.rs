@@ -74,6 +74,12 @@ impl<'b> Decoder<'b> {
         }
     }
 
+    /// Forgets the frame that the stream began, so the next byte starts a frame.
+    pub const fn reset(&mut self) {
+        self.length = 0;
+        self.dropping = false;
+    }
+
     /// Takes the next byte of the stream.
     pub fn feed(&mut self, byte: u8) -> Feed<'_> {
         if byte != 0 {

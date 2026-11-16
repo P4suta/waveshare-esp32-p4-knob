@@ -337,6 +337,7 @@ The registry tests reject a port without a firmware facet and a firmware type th
 They reject a placeholder without its deferral, a deferral that outlives its placeholder, and a firmware type that fills a port without a record.
 The stuffing tests compare the published examples of the Wikipedia article on consistent overhead byte stuffing and decode 92 generated payloads.
 The frame tests compare the check with its published value and decode frames byte by byte, back to back, after a damaged frame, and after an overlong one.
+They also decode a frame after a reset inside a partial frame and inside an overlong one, and a reset that keeps either state failed them.
 The message tests decode every kind to what it encoded and refuse each layout fault and each field outside its range.
 Five temporary changes failed those tests: an eager block after a full block, a skipped check, an overlong frame that keeps its bytes, and two unbounded fields.
 The link tests reject a rule that merges a down and an up into no change or reports a change twice.
@@ -387,6 +388,7 @@ Three were a hold that strokes without a link, a hold that ends when its finger 
 A hold that stays on another screen failed no test, because every change of screen already ends the hold, so that condition left the code.
 A hold that the core never strokes and a lift that ends no hold each failed the runtime case of the hold.
 The selection tests reject a selection that keeps a key down, keeps the layer or the screen, or fires a tap of the earlier profile.
+They cover a report in flight, a lost link, a preview of a setting, the key grid, and a layer that the new profile lacks.
 Three temporary changes failed them: a selection without the release, one that keeps the layer, and one that keeps the screen.
 A selection that only cancels the contact failed the tap test, because a cancel keeps a tap that waits for a second tap.
 The host action tests reject a host action that leaves twice, sends a report, or loses its number in a record.

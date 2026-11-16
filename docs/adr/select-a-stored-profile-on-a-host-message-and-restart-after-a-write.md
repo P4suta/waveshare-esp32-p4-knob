@@ -19,7 +19,7 @@ The lints forbid `RefCell` and `Mutex`.
 The board loads four stored profiles before the tasks start, and the tasks share them read only.
 A host message selects a slot without a write, and the core lets go of every key first.
 A written profile passes the profile decoder, reaches the store, and restarts the device.
-Frames use consistent overhead byte stuffing and a 32-bit check, their first byte names the link format, and the port holds the buffer.
+Frames use consistent overhead byte stuffing and a 32-bit check, their first byte names the link format, and the board lends the buffers.
 Host actions travel as numbers that the host maps to commands.
 
 ## Alternatives

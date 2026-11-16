@@ -2945,6 +2945,60 @@ fn a_selection_lets_go_of_every_key_and_takes_the_home_of_the_new_profile() {
 }
 
 #[test]
+fn a_selection_waits_for_the_report_in_flight_and_the_link() {
+    let mut bench = Bench::new();
+    bench.knob(true, false, 5_000);
+    assert!(bench.in_flight, "the press of the step is in flight");
+    bench.profile = profile();
+    bench.dispatch(Event::Selected);
+    bench.settle();
+    assert_eq!(
+        bench.sent()[1..],
+        LINK_UP_RELEASES,
+        "the releases follow the press that was in flight"
+    );
+
+    let mut bench = Bench::new();
+    bench.dispatch(Event::LinkDown);
+    assert_eq!(
+        bench.select(profile()),
+        [],
+        "no report leaves without a link"
+    );
+    bench.dispatch(Event::LinkUp);
+    bench.settle();
+    assert_eq!(bench.sent(), LINK_UP_RELEASES, "the link releases once");
+}
+
+#[test]
+fn a_selection_leaves_a_preview_the_grid_and_a_layer_that_the_new_profile_lacks() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 3));
+    bench.select(profile());
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    assert_eq!(
+        bench.applied.last(),
+        Some(&Settings::DEFAULT),
+        "the kept brightness returns"
+    );
+
+    let mut bench = Bench::on_the_grid(paged());
+    bench.select(profile());
+    assert_eq!(bench.app.view(), View::Layer(VOLUME), "the key grid");
+
+    let mut bench = Bench::in_layer(QUICK);
+    bench.select(alone());
+    assert_eq!(
+        bench.app.view(),
+        View::Layer(HOME),
+        "a layer past the new profile"
+    );
+}
+
+#[test]
 fn a_tap_that_waits_for_a_second_tap_fires_nothing_after_a_selection() {
     let mut bench = Bench::in_layer(VOLUME);
     bench.tap();
