@@ -19,9 +19,6 @@ reason = "The wireless issues add the coprocessor ports, the host slots, and the
 name = "panel adapter"
 reason = "The panel issue adds the firmware adapter of the display link and the panel."
 
-[[deferral]]
-name = "controller adapter"
-reason = "The controller issue adds the firmware adapter of the capacitive controller on the shared bus."
 
 
 [[peripheral]]
@@ -112,7 +109,7 @@ cases = [
 simulator = { commands = ["touch", "lift", "tap", "swipe"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["rotation"] }
-firmware = { placeholder = "NoController", deferred = "controller adapter" }
+firmware = { adapter = "Controller" }
 
 [[peripheral]]
 name = "panel"

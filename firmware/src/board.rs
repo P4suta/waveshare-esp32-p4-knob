@@ -1,5 +1,6 @@
 use crate::{
-    absent::{NoController, NoPanel},
+    absent::NoPanel,
+    controller::Controller,
     ffi::{guard::Guard, usb::UsbDevice},
     link::UsbLink,
     motor::Motor,
@@ -12,15 +13,18 @@ use device_runtime::board::{Board, Ports};
 use esp_idf_svc::{
     hal::{
         gpio::{Output, PinDriver, Pull},
+        i2c::{I2cConfig, I2cDriver},
         peripherals::Peripherals,
+        units::Hertz,
     },
     nvs::EspDefaultNvsPartition,
     sys::EspError,
 };
 use p4knob_bsp::{
+    bus,
     pins::{
-        AMPLIFIER_ENABLE, BOOT_KEY, KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, POWER_KEY,
-        RADIO_ENABLE,
+        AMPLIFIER_ENABLE, BOOT_KEY, BUS_CLOCK, BUS_DATA, CONTROLLER_RESET, KNOB_CLOCKWISE,
+        KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, POWER_KEY, RADIO_ENABLE,
     },
     wire,
 };
@@ -33,7 +37,7 @@ impl Ports for Onboard {
     type Time = SystemTime;
     type Knob = Knob;
     type Keys = Keys;
-    type Controller = NoController;
+    type Controller = Controller;
     type Panel = NoPanel;
     type Motor = Motor;
     type Store = NvsStore;
@@ -98,6 +102,16 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             output(wire!(pins.gpio54, RADIO_ENABLE), RADIO_ENABLE)?,
         ],
     };
+    let bus = I2cDriver::new(
+        peripherals.i2c1,
+        wire!(pins.gpio7, BUS_DATA),
+        wire!(pins.gpio8, BUS_CLOCK),
+        &I2cConfig::new().baudrate(Hertz(bus::HERTZ)),
+    )?;
+    let controller = Controller::new(
+        bus,
+        output(wire!(pins.gpio27, CONTROLLER_RESET), CONTROLLER_RESET)?,
+    );
     let usb = UsbDevice::start()
         .inspect_err(|error| log::warn!("usb failed to start: {error}"))
         .ok();
@@ -119,7 +133,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             time: SystemTime,
             knob: Knob,
             keys: Keys,
-            controller: NoController,
+            controller,
             panel: NoPanel,
             motor,
             store,

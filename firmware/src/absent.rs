@@ -2,7 +2,7 @@ use core::{
     future::{Future, ready},
     sync::atomic::{AtomicU32, Ordering},
 };
-use device_runtime::ports::{ControllerFault, ControllerIo, PanelFault, PanelIo};
+use device_runtime::ports::{PanelFault, PanelIo};
 
 static PANEL_STARTS: AtomicU32 = AtomicU32::new(0);
 
@@ -44,23 +44,5 @@ impl PanelIo for NoPanel {
 
     fn present(&mut self) -> impl Future<Output = Result<(), PanelFault>> {
         ready(Err(PanelFault))
-    }
-}
-
-/// Stands for the capacitive controller until its adapter exists, and faults at each call.
-#[derive(Debug, Clone, Copy)]
-pub struct NoController;
-
-impl ControllerIo for NoController {
-    fn reset(&mut self, _asserted: bool) -> Result<(), ControllerFault> {
-        Err(ControllerFault)
-    }
-
-    fn write(&mut self, _bytes: &[u8]) -> Result<(), ControllerFault> {
-        Err(ControllerFault)
-    }
-
-    fn read(&mut self, _bytes: &mut [u8]) -> Result<(), ControllerFault> {
-        Err(ControllerFault)
     }
 }

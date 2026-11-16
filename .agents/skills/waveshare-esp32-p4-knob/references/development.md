@@ -149,7 +149,11 @@ The settle rule of the board crate offers each sample to the queue of its port, 
 A full queue counts its loss, and the present levels enter once the queue has room.
 The knob queue holds 512 samples, which cover a quarter of a second of a turning knob while a task holds the thread.
 The callback reads on its period and uses no pin interrupt, which costs two thousand short reads a second.
-The panel and the capacitive controller take placeholder ports of the module `absent.rs`.
+The panel takes the placeholder port of the module `absent.rs`.
+The controller port takes the adapter of `controller.rs`, which holds the shared bus and the reset line of the capacitive controller.
+Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.
+The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.
+The framework warns at the start that the first generation is old.
 The settings store port takes the adapter of `store.rs`, which keeps one settings record in the non-volatile storage partition of the framework.
 The record lives under the namespace `knob` and the key `settings`, and a write commits before it returns.
 A missing entry or one of another length fails the load, so the runtime takes the defaults.

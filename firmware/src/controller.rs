@@ -1,0 +1,52 @@
+use device_runtime::ports::{ControllerFault, ControllerIo};
+use esp_idf_svc::hal::{
+    delay::TickType,
+    gpio::{Output, PinDriver},
+    i2c::I2cDriver,
+};
+use p4knob_bsp::{bus::CAPACITIVE_CONTROLLER, pins::CONTROLLER_IN_RESET};
+
+/// The longest wait of one bus transfer, so a stuck bus faults instead of holding the thread.
+const TRANSFER_TIMEOUT_MS: u64 = 20;
+
+/// The capacitive controller behind its reset line on the shared bus.
+pub struct Controller {
+    bus: I2cDriver<'static>,
+    reset: PinDriver<'static, Output>,
+}
+
+impl Controller {
+    /// Takes the shared bus and the reset line, which the output helper built in reset.
+    #[must_use]
+    pub const fn new(bus: I2cDriver<'static>, reset: PinDriver<'static, Output>) -> Self {
+        Self { bus, reset }
+    }
+}
+
+impl ControllerIo for Controller {
+    fn reset(&mut self, asserted: bool) -> Result<(), ControllerFault> {
+        self.reset
+            .set_level(CONTROLLER_IN_RESET.when(asserted).is_high().into())
+            .map_err(|_| ControllerFault)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), ControllerFault> {
+        self.bus
+            .write(
+                CAPACITIVE_CONTROLLER.address.value(),
+                bytes,
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| ControllerFault)
+    }
+
+    fn read(&mut self, bytes: &mut [u8]) -> Result<(), ControllerFault> {
+        self.bus
+            .read(
+                CAPACITIVE_CONTROLLER.address.value(),
+                bytes,
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| ControllerFault)
+    }
+}

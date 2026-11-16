@@ -1,8 +1,44 @@
 use xtask::firmware::{
     ComponentInputs, RadioComponent, RegistryComponent, Selection, Variant, components_manifest,
-    forbidden_symbol, manifest_file_name, missing_symbols, pin_settings, unbound_pins,
-    unhelped_outputs, unmet_setting,
+    forbidden_symbol, manifest_file_name, missing_symbols, pin_settings, swapped_buses,
+    unbound_pins, unhelped_outputs, unmet_setting,
 };
+
+#[test]
+fn a_bus_driver_takes_the_data_wire_first_and_the_clock_wire_second() {
+    let fine = "\
+let bus = I2cDriver::new(
+    peripherals.i2c1,
+    wire!(pins.gpio7, BUS_DATA),
+    wire!(pins.gpio8, BUS_CLOCK),
+    &I2cConfig::new().baudrate(Hertz(bus::HERTZ)),
+)?;
+";
+    assert_eq!(swapped_buses(fine), []);
+    let swapped = fine
+        .replacen(
+            "wire!(pins.gpio7, BUS_DATA)",
+            "wire!(pins.gpio8, BUS_CLOCK)",
+            1,
+        )
+        .replacen(
+            "wire!(pins.gpio8, BUS_CLOCK),\n    &",
+            "wire!(pins.gpio7, BUS_DATA),\n    &",
+            1,
+        );
+    assert_eq!(swapped_buses(&swapped), [1]);
+    let unnamed = fine.replacen("wire!(pins.gpio7, BUS_DATA)", "data", 1);
+    assert_eq!(swapped_buses(&unnamed), [1]);
+    let later = format!(
+        "fn first() {{}}\n\n{}",
+        fine.replacen("BUS_CLOCK", "BUS_DATA", 1)
+    );
+    assert_eq!(swapped_buses(&later), [3]);
+    assert_eq!(
+        swapped_buses("// I2cDriver::new(i2c, scl, sda, config) in a comment builds nothing.\n"),
+        []
+    );
+}
 
 #[test]
 fn an_output_pin_outside_the_helper_is_reported_by_its_line() {

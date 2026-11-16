@@ -318,6 +318,7 @@ The device probe tests reject a start statement that states nothing about the US
 The haptics tests reject a drive with other input levels than the hardware reference states.
 The pin tests reject an output wire without a first level, a first level other than the inactive or reset level, and a first level for an input.
 The binding gate rejects an output pin that the firmware builds outside the output helper.
+It also rejects a bus driver whose first pin argument binds no data wire or whose second one binds no clock wire.
 Seven temporary changes failed the system list tests for their reason.
 Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
 Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
@@ -401,6 +402,8 @@ No host has configured the device under that program, so no host has taken a rep
 No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
 No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.
 The emulator models no motor, so its run shows the guard start and no repair.
+The emulator holds no device at the address of the capacitive controller, so the controller task faults and starts again there.
+No device has given a contact through the controller adapter, and no session has shown the timing of its bus transfers.
 No hand has shown whether a finger comes to rest and turns the knob within the `LongPress` time, before the ring menu opens.
 No session has shown what a host does while a contact that never ends keeps Command down.
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.

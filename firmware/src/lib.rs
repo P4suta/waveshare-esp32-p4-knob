@@ -1,5 +1,6 @@
 pub mod absent;
 pub mod board;
+pub mod controller;
 pub mod display;
 pub mod ffi;
 pub mod link;

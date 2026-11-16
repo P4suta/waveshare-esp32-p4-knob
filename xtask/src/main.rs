@@ -19,7 +19,7 @@ use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace, compare};
 use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     decisions,
-    firmware::{Selection, unbound_pins, unhelped_outputs},
+    firmware::{Selection, swapped_buses, unbound_pins, unhelped_outputs},
     foreign,
     registry::{self, Board, Simulator, Sources},
     screens,
@@ -770,10 +770,16 @@ fn bindings() -> Result<(), TaskError> {
     }
     let mut unbound = Vec::new();
     let mut unhelped = Vec::new();
+    let mut swapped = Vec::new();
     for file in &files {
         let source = fs::read_to_string(file).map_err(|error| at(file, error))?;
         unbound.extend(
             unbound_pins(&source)
+                .into_iter()
+                .map(|line| format!("{}:{line}", file.display())),
+        );
+        swapped.extend(
+            swapped_buses(&source)
                 .into_iter()
                 .map(|line| format!("{}:{line}", file.display())),
         );
@@ -789,6 +795,12 @@ fn bindings() -> Result<(), TaskError> {
         return Err(TaskError(format!(
             "firmware takes a pin outside the board crate's wire macro at {}",
             unbound.join(", ")
+        )));
+    }
+    if !swapped.is_empty() {
+        return Err(TaskError(format!(
+            "firmware builds a bus driver without the data wire first and the clock wire second at {}",
+            swapped.join(", ")
         )));
     }
     if !unhelped.is_empty() {

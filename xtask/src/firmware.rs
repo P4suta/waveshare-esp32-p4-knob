@@ -184,7 +184,7 @@ pub fn pin_settings() -> [(&'static str, u8); 8] {
 /// Finds the lines where firmware source names a pin without binding it to a wire of the board.
 ///
 /// A pin name is `gpio` with a number.
-/// It has to be the field that the board crate's `wire!` takes as its first argument, so a pattern that takes pins apart is reported too.
+/// It has to be the field that the board crate's `wire!` takes as its first argument, so the scan reports a pattern that takes pins apart too.
 #[must_use]
 pub fn unbound_pins(source: &str) -> Vec<usize> {
     const FIELD: &str = "gpio";
@@ -210,7 +210,7 @@ fn is_name(character: char) -> bool {
     character.is_alphanumeric() || character == '_'
 }
 
-/// Reports whether the text ends with a path that is the first argument of `wire!`.
+/// Reports whether the text ends with a path in the place of the first argument of `wire!`.
 fn opens_wire(text: &str) -> bool {
     const MACRO: &str = "wire!";
     text.trim_end_matches(|character: char| {
@@ -239,6 +239,75 @@ pub fn unhelped_outputs(source: &str) -> Vec<usize> {
         })
         .map(|(index, _)| index + 1)
         .collect()
+}
+
+/// Finds the lines where firmware source builds a bus driver without the data wire first and the clock wire second.
+#[must_use]
+pub fn swapped_buses(source: &str) -> Vec<usize> {
+    const CALL: &str = "I2cDriver::new(";
+    let code: String = source
+        .lines()
+        .map(|line| line.find("//").map_or(line, |comment| &line[..comment]))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut lines = Vec::new();
+    let mut searched = 0;
+    while let Some(found) = code[searched..].find(CALL) {
+        let start = searched + found;
+        searched = start + CALL.len();
+        let arguments = enclosed(&code[searched..]);
+        let pins = top_level_arguments(arguments);
+        let ordered = pins.get(1).copied().and_then(bound_wire) == Some("BUS_DATA")
+            && pins.get(2).copied().and_then(bound_wire) == Some("BUS_CLOCK");
+        if !ordered {
+            lines.push(1 + code[..start].matches('\n').count());
+        }
+    }
+    lines
+}
+
+/// The wire that an argument of the form `wire!(pins.field, WIRE)` names.
+fn bound_wire(argument: &str) -> Option<&str> {
+    let inner = enclosed(argument.strip_prefix("wire!(")?);
+    inner.rsplit_once(',').map(|(_, wire)| wire.trim())
+}
+
+/// The text up to the parenthesis that closes the one before it.
+fn enclosed(text: &str) -> &str {
+    let mut depth = 1_usize;
+    for (at, character) in text.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &text[..at];
+                }
+            }
+            _ => {}
+        }
+    }
+    text
+}
+
+/// The arguments of a call split at its top-level commas.
+fn top_level_arguments(arguments: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0_usize;
+    let mut start = 0;
+    for (at, character) in arguments.char_indices() {
+        match character {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                parts.push(arguments[start..at].trim());
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(arguments[start..].trim());
+    parts
 }
 
 pub fn unmet_setting<'a>(
