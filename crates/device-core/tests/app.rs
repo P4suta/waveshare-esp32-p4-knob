@@ -204,6 +204,20 @@ fn alone() -> Profile {
         .unwrap_or_else(|fault| unreachable!("the profile of one layer is valid: {fault:?}"))
 }
 
+/// Three layers whose first one waits for a second tap and moves on by a tap and by a knob step.
+fn chained() -> Profile {
+    let first = Layer::new(name("First"))
+        .bind(Trigger::Clockwise, Action::Layer(LayerChange::Next))
+        .bind(Trigger::Tap, Action::Layer(LayerChange::Next))
+        .bind(
+            Trigger::DoubleTap,
+            Action::Consumer(ConsumerUsage::PLAY_PAUSE),
+        );
+    let layers = [first, Layer::new(name("Second")), Layer::new(name("Third"))];
+    Profile::new(name("Chained"), &layers, &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the chained profile is valid: {fault:?}"))
+}
+
 /// One effect of a transition in the bench's log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Logged {
@@ -891,6 +905,47 @@ fn a_finger_that_rests_when_the_menu_closes_runs_no_binding_when_it_lifts() {
         assert_eq!(bench.sent(), [], "{key:?}");
         assert_eq!(bench.app.view(), View::Layer(VOLUME), "{key:?}");
     }
+}
+
+#[test]
+fn a_layer_change_after_a_settled_tap_starts_from_the_layer_of_that_tap() {
+    let mut bench = Bench::linked(Bench::offline_under(chained(), 0));
+    bench.tap();
+    bench.detent(true);
+    assert_eq!(bench.app.layer(), 2);
+    assert_eq!(bench.layers(), [2]);
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(bench.app.layer(), 2);
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn the_menu_opens_on_the_layer_that_a_settled_tap_entered() {
+    let mut bench = Bench::linked(Bench::offline_under(chained(), 0));
+    bench.tap();
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.layer(), 1);
+    assert_eq!(bench.app.view(), View::Menu { chosen: 1 });
+    assert_eq!(bench.effects, [Logged::Menu(1)]);
+}
+
+#[test]
+fn a_finger_that_rests_on_a_ring_entry_chooses_it_when_it_lifts() {
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    bench.press(place(SCROLL), 700_000);
+    assert_eq!(bench.app.view(), View::Menu { chosen: VOLUME });
+    bench.lift();
+    assert_eq!(bench.app.view(), View::Layer(SCROLL));
+
+    bench.key(BOOT_KEY);
+    bench.press(CENTER, 100_000);
+    bench.tick(700_000);
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+    bench.lift();
+    assert_eq!(bench.app.view(), View::Layer(SCROLL));
+    assert_eq!(bench.sent(), []);
 }
 
 #[test]

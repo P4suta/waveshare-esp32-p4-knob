@@ -1,8 +1,8 @@
 use crate::{
-    binding::{Action, KnobFeel, Profile, Trigger},
+    binding::{Action, KnobFeel, LayerChange, Profile, Trigger},
     hid::{ConsumerReport, Report},
     input::{
-        contact::{ContactSample, Gesture, GestureTiming, Gestures, Panel, Swipe},
+        contact::{ContactSample, Expect, Gesture, GestureTiming, Gestures, Panel, Swipe},
         keys::{KeySample, KeyTiming, SideKeys},
         knob::{KnobDecoder, KnobSample, KnobStep, KnobTiming},
     },
@@ -83,6 +83,30 @@ pub struct Transition {
     pub effects: Effects,
 }
 
+/// The screen that takes the inputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    /// The view of the active layer.
+    Layer,
+    /// The ring menu with one layer highlighted.
+    Menu { chosen: u8 },
+}
+
+/// Where a change of screen leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Destination {
+    /// The layer that a change reaches from the active layer.
+    Changed(LayerChange),
+    /// One layer by its index.
+    Layer(u8),
+    /// The home layer under the screen of that time.
+    Home,
+    /// The ring menu with the active layer highlighted.
+    Menu,
+    /// The view of the active layer.
+    Back,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Link {
     Down,
@@ -111,8 +135,7 @@ pub struct App {
     last_step: Option<KnobStep>,
     /// A timestamp moved backward since the last step, so the time since that step is unknown.
     disturbed: bool,
-    /// The highlighted layer of the ring menu while the menu shows.
-    menu: Option<u8>,
+    screen: Screen,
 }
 
 impl App {
@@ -132,7 +155,7 @@ impl App {
             since_step_us: u32::MAX,
             last_step: None,
             disturbed: false,
-            menu: None,
+            screen: Screen::Layer,
         }
     }
 
@@ -142,13 +165,12 @@ impl App {
         let began_in = self.view();
         let mut haptic = false;
         if profile.layer(self.layer).is_none() {
-            self.enter(profile, profile.home());
+            self.go(profile, Destination::Home);
         }
-        if self
-            .menu
-            .is_some_and(|chosen| profile.layer(chosen).is_none())
+        if let Screen::Menu { chosen } = self.screen
+            && profile.layer(chosen).is_none()
         {
-            self.menu = Some(self.layer);
+            self.screen = Screen::Menu { chosen: self.layer };
         }
         match event {
             Event::Knob(sample) => {
@@ -156,20 +178,18 @@ impl App {
                 let (knob, step) = self.knob.sample(sample);
                 self.knob = knob;
                 if let Some(step) = step {
-                    haptic = match self.menu {
-                        Some(chosen) => {
+                    haptic = match self.screen {
+                        Screen::Menu { chosen } => {
                             self.browse(profile, chosen, step);
                             true
                         }
-                        None => self.turn(profile, step),
+                        Screen::Layer => self.turn(profile, step),
                     };
                 }
             }
             Event::Contact(sample) => {
                 self.pass(sample.at);
-                let awaits_double_tap = self.menu.is_none()
-                    && self.binding(profile, Trigger::DoubleTap) != Action::None;
-                let (gestures, gesture) = self.gestures.sample(sample, awaits_double_tap);
+                let (gestures, gesture) = self.gestures.sample(sample, self.expect(profile));
                 self.gestures = gestures;
                 self.complete(profile, gesture);
             }
@@ -179,7 +199,7 @@ impl App {
             }
             Event::Tick(at) => {
                 self.pass(at);
-                let (gestures, gesture) = self.gestures.advance(at);
+                let (gestures, gesture) = self.gestures.advance(at, self.expect(profile));
                 self.gestures = gestures;
                 self.complete(profile, gesture);
             }
@@ -188,15 +208,14 @@ impl App {
                 let (keys, presses) = self.keys.sample(sample);
                 self.keys = keys;
                 if presses.boot {
-                    match self.menu {
-                        Some(chosen) => self.choose(profile, chosen),
-                        None => self.open(profile),
-                    }
+                    let to = match self.screen {
+                        Screen::Menu { chosen } => Destination::Layer(chosen),
+                        Screen::Layer => Destination::Menu,
+                    };
+                    self.go(profile, to);
                 }
-                if presses.power && self.menu.is_some() {
-                    self.settle(profile);
-                    self.menu = None;
-                    self.quiet_us = 0;
+                if presses.power && self.screen != Screen::Layer {
+                    self.go(profile, Destination::Back);
                 }
             }
             Event::LinkUp => {
@@ -221,8 +240,9 @@ impl App {
         let temporary = profile
             .layer(self.layer)
             .is_some_and(|layer| layer.is_temporary());
-        if temporary && self.menu.is_none() && self.quiet_us >= self.tuning.layer_return_us {
-            self.enter(profile, profile.home());
+        if temporary && self.screen == Screen::Layer && self.quiet_us >= self.tuning.layer_return_us
+        {
+            self.go(profile, Destination::Home);
         }
         let mut send = None;
         if self.link == Link::Idle {
@@ -255,13 +275,40 @@ impl App {
         self.since_step_us = self.since_step_us.saturating_add(elapsed);
     }
 
-    /// Enters a layer, and closes the gestures of the present layer first when the layer changes.
-    fn enter(&mut self, profile: &Profile, layer: u8) {
-        if layer != self.layer {
+    /// Changes the screen, and closes the gestures of the earlier screen first.
+    ///
+    /// A destination that changes nothing closes no gesture.
+    /// The destination resolves again after the settle, so a tap that the settle completes keeps its own change of layer.
+    fn go(&mut self, profile: &Profile, to: Destination) {
+        if self.resolve(profile, to) != (self.layer, self.screen) {
             self.settle(profile);
+            (self.layer, self.screen) = self.resolve(profile, to);
         }
         self.quiet_us = 0;
-        self.layer = layer;
+    }
+
+    fn resolve(&self, profile: &Profile, to: Destination) -> (u8, Screen) {
+        match to {
+            Destination::Changed(change) => (profile.changed(self.layer, change), Screen::Layer),
+            Destination::Layer(layer) => (layer, Screen::Layer),
+            Destination::Home => (profile.home(), self.screen),
+            Destination::Menu => (self.layer, Screen::Menu { chosen: self.layer }),
+            Destination::Back => (self.layer, Screen::Layer),
+        }
+    }
+
+    /// The gestures that the present screen separates from a plain tap.
+    fn expect(&self, profile: &Profile) -> Expect {
+        match self.screen {
+            Screen::Layer => Expect {
+                double_tap: self.binding(profile, Trigger::DoubleTap) != Action::None,
+                long_press: true,
+            },
+            Screen::Menu { .. } => Expect {
+                double_tap: false,
+                long_press: false,
+            },
+        }
     }
 
     fn binding(&self, profile: &Profile, trigger: Trigger) -> Action {
@@ -322,22 +369,22 @@ impl App {
         let Some(gesture) = gesture else {
             return;
         };
-        if let Some(chosen) = self.menu {
+        if let Screen::Menu { chosen } = self.screen {
             self.quiet_us = 0;
             if let Gesture::Tap(point) = gesture {
                 let places = layout::ring(usize::from(profile.layer_count()));
                 let entry = layout::hit(&places, point).and_then(|index| u8::try_from(index).ok());
                 if let Some(layer) = entry {
-                    self.choose(profile, layer);
+                    self.go(profile, Destination::Layer(layer));
                 } else if RING_CENTER.contains(point) {
-                    self.choose(profile, chosen);
+                    self.go(profile, Destination::Layer(chosen));
                 }
             }
             return;
         }
         let trigger = match gesture {
             Gesture::LongPress(_) => {
-                self.open(profile);
+                self.go(profile, Destination::Menu);
                 return;
             }
             Gesture::Tap(_) => Trigger::Tap,
@@ -360,27 +407,14 @@ impl App {
         self.complete(profile, gesture);
     }
 
-    /// Opens the ring menu with the active layer highlighted.
-    fn open(&mut self, profile: &Profile) {
-        self.settle(profile);
-        self.quiet_us = 0;
-        self.menu = Some(self.layer);
-    }
-
-    /// Closes the ring menu and enters the layer.
-    fn choose(&mut self, profile: &Profile, layer: u8) {
-        self.settle(profile);
-        self.menu = None;
-        self.enter(profile, layer);
-    }
-
     /// Moves the highlight of the ring menu by one entry and wraps at both ends.
     fn browse(&mut self, profile: &Profile, chosen: u8, step: KnobStep) {
         let count = profile.layer_count().max(1);
-        self.menu = Some(match step {
+        let chosen = match step {
             KnobStep::Clockwise => chosen.saturating_add(1) % count,
             KnobStep::Counterclockwise => chosen.checked_sub(1).unwrap_or(count - 1),
-        });
+        };
+        self.screen = Screen::Menu { chosen };
         self.quiet_us = 0;
         self.last_step = None;
     }
@@ -406,7 +440,7 @@ impl App {
                     }
                 }
             }
-            Action::Layer(change) => self.enter(profile, profile.changed(self.layer, change)),
+            Action::Layer(change) => self.go(profile, Destination::Changed(change)),
         }
     }
 
@@ -426,9 +460,9 @@ impl App {
     /// What the panel shows in this state.
     #[must_use]
     pub const fn view(self) -> View {
-        match self.menu {
-            Some(chosen) => View::Menu { chosen },
-            None => View::Layer(self.layer),
+        match self.screen {
+            Screen::Menu { chosen } => View::Menu { chosen },
+            Screen::Layer => View::Layer(self.layer),
         }
     }
 

@@ -1,5 +1,7 @@
 use device_core::{
-    input::contact::{ContactSample, Gesture, GestureTiming, Gestures, Panel, Point, Swipe},
+    input::contact::{
+        ContactSample, Expect, Gesture, GestureTiming, Gestures, Panel, Point, Swipe,
+    },
     time::Micros,
 };
 
@@ -26,6 +28,7 @@ struct Bench {
     gestures: Gestures,
     at: u64,
     await_double_tap: bool,
+    long_press: bool,
     seen: Vec<Gesture>,
 }
 
@@ -35,7 +38,15 @@ impl Bench {
             gestures: Gestures::new(TIMING, PANEL),
             at: START,
             await_double_tap,
+            long_press: true,
             seen: Vec::new(),
+        }
+    }
+
+    fn expect(&self) -> Expect {
+        Expect {
+            double_tap: self.await_double_tap,
+            long_press: self.long_press,
         }
     }
 
@@ -45,7 +56,7 @@ impl Bench {
                 at: Micros(self.at),
                 contact,
             },
-            self.await_double_tap,
+            self.expect(),
         );
         self.gestures = gestures;
         self.seen.extend(gesture);
@@ -97,7 +108,7 @@ impl Bench {
         while offset < micros {
             offset += PERIOD;
             self.at += PERIOD;
-            let (gestures, gesture) = self.gestures.advance(Micros(self.at));
+            let (gestures, gesture) = self.gestures.advance(Micros(self.at), self.expect());
             self.gestures = gestures;
             if gesture.is_some() {
                 completed.push(offset);
@@ -122,6 +133,18 @@ impl Bench {
         self.seen.extend(gesture);
         gesture
     }
+}
+
+#[test]
+fn a_rest_counts_as_a_tap_where_the_screen_expects_no_long_press() {
+    let mut bench = Bench::new(false);
+    bench.long_press = false;
+    assert_eq!(bench.press(CENTER, 400_000), []);
+    assert_eq!(bench.wait(400_000), [], "a tick completed a long press");
+    assert_eq!(bench.press(CENTER, 400_000), []);
+    assert!(bench.gestures.resting());
+    assert_eq!(bench.release(), Some(Gesture::Tap(CENTER)));
+    assert_eq!(bench.seen, [Gesture::Tap(CENTER)]);
 }
 
 #[test]

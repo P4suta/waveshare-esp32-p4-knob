@@ -66,6 +66,15 @@ pub enum Gesture {
     Swipe(Swipe),
 }
 
+/// The gestures that a screen separates from a plain tap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Expect {
+    /// A tap waits for a possible second tap before it completes.
+    pub double_tap: bool,
+    /// A contact that rests becomes a `LongPress`, so its lift completes nothing.
+    pub long_press: bool,
+}
+
 /// The durations and distances that separate the gestures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GestureTiming {
@@ -108,10 +117,16 @@ impl Contact {
     }
 
     /// Adds resting time and reports whether the contact just became a `LongPress`.
-    const fn rest(mut self, elapsed_us: u32, long_press_us: u32) -> (Self, bool) {
+    ///
+    /// Without a rest time, no rest becomes one.
+    const fn rest(mut self, elapsed_us: u32, long_press_us: Option<u32>) -> (Self, bool) {
         self.held_us = self.held_us.saturating_add(elapsed_us);
-        let completes =
-            !self.moved && !self.long_pressed && !self.consumed && self.held_us >= long_press_us;
+        let completes = match long_press_us {
+            Some(rest_us) => {
+                !self.moved && !self.long_pressed && !self.consumed && self.held_us >= rest_us
+            }
+            None => false,
+        };
         self.long_pressed = self.long_pressed || completes;
         (self, completes)
     }
@@ -178,20 +193,16 @@ impl Gestures {
 
     /// Takes one controller reading and returns the gesture that it completes.
     ///
-    /// With `await_double_tap`, a tap waits for a possible second tap before it completes.
+    /// The screen of that time says which gestures it expects.
     #[must_use]
-    pub fn sample(
-        mut self,
-        sample: ContactSample,
-        await_double_tap: bool,
-    ) -> (Self, Option<Gesture>) {
+    pub fn sample(mut self, sample: ContactSample, expect: Expect) -> (Self, Option<Gesture>) {
         let elapsed_us = self.elapse(sample.at);
         let (state, gesture) = match (self.state, sample.contact) {
             (State::Idle, None) | (State::Outside, None) => (State::Idle, None),
             (State::Outside, Some(_)) => (State::Outside, None),
             (State::Idle, Some(point)) => (self.begin(point, point, false), None),
-            (State::Down(contact), Some(point)) => self.hold(contact, point, elapsed_us),
-            (State::Down(contact), None) => self.lift(contact, await_double_tap),
+            (State::Down(contact), Some(point)) => self.hold(contact, point, elapsed_us, expect),
+            (State::Down(contact), None) => self.lift(contact, expect.double_tap),
             (State::Waiting { tap, waited_us }, None) => {
                 self.wait(tap, waited_us.saturating_add(elapsed_us))
             }
@@ -205,11 +216,11 @@ impl Gestures {
 
     /// Lets time pass without a controller reading and returns the gesture that the wait completes.
     #[must_use]
-    pub fn advance(mut self, at: Micros) -> (Self, Option<Gesture>) {
+    pub fn advance(mut self, at: Micros, expect: Expect) -> (Self, Option<Gesture>) {
         let elapsed_us = self.elapse(at);
         let (state, gesture) = match self.state {
             State::Idle | State::Outside => (self.state, None),
-            State::Down(contact) => self.hold(contact, contact.last, elapsed_us),
+            State::Down(contact) => self.hold(contact, contact.last, elapsed_us, expect),
             State::Waiting { tap, waited_us } => {
                 self.wait(tap, waited_us.saturating_add(elapsed_us))
             }
@@ -231,10 +242,12 @@ impl Gestures {
         mut contact: Contact,
         point: Point,
         elapsed_us: u32,
+        expect: Expect,
     ) -> (State, Option<Gesture>) {
         contact.last = point;
         contact.moved = contact.moved || !contact.origin.within(point, self.timing.slop_px);
-        let (contact, completes) = contact.rest(elapsed_us, self.timing.long_press_us);
+        let rest_us = expect.long_press.then_some(self.timing.long_press_us);
+        let (contact, completes) = contact.rest(elapsed_us, rest_us);
         (
             State::Down(contact),
             completes.then_some(Gesture::LongPress(contact.origin)),

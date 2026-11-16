@@ -20,7 +20,8 @@ A cancelled contact completes no gesture, and the knob then runs its plain bindi
 A tap that already waits for a second tap still completes, because its finger lifted before the loss.
 `Tap` completes when the finger lifts, and a contact that moves away first completes nothing.
 That rule follows the up-event option of [Pointer Cancellation](https://www.w3.org/TR/WCAG22/#pointer-cancellation).
-A resting contact becomes `LongPress` after 500 ms.
+A resting contact becomes `LongPress` after 500 ms on a screen that expects one.
+A rest on any other screen completes a tap when the finger lifts.
 Apple's [`minimumPressDuration`](https://developer.apple.com/documentation/uikit/uilongpressgesturerecognizer/minimumpressduration) defaults to 0.5 seconds.
 The Android [`ViewConfiguration`](https://github.com/aosp-mirror/platform_frameworks_base/blob/8b948e548b782592ae280a3cd9a91798afe6df9d/core/java/android/view/ViewConfiguration.java) source defaults to 400 ms.
 `LongPress` completes while the finger still rests and opens the ring menu, which the next input can dismiss.
@@ -120,6 +121,7 @@ The `BOOT` key or a tap on the middle chooses the highlighted layer, and a tap o
 The `PWR` key closes the menu and keeps the layer.
 A tap between the entries and a finger path change nothing.
 The finger that opened the menu chooses nothing when it lifts, because the recognizer completes one gesture for one contact.
+The layer view alone expects `LongPress`, so a finger that rests on an entry of the menu and lifts chooses like a tap.
 A change of view closes the gestures of the earlier view.
 The rule covers a menu that opens or closes and a layer that a binding or another profile changes.
 A tap that waits for a second tap then runs its binding at once on the layer where it began.
@@ -127,6 +129,7 @@ The tap runs nothing when the profile no longer holds that layer.
 A finger that rests through the change completes no gesture when it lifts, also as the second contact of a double tap.
 The finger still rests on the panel, so a knob step on a layer runs the held binding of that layer.
 A layer action that keeps the layer changes no view and closes no gesture.
+A layer change resolves where it leads after the settle, so it starts from the layer that a settled tap entered.
 The menu sets no time limit, so it stays until a person chooses or goes back.
 A temporary layer stays while the menu shows, and its quiet period starts again when the menu closes.
 A link that drops or comes up changes nothing in the menu.

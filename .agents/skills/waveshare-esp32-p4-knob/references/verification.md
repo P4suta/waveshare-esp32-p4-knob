@@ -183,6 +183,8 @@ They reject a waiting tap that runs on another layer after a knob step or anothe
 They reject a waiting tap that a layer action without a change completes early, and a resting finger that stops holding the knob after a change of view.
 They reject a temporary layer that returns under the menu, under a finger, or inside the wait for a second tap.
 They reject a temporary layer that a contact off the panel keeps.
+They reject a finger that rests in the menu and chooses nothing at its lift.
+They reject a layer change that overwrites the layer of a settled tap.
 A gesture has to run on the view where it began.
 The first menu tests reached no gesture that spans a change of view, so a waiting tap chose a layer and a resting finger ran a binding.
 The first repair settled the recognizer where the menu opens and closes, and a review found the same fault where a binding changes the layer.
@@ -203,6 +205,7 @@ A layer entry that settles without a change of layer failed the test of that lay
 A ring with a fixed highlight failed both menu cases, and so did a menu step that also turns the layer.
 A period that each contact sample restarts failed the test of a contact off the panel and the test of a short period.
 A query without the finger and a query without the waiting tap each failed the tests of the quiet period.
+A menu that waits for a second tap failed the tests of each tap in the menu.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
 They reject an image from a replay that showed no frame.
