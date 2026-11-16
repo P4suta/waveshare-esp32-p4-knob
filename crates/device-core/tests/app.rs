@@ -17,6 +17,7 @@ use device_core::{
     layout::{self, GRID_CELLS, LIST},
     pump::ReportPump,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
+    shift::Shift,
     system::{SystemRow, SystemRows},
     time::Micros,
     tools::{Phase, Readout, TimeOfDay, Tool},
@@ -253,6 +254,8 @@ enum Logged {
     Battery,
     /// The panel took another light.
     Light(Light),
+    /// The frame took another offset.
+    Shift(Shift),
 }
 
 /// Drives the app the way the adapters do and keeps every effect in order.
@@ -353,6 +356,7 @@ impl Bench {
             host,
             signal,
             light,
+            shift,
         } = transition.effects;
         let mut effects = Vec::new();
         if let Some(strength) = haptic {
@@ -376,6 +380,7 @@ impl Bench {
             effects.push(Logged::Signal);
         }
         effects.extend(light.map(Logged::Light));
+        effects.extend(shift.map(Logged::Shift));
         if let Some(report) = send {
             assert!(!self.in_flight, "a report left while another was in flight");
             self.in_flight = true;
@@ -517,6 +522,7 @@ impl Bench {
                 | Logged::Tool(..)
                 | Logged::Signal
                 | Logged::Light(_)
+                | Logged::Shift(_)
                 | Logged::Battery => None,
             })
             .collect()
@@ -539,6 +545,7 @@ impl Bench {
                 | Logged::Tool(..)
                 | Logged::Signal
                 | Logged::Light(_)
+                | Logged::Shift(_)
                 | Logged::Battery => None,
             })
             .collect()
@@ -4110,4 +4117,73 @@ fn an_end_after_a_motion_wake_ends_with_one_input() {
         );
         assert_eq!(bench.sent().len(), sent, "{input}");
     }
+}
+
+#[test]
+fn the_frame_takes_the_next_offset_once_a_minute_and_nothing_else() {
+    let mut bench = Bench::quiet(0, 0);
+    assert_eq!(bench.app.shift(), Shift::MIDDLE);
+    let before = bench.effects.len();
+    bench.dispatch(Event::Tick(Micros(START + Shift::STEP_US - 1)));
+    assert_eq!(
+        bench.effects.len(),
+        before,
+        "the minute from the first input names nothing"
+    );
+    assert_eq!(
+        bench.dispatch(Event::Tick(Micros(START + Shift::STEP_US))),
+        [Logged::Shift(Shift::PATH[1])],
+        "the step ticks nothing, sends nothing, and names no view and no light"
+    );
+    assert_eq!(bench.app.shift(), Shift::PATH[1]);
+    bench.dispatch(Event::Tick(Micros(START + 2 * Shift::STEP_US)));
+    assert_eq!(bench.app.shift(), Shift::PATH[2]);
+}
+
+#[test]
+fn a_step_of_the_offset_keeps_the_quiet_time_and_an_end() {
+    let mut bench = Bench::new();
+    bench.jump(Shift::STEP_US);
+    assert_eq!(bench.app.shift(), Shift::PATH[1]);
+    bench.jump(OFF_US - Shift::STEP_US);
+    assert_eq!(
+        bench.app.light(),
+        Light::Off,
+        "the step at a minute restarts no quiet time"
+    );
+    let mut ended = Bench::quiet(5, 10);
+    ended.open_tool(Tool::Countdown);
+    for _ in 0..4 {
+        ended.detent(false);
+    }
+    ended.key(BOOT_KEY);
+    ended.jump(61 * SECOND_US);
+    let showing = |bench: &Bench| {
+        matches!(
+            bench.app.view(),
+            View::Tool(Readout::Countdown { done: true, .. })
+        )
+    };
+    assert!(showing(&ended));
+    let shift = ended.app.shift();
+    ended.jump(Shift::STEP_US);
+    assert!(ended.app.shift() != shift);
+    assert!(showing(&ended), "a step of the offset ends no end");
+}
+
+#[test]
+fn the_offset_counts_forward_time_so_a_clock_that_steps_back_replays_none() {
+    let mut bench = Bench::quiet(0, 0);
+    let start = bench.at;
+    bench.jump(90 * SECOND_US);
+    assert_eq!(bench.app.shift(), Shift::PATH[1]);
+    bench.dispatch(Event::Tick(Micros(start + 30 * SECOND_US)));
+    assert_eq!(
+        bench.app.shift(),
+        Shift::PATH[1],
+        "a clock back at 30 seconds keeps the offset of 90 seconds"
+    );
+    bench.at = start + 30 * SECOND_US;
+    bench.jump(30 * SECOND_US);
+    assert_eq!(bench.app.shift(), Shift::PATH[2]);
 }

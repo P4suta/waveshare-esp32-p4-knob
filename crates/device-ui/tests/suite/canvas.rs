@@ -1,4 +1,4 @@
-use device_core::{input::contact::Point, settings::Rotation};
+use device_core::{input::contact::Point, settings::Rotation, shift::Shift};
 use device_ui::canvas::{Ink, PANEL, PIXELS, SIDE, panel_pixel, span};
 
 use crate::support::{Frame, at, every_pixel};
@@ -132,7 +132,9 @@ fn a_quarter_turn_shows_the_content_pixel_at_300_100_at_the_panel_pixel_365_300(
     let mut frame = Frame::new();
     let mut canvas = frame.canvas();
     canvas.blend(300, 100, Ink::White, 255);
-    let turned: Vec<u16> = canvas.turned_pixels(Rotation::Quarter).collect();
+    let turned: Vec<u16> = canvas
+        .turned_pixels(Rotation::Quarter, Shift::MIDDLE)
+        .collect();
     assert_eq!(turned.len(), PIXELS);
     let lit: Vec<usize> = turned
         .iter()
@@ -157,7 +159,7 @@ fn each_turned_frame_shows_every_content_pixel_where_the_core_maps_it() {
         Rotation::Half,
         Rotation::ThreeQuarter,
     ] {
-        let turned: Vec<u16> = canvas.turned_pixels(rotation).collect();
+        let turned: Vec<u16> = canvas.turned_pixels(rotation, Shift::MIDDLE).collect();
         assert_eq!(turned.len(), PIXELS);
         for (x, y, _) in every_pixel() {
             let shown = rotation.to_panel(Point { x, y }, PANEL);
@@ -171,9 +173,53 @@ fn each_turned_frame_shows_every_content_pixel_where_the_core_maps_it() {
     }
     assert!(
         canvas
-            .turned_pixels(Rotation::Upright)
+            .turned_pixels(Rotation::Upright, Shift::MIDDLE)
             .eq(canvas.panel_pixels())
     );
+}
+
+#[test]
+fn an_offset_moves_each_pixel_in_panel_space_after_the_turn() {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    canvas.blend(300, 100, Ink::White, 255);
+    let shift = Shift::PATH[4];
+    assert_eq!((shift.x(), shift.y()), (2, 2));
+    let lit: Vec<usize> = canvas
+        .turned_pixels(Rotation::Quarter, shift)
+        .enumerate()
+        .filter(|(_, pixel)| *pixel != 0)
+        .map(|(index, _)| index)
+        .collect();
+    assert_eq!(lit, [302 * usize::from(SIDE) + 367]);
+}
+
+/// Whether a panel pixel lies on the round panel.
+fn on_panel(x: i32, y: i32) -> bool {
+    u16::try_from(y)
+        .ok()
+        .zip(u16::try_from(x).ok())
+        .is_some_and(|(row, column)| span(row).contains(&column))
+}
+
+#[test]
+fn an_offset_lights_no_pixel_past_the_round_edge_and_leaves_what_it_uncovers_black() {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    canvas.fill(Ink::White);
+    for shift in [Shift::PATH[4], Shift::PATH[12]] {
+        let shifted: Vec<u16> = canvas.turned_pixels(Rotation::Upright, shift).collect();
+        for (index, pixel) in shifted.iter().enumerate() {
+            let side = usize::from(SIDE);
+            let (x, y) = (
+                i32::try_from(index % side).unwrap_or(-1),
+                i32::try_from(index / side).unwrap_or(-1),
+            );
+            let lit =
+                on_panel(x, y) && on_panel(x - i32::from(shift.x()), y - i32::from(shift.y()));
+            assert_eq!(*pixel != 0, lit, "{shift:?} at {x}, {y}");
+        }
+    }
 }
 
 #[test]

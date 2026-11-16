@@ -312,6 +312,12 @@ The wake of a motion ends when the panel dims again or when an end lights the pa
 The core counts a motion when a reading of the accelerometer differs from a held reference by more than 0.1 g, summed over the axes.
 A difference counts after five still seconds alone, so a device that keeps moving never counts, and a sensor that reads the desk as motion never keeps the panel lit.
 The [motion decision record](../../../../docs/adr/wake-the-panel-when-the-device-moves-after-a-still-period.md) states why the rule fails toward a panel that stays dark.
+Once a minute of the forward time of the core, the whole frame moves to the next of 25 offsets within 2 px of the middle.
+Each step moves each axis by 1 px at most, the path closes on itself, and each start begins at the middle.
+A step resets no quiet time, sends no report, ticks nothing, and ends no end, and a dark panel takes nothing for it.
+The [Wear OS guide](https://developer.android.com/training/wearables/views/always-on) states that the system shifts the content of a display that needs burn-in protection, and it names no amplitude or period.
+The amplitude, the period, and the path are a project judgment, which the [shift decision record](../../../../docs/adr/shift-the-whole-frame-by-up-to-2-px-once-a-minute.md) states.
+The same guide asks to avoid solid white areas, and the filled chosen row of a list stays one, so the offset spreads thin strokes alone.
 
 ## Rotation
 

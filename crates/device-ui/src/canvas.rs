@@ -3,6 +3,7 @@ use core::ops::Range;
 use device_core::{
     input::contact::{Panel, Point},
     settings::Rotation,
+    shift::Shift,
 };
 
 /// The round panel that the canvas draws on.
@@ -91,6 +92,19 @@ pub const fn span(row: u16) -> Range<u16> {
     }
 }
 
+/// The panel pixel that an offset brings to a panel pixel, or none from past the frame.
+fn moved(shown: Point, shift: Shift) -> Option<Point> {
+    let from = |at: u16, by: i8| {
+        u16::try_from(i32::from(at) - i32::from(by))
+            .ok()
+            .filter(|from| *from < SIDE)
+    };
+    Some(Point {
+        x: from(shown.x, shift.x())?,
+        y: from(shown.y, shift.y())?,
+    })
+}
+
 /// A frame that takes ink on the round panel alone.
 #[derive(Debug)]
 pub struct Canvas<'a> {
@@ -127,13 +141,25 @@ impl<'a> Canvas<'a> {
         self.pixels.iter().map(|luminance| panel_pixel(*luminance))
     }
 
-    /// The frame as the panel takes it when the content turns by a rotation, in the row order of the panel.
-    pub fn turned_pixels(&self, rotation: Rotation) -> impl Iterator<Item = u16> + '_ {
+    /// The frame as the panel takes it when the content turns by a rotation and moves by an offset, in the row order of the panel.
+    ///
+    /// The offset moves the turned content in panel space, and a pixel past the round edge or uncovered by the offset stays black.
+    pub fn turned_pixels(
+        &self,
+        rotation: Rotation,
+        shift: Shift,
+    ) -> impl Iterator<Item = u16> + '_ {
         (0..SIDE)
             .flat_map(|y| (0..SIDE).map(move |x| Point { x, y }))
             .map(move |shown| {
-                let content = rotation.to_content(shown, PANEL);
-                panel_pixel(self.luminance(content.x, content.y).unwrap_or(0))
+                let luminance = if span(shown.y).contains(&shown.x) {
+                    moved(shown, shift)
+                        .map(|from| rotation.to_content(from, PANEL))
+                        .and_then(|content| self.luminance(content.x, content.y))
+                } else {
+                    None
+                };
+                panel_pixel(luminance.unwrap_or(0))
             })
     }
 

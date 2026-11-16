@@ -4,6 +4,7 @@ use device_core::{
     hid::Report,
     power::Battery,
     settings::{Haptics, Settings},
+    shift::Shift,
     time::Micros,
 };
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::Signal};
@@ -35,6 +36,8 @@ pub struct Scene {
     pub light: Light,
     /// The battery that the power manager states last.
     pub battery: Battery,
+    /// The offset of the frame on the panel.
+    pub shift: Shift,
 }
 
 /// What the tasks share.

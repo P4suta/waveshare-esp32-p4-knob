@@ -9,6 +9,7 @@ use crate::{
     layout::{self, RING_CENTER},
     pump::ReportPump,
     settings::{Haptics, Percent, Setting, Settings},
+    shift::Shift,
     system::{SystemRow, SystemRows},
     time::Micros,
     tools::{Readout, Tool, Tools},
@@ -140,6 +141,8 @@ pub struct Effects {
     pub signal: bool,
     /// The light that the panel takes from this transition.
     pub light: Option<Light>,
+    /// The offset that the frame takes from this transition.
+    pub shift: Option<Shift>,
 }
 
 /// The next state with the effects of one event.
@@ -255,6 +258,8 @@ pub struct App {
     waking: bool,
     /// A motion lit the dark panel, so the next input wakes it alone, until the panel dims again.
     stirred: bool,
+    /// The time that passed forward since the start, which names the offset of the frame.
+    forward_us: u64,
 }
 
 impl App {
@@ -283,6 +288,7 @@ impl App {
             idle_us: 0,
             waking: false,
             stirred: false,
+            forward_us: 0,
         }
     }
 
@@ -294,6 +300,7 @@ impl App {
         let mut asked = Asked::default();
         let showing = self.tools.ended().is_some();
         let (began_light, dark) = (self.light, self.light == Light::Off || self.stirred);
+        let began_shift = self.shift();
         if profile.layer(self.layer).is_none() {
             self.go(profile, Destination::Home);
         }
@@ -445,6 +452,7 @@ impl App {
                 host,
                 signal,
                 light: (self.light != began_light).then_some(self.light),
+                shift: (self.shift() != began_shift).then_some(self.shift()),
             },
         }
     }
@@ -504,6 +512,7 @@ impl App {
         }
         let elapsed = previous.map_or(0, |previous| at.forward_since(previous));
         self.idle_us = self.idle_us.saturating_add(elapsed);
+        self.forward_us = self.forward_us.saturating_add(elapsed);
         let elapsed = u32::try_from(elapsed).unwrap_or(u32::MAX);
         self.quiet_us = self.quiet_us.saturating_add(elapsed);
         self.since_step_us = self.since_step_us.saturating_add(elapsed);
@@ -1100,6 +1109,12 @@ impl App {
     #[must_use]
     pub const fn light(self) -> Light {
         self.light
+    }
+
+    /// The offset of the frame after the forward time of the core.
+    #[must_use]
+    pub fn shift(self) -> Shift {
+        Shift::after(self.forward_us)
     }
 
     #[must_use]

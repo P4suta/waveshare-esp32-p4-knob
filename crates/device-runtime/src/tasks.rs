@@ -140,6 +140,7 @@ async fn app_task(
                     volume,
                     light: app.light(),
                     battery,
+                    shift: app.shift(),
                 });
                 continue;
             }
@@ -152,6 +153,7 @@ async fn app_task(
                     volume,
                     light: app.light(),
                     battery,
+                    shift: app.shift(),
                 });
                 continue;
             }
@@ -182,6 +184,7 @@ async fn app_task(
             || effects.view.is_some()
             || effects.settings.is_some()
             || effects.light.is_some()
+            || effects.shift.is_some()
         {
             system.scene.signal(Scene {
                 view: app.view(),
@@ -190,6 +193,7 @@ async fn app_task(
                 volume,
                 light: app.light(),
                 battery,
+                shift: app.shift(),
             });
         }
         if let Some(report) = effects.send {

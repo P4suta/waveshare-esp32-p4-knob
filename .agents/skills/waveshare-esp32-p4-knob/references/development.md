@@ -166,6 +166,9 @@ The grid keeps the period whatever the length of a contact reading.
 Another identity or a refused setup transfer ends the setup for the run, and a reading that the detector counts reaches the core as a motion.
 An unreadable report changes no contact, and five of them in a row cancel the contact and start the controller again.
 The display task starts the panel, draws the scene that the core names into a canvas that the caller lends, and presents one frame per change.
+It copies the canvas to the frame with the rotation of the settings and then the offset of the scene, both in panel space.
+The copy leaves black each pixel past the round edge and each pixel that the offset uncovers.
+The core names the offset from its forward time, which adds the forward part of each step of its clock.
 A scene holds the view and the settings in effect as one value, so a value and its redraw arrive together.
 The display task sends the brightness of the light of a scene before its frame when that brightness differs from the one that the panel took last.
 A dark scene turns the pixels off with the display-off command and draws nothing, while the stream goes on.

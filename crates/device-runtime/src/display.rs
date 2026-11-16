@@ -12,6 +12,7 @@ use device_core::{
     app::{Light, View},
     power::Battery,
     settings::Settings,
+    shift::Shift,
 };
 use device_ui::{
     canvas::{Canvas, PIXELS},
@@ -78,7 +79,7 @@ async fn show(
         return Err(PanelFault);
     }
     let (pairs, _) = frame.as_chunks_mut::<2>();
-    let turned = canvas.turned_pixels(scene.settings.rotation());
+    let turned = canvas.turned_pixels(scene.settings.rotation(), scene.shift);
     for (bytes, pixel) in pairs.iter_mut().zip(turned) {
         *bytes = pixel.to_le_bytes();
     }
@@ -153,6 +154,7 @@ pub async fn display_task(
         volume: None,
         light: Light::Full,
         battery: Battery::Unread,
+        shift: Shift::MIDDLE,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

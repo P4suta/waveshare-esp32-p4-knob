@@ -450,6 +450,12 @@ A review found that an end after a motion wake needed two inputs, because the wa
 The violated contract was the rule that the next knob step, key, or tap ends the showing.
 The motion cases gave a motion while an end showed, and no case gave the motion before the end, so the flag of the wake shadowed the end unseen.
 An end now clears that flag where it lights the panel, and a core case ends the showing with one input of each kind.
+The shift tests walk the closed path of offsets and step it once a minute of forward time, also after a clock that steps back.
+A core case shows that a step resets no quiet time and ends no end.
+The canvas tests move a pixel by an offset after a quarter turn and find no lit pixel past the round edge.
+The runtime cases show a dim still view that takes its frame at the next offset without a light command and a dark panel that takes nothing.
+Ten temporary changes failed them, among them a path with a jump, a half minute, the raw clock, a copy without the mask, and a dark scene that draws.
+The offset changed the logs of the two scripts that wait past a minute, and the other logs stayed the same.
 A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
 Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
 The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.
@@ -542,6 +548,7 @@ No device has shown that the panel takes the display-off command over the displa
 No device has shown the oscillator flag clear after a write, and no session has shown which variant of the real-time clock the unit carries.
 No device has shown a battery percentage or a charge mode through the power manager, and no session has shown the delivered battery.
 No device has shown the address of the motion sensor, a lift that wakes the panel, or the readings of a desk under typing.
+No device has shown a frame at an offset, and no session has seen whether the frame of a step shows on a dim panel.
 The emulator models no motor, so its run shows the guard start and no repair.
 The emulator holds no device at the address of the capacitive controller, so the bus task faults and starts again there.
 No device has given a contact through the bus adapter, and no session has shown the timing of its bus transfers.

@@ -11,6 +11,7 @@ use device_core::{
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
+    shift::Shift,
     system::{SystemRow, SystemRows},
     tools::{Readout, TimeOfDay},
 };
@@ -37,6 +38,11 @@ use std::io;
 
 /// The frame of one layer as the panel takes it, with the icon that the test expects.
 fn layer_frame(profile: &Profile, layer: u8, icon: Icon) -> io::Result<Vec<u8>> {
+    layer_frame_at(profile, layer, icon, Shift::MIDDLE)
+}
+
+/// The frame of one layer as the panel takes it at an offset.
+fn layer_frame_at(profile: &Profile, layer: u8, icon: Icon, shift: Shift) -> io::Result<Vec<u8>> {
     let shown = profile
         .layer(layer)
         .ok_or_else(|| io::Error::other("the profile lacks the layer"))?;
@@ -53,7 +59,10 @@ fn layer_frame(profile: &Profile, layer: u8, icon: Icon) -> io::Result<Vec<u8>> 
         level: None,
     }
     .draw(&mut canvas);
-    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+    Ok(canvas
+        .turned_pixels(Rotation::Upright, shift)
+        .flat_map(u16::to_le_bytes)
+        .collect())
 }
 
 /// The frame of the ring menu of a profile as the panel takes it, with one layer highlighted.
@@ -2084,10 +2093,18 @@ fn a_greeting_in_the_read_of_a_selection_names_the_selected_slot() -> io::Result
 
 /// The frame of one tool as the panel takes it.
 fn tool_frame(readout: Readout) -> io::Result<Vec<u8>> {
+    tool_frame_at(readout, Shift::MIDDLE)
+}
+
+/// The frame of the view of one tool as the panel takes it at an offset.
+fn tool_frame_at(readout: Readout, shift: Shift) -> io::Result<Vec<u8>> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(canvas(&mut pixels)?);
     ToolView { readout }.draw(&mut canvas);
-    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+    Ok(canvas
+        .turned_pixels(Rotation::Upright, shift)
+        .flat_map(u16::to_le_bytes)
+        .collect())
 }
 
 #[test]
@@ -2125,15 +2142,18 @@ fn a_countdown_that_ends_plays_the_signal_whatever_the_vibration_setting() -> io
         [400_000, 400_000],
         "each pulse rests before the next"
     );
-    let ended = tool_frame(Readout::Countdown {
-        left_s: 0,
-        set_s: 60,
-        running: false,
-        done: true,
-    })?;
+    let ended = tool_frame_at(
+        Readout::Countdown {
+            left_s: 0,
+            set_s: 60,
+            running: false,
+            done: true,
+        },
+        Shift::PATH[1],
+    )?;
     assert!(
         bench.frames.last() == Some(&ended),
-        "the end takes the view"
+        "the end takes the view at the offset of its minute"
     );
     Ok(())
 }
@@ -2533,6 +2553,40 @@ fn the_bus_task_sets_up_the_motion_sensor_once_and_reads_it_every_tenth_of_a_sec
     assert!(
         rig.motion.transfers() > 4,
         "the restarts of a silent controller read the sensor too"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_still_view_takes_its_frame_at_the_next_offset_once_a_minute() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(50_000_000)?;
+    let started = bench.panel.len();
+    let frames = bench.frames.len();
+    bench.advance_us(20_000_000)?;
+    assert_eq!(
+        bench.panel.get(started..).unwrap_or_default(),
+        [PanelStep::Present],
+        "a dim panel takes the frame of the step without a light command"
+    );
+    assert_eq!(bench.frames.len(), frames + 1);
+    assert!(
+        bench.frames.last() == Some(&layer_frame_at(&DESK, 0, Icon::VolumeUp, Shift::PATH[1])?),
+        "the frame of the minute shows the home layer at the second offset"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_dark_panel_takes_nothing_while_the_offset_steps() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(130_000_000)?;
+    let dark = bench.panel.len();
+    bench.advance_us(180_000_000)?;
+    assert_eq!(
+        bench.panel.get(dark..).unwrap_or_default(),
+        [],
+        "three dark minutes take no command and no frame"
     );
     Ok(())
 }

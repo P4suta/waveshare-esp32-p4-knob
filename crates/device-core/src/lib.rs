@@ -13,6 +13,7 @@ pub mod pump;
 pub mod record;
 pub mod registry;
 pub mod settings;
+pub mod shift;
 pub mod system;
 pub mod time;
 pub mod tools;
