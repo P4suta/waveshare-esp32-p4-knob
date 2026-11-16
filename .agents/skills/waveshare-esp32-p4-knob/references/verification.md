@@ -110,7 +110,10 @@ The four settings scripts pass the key row on their way to their rows.
 Its log shows that chord, and its last frame shows the key highlighted.
 `function-keys` changes to the page `Function` by a tap on the key `More`, highlights the key F16 with the knob, and sends it with the `BOOT` key.
 `space-keys` changes to the page `Spaces` and taps its key `Right`, so its log shows Control with the Right arrow key.
+`timer-end` sets the timer to one minute, starts it, and returns to the volume layer.
+Its last frame shows the end over that layer, and its log shows the three pulses of the signal.
 The fixture test passed in a Linux container with the pinned toolchain, so each of the sixteen scripts gave the log of the development host there.
+`timer-end` came after that run and hasn't run in the container.
 The container ran on the processor architecture of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
