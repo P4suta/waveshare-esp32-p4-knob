@@ -1,5 +1,5 @@
 use crate::{
-    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, Trigger},
+    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger},
     hid::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
         PointerReport, Report, ReportId,
@@ -17,6 +17,8 @@ const NAME_BYTES: usize = 1 + Name::CAPACITY;
 const KEYBOARD_BYTES: usize = 2 + KeyboardReport::KEYS;
 const LAYER_BYTES: usize = NAME_BYTES + 3 + Trigger::COUNT * (1 + KEYBOARD_BYTES);
 const MACRO_BYTES: usize = 1 + Macro::STEPS * (1 + KEYBOARD_BYTES);
+const KEY_BYTES: usize = NAME_BYTES + 1 + 1 + KEYBOARD_BYTES;
+const PAGE_BYTES: usize = NAME_BYTES + 1 + Page::KEYS * KEY_BYTES;
 
 /// The length of the longest profile record.
 pub const RECORD_CAPACITY: usize = HEADER_BYTES
@@ -25,6 +27,8 @@ pub const RECORD_CAPACITY: usize = HEADER_BYTES
     + Profile::LAYERS * LAYER_BYTES
     + 1
     + Profile::MACROS * MACRO_BYTES
+    + 1
+    + Profile::PAGES * PAGE_BYTES
     + CHECKSUM_BYTES;
 
 const FLAG_INVERTED: u8 = 0b001;
@@ -68,6 +72,16 @@ pub fn encode(profile: &Profile, out: &mut [u8]) -> Result<usize, RecordFault> {
                 }
             }
         }
+        writer.byte(profile.page_count());
+        for page in (0..profile.page_count()).filter_map(|index| profile.page(index)) {
+            write_name(writer, page.name());
+            writer.byte(page.key_count());
+            for key in (0..page.key_count()).filter_map(|index| page.key(index)) {
+                write_name(writer, key.name());
+                writer.byte(key.icon().code());
+                write_action(writer, key.action());
+            }
+        }
     })
 }
 
@@ -91,28 +105,32 @@ fn write_layer(writer: &mut Writer<'_>, layer: &Layer) {
     write_name(writer, layer.name());
     writer.bytes(&[layer.icon().code(), flags, feel.strokes_per_step()]);
     for trigger in Trigger::ALL {
-        match layer.action(trigger) {
-            Action::None => writer.byte(ACTION_NONE),
-            Action::Consumer(usage) => {
-                writer.byte(ACTION_CONSUMER);
-                write_consumer(writer, Some(usage));
-            }
-            Action::Keys(report) => {
-                writer.byte(ACTION_KEYS);
-                write_keyboard(writer, report);
-            }
-            Action::Pointer(report) => {
-                writer.byte(ACTION_POINTER);
-                writer.bytes(&report.encode());
-            }
-            Action::Macro(index) => writer.bytes(&[ACTION_MACRO, index]),
-            Action::Layer(LayerChange::Next) => writer.bytes(&[ACTION_LAYER, CHANGE_NEXT]),
-            Action::Layer(LayerChange::Previous) => {
-                writer.bytes(&[ACTION_LAYER, CHANGE_PREVIOUS]);
-            }
-            Action::Layer(LayerChange::To(index)) => {
-                writer.bytes(&[ACTION_LAYER, CHANGE_TO, index]);
-            }
+        write_action(writer, layer.action(trigger));
+    }
+}
+
+fn write_action(writer: &mut Writer<'_>, action: Action) {
+    match action {
+        Action::None => writer.byte(ACTION_NONE),
+        Action::Consumer(usage) => {
+            writer.byte(ACTION_CONSUMER);
+            write_consumer(writer, Some(usage));
+        }
+        Action::Keys(report) => {
+            writer.byte(ACTION_KEYS);
+            write_keyboard(writer, report);
+        }
+        Action::Pointer(report) => {
+            writer.byte(ACTION_POINTER);
+            writer.bytes(&report.encode());
+        }
+        Action::Macro(index) => writer.bytes(&[ACTION_MACRO, index]),
+        Action::Layer(LayerChange::Next) => writer.bytes(&[ACTION_LAYER, CHANGE_NEXT]),
+        Action::Layer(LayerChange::Previous) => {
+            writer.bytes(&[ACTION_LAYER, CHANGE_PREVIOUS]);
+        }
+        Action::Layer(LayerChange::To(index)) => {
+            writer.bytes(&[ACTION_LAYER, CHANGE_TO, index]);
         }
     }
 }
@@ -152,8 +170,28 @@ pub fn decode(bytes: &[u8]) -> Result<Profile, RecordFault> {
     for steps in macros.get_mut(..macro_count).ok_or(RecordFault::Capacity)? {
         *steps = Some(read_macro(&mut reader)?);
     }
+
+    let mut pages = [None; Profile::PAGES];
+    let page_count = usize::from(reader.byte()?);
+    for page in pages.get_mut(..page_count).ok_or(RecordFault::Capacity)? {
+        *page = Some(read_page(&mut reader)?);
+    }
     reader.finish()?;
-    Profile::assemble(name, layers, macros, home).map_err(RecordFault::Profile)
+    Profile::assemble(name, layers, macros, pages, home).map_err(RecordFault::Profile)
+}
+
+fn read_page(reader: &mut Reader<'_>) -> Result<Page, RecordFault> {
+    let name = read_name(reader)?;
+    let count = usize::from(reader.byte()?);
+    let blank = SoftKey::new(name, Icon::Info, Action::None);
+    let mut keys = [blank; Page::KEYS];
+    for key in keys.get_mut(..count).ok_or(RecordFault::Capacity)? {
+        let name = read_name(reader)?;
+        let code = reader.byte()?;
+        let icon = Icon::from_code(code).ok_or(RecordFault::Icon(code))?;
+        *key = SoftKey::new(name, icon, read_action(reader)?);
+    }
+    Page::new(name, keys.get(..count).unwrap_or(&[])).ok_or(RecordFault::Capacity)
 }
 
 fn read_name(reader: &mut Reader<'_>) -> Result<Name, RecordFault> {

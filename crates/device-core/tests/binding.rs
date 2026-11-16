@@ -1,5 +1,8 @@
 use device_core::{
-    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, ProfileFault, Trigger},
+    binding::{
+        Action, ActionFault, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile,
+        ProfileFault, SoftKey, Trigger,
+    },
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
@@ -283,6 +286,121 @@ fn a_binding_that_sends_a_report_has_to_press_something() {
         .bind(Trigger::SwipeUp, pan);
     assert_eq!(shift.map(|_| ()), Some(()));
     assert!(profile(&[pressing], &[], 0).is_ok());
+}
+
+fn key(text: &str, action: Action) -> SoftKey {
+    SoftKey::new(name(text), Icon::Keyboard, action)
+}
+
+fn page(text: &str, keys: &[SoftKey]) -> Page {
+    Page::new(name(text), keys).unwrap_or_else(|| unreachable!("test pages are valid"))
+}
+
+#[test]
+fn a_soft_key_holds_its_name_its_icon_and_its_action() {
+    let cut = SoftKey::new(name("Cut"), Icon::Undo, MUTE);
+    assert_eq!(cut.name(), name("Cut"));
+    assert_eq!(cut.icon(), Icon::Undo);
+    assert_eq!(cut.action(), MUTE);
+}
+
+#[test]
+fn a_page_holds_one_to_five_keys_in_order() {
+    let keys = [
+        key("One", VOLUME_UP),
+        key("Two", VOLUME_DOWN),
+        key("Three", MUTE),
+        key("Four", VOLUME_UP),
+        key("Five", VOLUME_DOWN),
+        key("Six", MUTE),
+    ];
+    assert_eq!(Page::KEYS, 5);
+    assert_eq!(Page::new(name("Edit"), &[]), None);
+    assert_eq!(Page::new(name("Edit"), &keys), None);
+    for count in 1..=Page::KEYS {
+        let held = Page::new(name("Edit"), &keys[..count]);
+        assert!(held.is_some(), "{count} keys");
+        let Some(held) = held else { continue };
+        assert_eq!(held.name(), name("Edit"));
+        assert_eq!(usize::from(held.key_count()), count);
+        for (index, expected) in keys[..count].iter().enumerate() {
+            let index = u8::try_from(index).unwrap_or(u8::MAX);
+            assert_eq!(held.key(index), Some(expected));
+        }
+        assert_eq!(held.key(u8::try_from(count).unwrap_or(u8::MAX)), None);
+    }
+}
+
+#[test]
+fn a_profile_holds_up_to_four_pages_in_order() -> Result<(), ProfileFault> {
+    let plain = profile(&[layer("Volume")], &[], 0)?;
+    assert_eq!(plain.page_count(), 0);
+    assert_eq!(plain.page(0), None);
+
+    let pages = [
+        page("First", &[key("One", MUTE)]),
+        page("Second", &[key("Two", VOLUME_UP)]),
+        page("Third", &[key("Three", VOLUME_DOWN)]),
+        page("Fourth", &[key("Four", MUTE)]),
+        page("Fifth", &[key("Five", MUTE)]),
+    ];
+    assert_eq!(Profile::PAGES, 4);
+    assert_eq!(plain.with_pages(&pages), Err(ProfileFault::TooManyPages));
+    let paged = plain.with_pages(&pages[..4])?;
+    assert_eq!(paged.page_count(), 4);
+    for (index, expected) in pages[..4].iter().enumerate() {
+        assert_eq!(
+            paged.page(u8::try_from(index).unwrap_or(u8::MAX)),
+            Some(expected)
+        );
+    }
+    assert_eq!(paged.page(4), None);
+    assert_eq!(paged.layer_count(), 1, "the pages replaced a layer");
+    assert_eq!(plain.with_pages(&[])?.page_count(), 0);
+    Ok(())
+}
+
+#[test]
+fn the_action_of_a_soft_key_fits_the_profile_like_a_bound_action() -> Result<(), ProfileFault> {
+    let steps = Macro::new(&[press(ConsumerUsage::MUTE)]);
+    assert!(steps.is_some());
+    let macros: Vec<Macro> = steps.into_iter().collect();
+    let plain = profile(&[layer("Volume"), layer("Scroll")], &macros, 0)?;
+    let fine = page(
+        "Fine",
+        &[
+            key("Layer", Action::Layer(LayerChange::To(1))),
+            key("Macro", Action::Macro(0)),
+            key("Next", Action::Layer(LayerChange::Next)),
+        ],
+    );
+    assert!(plain.with_pages(&[fine]).is_ok());
+    let released = KeyboardReport::chord(Modifiers::NONE, &[]);
+    assert!(released.is_some());
+    for (action, fault) in [
+        (Action::Layer(LayerChange::To(2)), ActionFault::Layer(2)),
+        (Action::Macro(1), ActionFault::Macro(1)),
+        (
+            Action::Keys(released.unwrap_or(KeyboardReport::RELEASED)),
+            ActionFault::EmptyStroke,
+        ),
+        (
+            Action::Pointer(PointerReport::RELEASED),
+            ActionFault::EmptyStroke,
+        ),
+    ] {
+        let faulty = page("Faulty", &[key("Fine", MUTE), key("Faulty", action)]);
+        assert_eq!(
+            plain.with_pages(&[fine, faulty]),
+            Err(ProfileFault::Key {
+                page: 1,
+                key: 1,
+                fault
+            }),
+            "{action:?}"
+        );
+    }
+    Ok(())
 }
 
 #[test]

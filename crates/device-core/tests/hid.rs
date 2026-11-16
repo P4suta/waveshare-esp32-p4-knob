@@ -296,11 +296,19 @@ fn a_key_code_names_a_key_and_no_modifier_or_error_code() {
             KeyCode::F13,
             KeyCode::F14,
             KeyCode::F15,
-            KeyCode::F24
+            KeyCode::F24,
+            KeyCode::C,
+            KeyCode::V,
+            KeyCode::X,
+            KeyCode::F16,
+            KeyCode::F17,
+            KeyCode::F18,
+            KeyCode::F19
         ]
         .map(KeyCode::usage),
         [
-            0x04, 0x1D, 0x2B, 0x2D, 0x2E, 0x4F, 0x50, 0x51, 0x52, 0x68, 0x69, 0x6A, 0x73
+            0x04, 0x1D, 0x2B, 0x2D, 0x2E, 0x4F, 0x50, 0x51, 0x52, 0x68, 0x69, 0x6A, 0x73, 0x06,
+            0x19, 0x1B, 0x6B, 0x6C, 0x6D, 0x6E
         ]
     );
 }

@@ -108,6 +108,9 @@ impl KeyCode {
     const LAST: u8 = 0xDD;
 
     pub const A: Self = Self(0x04);
+    pub const C: Self = Self(0x06);
+    pub const V: Self = Self(0x19);
+    pub const X: Self = Self(0x1B);
     pub const Z: Self = Self(0x1D);
     pub const TAB: Self = Self(0x2B);
     pub const MINUS: Self = Self(0x2D);
@@ -119,6 +122,10 @@ impl KeyCode {
     pub const F13: Self = Self(0x68);
     pub const F14: Self = Self(0x69);
     pub const F15: Self = Self(0x6A);
+    pub const F16: Self = Self(0x6B);
+    pub const F17: Self = Self(0x6C);
+    pub const F18: Self = Self(0x6D);
+    pub const F19: Self = Self(0x6E);
     pub const F24: Self = Self(0x73);
 
     /// Accepts a usage that names a key, and rejects the error codes, the reserved range, and the modifier keys.

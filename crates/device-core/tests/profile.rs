@@ -1,5 +1,8 @@
 use device_core::{
-    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, ProfileFault, Trigger},
+    binding::{
+        Action, ActionFault, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile,
+        ProfileFault, SoftKey, Trigger,
+    },
     hid::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
         PointerReport, Report,
@@ -47,6 +50,22 @@ fn steps(presses: &[Report]) -> Macro {
 fn built(layers: &[Layer], macros: &[Macro], home: u8) -> Profile {
     Profile::new(name("T"), layers, macros, home)
         .unwrap_or_else(|fault| unreachable!("test profiles are valid: {fault:?}"))
+}
+
+fn page(text: &str, keys: &[SoftKey]) -> Page {
+    Page::new(name(text), keys).unwrap_or_else(|| unreachable!("test pages are valid"))
+}
+
+fn paged(profile: Profile, pages: &[Page]) -> Profile {
+    profile
+        .with_pages(pages)
+        .unwrap_or_else(|fault| unreachable!("test pages fit their profile: {fault:?}"))
+}
+
+/// The offset of the page count in the record of a profile without pages.
+fn page_count(profile: &Profile) -> usize {
+    assert_eq!(profile.page_count(), 0);
+    encoded(profile).len() - CHECKSUM - 1
 }
 
 /// One layer named `L` whose clockwise step runs `action`.
@@ -129,7 +148,29 @@ fn rich() -> Profile {
             )),
         ]),
     ];
-    built(&[volume, scroll, quick], &macros, 1)
+    let pages = [
+        page(
+            "Edit",
+            &[
+                SoftKey::new(
+                    name("Undo"),
+                    Icon::Undo,
+                    Action::Keys(chord(Modifiers::LEFT_GUI, &[KeyCode::Z])),
+                ),
+                SoftKey::new(
+                    name("Mute"),
+                    Icon::MicOff,
+                    Action::Consumer(ConsumerUsage::MUTE),
+                ),
+                SoftKey::new(name("Home"), Icon::Info, Action::Layer(LayerChange::To(0))),
+            ],
+        ),
+        page(
+            "Run",
+            &[SoftKey::new(name("Run"), Icon::Timer, Action::Macro(0))],
+        ),
+    ];
+    paged(built(&[volume, scroll, quick], &macros, 1), &pages)
 }
 
 fn largest() -> Profile {
@@ -140,13 +181,16 @@ fn largest() -> Profile {
         layer = layer.bind(trigger, Action::Keys(full));
     }
     let step = steps(&[Report::Keyboard(full); Macro::STEPS]);
-    Profile::new(
+    let key = SoftKey::new(name("Twelve chars"), Icon::ZoomIn, Action::Keys(full));
+    let pages = [page("Twelve chars", &[key; Page::KEYS]); Profile::PAGES];
+    let profile = Profile::new(
         name("Twelve chars"),
         &[layer; Profile::LAYERS],
         &[step; Profile::MACROS],
         7,
     )
-    .unwrap_or_else(|fault| unreachable!("the largest profile is valid: {fault:?}"))
+    .unwrap_or_else(|fault| unreachable!("the largest profile is valid: {fault:?}"));
+    paged(profile, &pages)
 }
 
 fn encoded(profile: &Profile) -> Vec<u8> {
@@ -206,12 +250,12 @@ fn the_smallest_record_has_the_documented_layout() {
         &[],
     ));
     let mut expected = Vec::from(*b"P4KP");
-    expected.extend([FORMAT, 22, 0]);
+    expected.extend([FORMAT, 23, 0]);
     expected.extend([1, b'T', 0, 1]);
     expected.extend([1, b'L', Icon::Info.code(), 0b010, 1]);
     expected.extend([1, 0xE9, 0x00]);
     expected.extend([0; Trigger::COUNT - 1]);
-    expected.push(0);
+    expected.extend([0, 0]);
     let checksum = crc32(&expected[4..]);
     expected.extend(checksum.to_le_bytes());
     assert_eq!(record, expected);
@@ -302,19 +346,98 @@ fn a_macro_step_has_the_bytes_of_its_report() {
         Report::Pointer(pointer(Buttons::PRIMARY, 0, 0, -1, 0)),
     ])];
     let record = encoded(&tiny(Action::None, &macros));
-    let end = record.len() - CHECKSUM;
+    let pages = record.len() - CHECKSUM - 1;
     assert_eq!(
-        record[ACTION + Trigger::COUNT..end],
+        record[ACTION + Trigger::COUNT..pages],
         [
             1, 3, 1, 0x02, 1, 0x68, 2, 0xE2, 0x00, 3, 0x01, 0, 0, 0xFF, 0
         ]
+    );
+    assert_eq!(record[pages], 0, "a profile without a page counts none");
+}
+
+#[test]
+fn a_page_has_its_documented_bytes() {
+    let plain = tiny(Action::None, &[]);
+    let start = page_count(&plain);
+    let keys = [
+        SoftKey::new(
+            name("Cut"),
+            Icon::Lock,
+            Action::Consumer(ConsumerUsage::MUTE),
+        ),
+        SoftKey::new(name("Go"), Icon::Undo, Action::Layer(LayerChange::Next)),
+    ];
+    let record = encoded(&paged(plain, &[page("Pg", &keys)]));
+    let end = record.len() - CHECKSUM;
+    let mut expected = Vec::from([1, 2, b'P', b'g', 2]);
+    expected.extend([3, b'C', b'u', b't', Icon::Lock.code(), 1, 0xE2, 0x00]);
+    expected.extend([2, b'G', b'o', Icon::Undo.code(), 5, 0]);
+    assert_eq!(record[start..end], expected);
+}
+
+#[test]
+fn the_fields_of_a_page_are_checked() {
+    let plain = tiny(Action::None, &[]);
+    let pages = page_count(&plain);
+    let key = SoftKey::new(name("K"), Icon::Info, Action::None);
+    let one = paged(plain, &[page("P", &[key])]);
+    assert_eq!(decode(&encoded(&one)), Ok(one));
+    for changes in [
+        [(pages, 5)],
+        [(pages, 255)],
+        [(pages + 1, 0)],
+        [(pages + 1, 13)],
+        [(pages + 3, 0)],
+        [(pages + 3, 6)],
+        [(pages + 4, 0)],
+        [(pages + 4, 13)],
+    ] {
+        assert_eq!(
+            rejected(&one, &changes),
+            Some(RecordFault::Capacity),
+            "{changes:?}"
+        );
+    }
+    for code in [0, 200] {
+        assert_eq!(
+            rejected(&one, &[(pages + 6, code)]),
+            Some(RecordFault::Icon(code))
+        );
+    }
+    assert_eq!(rejected(&one, &[(pages + 7, 9)]), Some(RecordFault::Tag(9)));
+
+    let jump = SoftKey::new(name("K"), Icon::Info, Action::Layer(LayerChange::To(0)));
+    let jumping = paged(tiny(Action::None, &[]), &[page("P", &[jump])]);
+    assert_eq!(
+        rejected(&jumping, &[(pages + 9, 1)]),
+        Some(RecordFault::Profile(ProfileFault::Key {
+            page: 0,
+            key: 0,
+            fault: ActionFault::Layer(1)
+        }))
+    );
+    let macros = [steps(&[Report::Consumer(ConsumerReport::pressed(
+        ConsumerUsage::MUTE,
+    ))])];
+    let with_macro = tiny(Action::None, &macros);
+    let pages = page_count(&with_macro);
+    let run = SoftKey::new(name("K"), Icon::Info, Action::Macro(0));
+    let running = paged(with_macro, &[page("P", &[run])]);
+    assert_eq!(
+        rejected(&running, &[(pages + 8, 1)]),
+        Some(RecordFault::Profile(ProfileFault::Key {
+            page: 0,
+            key: 0,
+            fault: ActionFault::Macro(1)
+        }))
     );
 }
 
 #[test]
 fn the_largest_profile_fills_the_record_capacity() {
     assert_eq!(encoded(&largest()).len(), RECORD_CAPACITY);
-    assert_eq!(RECORD_CAPACITY, 1459);
+    assert_eq!(RECORD_CAPACITY, 1976);
     assert!(encoded(&rich()).len() < RECORD_CAPACITY);
 }
 
@@ -593,7 +716,7 @@ fn a_dangling_reference_is_rejected_with_its_place() {
         Some(RecordFault::Profile(ProfileFault::HomeLayer { home: 1 }))
     );
     let mut empty = Vec::from(MAGIC);
-    empty.extend([FORMAT, 0, 0, 1, b'T', 0, 0, 0, 0, 0, 0, 0]);
+    empty.extend([FORMAT, 0, 0, 1, b'T', 0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
         decode(&sealed(empty)),
         Err(RecordFault::Profile(ProfileFault::NoLayer))

@@ -42,6 +42,8 @@ The profile layout still changes under format 1, because no device and no host h
 The first stored profile ends that, and each later change takes a new number.
 The profile decoder also rejects a count beyond the capacity, a name outside its character set, an unknown flag, an unknown tag, and a usage out of range.
 It rejects an icon code without an icon.
+A profile record ends with its pages of soft keys.
+The decoder rejects a page without a key, and a key whose action fits no layer, no macro, or no report of the profile.
 It rejects a release inside a macro, bytes left over, and a reference to a layer or a macro that the profile lacks.
 It rejects a binding whose report presses nothing, as the profile constructor does.
 An accepted profile record encodes back to the same bytes.

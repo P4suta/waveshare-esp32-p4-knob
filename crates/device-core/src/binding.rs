@@ -277,12 +277,102 @@ impl Macro {
     }
 }
 
-/// Why a set of layers and macros is no profile.
+/// One key of a soft key page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SoftKey {
+    name: Name,
+    icon: Icon,
+    action: Action,
+}
+
+impl SoftKey {
+    #[must_use]
+    pub const fn new(name: Name, icon: Icon, action: Action) -> Self {
+        Self { name, icon, action }
+    }
+
+    #[must_use]
+    pub const fn name(&self) -> Name {
+        self.name
+    }
+
+    #[must_use]
+    pub const fn icon(&self) -> Icon {
+        self.icon
+    }
+
+    #[must_use]
+    pub const fn action(&self) -> Action {
+        self.action
+    }
+}
+
+/// A named page of one to five soft keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Page {
+    name: Name,
+    keys: [Option<SoftKey>; Page::KEYS],
+}
+
+impl Page {
+    /// The most keys of a page, which leaves the sixth cell of the key grid to the change of page.
+    pub const KEYS: usize = 5;
+
+    /// Accepts between one and five keys.
+    #[must_use]
+    pub const fn new(name: Name, keys: &[SoftKey]) -> Option<Self> {
+        if keys.is_empty() || keys.len() > Self::KEYS {
+            return None;
+        }
+        let mut held = [None; Self::KEYS];
+        let mut index = 0;
+        while index < keys.len() {
+            held[index] = Some(keys[index]);
+            index += 1;
+        }
+        Some(Self { name, keys: held })
+    }
+
+    #[must_use]
+    pub const fn name(&self) -> Name {
+        self.name
+    }
+
+    #[must_use]
+    pub fn key(&self, index: u8) -> Option<&SoftKey> {
+        self.keys.get(usize::from(index))?.as_ref()
+    }
+
+    #[must_use]
+    pub fn key_count(&self) -> u8 {
+        u8::try_from(self.keys.iter().flatten().count()).unwrap_or(u8::MAX)
+    }
+}
+
+/// Why an action fits no profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionFault {
+    /// The action names a layer that the profile lacks.
+    Layer(u8),
+    /// The action names a macro that the profile lacks.
+    Macro(u8),
+    /// The action sends a report that presses nothing.
+    EmptyStroke,
+}
+
+/// Why a set of layers, macros, and pages is no profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProfileFault {
     NoLayer,
     TooManyLayers,
     TooManyMacros,
+    TooManyPages,
+    /// The action of a soft key fits no layer, no macro, or no report of the profile.
+    Key {
+        page: u8,
+        key: u8,
+        fault: ActionFault,
+    },
     HomeLayer {
         home: u8,
     },
@@ -309,12 +399,66 @@ pub struct Profile {
     name: Name,
     layers: [Option<Layer>; Profile::LAYERS],
     macros: [Option<Macro>; Profile::MACROS],
+    pages: [Option<Page>; Profile::PAGES],
     home: u8,
 }
 
 impl Profile {
     pub const LAYERS: usize = 8;
     pub const MACROS: usize = 8;
+    pub const PAGES: usize = 4;
+
+    /// Adds the pages of soft keys and checks the action of every key.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first fault in page order and then key order.
+    pub const fn with_pages(self, pages: &[Page]) -> Result<Self, ProfileFault> {
+        if pages.len() > Self::PAGES {
+            return Err(ProfileFault::TooManyPages);
+        }
+        let mut held = [None; Self::PAGES];
+        let mut index = 0;
+        while index < pages.len() {
+            held[index] = Some(pages[index]);
+            index += 1;
+        }
+        Self::assemble(self.name, self.layers, self.macros, held, self.home)
+    }
+
+    /// Why an action fits no profile with the given counts of layers and macros.
+    const fn unfit(action: Action, layer_count: usize, macro_count: usize) -> Option<ActionFault> {
+        match action {
+            Action::Layer(LayerChange::To(target)) if target as usize >= layer_count => {
+                Some(ActionFault::Layer(target))
+            }
+            Action::Macro(target) if target as usize >= macro_count => {
+                Some(ActionFault::Macro(target))
+            }
+            Action::Keys(report) if Report::Keyboard(report).is_released() => {
+                Some(ActionFault::EmptyStroke)
+            }
+            Action::Pointer(report) if Report::Pointer(report).is_released() => {
+                Some(ActionFault::EmptyStroke)
+            }
+            Action::None
+            | Action::Consumer(_)
+            | Action::Keys(_)
+            | Action::Pointer(_)
+            | Action::Macro(_)
+            | Action::Layer(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn page(&self, index: u8) -> Option<&Page> {
+        self.pages.get(usize::from(index))?.as_ref()
+    }
+
+    #[must_use]
+    pub fn page_count(&self) -> u8 {
+        u8::try_from(self.pages.iter().flatten().count()).unwrap_or(u8::MAX)
+    }
 
     /// Checks the capacities, every layer and macro reference, and every binding that sends a report.
     ///
@@ -345,14 +489,15 @@ impl Profile {
             held_macros[index] = Some(macros[index]);
             index += 1;
         }
-        Self::assemble(name, held_layers, held_macros, home)
+        Self::assemble(name, held_layers, held_macros, [None; Self::PAGES], home)
     }
 
-    /// Checks the home layer and every binding of layers and macros that fill their arrays from the front.
+    /// Checks the home layer, every binding, and every soft key of layers, macros, and pages that fill their arrays from the front.
     pub(crate) const fn assemble(
         name: Name,
         layers: [Option<Layer>; Self::LAYERS],
         macros: [Option<Macro>; Self::MACROS],
+        pages: [Option<Page>; Self::PAGES],
         home: u8,
     ) -> Result<Self, ProfileFault> {
         let mut layer_count = 0;
@@ -374,48 +519,55 @@ impl Profile {
             let mut slot = 0;
             while let (Some(layer), true) = (&layers[index], slot < Trigger::COUNT) {
                 let trigger = Trigger::ALL[slot];
-                match layer.action(trigger) {
-                    Action::Layer(LayerChange::To(target)) if target as usize >= layer_count => {
+                match Self::unfit(layer.action(trigger), layer_count, macro_count) {
+                    Some(ActionFault::Layer(target)) => {
                         return Err(ProfileFault::LayerReference {
                             layer: index as u8,
                             trigger,
                             target,
                         });
                     }
-                    Action::Macro(target) if target as usize >= macro_count => {
+                    Some(ActionFault::Macro(target)) => {
                         return Err(ProfileFault::MacroReference {
                             layer: index as u8,
                             trigger,
                             target,
                         });
                     }
-                    Action::Keys(report) if Report::Keyboard(report).is_released() => {
+                    Some(ActionFault::EmptyStroke) => {
                         return Err(ProfileFault::EmptyStroke {
                             layer: index as u8,
                             trigger,
                         });
                     }
-                    Action::Pointer(report) if Report::Pointer(report).is_released() => {
-                        return Err(ProfileFault::EmptyStroke {
-                            layer: index as u8,
-                            trigger,
-                        });
-                    }
-                    Action::None
-                    | Action::Consumer(_)
-                    | Action::Keys(_)
-                    | Action::Pointer(_)
-                    | Action::Macro(_)
-                    | Action::Layer(_) => {}
+                    None => {}
                 }
                 slot += 1;
             }
             index += 1;
         }
+        let mut page = 0;
+        while page < Self::PAGES {
+            let mut key = 0;
+            while let (Some(held), true) = (&pages[page], key < Page::KEYS) {
+                if let Some(soft) = &held.keys[key]
+                    && let Some(fault) = Self::unfit(soft.action, layer_count, macro_count)
+                {
+                    return Err(ProfileFault::Key {
+                        page: page as u8,
+                        key: key as u8,
+                        fault,
+                    });
+                }
+                key += 1;
+            }
+            page += 1;
+        }
         Ok(Self {
             name,
             layers,
             macros,
+            pages,
             home,
         })
     }

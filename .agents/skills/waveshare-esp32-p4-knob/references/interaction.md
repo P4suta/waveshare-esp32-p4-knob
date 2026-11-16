@@ -53,7 +53,8 @@ Both keys belong to navigation, so no profile binds them.
 
 ## Layers
 
-A profile holds up to eight layers and eight macros, and one layer is active.
+A profile holds up to eight layers, eight macros, and four pages of soft keys, and one layer is active.
+A page holds a name and one to five soft keys, and a soft key holds a name, an icon, and one action.
 A layer binds each trigger to one action and sets how many strokes a step sends, the turning direction, and the haptic tick.
 The triggers are the knob steps with and without a resting finger, `Tap`, `DoubleTap`, and the four directions of `Swipe`.
 A layer holds the icon of its view, and a stored profile keeps that icon as a code that no new icon changes.
