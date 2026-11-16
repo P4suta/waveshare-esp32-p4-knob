@@ -23,7 +23,7 @@ enum Answer<'r> {
     Reply(Message<'r>),
     /// Hand the slot to the core, which selects its profile.
     Select(u8),
-    /// Hand the output volume of the host in percent to the core task, which shows it.
+    /// Hand the output volume of the host, from 0 to 100, to the core task, which shows it.
     Volume(u8),
     /// The store took a profile, so the run ends after the reply.
     Restart(Message<'r>),
@@ -153,7 +153,11 @@ pub async fn serial_task(
                 Answer::Reply(reply) => {
                     let _gone = send(&mut serial, &reply, payload, out).await;
                 }
-                Answer::Select(slot) => system.selections.signal(slot),
+                Answer::Select(slot) => {
+                    // The welcome of a greeting in the same read names the slot before the core takes it.
+                    system.active.set(slot);
+                    system.selections.signal(slot);
+                }
                 Answer::Volume(percent) => system.volumes.signal(percent),
                 Answer::Restart(reply) => {
                     let _gone = send(&mut serial, &reply, payload, out).await;

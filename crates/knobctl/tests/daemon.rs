@@ -1,6 +1,45 @@
-use knobctl::daemon::{
-    ConfigFault, Daemon, Deed, Look, config, front_app, front_asn, volume_settings,
+use knobctl::{
+    client::Welcome,
+    daemon::{ConfigFault, Daemon, Deed, Look, config, front_app, front_asn, volume_settings},
 };
+
+fn welcome(active: u8, filled: [bool; 4]) -> Welcome {
+    Welcome {
+        active,
+        filled,
+        firmware: "knob".to_owned(),
+    }
+}
+
+#[test]
+fn an_app_whose_slot_the_device_holds_empty_or_refuses_takes_the_default_slot() {
+    let mut empty = daemon();
+    empty.connected(&welcome(2, [true, false, true, false]));
+    assert_eq!(
+        empty.look(&look(Some("com.apple.Safari"), None)),
+        [Deed::Select(0)],
+        "an empty slot"
+    );
+    let mut refusing = daemon();
+    refusing.connected(&welcome(0, [true, true, true, false]));
+    assert_eq!(
+        refusing.look(&look(Some("com.apple.Safari"), None)),
+        [Deed::Select(1)]
+    );
+    refusing.refused(1);
+    assert_eq!(
+        refusing.look(&look(Some("com.apple.Safari"), None)),
+        [Deed::Select(0)],
+        "a refused slot"
+    );
+}
+
+#[test]
+fn a_reconnected_daemon_selects_nothing_that_the_welcome_names_as_active() {
+    let mut reconnected = daemon();
+    reconnected.connected(&welcome(1, [true, true, true, false]));
+    assert_eq!(reconnected.look(&look(Some("com.apple.Safari"), None)), []);
+}
 
 const CONFIG: &str = r#"
 default_slot = 0

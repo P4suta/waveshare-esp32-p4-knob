@@ -1,6 +1,7 @@
 use device_core::profile::{RECORD_CAPACITY, decode, encode};
 use host_link::message::{Level, Message};
 use knobctl::{
+    apply::{ApplyFault, apply},
     client::{Answer, Client, ClientFault, Transport, Welcome},
     daemon::{ConfigFault, Daemon, Deed, Look, config, front_app, front_asn, volume_settings},
     text::{TextFault, from_text, to_text},
@@ -39,8 +40,7 @@ enum Fault {
     Config(PathBuf, ConfigFault),
     File(PathBuf, io::Error),
     Record,
-    /// The slot holds another record than the one that the apply wrote.
-    Mismatch(u8),
+    Apply(ApplyFault),
 }
 
 impl fmt::Display for Fault {
@@ -53,10 +53,7 @@ impl fmt::Display for Fault {
             Self::Config(path, fault) => write!(formatter, "{}: {fault}", path.display()),
             Self::File(path, error) => write!(formatter, "{}: {error}", path.display()),
             Self::Record => formatter.write_str("the device gave a record that no profile decodes"),
-            Self::Mismatch(slot) => write!(
-                formatter,
-                "slot {slot} holds another profile after the write"
-            ),
+            Self::Apply(fault) => fault.fmt(formatter),
         }
     }
 }
@@ -180,18 +177,23 @@ fn daemon(channel: &Channel, path: &Path) -> Result<(), Fault> {
         Daemon::new(config(&text).map_err(|fault| Fault::Config(path.to_owned(), fault))?);
     let mut children = Vec::new();
     loop {
-        let mut client = loop {
+        let (mut client, welcome) = loop {
             match returned(channel) {
-                Ok(client) => break client,
+                Ok(connected) => break connected,
                 Err(fault) => eprintln!("waiting for the device: {fault}"),
             }
         };
         daemon.forget();
+        daemon.connected(&welcome);
         let mut gone = false;
         while !gone {
             for deed in daemon.look(&look()) {
                 let sent = match deed {
-                    Deed::Select(slot) => client.select(slot),
+                    Deed::Select(slot) => client.select(slot).inspect_err(|fault| {
+                        if matches!(fault, ClientFault::Refused(_)) {
+                            daemon.refused(slot);
+                        }
+                    }),
                     Deed::Volume { percent, muted } => client.send(&Message::Volume {
                         level: Level::new(percent).unwrap_or(Level::FULL),
                         muted,
@@ -216,14 +218,14 @@ fn daemon(channel: &Channel, path: &Path) -> Result<(), Fault> {
     }
 }
 
-fn returned(channel: &Channel) -> Result<Client<Opened>, Fault> {
+fn returned(channel: &Channel) -> Result<(Client<Opened>, Welcome), Fault> {
     let deadline = Instant::now() + RETURN_WAIT;
     loop {
         thread::sleep(Duration::from_millis(500));
         if let Ok(transport) = channel.open() {
             let mut client = Client::new(transport);
-            if client.hello().is_ok() {
-                return Ok(client);
+            if let Ok(welcome) = client.hello() {
+                return Ok((client, welcome));
             }
         }
         if Instant::now() >= deadline {
@@ -280,14 +282,13 @@ fn run(arguments: &[String]) -> Result<(), Fault> {
             let length = encode(&profile, &mut record).map_err(|_| Fault::Record)?;
             record.truncate(length);
             let index = slot(Some(index))?;
-            client.write(index, &record)?;
-            drop(client);
-            println!("slot {index} took the profile, and the device starts again");
-            let mut client = returned(&channel)?;
-            if client.read(index)? != record {
-                return Err(Fault::Mismatch(index));
-            }
-            print_welcome(&client.hello()?);
+            println!("writing slot {index}, after which the device starts again");
+            let welcome = apply(client, index, &record, || {
+                returned(&channel).ok().map(|(client, _)| client)
+            })
+            .map_err(Fault::Apply)?;
+            println!("slot {index} holds the profile");
+            print_welcome(&welcome);
         }
         ["daemon", file] => return daemon(&channel, Path::new(file)),
         _ => return Err(Fault::Usage("name one command".to_owned())),

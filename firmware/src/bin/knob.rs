@@ -114,6 +114,8 @@ fn main() {
         Ok(frame) => match start(frame) {
             Ok(Restart) => {
                 println!("knob restarts after a profile write");
+                // The confirmation of the write waits in the queue of the serial interface, so it gets a moment to leave.
+                thread::sleep(Duration::from_millis(300));
                 restart();
             }
             Err(error) => log::error!("knob failed to start: {error}"),

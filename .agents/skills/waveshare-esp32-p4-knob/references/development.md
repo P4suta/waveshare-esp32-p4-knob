@@ -87,7 +87,8 @@ It also owns the sample periods and the limits that the decoders of the core tak
 It stops the build when two wires share a pin or two devices share a bus address.
 Its `wire!` takes a pin field of the framework crates and stops the build unless the field is the pin of the named wire.
 Its sampling module holds the settle rule and the clock rule that the firmware adapters apply.
-Its stack module holds the main stack of the firmware and the bound of the future of `run`, a quarter of that stack.
+Its stack module holds the main stack of the firmware, 32 KiB, and the bound of the future of `run`, an eighth of that stack.
+The rest of the stack holds the decode of a written profile record, which the serial task runs under the future.
 The firmware gate requires the generated configuration to carry that main stack.
 Its haptics module holds the levels of the two motor driver inputs for spin, brake, and coast.
 Its pin module holds the first level of each output wire.
@@ -235,12 +236,15 @@ A departure of the program resets the frame decoder, and a reply or a host actio
 `status` prints the active slot, the filled slots, and the firmware, and `select SLOT` selects a slot.
 `export SLOT` writes the profile of a slot as text, and `apply FILE SLOT` writes the profile of a text file into a slot.
 An apply waits up to 20 s for the device to return after its restart, greets it, and compares the stored record with the written one.
+A write without a confirmation counts as unknown, because the device can restart before the confirmation leaves, so the read back decides.
+The knob program waits 300 ms after a profile write before it restarts the chip, so the confirmation can leave the serial interface.
 The client sends one request at a time and takes the answer that matches that request, so a late answer of an earlier request drops.
 It keeps the host actions that arrive while a request waits.
 `daemon CONFIG` reads a TOML configuration with a default slot, the slot of each app by its bundle identifier, and the command words of each host action number.
 Every 500 ms it reads the frontmost app with `lsappinfo` and the output volume with `osascript`, and it selects the slot of that app once for each change.
 It sends the volume once for each change, and it runs the command words of a host action without a shell and never runs text from the device.
-It opens the channel again after the device leaves it, and it then sends the slot and the volume again.
+It opens the channel again after the device leaves it, takes the active and filled slots of the welcome, and sends the volume again.
+An app whose slot the device holds empty or refuses takes the default slot.
 The text form is TOML with one `[[layer]]` table for each layer, a `[layer.bindings]` table of triggers, and optional `[[macro]]` and `[[page]]` tables.
 It names keys, modifiers, consumer controls, icons, and triggers by name, and it takes a number such as `0x238` for a usage without a name.
 The key and control numbers follow the keyboard and consumer pages of the usage tables of the Human Interface Device class.

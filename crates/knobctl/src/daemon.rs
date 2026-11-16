@@ -94,6 +94,8 @@ pub struct Daemon {
     config: Config,
     slot: Option<u8>,
     volume: Option<(u8, bool)>,
+    /// The slots that hold a profile, as the last welcome named them and the refusals since then left them.
+    filled: [bool; Slot::COUNT as usize],
 }
 
 impl Daemon {
@@ -103,6 +105,7 @@ impl Daemon {
             config,
             slot: None,
             volume: None,
+            filled: [true; Slot::COUNT as usize],
         }
     }
 
@@ -111,11 +114,19 @@ impl Daemon {
     /// An app without a slot and an unknown frontmost app take the default slot.
     pub fn look(&mut self, look: &Look) -> Vec<Deed> {
         let mut deeds = Vec::new();
+        let holds = |slot: &u8| {
+            self.filled
+                .get(usize::from(*slot))
+                .copied()
+                .unwrap_or(false)
+        };
         let slot = look
             .app
             .as_ref()
             .and_then(|app| self.config.apps.get(app).copied())
-            .unwrap_or(self.config.default_slot);
+            .filter(holds)
+            .or(Some(self.config.default_slot).filter(holds))
+            .unwrap_or(0);
         if self.slot != Some(slot) {
             self.slot = Some(slot);
             deeds.push(Deed::Select(slot));
@@ -136,6 +147,20 @@ impl Daemon {
             .actions
             .get(&id.to_string())
             .map(|words| Deed::Run(words.clone()))
+    }
+
+    /// Takes the active slot and the filled slots that a welcome names, so the daemon selects only another slot.
+    pub fn connected(&mut self, welcome: &crate::client::Welcome) {
+        self.slot = Some(welcome.active);
+        self.filled = welcome.filled;
+    }
+
+    /// Notes that the device refused a slot, so the next look falls back to the default slot.
+    pub fn refused(&mut self, slot: u8) {
+        if let Some(full) = self.filled.get_mut(usize::from(slot)) {
+            *full = false;
+        }
+        self.slot = None;
     }
 
     /// Forgets what the device knew once the device starts again or opens its channel again.

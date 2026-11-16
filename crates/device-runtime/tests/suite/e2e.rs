@@ -2000,3 +2000,17 @@ fn a_host_volume_shows_no_level_on_another_layer() -> io::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn a_greeting_in_the_read_of_a_selection_names_the_selected_slot() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.profiles.put(1, &second()));
+    bench.host(Incoming::Arrive)?;
+    let both = [
+        framed(&Message::Select { slot: slot(1) }),
+        framed(&Message::Hello),
+    ]
+    .concat();
+    bench.host(Incoming::Bytes(both))?;
+    assert_eq!(bench.host_heard(), [welcome(1, [true, true, false, false])]);
+    Ok(())
+}

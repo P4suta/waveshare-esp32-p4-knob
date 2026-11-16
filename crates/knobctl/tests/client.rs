@@ -13,7 +13,10 @@ use host_link::{
     FRAME_CAPACITY, frame,
     message::{Message, Refusal, Slot},
 };
-use knobctl::client::{Client, ClientFault, Transport, Welcome};
+use knobctl::{
+    apply::{ApplyFault, apply},
+    client::{Client, ClientFault, Transport, Welcome},
+};
 use std::{collections::VecDeque, io, time::Duration};
 
 /// A channel that answers each send with the next scripted bytes.
@@ -158,4 +161,68 @@ fn a_client_without_a_program_on_the_device_side_gets_no_answer() -> io::Result<
     });
     assert_eq!(client.hello(), Err(ClientFault::Silent));
     Ok(())
+}
+
+fn scripted(replies: Vec<Vec<u8>>) -> Client<Scripted> {
+    Client::new(Scripted {
+        replies: VecDeque::from(replies),
+        waiting: Vec::new(),
+    })
+}
+
+fn returned_with(record: &[u8]) -> Client<Scripted> {
+    let read = framed(&Message::Record {
+        slot: Slot::new(1).unwrap_or(Slot::FIRST),
+        record,
+    });
+    let welcome = framed(&Message::Welcome {
+        active: Slot::FIRST,
+        filled: [true, true, false, false],
+        firmware: b"knob",
+    });
+    scripted(Vec::from([read, welcome]))
+}
+
+#[test]
+fn an_apply_without_a_confirmation_reads_the_slot_back_after_the_restart() {
+    let record = [7, 7, 7];
+    let silent = scripted(Vec::from([Vec::new()]));
+    let applied = apply(silent, 1, &record, || Some(returned_with(&record)));
+    assert_eq!(
+        applied,
+        Ok(Welcome {
+            active: 0,
+            filled: [true, true, false, false],
+            firmware: "knob".to_owned(),
+        })
+    );
+    let silent = scripted(Vec::from([Vec::new()]));
+    assert_eq!(
+        apply(silent, 1, &record, || Some(returned_with(&[9, 9]))),
+        Err(ApplyFault::Mismatch(1)),
+        "another record in the slot"
+    );
+    let silent = scripted(Vec::from([Vec::new()]));
+    assert_eq!(
+        apply(silent, 1, &record, || None),
+        Err(ApplyFault::Gone),
+        "a device that never returns"
+    );
+}
+
+#[test]
+fn a_refused_apply_never_waits_for_a_restart() {
+    let refused = scripted(Vec::from([framed(&Message::Refused {
+        kind: host_link::message::Kind::Write,
+        reason: Refusal::Record,
+    })]));
+    let mut reopened = false;
+    assert_eq!(
+        apply(refused, 1, &[1], || {
+            reopened = true;
+            None
+        }),
+        Err(ApplyFault::Client(ClientFault::Refused(Refusal::Record)))
+    );
+    assert!(!reopened);
 }
