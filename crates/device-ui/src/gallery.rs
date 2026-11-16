@@ -15,7 +15,7 @@ use device_core::{
     power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
     system::{DeviceRow, SystemRow},
-    tools::{Phase, Readout, TimeOfDay, Tool},
+    tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
 
 /// One named frame.
@@ -26,7 +26,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 20] = [
+pub const SAMPLES: [Sample; 21] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -215,6 +215,22 @@ pub const SAMPLES: [Sample; 20] = [
             );
         },
     },
+    Sample {
+        name: "alarm-on",
+        draw: |canvas| {
+            if let Some(at) = MinuteOfDay::at(6, 30) {
+                tool(
+                    canvas,
+                    Readout::Alarm {
+                        at,
+                        armed: true,
+                        clock_set: true,
+                        done: false,
+                    },
+                );
+            }
+        },
+    },
 ];
 
 fn tool(canvas: &mut Canvas<'_>, readout: Readout) {
@@ -372,7 +388,7 @@ fn text(canvas: &mut Canvas<'_>) {
 /// The column and the row of the middle of the panel.
 const MIDDLE: i32 = 233;
 /// The icons of each row of the icon sheet, fewer near the top and the bottom of the round panel.
-const SHEET_ROWS: [usize; 6] = [5, 7, 7, 7, 7, 3];
+const SHEET_ROWS: [usize; 6] = [5, 7, 7, 7, 7, 4];
 
 const _: () = {
     let mut places = 0;

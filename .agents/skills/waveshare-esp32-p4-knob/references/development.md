@@ -44,8 +44,10 @@ It ends with a 32-bit cyclic redundancy check over the format byte, the length, 
 The `crc32` function of the record module computes that check with the reflected polynomial `0xEDB88320`.
 A decoder rejects a short record, another magic, another format, surplus bytes, and a failed check before it reads the body.
 The profile record uses the magic `P4KP`, and the settings record uses the magic `P4KS`.
-Both records use format 1, and a layout change takes a new format number beside the code that reads it.
+The profile record uses format 1, and a layout change takes a new format number beside the code that reads it.
 The profile layout still changes under format 1, because no device and no host has stored a profile yet.
+The settings record uses format 2, whose body ends with the set minute of `Alarm` in two little-endian bytes and its armed flag in one byte.
+A settings record of format 1 reads as no record and yields the defaults, because no device has stored one, and the next keep writes format 2.
 The first stored profile ends that, and each later change takes a new number.
 The profile decoder also rejects a count beyond the capacity, a name outside its character set, an unknown flag, an unknown tag, and a usage out of range.
 It rejects an icon code without an icon.
@@ -58,6 +60,7 @@ The decoder rejects a hold without a modifier or with an unknown key.
 It rejects a hold on a soft key and on a trigger without a modifier contact, as the profile constructor does.
 An accepted profile record encodes back to the same bytes.
 The settings decoder rejects each field outside its range and a pair of idle times that the [interaction rules](interaction.md) exclude.
+It rejects a set minute past 23:59 and an armed flag other than 0 and 1.
 
 ## Interface crate
 

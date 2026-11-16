@@ -21,7 +21,7 @@ use device_core::{
     shift::Shift,
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
     time::Micros,
-    tools::{Phase, Readout, TimeOfDay, Tool},
+    tools::{Alarm, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
 
 const TUNING: Tuning = Tuning {
@@ -3568,18 +3568,18 @@ fn a_knob_step_on_the_tool_list_stops_at_both_ends() {
             chosen: Tool::Clock
         }
     );
-    for _ in 0..4 {
+    for _ in 0..Tool::ALL.len() {
         bench.detent(true);
     }
     assert_eq!(
         bench.app.view(),
         View::Tools {
-            chosen: Tool::Focus
+            chosen: Tool::Alarm
         }
     );
     assert_eq!(
         bench.haptics(),
-        haptics + 3,
+        haptics + Tool::ALL.len() - 1,
         "a step at an end ticks nothing"
     );
 }
@@ -4299,4 +4299,133 @@ fn the_diagnostics_row_opens_the_bus_page_which_takes_no_key_no_step_and_no_tap(
     assert_eq!(bench.app.view(), list);
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), row);
+}
+
+/// What the alarm view shows for a set time, an armed flag, and a wall time that a host gave or not.
+fn alarm_view(hour: u8, minute: u8, armed: bool, clock_set: bool) -> Option<Readout> {
+    Some(Readout::Alarm {
+        at: MinuteOfDay::at(hour, minute).unwrap_or_else(|| unreachable!("test minutes are valid")),
+        armed,
+        clock_set,
+        done: false,
+    })
+}
+
+/// The alarm that the last keep named for the store.
+fn kept_alarm(bench: &Bench) -> Option<(u8, u8, bool)> {
+    bench.kept.last().map(|kept| {
+        (
+            kept.alarm().at.hour(),
+            kept.alarm().at.minute(),
+            kept.alarm().armed,
+        )
+    })
+}
+
+#[test]
+fn the_boot_key_arms_the_alarm_a_step_moves_a_disarmed_one_and_arming_and_leaving_keep_it() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Alarm);
+    assert_eq!(bench.readout(), alarm_view(7, 0, false, false));
+    let opened = bench.ticks.len();
+    bench.detent(true);
+    assert_eq!(bench.readout(), alarm_view(7, 5, false, false));
+    bench.detent(false);
+    bench.detent(false);
+    assert_eq!(bench.readout(), alarm_view(6, 55, false, false));
+    assert_eq!(bench.ticks.len(), opened + 3, "each step ticks");
+    assert_eq!(bench.kept, [], "a step keeps nothing");
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.readout(), alarm_view(6, 55, true, false));
+    assert_eq!(kept_alarm(&bench), Some((6, 55, true)), "arming keeps");
+    bench.detent(true);
+    assert_eq!(
+        bench.readout(),
+        alarm_view(6, 55, true, false),
+        "an armed alarm refuses a step"
+    );
+    assert_eq!(
+        bench.ticks.len(),
+        opened + 3,
+        "a refused step gives no tick"
+    );
+    bench.key(BOOT_KEY);
+    assert_eq!(kept_alarm(&bench), Some((6, 55, false)), "disarming keeps");
+    bench.detent(true);
+    assert_eq!(bench.kept.len(), 2);
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: Tool::Alarm
+        }
+    );
+    assert_eq!(
+        kept_alarm(&bench),
+        Some((7, 0, false)),
+        "leaving the view keeps the set time"
+    );
+    assert_eq!(bench.kept.len(), 3);
+}
+
+#[test]
+fn a_step_while_a_contact_holds_the_alarm_view_moves_the_set_time_by_an_hour() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Alarm);
+    bench.press(CENTER, 100_000);
+    bench.detent(true);
+    bench.press(AWAY_FROM_CENTER, 100_000);
+    bench.detent(false);
+    bench.detent(false);
+    bench.lift();
+    bench.settle();
+    assert_eq!(
+        bench.readout(),
+        alarm_view(6, 0, false, false),
+        "a finger that wanders after an hour step keeps the hour steps"
+    );
+    bench.detent(true);
+    assert_eq!(
+        bench.readout(),
+        alarm_view(6, 5, false, false),
+        "a step after the lift moves by 5 minutes"
+    );
+}
+
+#[test]
+fn an_armed_alarm_fires_on_the_layer_view_and_shows_until_an_input_that_does_nothing_else() {
+    let alarm = Alarm {
+        at: MinuteOfDay::at(7, 0).unwrap_or_else(|| unreachable!("07:00 is valid")),
+        armed: true,
+    };
+    let mut bench = Bench::offline_set(TUNING, profile(), 0, Settings::DEFAULT.with_alarm(alarm));
+    bench.dispatch(Event::Time {
+        // 2026-11-16 06:59:58 universal time.
+        seconds: 1_794_812_398,
+        offset_minutes: 0,
+        at: Micros(bench.at),
+    });
+    bench.jump(SECOND_US);
+    assert_eq!(bench.signals(), 0);
+    assert_eq!(bench.app.view(), View::Layer(0));
+    bench.jump(SECOND_US);
+    assert_eq!(bench.signals(), 1, "07:00:00 signals");
+    assert_eq!(
+        bench.readout(),
+        Some(Readout::Alarm {
+            at: alarm.at,
+            armed: true,
+            clock_set: true,
+            done: true,
+        })
+    );
+    bench.jump(30 * SECOND_US);
+    assert_eq!(bench.signals(), 1, "the minute signals once");
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Layer(0),
+        "the input ends the showing"
+    );
+    assert_eq!(bench.kept, [], "the input arms or disarms nothing");
 }

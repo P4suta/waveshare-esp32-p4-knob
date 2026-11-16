@@ -5,7 +5,7 @@ use device_core::{
     power::{Battery, Charge, StateOfCharge},
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     system::{DeviceRow, SettingsRow, SystemRow},
-    tools::{Phase, Readout, TimeOfDay, Tool},
+    tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
 use device_ui::{
     canvas::Canvas,
@@ -690,6 +690,15 @@ const fn focus(phase: Phase, left_s: u32, running: bool, done: bool) -> Readout 
     }
 }
 
+fn alarm(hour: u8, minute: u8, armed: bool, clock_set: bool, done: bool) -> Readout {
+    Readout::Alarm {
+        at: MinuteOfDay::at(hour, minute).unwrap_or_else(|| unreachable!("test minutes are valid")),
+        armed,
+        clock_set,
+        done,
+    }
+}
+
 #[test]
 fn the_tool_list_names_each_tool_with_its_own_icon() {
     let rows = [
@@ -697,6 +706,7 @@ fn the_tool_list_names_each_tool_with_its_own_icon() {
         (Icon::HourglassTop, "Timer", ""),
         (Icon::Timer, "Stopwatch", ""),
         (Icon::Target, "Focus", ""),
+        (Icon::Alarm, "Alarm", ""),
     ];
     for (index, chosen) in Tool::ALL.into_iter().enumerate() {
         assert!(
@@ -733,6 +743,9 @@ fn a_tool_states_its_time_in_minutes_and_seconds_and_hours_only_past_an_hour() {
         (stopwatch(359_999), "99:59:59"),
         (stopwatch(u32::MAX), "99:59:59"),
         (focus(Phase::Work, 1_500, false, false), "25:00"),
+        (alarm(7, 0, false, false, false), "07:00"),
+        (alarm(23, 59, true, true, false), "23:59"),
+        (alarm(0, 5, true, true, true), "00:05"),
     ] {
         assert_eq!(ToolView { readout }.digits().as_str(), shown, "{readout:?}");
     }
@@ -771,6 +784,11 @@ fn a_tool_states_whether_it_runs_and_names_the_end_that_shows() {
             focus(Phase::LongRest, 600, false, false),
             "Long rest paused",
         ),
+        (alarm(7, 0, false, false, false), "Off"),
+        (alarm(7, 0, false, true, false), "Off"),
+        (alarm(7, 0, true, false, false), "Clock not set"),
+        (alarm(7, 0, true, true, false), "On"),
+        (alarm(7, 0, true, true, true), "Ringing"),
     ] {
         assert_eq!(ToolView { readout }.state(), state, "{readout:?}");
     }
@@ -807,6 +825,11 @@ fn a_tool_draws_its_share_of_the_time_along_the_rim() {
         rim(&tool(Readout::Clock(None))),
         0,
         "a clock without a time has no share to draw"
+    );
+    assert_eq!(
+        rim(&tool(alarm(7, 0, true, true, false))),
+        0,
+        "an alarm has no share to draw"
     );
 }
 

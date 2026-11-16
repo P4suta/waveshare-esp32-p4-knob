@@ -41,6 +41,7 @@ macro_rules! icons {
 }
 
 icons! {
+    Alarm = 37,
     Apps = 27,
     ArrowBack = 1,
     ArrowForward = 29,

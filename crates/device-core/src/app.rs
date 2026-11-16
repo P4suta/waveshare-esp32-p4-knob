@@ -13,7 +13,7 @@ use crate::{
     shift::Shift,
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows, beside},
     time::Micros,
-    tools::{Readout, Tool, Tools},
+    tools::{Alarm, Readout, Tool, Tools},
 };
 
 /// The spacing of two steps in one direction below which an accelerating layer sends more strokes.
@@ -314,6 +314,7 @@ impl App {
     pub fn transition(mut self, profile: &Profile, event: Event) -> Transition {
         let began_in = self.view();
         let began_with = self.settings();
+        let began_on = self.screen;
         let mut asked = Asked::default();
         let showing = self.tools.ended().is_some();
         let (began_light, dark) = (self.light, self.light == Light::Off || self.stirred);
@@ -456,6 +457,8 @@ impl App {
             }
             send = report;
         }
+        // Steps on the alarm view keep nothing, so leaving the view by any path keeps the set time once.
+        asked.keep |= began_on == Screen::Tool(Tool::Alarm) && self.screen != began_on;
         let settings = self.settings();
         let strength = settings.haptics();
         let host = self.host.take();
@@ -537,7 +540,7 @@ impl App {
         let elapsed = u32::try_from(elapsed).unwrap_or(u32::MAX);
         self.quiet_us = self.quiet_us.saturating_add(elapsed);
         self.since_step_us = self.since_step_us.saturating_add(elapsed);
-        if self.tools.advance(at) {
+        if self.tools.advance(at, self.kept.alarm()) {
             self.signaled = true;
             self.idle_us = 0;
             // The end lights the panel itself, so the next input ends the showing instead of a wake.
@@ -640,6 +643,15 @@ impl App {
             Screen::Sheet(_) => return asked,
             Screen::Battery => return asked,
             Screen::Tools { chosen } => Destination::Screen(Screen::Tool(chosen)),
+            Screen::Tool(Tool::Alarm) => {
+                let alarm = self.kept.alarm();
+                self.kept = self.kept.with_alarm(Alarm {
+                    armed: !alarm.armed,
+                    ..alarm
+                });
+                asked.keep = true;
+                return asked;
+            }
             Screen::Tool(tool) => {
                 let at = self.previous_at.unwrap_or(Micros(0));
                 self.tools.toggle(tool, at);
@@ -774,6 +786,18 @@ impl App {
                 Screen::Diagnostics { chosen } => beside(&Sheet::ALL, chosen, forward)
                     .map(|chosen| Screen::Diagnostics { chosen }),
                 Screen::Sheet(_) => return false,
+                Screen::Tool(Tool::Alarm) => {
+                    // A step under a resting finger moves by an hour, and the finger completes no gesture after it.
+                    let held = self.gestures.holds();
+                    if held {
+                        self.gestures = self.gestures.consume();
+                    }
+                    let Some(alarm) = self.kept.alarm().stepped(forward, held) else {
+                        return false;
+                    };
+                    self.kept = self.kept.with_alarm(alarm);
+                    return true;
+                }
                 Screen::Tool(tool) => return self.tools.step(tool, forward),
                 Screen::Battery => return false,
                 Screen::Layer | Screen::Menu { .. } | Screen::Keys { .. } => None,
@@ -1151,7 +1175,7 @@ impl App {
     #[must_use]
     pub fn view(self) -> View {
         if let Some(tool) = self.tools.ended() {
-            return View::Tool(self.tools.readout(tool));
+            return View::Tool(self.tools.readout(tool, self.kept.alarm()));
         }
         match self.screen {
             Screen::Layer => View::Layer(self.layer),
@@ -1163,7 +1187,7 @@ impl App {
             } => View::Values { setting, chosen },
             Screen::Keys { page, chosen } => View::Keys { page, chosen },
             Screen::Tools { chosen } => View::Tools { chosen },
-            Screen::Tool(tool) => View::Tool(self.tools.readout(tool)),
+            Screen::Tool(tool) => View::Tool(self.tools.readout(tool, self.kept.alarm())),
             Screen::Battery => View::Battery,
             Screen::Settings { chosen } => View::Settings { chosen },
             Screen::Device { chosen } => View::Device { chosen },

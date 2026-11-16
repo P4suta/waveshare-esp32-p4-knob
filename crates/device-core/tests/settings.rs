@@ -5,6 +5,7 @@ use device_core::{
         FORMAT, Haptics, KeyboardLayout, MAGIC, Percent, RECORD_BYTES, Rotation, Setting, Settings,
         decode, encode,
     },
+    tools::{Alarm, MinuteOfDay},
 };
 
 const HEADER: usize = 7;
@@ -15,6 +16,12 @@ const SLEEP: usize = 10;
 const HAPTICS: usize = 12;
 const LAYOUT: usize = 13;
 const ROTATION: usize = 14;
+const ALARM: usize = 15;
+const ARMED: usize = 17;
+
+fn minute(hour: u8, minute: u8) -> MinuteOfDay {
+    MinuteOfDay::at(hour, minute).unwrap_or_else(|| unreachable!("test minutes are valid"))
+}
 
 fn percent(value: u8) -> Percent {
     Percent::new(value).unwrap_or_else(|| unreachable!("test percentages are valid"))
@@ -423,7 +430,16 @@ fn settings_survive_their_record() {
             }
         }
     }
-    assert_eq!(all.len(), 35);
+    for (hour, minute_of_hour, armed) in [(0, 0, false), (23, 59, true), (7, 0, true)] {
+        let alarm = Alarm {
+            at: minute(hour, minute_of_hour),
+            armed,
+        };
+        let kept = Settings::DEFAULT.with_alarm(alarm);
+        assert_eq!(kept.alarm(), alarm);
+        all.push(kept);
+    }
+    assert_eq!(all.len(), 38);
     for settings in all {
         let record = encoded(&settings);
         assert_eq!(record.len(), RECORD_BYTES);
@@ -433,16 +449,31 @@ fn settings_survive_their_record() {
 
 #[test]
 fn the_record_has_the_documented_layout() {
-    let record = encoded(&settings(300, 3600).unwrap_or(Settings::DEFAULT));
+    let alarm = Alarm {
+        at: minute(6, 45),
+        armed: true,
+    };
+    let record = encoded(
+        &settings(300, 3600)
+            .unwrap_or(Settings::DEFAULT)
+            .with_alarm(alarm),
+    );
     let mut expected = Vec::from(*b"P4KS");
-    expected.extend([FORMAT, 8, 0]);
-    expected.extend([40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2]);
+    expected.extend([FORMAT, 11, 0]);
+    expected.extend([40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0x95, 0x01, 1]);
     let checksum = crc32(&expected[4..]);
     expected.extend(checksum.to_le_bytes());
     assert_eq!(record, expected);
-    assert_eq!(RECORD_BYTES, 19);
+    assert_eq!((FORMAT, RECORD_BYTES), (2, 22));
     assert_eq!(MAGIC, *b"P4KS");
-    assert_eq!(HEADER + 8 + CHECKSUM, RECORD_BYTES);
+    assert_eq!(HEADER + 11 + CHECKSUM, RECORD_BYTES);
+}
+
+#[test]
+fn a_record_of_the_first_format_reads_as_no_record() {
+    let mut first = Vec::from(*b"P4KS");
+    first.extend([1, 8, 0, 40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0, 0, 0, 0]);
+    assert_eq!(decode(&sealed(first)), Err(RecordFault::Format(1)));
 }
 
 #[test]
@@ -479,7 +510,21 @@ fn each_field_outside_its_range_is_rejected() {
         rejected(&[(DIM, 0), (DIM + 1, 0), (SLEEP, 4), (SLEEP + 1, 0)]),
         Some(RecordFault::Usage)
     );
-    for (offset, tag) in [(HAPTICS, 4), (LAYOUT, 2), (ROTATION, 4), (HAPTICS, 255)] {
+    for minute in [MinuteOfDay::DAY, u16::MAX] {
+        let [low, high] = minute.to_le_bytes();
+        assert_eq!(
+            rejected(&[(ALARM, low), (ALARM + 1, high)]),
+            Some(RecordFault::Usage),
+            "{minute}"
+        );
+    }
+    for (offset, tag) in [
+        (HAPTICS, 4),
+        (LAYOUT, 2),
+        (ROTATION, 4),
+        (HAPTICS, 255),
+        (ARMED, 2),
+    ] {
         assert_eq!(
             rejected(&[(offset, tag)]),
             Some(RecordFault::Tag(tag)),
@@ -500,7 +545,7 @@ fn the_envelope_of_a_settings_record_is_checked() {
     let mut flipped = record.clone();
     flipped[BRIGHTNESS] ^= 1;
     assert_eq!(decode(&flipped), Err(RecordFault::Checksum));
-    assert_eq!(rejected(&[(4, 2)]), Some(RecordFault::Format(2)));
+    assert_eq!(rejected(&[(4, 3)]), Some(RecordFault::Format(3)));
     let mut profile = record.clone();
     profile[3] = b'P';
     assert_eq!(decode(&profile), Err(RecordFault::Magic));

@@ -1,13 +1,14 @@
 use crate::{
     input::contact::{Panel, Point},
     record::{self, CHECKSUM_BYTES, HEADER_BYTES, RecordFault},
+    tools::{Alarm, MinuteOfDay},
 };
 
 /// The first bytes of every settings record.
 pub const MAGIC: [u8; 4] = *b"P4KS";
 /// The layout that this code writes and reads.
-pub const FORMAT: u8 = 1;
-const BODY_BYTES: usize = 8;
+pub const FORMAT: u8 = 2;
+const BODY_BYTES: usize = 11;
 /// The length of a settings record.
 pub const RECORD_BYTES: usize = HEADER_BYTES + BODY_BYTES + CHECKSUM_BYTES;
 
@@ -110,6 +111,7 @@ pub struct Settings {
     haptics: Haptics,
     layout: KeyboardLayout,
     rotation: Rotation,
+    alarm: Alarm,
 }
 
 impl Settings {
@@ -122,6 +124,7 @@ impl Settings {
         haptics: Haptics::Medium,
         layout: KeyboardLayout::Us,
         rotation: Rotation::Upright,
+        alarm: Alarm::DEFAULT,
     };
 
     /// Accepts timeouts where zero means never, the panel stays lit for five seconds or more, and it turns off later than it dims.
@@ -145,6 +148,7 @@ impl Settings {
                 haptics,
                 layout,
                 rotation,
+                alarm: Alarm::DEFAULT,
             })
         } else {
             None
@@ -181,6 +185,18 @@ impl Settings {
     #[must_use]
     pub const fn rotation(self) -> Rotation {
         self.rotation
+    }
+
+    /// The set time of the alarm tool and whether it fires.
+    #[must_use]
+    pub const fn alarm(self) -> Alarm {
+        self.alarm
+    }
+
+    /// The settings with another set time or armed flag of the alarm tool.
+    #[must_use]
+    pub const fn with_alarm(self, alarm: Alarm) -> Self {
+        Self { alarm, ..self }
     }
 }
 
@@ -398,6 +414,8 @@ pub fn encode(settings: &Settings, out: &mut [u8]) -> Result<usize, RecordFault>
                 Rotation::ThreeQuarter => 3,
             },
         ]);
+        writer.bytes(&settings.alarm.at.value().to_le_bytes());
+        writer.byte(u8::from(settings.alarm.armed));
     })
 }
 
@@ -430,6 +448,13 @@ pub fn decode(bytes: &[u8]) -> Result<Settings, RecordFault> {
         3 => Rotation::ThreeQuarter,
         tag => return Err(RecordFault::Tag(tag)),
     };
+    let at = MinuteOfDay::new(u16::from_le_bytes([reader.byte()?, reader.byte()?]))
+        .ok_or(RecordFault::Usage)?;
+    let armed = match reader.byte()? {
+        0 => false,
+        1 => true,
+        tag => return Err(RecordFault::Tag(tag)),
+    };
     reader.finish()?;
     Settings::new(
         brightness,
@@ -439,5 +464,6 @@ pub fn decode(bytes: &[u8]) -> Result<Settings, RecordFault> {
         layout,
         rotation,
     )
+    .map(|settings| settings.with_alarm(Alarm { at, armed }))
     .ok_or(RecordFault::Usage)
 }

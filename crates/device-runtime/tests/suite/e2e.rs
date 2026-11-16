@@ -14,7 +14,7 @@ use device_core::{
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     shift::Shift,
     system::{SettingsRow, SystemRow, SystemRows},
-    tools::{Readout, TimeOfDay},
+    tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
 };
 use device_preview::{
     bench,
@@ -2762,6 +2762,99 @@ fn readings_under_the_bus_page_draw_one_frame_in_each_power_period() -> io::Resu
         bench.frames.len() - frames,
         5,
         "ten seconds of changing readings draw one frame in each period of two seconds"
+    );
+    Ok(())
+}
+
+/// A minute of the day for a test.
+fn minute_of_day(hour: u8, minute: u8) -> io::Result<MinuteOfDay> {
+    MinuteOfDay::at(hour, minute).ok_or_else(|| io::Error::other("the minute is valid"))
+}
+
+/// The default settings with the alarm armed at a minute of the day.
+const fn armed_at(minute: u16) -> Settings {
+    match MinuteOfDay::new(minute) {
+        Some(at) => Settings::DEFAULT.with_alarm(Alarm { at, armed: true }),
+        None => unreachable!(),
+    }
+}
+
+/// The alarm armed one minute after the kept time of the clock, 21:34:56.
+const ARMED_AT_21_35: Settings = armed_at(21 * 60 + 35);
+/// The alarm armed at 06:55, one step before its default time.
+const ARMED_AT_06_55: Settings = armed_at(6 * 60 + 55);
+
+/// Opens the alarm tool, the last row of the tool list, from the layer view of the built-in profile.
+fn open_alarm(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Tools)?;
+    bench.press(Key::Boot)?;
+    for _ in 1..Tool::ALL.len() {
+        bench.detent(Turn::Clockwise)?;
+    }
+    bench.press(Key::Boot)
+}
+
+#[test]
+fn an_armed_alarm_plays_the_signal_at_its_minute_and_takes_the_view() -> io::Result<()> {
+    let alarm = ARMED_AT_21_35.alarm();
+    bench!(_rig, bench, DESK, |rig| {
+        rig.store.keep(&ARMED_AT_21_35);
+        rig.calendar.keep(&KEPT_BYTES);
+    });
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(bench.motor, [(0, Drive::Coast)], "21:34:56 signals nothing");
+    bench.advance_us(5_000_000)?;
+    assert_eq!(
+        pulses(&bench.motor)?,
+        [(200_000, 30_000); 3],
+        "21:35:00 plays the signal of an end"
+    );
+    let ringing = tool_frame(Readout::Alarm {
+        at: alarm.at,
+        armed: true,
+        clock_set: true,
+        done: true,
+    })?;
+    assert!(
+        bench.frames.last() == Some(&ringing),
+        "the firing takes the view"
+    );
+    bench.advance_us(30_000_000)?;
+    assert_eq!(pulses(&bench.motor)?.len(), 3, "the minute signals once");
+    Ok(())
+}
+
+#[test]
+fn an_alarm_armed_on_the_device_reaches_the_store_and_a_restart_keeps_it() -> io::Result<()> {
+    {
+        bench!(rig, bench, DESK);
+        bench.link(true)?;
+        bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+        open_alarm(&mut bench)?;
+        bench.detent(Turn::Counterclockwise)?;
+        assert_eq!(rig.store.writes(), 0, "a step writes nothing");
+        bench.press(Key::Boot)?;
+        assert_eq!(
+            rig.store.settings(),
+            Some(ARMED_AT_06_55),
+            "arming writes the set time"
+        );
+        assert_eq!(rig.store.writes(), 1);
+    }
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&ARMED_AT_06_55));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_alarm(&mut bench)?;
+    let restored = tool_frame(Readout::Alarm {
+        at: minute_of_day(6, 55)?,
+        armed: true,
+        clock_set: false,
+        done: false,
+    })?;
+    assert!(
+        bench.frames.last() == Some(&restored),
+        "the next run shows the armed alarm and the clock that it waits for"
     );
     Ok(())
 }

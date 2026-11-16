@@ -39,6 +39,17 @@ local_file = "upstream/material-symbols/LICENSE"
 sha256 = "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/alarm/materialsymbolsrounded/alarm_fill1_48px.svg"
+title = "Material Symbols Rounded: alarm"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the alarm row of the tool list"
+local_file = "upstream/material-symbols/alarm.svg"
+sha256 = "d7c8a484e43d68fef6fc915ca808370553212e470b15bea2264499e170b04060"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/apps/materialsymbolsrounded/apps_fill1_48px.svg"
 title = "Material Symbols Rounded: apps"
 publisher = "Google"

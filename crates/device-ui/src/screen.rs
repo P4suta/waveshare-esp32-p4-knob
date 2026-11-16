@@ -10,7 +10,7 @@ use device_core::{
     power::{Battery, Charge},
     settings::{Haptics, Rotation, Setting, Settings},
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
-    tools::{Focus, Phase, Readout, TimeOfDay, Tool},
+    tools::{Focus, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
 
 use crate::{
@@ -842,6 +842,7 @@ const fn tool_entry(tool: Tool) -> Entry<'static> {
         Tool::Countdown => (Icon::HourglassTop, "Timer"),
         Tool::Stopwatch => (Icon::Timer, "Stopwatch"),
         Tool::Focus => (Icon::Target, "Focus"),
+        Tool::Alarm => (Icon::Alarm, "Alarm"),
     };
     Entry { icon, label }
 }
@@ -941,6 +942,18 @@ impl Digits {
             length += 1;
         }
         Self::of(characters.get(..length).unwrap_or_default())
+    }
+
+    /// Hours and minutes of a minute of the day.
+    fn minute_of_day(at: MinuteOfDay) -> Self {
+        let (hours, minutes) = (u32::from(at.hour()), u32::from(at.minute()));
+        Self::of(&[
+            digit(hours / 10),
+            digit(hours),
+            b':',
+            digit(minutes / 10),
+            digit(minutes),
+        ])
     }
 
     /// Hours and minutes of a time of day, or dashes before a host gave the time.
@@ -1101,6 +1114,7 @@ impl ToolView {
                 let length_s = phase.length_us() / 1_000_000;
                 Some(percent(left_s, u32::try_from(length_s).unwrap_or(u32::MAX)))
             }
+            Readout::Alarm { .. } => None,
         }
     }
 
@@ -1113,6 +1127,7 @@ impl ToolView {
                 Digits::minutes(left_s)
             }
             Readout::Stopwatch { elapsed_s, .. } => Digits::elapsed(elapsed_s),
+            Readout::Alarm { at, .. } => Digits::minute_of_day(at),
         }
     }
 
@@ -1155,6 +1170,12 @@ impl ToolView {
                     (Phase::LongRest, false) => "Long rest paused",
                 }
             }
+            Readout::Alarm { done: true, .. } => "Ringing",
+            Readout::Alarm { armed: false, .. } => "Off",
+            Readout::Alarm {
+                clock_set: false, ..
+            } => "Clock not set",
+            Readout::Alarm { .. } => "On",
         }
     }
 }

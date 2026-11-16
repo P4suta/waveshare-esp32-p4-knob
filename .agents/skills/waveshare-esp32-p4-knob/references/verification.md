@@ -464,6 +464,14 @@ Readings that change every tenth of a second draw no frame under the layer view 
 Five temporary changes failed them, among them answers that draw under every view, a report for each reading, and a write without a reading after it.
 The registry tests refuse an unknown page and a page that no record names, and three temporary changes of the gate failed them.
 The scene cut test draws the sheet with three samples at the low end of the range, and the sample line takes the width of the middle of the panel.
+The tool cases of `Alarm` fire at the set minute and on the next day, and fire after a host time that corrects the clock into the minute.
+They fire nothing for a correction back after a firing, a first reading inside the minute, or a correction past it.
+They also fire nothing for a disarmed tool, an unset clock, or an arming inside the minute.
+Six temporary changes failed them, among them a firing without a reading before the minute, a firing without the guard of the day, and a minute without an end.
+Four temporary changes failed the core cases of the keys and the steps, among them a held step that leaves the finger free and a departure that keeps nothing.
+The runtime cases show a firing that plays the signal and takes the view, and an armed tool that reaches the store and returns after a restart.
+The settings tests refuse a record of format 1, a set minute past 23:59, and an armed flag of 2.
+The second settings format changed the store lines of two logs, and every other line of every log stayed the same.
 A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
 Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
 The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.
@@ -535,6 +543,7 @@ The trace gate ran on the development host alone, so its compiler and sanitizer 
 The simulator program built and linked in a Linux container without window system packages.
 Its window found no display there, so the window stays untried on Linux.
 No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.
+No device has signaled a firing of `Alarm`, and no session has measured how far the set minute lies from the minute of a host clock.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
@@ -576,5 +585,6 @@ The host size of the future, which counts eight bytes for each pointer, reached 
 The main stack then grew to 40 KiB, so the bound of an eighth became 5 KiB, and the emulated chip gave 3,408 bytes with the battery.
 The motion sensor brought the host size to 4,272 bytes and the emulated size to 3,464 bytes.
 The bus sheet brought the host size to 4,376 bytes and the emulated size to 3,576 bytes.
+The `Alarm` tool brought the host size to 4,448 bytes and the emulated size to 3,640 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

@@ -284,12 +284,13 @@ The [battery decision record](../../../../docs/adr/read-the-battery-between-cont
 
 ## Tool screens
 
-The row `Tools` opens the tool list with `Clock` highlighted, and the list holds `Clock`, `Timer`, `Stopwatch`, and `Focus` in that order.
+The row `Tools` opens the tool list with `Clock` highlighted, and the list holds `Clock`, `Timer`, `Stopwatch`, `Focus`, and `Alarm` in that order.
 The tool list moves, takes taps, and ticks like the system list, and the `PWR` key returns to the system list with the row `Tools` highlighted.
 The `BOOT` key or a tap on the chosen row opens the view of that tool, and the `PWR` key returns to the tool list.
 The view names the tool over its time and states under the time whether the tool runs, waits at its start, or pauses.
 Each digit keeps one cell, so a change of one digit moves no other character.
 The rim shows the share of the time that remains on the timer and in a phase, and the second of the minute on the clock and the stopwatch.
+The view of `Alarm` draws no rim.
 The `BOOT` key starts or pauses the timer, the stopwatch, and the focus cycle.
 A knob step sets a paused timer by one minute from 1 to 99 minutes, resets a paused stopwatch, and skips a paused phase of the focus cycle.
 A step on a running tool, on the clock, or at a limit of the timer changes nothing and ticks nothing.
@@ -298,8 +299,13 @@ It shows dashes over `Not set` before either gives a time.
 The stopwatch adds the hours from one hour and holds at 99 hours, 59 minutes, and 59 seconds.
 The `BOOT` key gives the start that each phase of the focus cycle waits for.
 Four marks under the state count the works of the present round.
+The view of `Alarm` shows its set time in hours and minutes over `Off`, `On`, `Clock not set` for an armed tool without a wall time, or `Ringing` while its firing shows.
+The `BOOT` key arms and disarms it, and arming, disarming, and leaving the view keep the settings record.
+A knob step moves a disarmed set time by 5 minutes, and a step under a resting finger moves it by an hour, past midnight in both directions.
+The finger keeps the hour steps until it lifts, even when it wanders.
+An armed tool refuses a step and ticks nothing, so a bumped knob leaves the set time alone.
 The tools keep running on every other screen.
-The end of the timer or of a phase takes the view on every screen and asks the motor for its signal, whatever the vibration setting.
+The end of the timer or of a phase and the firing of `Alarm` take the view on every screen and ask the motor for its signal, whatever the vibration setting.
 The next knob step, key, or tap ends the showing and does nothing else, so an input meant for the end changes no tool and sends no report.
 The screen under the end then comes back, and a host selection during the end changes that screen alone.
 [Keyboard](https://www.w3.org/TR/WCAG22/#keyboard) asks that a keyboard operates every function, and the knob with both keys reaches every function of every tool.
@@ -310,6 +316,7 @@ The screen under the end then comes back, and a host selection during the end ch
 [Change on Request](https://www.w3.org/TR/WCAG22/#change-on-request) at the same level asks that a change of context starts on request or that a mechanism turns such changes off.
 The project adopts neither criterion of that level, and an end meets neither, because it takes the view without a request at that moment.
 An end follows a start that the user gave with the `BOOT` key, and a pause before the end suppresses it.
+A firing of `Alarm` follows an arming with the same key, and a disarming before the set minute suppresses it.
 
 ## Panel light
 
@@ -376,7 +383,7 @@ An acknowledgement that arrived later would count for the first report of the ne
 
 ## Tools
 
-The core holds four tools that work without a host: a countdown, a stopwatch, a focus cycle, and a wall clock.
+The core holds five tools that work without a host: a countdown, a stopwatch, a focus cycle, a wall clock, and `Alarm`.
 A countdown runs down from a set time, pauses, and signals once when it reaches zero.
 A start after that signal begins again from the set time.
 A new set time stops the countdown.
@@ -386,6 +393,12 @@ Each phase waits for a start and ends with a signal, and a skip ends it at once.
 The wall clock takes the seconds since the Unix epoch and the local offset that a host sets, and it gives the local time of day at a later instant.
 Each tool keeps the later instant as its start after a backward instant, so a fault of the clock adds no time to a tool.
 The lengths of the focus cycle follow the Pomodoro technique of Francesco Cirillo, which is a project judgment until a session tunes them.
+An armed `Alarm` fires on a reading of the wall clock inside its set minute when the previous reading lies before that minute.
+It fires at most once for each local day, so a host time that corrects the clock back after a firing fires nothing more.
+A host time that corrects the clock into the minute fires, and a first reading after a start inside the minute fires nothing that day.
+A correction past the whole minute skips the day as well.
+The settings record keeps the set time and the armed flag, and the [daily firing record](../../../../docs/adr/keep-the-alarm-in-the-settings-record-and-fire-it-once-a-day.md) states why.
+The motor signals a firing as it signals the end of a timer, because the device has no audio output yet.
 
 ## Elapsed time
 

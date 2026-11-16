@@ -8,7 +8,7 @@ use device_core::{
     registry::DESK,
     settings::{Setting, Settings},
     system::SystemRows,
-    tools::{Phase, Readout, Tool},
+    tools::{MinuteOfDay, Phase, Readout, Tool},
 };
 use device_ui::{
     scene::{self, Status},
@@ -107,7 +107,7 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
 }
 
 /// The readouts with the widest words that each tool shows.
-const WIDEST_READOUTS: [Readout; 5] = [
+const WIDEST_READOUTS: [Readout; 6] = [
     Readout::Clock(None),
     Readout::Countdown {
         left_s: 5_940,
@@ -132,6 +132,15 @@ const WIDEST_READOUTS: [Readout; 5] = [
         works: 4,
         running: false,
         done: true,
+    },
+    Readout::Alarm {
+        at: match MinuteOfDay::new(0) {
+            Some(at) => at,
+            None => unreachable!(),
+        },
+        armed: true,
+        clock_set: false,
+        done: false,
     },
 ];
 
