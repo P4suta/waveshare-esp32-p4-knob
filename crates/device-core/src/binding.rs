@@ -293,6 +293,24 @@ impl Layer {
         self.feel
     }
 
+    /// Whether a step of the knob changes the volume, so the view of the layer shows the volume of the host.
+    #[must_use]
+    pub fn turns_volume(&self) -> bool {
+        [
+            Trigger::Clockwise,
+            Trigger::Counterclockwise,
+            Trigger::HeldClockwise,
+            Trigger::HeldCounterclockwise,
+        ]
+        .into_iter()
+        .any(|trigger| {
+            matches!(
+                self.action(trigger),
+                Action::Consumer(ConsumerUsage::VOLUME_INCREMENT | ConsumerUsage::VOLUME_DECREMENT)
+            )
+        })
+    }
+
     #[must_use]
     pub const fn is_temporary(&self) -> bool {
         self.temporary

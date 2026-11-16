@@ -7,9 +7,55 @@ use device_core::{
     settings::{Setting, Settings},
     system::SystemRows,
 };
-use device_ui::scene;
+use device_ui::{
+    scene,
+    screen::{Entry, LayerView, Level},
+};
 
 use crate::support::Frame;
+
+fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    scene::draw(&mut canvas, profile, view, Settings::DEFAULT, volume);
+    canvas.panel_pixels().collect()
+}
+
+fn layer_view(profile: &Profile, layer: u8, level: Option<Level>) -> Vec<u16> {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    if let Some(shown) = profile.layer(layer) {
+        let name = shown.name();
+        LayerView {
+            layer: Entry {
+                icon: shown.icon(),
+                label: name.as_str(),
+            },
+            index: layer,
+            count: profile.layer_count(),
+            level,
+        }
+        .draw(&mut canvas);
+    }
+    canvas.panel_pixels().collect()
+}
+
+#[test]
+fn a_host_volume_shows_on_a_layer_that_turns_the_volume_alone() {
+    let shown = pixels(&DESK, View::Layer(0), Some(40));
+    assert!(
+        shown == layer_view(&DESK, 0, Some(Level::percent(40))),
+        "the volume layer"
+    );
+    assert!(
+        shown != pixels(&DESK, View::Layer(0), None),
+        "a volume changes the frame"
+    );
+    assert!(
+        pixels(&DESK, View::Layer(1), Some(40)) == pixels(&DESK, View::Layer(1), None),
+        "the scroll layer shows no volume"
+    );
+}
 
 /// Every view that a profile shows, with each value of each setting on the system list.
 fn views(profile: &Profile) -> Vec<(View, Settings)> {
@@ -39,7 +85,7 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
 fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
     let mut frame = Frame::new();
     let mut canvas = frame.canvas();
-    scene::draw(&mut canvas, profile, view, settings);
+    scene::draw(&mut canvas, profile, view, settings, None);
     canvas.cut()
 }
 

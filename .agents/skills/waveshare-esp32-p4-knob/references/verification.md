@@ -158,7 +158,7 @@ It fails unless three status statements show a read count of the sampler that gr
 It also fails unless the start count of the placeholder panel grows from the first statement to the third one.
 The read count shows that the timer callback runs, and the start count shows that the thread polls the tasks.
 The emulated pins hold one level, so the run shows no sample of a turning knob and no key press.
-The emulated chip gave 2,800 bytes for the future, about two thousand reads a second, about a hundred waits a second, and no lost sample.
+The emulated chip gave 3,072 bytes for the future with the serial adapter, about two thousand reads a second, about a hundred waits a second, and no lost sample.
 The first program with profile slots loaded them in the frame that also holds the future of the tasks.
 It stopped right after its start line with an instruction access fault, and the load in a frame of its own removed the fault.
 The violated contract was the rule of the program that the main stack holds the future alone, beside the heap that holds the frame.
@@ -413,6 +413,11 @@ The client tests greet, select, read, and write through the production tasks on 
 A scripted channel shows that a late answer of an earlier request falls on no later request.
 The socket test greets the tasks through a local socket and shows that a new program hears nothing of the earlier one.
 Three temporary changes failed those tests: a shifted letter usage, a socket that passes the earlier bytes, and a client that takes any answer.
+The daemon tests select once for each change of app, fall back to the default slot, send each change of volume once, and run only mapped commands.
+The reader tests hold the outputs of `lsappinfo` and `osascript` that this Mac printed on macOS 27.2.
+The first reader expected a `CFBundleIdentifier` line, and the tool printed `bundleID` instead, so the test holds the printed output.
+The volume cases show the volume of the host on the volume layer, zero for a silenced output, and no level on another layer.
+A scene that shows the volume on every layer and a silenced output that keeps its level each failed them.
 Four temporary changes failed the link tests.
 They were a watch that ignores the count of downs or a lost report, and a delivery that ignores a failed report or prefers a down.
 A send read the counts of the port and then queued its report.
@@ -484,6 +489,7 @@ No Mac has shown that it takes the modifiers of a hold in a report of their own 
 No device has kept a setting across a restart, and no session has shown the wear of the storage partition.
 No program has talked to a device over the serial interface, and no session has shown the line state that a program on a Mac sets.
 No test opens a serial port in raw mode, and no session has run `knobctl` on a Mac with a device or the window of the simulator.
+No session has run the daemon with a device, and no test spawns the macOS tools or a host action command.
 No device has loaded a profile from a slot or restarted after a profile write.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

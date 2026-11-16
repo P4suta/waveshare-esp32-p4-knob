@@ -1,0 +1,182 @@
+//! The decisions of `knobctl daemon`: which slot the frontmost app takes, when the volume goes out, and which command a host action runs.
+
+use host_link::message::Slot;
+use serde::Deserialize;
+use std::{collections::BTreeMap, fmt};
+
+/// The configuration of the daemon.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    #[serde(default)]
+    pub default_slot: u8,
+    /// The slot of each app by its bundle identifier.
+    #[serde(default)]
+    pub apps: BTreeMap<String, u8>,
+    /// The words of the command line of each host action number.
+    #[serde(default)]
+    pub actions: BTreeMap<String, Vec<String>>,
+}
+
+/// Why a text holds no configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigFault {
+    Syntax(String),
+    /// A slot outside the slots of the device.
+    Slot(u8),
+    /// A host action key without a number.
+    Action(String),
+    /// A host action without a command.
+    Command(String),
+}
+
+impl fmt::Display for ConfigFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Syntax(message) => write!(formatter, "the text is no configuration: {message}"),
+            Self::Slot(slot) => write!(formatter, "slot {slot} is outside the slots of the device"),
+            Self::Action(key) => write!(formatter, "host action {key:?} is no number"),
+            Self::Command(key) => write!(formatter, "host action {key} names no command"),
+        }
+    }
+}
+
+impl std::error::Error for ConfigFault {}
+
+/// Reads a configuration.
+///
+/// # Errors
+///
+/// Returns a fault for a text that isn't a configuration, a slot outside the device, and a faulty host action.
+pub fn config(text: &str) -> Result<Config, ConfigFault> {
+    let config: Config =
+        toml::from_str(text).map_err(|error| ConfigFault::Syntax(error.message().to_owned()))?;
+    for slot in config.apps.values().chain([&config.default_slot]) {
+        if *slot >= Slot::COUNT {
+            return Err(ConfigFault::Slot(*slot));
+        }
+    }
+    for (key, command) in &config.actions {
+        if key.parse::<u16>().is_err() {
+            return Err(ConfigFault::Action(key.clone()));
+        }
+        if command.first().is_none_or(String::is_empty) {
+            return Err(ConfigFault::Command(key.clone()));
+        }
+    }
+    Ok(config)
+}
+
+/// What the daemon saw at one look.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    /// The bundle identifier of the frontmost app, or none when no tool names it.
+    pub app: Option<String>,
+    /// The output volume from 0 to 100 and whether the Mac silences its output, or none without a volume.
+    pub volume: Option<(u8, bool)>,
+}
+
+/// What the daemon does after a look or a host action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Deed {
+    Select(u8),
+    Volume {
+        percent: u8,
+        muted: bool,
+    },
+    /// Runs the words of a command line without a shell.
+    Run(Vec<String>),
+}
+
+/// The state of the daemon between two looks.
+#[derive(Debug, Clone)]
+pub struct Daemon {
+    config: Config,
+    slot: Option<u8>,
+    volume: Option<(u8, bool)>,
+}
+
+impl Daemon {
+    #[must_use]
+    pub const fn new(config: Config) -> Self {
+        Self {
+            config,
+            slot: None,
+            volume: None,
+        }
+    }
+
+    /// Decides the deeds of one look.
+    ///
+    /// An app without a slot and an unknown frontmost app take the default slot.
+    pub fn look(&mut self, look: &Look) -> Vec<Deed> {
+        let mut deeds = Vec::new();
+        let slot = look
+            .app
+            .as_ref()
+            .and_then(|app| self.config.apps.get(app).copied())
+            .unwrap_or(self.config.default_slot);
+        if self.slot != Some(slot) {
+            self.slot = Some(slot);
+            deeds.push(Deed::Select(slot));
+        }
+        if let Some((percent, muted)) = look.volume
+            && self.volume != look.volume
+        {
+            self.volume = look.volume;
+            deeds.push(Deed::Volume { percent, muted });
+        }
+        deeds
+    }
+
+    /// The command that the configuration maps to a host action number.
+    #[must_use]
+    pub fn action(&self, id: u16) -> Option<Deed> {
+        self.config
+            .actions
+            .get(&id.to_string())
+            .map(|words| Deed::Run(words.clone()))
+    }
+
+    /// Forgets what the device knew once the device starts again or opens its channel again.
+    pub const fn forget(&mut self) {
+        self.slot = None;
+        self.volume = None;
+    }
+}
+
+/// The serial number of the frontmost app that `lsappinfo front` prints.
+#[must_use]
+pub fn front_asn(printed: &str) -> Option<&str> {
+    Some(printed.trim()).filter(|asn| asn.starts_with("ASN:"))
+}
+
+/// The bundle identifier that `lsappinfo info -only bundleid` prints on a line of its own as `bundleID="..."`.
+#[must_use]
+pub fn front_app(printed: &str) -> Option<String> {
+    printed.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("bundleID=\"")
+            .and_then(|rest| rest.strip_suffix('"'))
+            .filter(|app| !app.is_empty())
+            .map(str::to_owned)
+    })
+}
+
+/// The output volume and the silenced output that `osascript -e "get volume settings"` prints.
+#[must_use]
+pub fn volume_settings(printed: &str) -> Option<(u8, bool)> {
+    let field = |name: &str| {
+        printed
+            .trim()
+            .split(", ")
+            .find_map(|part| part.strip_prefix(name))
+    };
+    let percent = field("output volume:")?.parse::<u8>().ok()?;
+    let muted = match field("output muted:")? {
+        "true" => true,
+        "false" => false,
+        _ => return None,
+    };
+    Some((percent.min(100), muted))
+}

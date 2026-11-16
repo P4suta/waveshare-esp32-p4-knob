@@ -19,11 +19,11 @@ use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
-    screen::{Entry, KeyGrid, LayerView, RingMenu, SystemList, ValueList},
+    screen::{Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ValueList},
 };
 use host_link::{
     FRAME_CAPACITY, frame,
-    message::{Kind, Message, Refusal, Slot},
+    message::{Kind, Level as HostLevel, Message, Refusal, Slot},
 };
 use p4knob_bsp::{haptics::pulse, timing::TUNING};
 use std::io;
@@ -1937,6 +1937,66 @@ fn a_frame_cut_by_a_departure_leaves_no_trace_in_the_next_frame() -> io::Result<
     assert_eq!(
         bench.host_heard(),
         [welcome(0, [true, false, false, false])]
+    );
+    Ok(())
+}
+
+/// The frame of one layer with the level that it shows.
+fn level_frame(profile: &Profile, layer: u8, level: Option<Level>) -> io::Result<Vec<u8>> {
+    let shown = profile
+        .layer(layer)
+        .ok_or_else(|| io::Error::other("the profile lacks the layer"))?;
+    let name = shown.name();
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    LayerView {
+        layer: Entry {
+            icon: shown.icon(),
+            label: name.as_str(),
+        },
+        index: layer,
+        count: profile.layer_count(),
+        level,
+    }
+    .draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+fn volume(percent: u8, muted: bool) -> Message<'static> {
+    Message::Volume {
+        level: HostLevel::new(percent).unwrap_or(HostLevel::SILENT),
+        muted,
+    }
+}
+
+#[test]
+fn a_host_volume_shows_on_the_volume_layer_and_a_silenced_output_shows_zero() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&volume(40, false))?;
+    let forty = level_frame(&DESK, DESK.home(), Some(Level::percent(40)))?;
+    assert!(
+        bench.frames.last() == Some(&forty),
+        "the volume of the host"
+    );
+    bench.host_sends(&volume(40, true))?;
+    let silent = level_frame(&DESK, DESK.home(), Some(Level::percent(0)))?;
+    assert!(bench.frames.last() == Some(&silent), "a silenced output");
+    assert_eq!(bench.host_heard(), NOTHING, "a volume has no reply");
+    Ok(())
+}
+
+#[test]
+fn a_host_volume_shows_no_level_on_another_layer() -> io::Result<()> {
+    bench!(rig, bench, second());
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&volume(40, false))?;
+    let plain = level_frame(&second(), 0, None)?;
+    assert!(
+        bench.frames.last() == Some(&plain),
+        "the layer shows no level"
     );
     Ok(())
 }

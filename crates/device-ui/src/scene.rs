@@ -1,7 +1,7 @@
 use crate::{
     canvas::Canvas,
     icon::Icon,
-    screen::{Entry, KeyGrid, LayerView, RingMenu, SystemList, ValueList},
+    screen::{Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ValueList},
 };
 use device_core::{
     app::View,
@@ -13,7 +13,14 @@ use device_core::{
 /// Draws the screen of one view of a profile, with the settings in effect.
 ///
 /// A layer or a page that the profile lacks draws nothing.
-pub fn draw(canvas: &mut Canvas<'_>, profile: &Profile, view: View, settings: Settings) {
+/// A layer that turns the volume shows the volume that the host reports, when it reports one.
+pub fn draw(
+    canvas: &mut Canvas<'_>,
+    profile: &Profile,
+    view: View,
+    settings: Settings,
+    volume: Option<u8>,
+) {
     match view {
         View::Layer(layer) => {
             if let Some(shown) = profile.layer(layer) {
@@ -25,7 +32,7 @@ pub fn draw(canvas: &mut Canvas<'_>, profile: &Profile, view: View, settings: Se
                     },
                     index: layer,
                     count: profile.layer_count(),
-                    level: None,
+                    level: volume.filter(|_| shown.turns_volume()).map(Level::percent),
                 }
                 .draw(canvas);
             }

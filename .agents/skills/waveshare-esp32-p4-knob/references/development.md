@@ -237,6 +237,10 @@ A departure of the program resets the frame decoder, and a reply or a host actio
 An apply waits up to 20 s for the device to return after its restart, greets it, and compares the stored record with the written one.
 The client sends one request at a time and takes the answer that matches that request, so a late answer of an earlier request drops.
 It keeps the host actions that arrive while a request waits.
+`daemon CONFIG` reads a TOML configuration with a default slot, the slot of each app by its bundle identifier, and the command words of each host action number.
+Every 500 ms it reads the frontmost app with `lsappinfo` and the output volume with `osascript`, and it selects the slot of that app once for each change.
+It sends the volume once for each change, and it runs the command words of a host action without a shell and never runs text from the device.
+It opens the channel again after the device leaves it, and it then sends the slot and the volume again.
 The text form is TOML with one `[[layer]]` table for each layer, a `[layer.bindings]` table of triggers, and optional `[[macro]]` and `[[page]]` tables.
 It names keys, modifiers, consumer controls, icons, and triggers by name, and it takes a number such as `0x238` for a usage without a name.
 The key and control numbers follow the keyboard and consumer pages of the usage tables of the Human Interface Device class.

@@ -23,6 +23,8 @@ enum Answer<'r> {
     Reply(Message<'r>),
     /// Hand the slot to the core, which selects its profile.
     Select(u8),
+    /// Hand the output volume of the host in percent to the core task, which shows it.
+    Volume(u8),
     /// The store took a profile, so the run ends after the reply.
     Restart(Message<'r>),
 }
@@ -75,8 +77,8 @@ fn answer<'r>(
                 Answer::Restart(Message::Written { slot })
             }
         }
-        Message::Volume { .. }
-        | Message::Time { .. }
+        Message::Volume { level, muted } => Answer::Volume(if muted { 0 } else { level.percent() }),
+        Message::Time { .. }
         | Message::Welcome { .. }
         | Message::Record { .. }
         | Message::Action { .. }
@@ -152,6 +154,7 @@ pub async fn serial_task(
                     let _gone = send(&mut serial, &reply, payload, out).await;
                 }
                 Answer::Select(slot) => system.selections.signal(slot),
+                Answer::Volume(percent) => system.volumes.signal(percent),
                 Answer::Restart(reply) => {
                     let _gone = send(&mut serial, &reply, payload, out).await;
                     return Restart;

@@ -26,6 +26,8 @@ pub struct Scene {
     pub settings: Settings,
     /// The slot of the profile that the view belongs to.
     pub slot: u8,
+    /// The output volume of the host in percent, once the host reports one.
+    pub volume: Option<u8>,
 }
 
 /// What the tasks share.
@@ -43,6 +45,8 @@ pub struct System {
     pub active: Cell<u8>,
     /// A filled slot that the host selected, for the core to take.
     pub selections: Signal<NoopRawMutex, u8>,
+    /// The output volume that the host reported last, in percent, and zero for a silenced output.
+    pub volumes: Signal<NoopRawMutex, u8>,
     /// The host actions that the core asked for, which the serial task passes to the host.
     ///
     /// The core drops a host action when the queue is full, so no wait for the host holds the core.
@@ -58,6 +62,7 @@ impl System {
             haptic: Signal::new(),
             active: Cell::new(0),
             selections: Signal::new(),
+            volumes: Signal::new(),
             asks: Channel::new(),
         }
     }

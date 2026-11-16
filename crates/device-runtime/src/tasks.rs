@@ -18,7 +18,7 @@ use device_core::{
 use device_ui::canvas::PIXELS;
 use embassy_futures::{
     join::{join3, join4},
-    select::{Either, select},
+    select::{Either, Either3, select, select3},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
 
@@ -110,19 +110,35 @@ async fn app_task(
     let mut app = App::new(TUNING, slots.first().home(), settings);
     let mut link_changes = 0_u32;
     let mut active = 0;
+    let mut volume = None;
     loop {
-        let (event, selected) =
-            match select(system.events.receive(), system.selections.wait()).await {
-                Either::First(event) => (event, false),
-                Either::Second(slot) => {
-                    if slots.get(slot).is_none() {
-                        continue;
-                    }
-                    active = slot;
-                    system.active.set(slot);
-                    (Event::Selected, true)
+        let (event, selected) = match select3(
+            system.events.receive(),
+            system.selections.wait(),
+            system.volumes.wait(),
+        )
+        .await
+        {
+            Either3::First(event) => (event, false),
+            Either3::Second(slot) => {
+                if slots.get(slot).is_none() {
+                    continue;
                 }
-            };
+                active = slot;
+                system.active.set(slot);
+                (Event::Selected, true)
+            }
+            Either3::Third(percent) => {
+                volume = Some(percent);
+                system.scene.signal(Scene {
+                    view: app.view(),
+                    settings: app.settings(),
+                    slot: active,
+                    volume,
+                });
+                continue;
+            }
+        };
         if matches!(event, Event::LinkUp | Event::LinkDown) {
             link_changes = link_changes.wrapping_add(1);
         }
@@ -147,6 +163,7 @@ async fn app_task(
                 view: app.view(),
                 settings: app.settings(),
                 slot: active,
+                volume,
             });
         }
         if let Some(report) = effects.send {

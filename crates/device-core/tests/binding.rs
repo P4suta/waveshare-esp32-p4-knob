@@ -14,6 +14,33 @@ const VOLUME_UP: Action = Action::Consumer(ConsumerUsage::VOLUME_INCREMENT);
 const VOLUME_DOWN: Action = Action::Consumer(ConsumerUsage::VOLUME_DECREMENT);
 const MUTE: Action = Action::Consumer(ConsumerUsage::MUTE);
 
+#[test]
+fn a_layer_that_turns_the_volume_on_a_knob_step_shows_the_host_volume() {
+    let volume = Layer::new(name("Volume")).bind(
+        Trigger::Clockwise,
+        Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+    );
+    let quieter = Layer::new(name("Quieter")).bind(
+        Trigger::HeldCounterclockwise,
+        Action::Consumer(ConsumerUsage::VOLUME_DECREMENT),
+    );
+    let tapped = Layer::new(name("Tapped")).bind(
+        Trigger::Tap,
+        Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+    );
+    let scroll =
+        Layer::new(name("Scroll")).bind(Trigger::Clockwise, Action::Consumer(ConsumerUsage::MUTE));
+    assert!(volume.turns_volume());
+    assert!(quieter.turns_volume());
+    assert!(!tapped.turns_volume(), "a tap turns no knob");
+    assert!(!scroll.turns_volume());
+    assert!(
+        device_core::registry::DESK
+            .layer(0)
+            .is_some_and(Layer::turns_volume)
+    );
+}
+
 fn name(text: &str) -> Name {
     Name::new(text).unwrap_or_else(|| unreachable!("test names are valid"))
 }

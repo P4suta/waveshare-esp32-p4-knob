@@ -93,6 +93,8 @@ cases = [
   "a_host_action_reaches_the_host_and_never_a_later_one",
   "a_burst_of_host_actions_without_a_host_holds_no_report",
   "a_frame_cut_by_a_departure_leaves_no_trace_in_the_next_frame",
+  "a_host_volume_shows_on_the_volume_layer_and_a_silenced_output_shows_zero",
+  "a_host_volume_shows_no_level_on_another_layer",
 ]
 simulator = { deferred = "host tool" }
 diagnostics = { deferred = "desk tools" }

@@ -57,7 +57,13 @@ async fn show(
 ) -> Result<(), PanelFault> {
     let mut canvas = Canvas::new(pixels);
     let profile = slots.get(scene.slot).unwrap_or(slots.first());
-    scene::draw(&mut canvas, profile, scene.view, scene.settings);
+    scene::draw(
+        &mut canvas,
+        profile,
+        scene.view,
+        scene.settings,
+        scene.volume,
+    );
     let frame = panel.frame();
     if frame.len() != FRAME_BYTES {
         return Err(PanelFault);
@@ -90,6 +96,7 @@ pub async fn display_task(
         view: View::Layer(slots.first().home()),
         settings,
         slot: 0,
+        volume: None,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

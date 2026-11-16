@@ -1,13 +1,15 @@
 use device_core::profile::{RECORD_CAPACITY, decode, encode};
+use host_link::message::{Level, Message};
 use knobctl::{
-    client::{Client, ClientFault, Transport, Welcome},
+    client::{Answer, Client, ClientFault, Transport, Welcome},
+    daemon::{ConfigFault, Daemon, Deed, Look, config, front_app, front_asn, volume_settings},
     text::{TextFault, from_text, to_text},
     transport::{Serial, Socket},
 };
 use std::{
     env, fmt, fs, io,
     path::{Path, PathBuf},
-    process::ExitCode,
+    process::{Child, Command, ExitCode},
     thread,
     time::{Duration, Instant},
 };
@@ -20,6 +22,7 @@ Commands:
   select SLOT        select the profile in a slot
   export SLOT [FILE] write the profile of a slot as text to a file or the output
   apply FILE SLOT    write the profile of a text file into a slot and read it back
+  daemon CONFIG      follow the frontmost app, show the volume, and run host actions
 
 The device starts again after an apply, and knobctl waits for it to return.";
 
@@ -33,6 +36,7 @@ enum Fault {
     Channel(PathBuf, io::Error),
     Client(ClientFault),
     Text(PathBuf, TextFault),
+    Config(PathBuf, ConfigFault),
     File(PathBuf, io::Error),
     Record,
     /// The slot holds another record than the one that the apply wrote.
@@ -46,6 +50,7 @@ impl fmt::Display for Fault {
             Self::Channel(path, error) => write!(formatter, "{}: {error}", path.display()),
             Self::Client(fault) => fault.fmt(formatter),
             Self::Text(path, fault) => write!(formatter, "{}: {fault}", path.display()),
+            Self::Config(path, fault) => write!(formatter, "{}: {fault}", path.display()),
             Self::File(path, error) => write!(formatter, "{}: {error}", path.display()),
             Self::Record => formatter.write_str("the device gave a record that no profile decodes"),
             Self::Mismatch(slot) => write!(
@@ -126,6 +131,91 @@ fn print_welcome(welcome: &Welcome) {
 }
 
 /// Opens the channel again until the device greets, after its restart.
+/// How often the daemon looks at the Mac and waits for a host action.
+const LOOK_PERIOD: Duration = Duration::from_millis(500);
+
+/// The text that a tool prints, when it succeeds.
+fn printed(program: &str, arguments: &[&str]) -> Option<String> {
+    let output = Command::new(program).args(arguments).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Reads the frontmost app and the output volume from the tools of macOS.
+fn look() -> Look {
+    let app = printed("lsappinfo", &["front"]).and_then(|front| {
+        let asn = front_asn(&front)?.to_owned();
+        printed("lsappinfo", &["info", "-only", "bundleid", &asn]).and_then(|info| front_app(&info))
+    });
+    let volume = printed("osascript", &["-e", "get volume settings"])
+        .and_then(|settings| volume_settings(&settings));
+    Look { app, volume }
+}
+
+/// Whether a fault shows a channel that the device left, so the daemon has to open it again.
+const fn lost(fault: &ClientFault) -> bool {
+    matches!(fault, ClientFault::Channel(_) | ClientFault::Silent)
+}
+
+/// Runs the command of a host action without a shell and keeps the child until it ends.
+fn run_action(deed: Option<Deed>, children: &mut Vec<Child>) {
+    if let Some(Deed::Run(words)) = deed
+        && let Some((program, arguments)) = words.split_first()
+    {
+        match Command::new(program).args(arguments).spawn() {
+            Ok(child) => children.push(child),
+            Err(error) => eprintln!("host action {program}: {error}"),
+        }
+    }
+}
+
+/// Follows the frontmost app, shows the volume, and runs host actions until the program ends.
+///
+/// A device that leaves the channel comes back through a new greeting, and the daemon sends the slot and the volume again.
+fn daemon(channel: &Channel, path: &Path) -> Result<(), Fault> {
+    let text = fs::read_to_string(path).map_err(|error| Fault::File(path.to_owned(), error))?;
+    let mut daemon =
+        Daemon::new(config(&text).map_err(|fault| Fault::Config(path.to_owned(), fault))?);
+    let mut children = Vec::new();
+    loop {
+        let mut client = loop {
+            match returned(channel) {
+                Ok(client) => break client,
+                Err(fault) => eprintln!("waiting for the device: {fault}"),
+            }
+        };
+        daemon.forget();
+        let mut gone = false;
+        while !gone {
+            for deed in daemon.look(&look()) {
+                let sent = match deed {
+                    Deed::Select(slot) => client.select(slot),
+                    Deed::Volume { percent, muted } => client.send(&Message::Volume {
+                        level: Level::new(percent).unwrap_or(Level::FULL),
+                        muted,
+                    }),
+                    Deed::Run(_) => Ok(()),
+                };
+                if let Err(fault) = sent {
+                    gone |= lost(&fault);
+                    eprintln!("{fault}");
+                }
+            }
+            match client.next_answer(LOOK_PERIOD) {
+                Ok(Some(Answer::Action { id })) => run_action(daemon.action(id), &mut children),
+                Ok(_) => {}
+                Err(fault) => gone |= lost(&fault),
+            }
+            while let Some(id) = client.take_action() {
+                run_action(daemon.action(id), &mut children);
+            }
+            children.retain_mut(|child| child.try_wait().ok().flatten().is_none());
+        }
+    }
+}
+
 fn returned(channel: &Channel) -> Result<Client<Opened>, Fault> {
     let deadline = Instant::now() + RETURN_WAIT;
     loop {
@@ -199,6 +289,7 @@ fn run(arguments: &[String]) -> Result<(), Fault> {
             }
             print_welcome(&client.hello()?);
         }
+        ["daemon", file] => return daemon(&channel, Path::new(file)),
         _ => return Err(Fault::Usage("name one command".to_owned())),
     }
     Ok(())
