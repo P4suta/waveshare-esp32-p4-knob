@@ -1,4 +1,5 @@
 use crate::{
+    absent::NoSerial,
     controller::Controller,
     ffi::{guard::Guard, usb::UsbDevice},
     link::UsbLink,
@@ -6,7 +7,7 @@ use crate::{
     output::output,
     panel::Panel,
     sampler::{Keys, Knob, Sampler, Switches},
-    store::NvsStore,
+    store::{NvsProfiles, NvsStore},
     time::SystemTime,
 };
 use device_runtime::board::{Board, Ports};
@@ -42,6 +43,8 @@ impl Ports for Onboard {
     type Motor = Motor;
     type Store = NvsStore;
     type Hid = UsbLink;
+    type Profiles = NvsProfiles;
+    type Serial = NoSerial;
 }
 
 /// The lines that stay at their inactive level until their adapters exist.
@@ -121,11 +124,11 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         .inspect_err(|error| log::warn!("usb failed to start: {error}"))
         .ok();
     let usb_started = usb.is_some();
-    let store = NvsStore::open(
-        EspDefaultNvsPartition::take()
-            .inspect_err(|error| log::warn!("storage partition failed to open: {error}"))
-            .ok(),
-    );
+    let partition = EspDefaultNvsPartition::take()
+        .inspect_err(|error| log::warn!("storage partition failed to open: {error}"))
+        .ok();
+    let store = NvsStore::open(partition.clone());
+    let profiles = NvsProfiles::open(partition);
     let store_opened = store.opened();
     let sampler = Sampler::start(Switches {
         clockwise: PinDriver::input(wire!(pins.gpio20, KNOB_CLOCKWISE), Pull::Up)?,
@@ -143,6 +146,8 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             motor,
             store,
             hid: UsbLink::new(usb),
+            profiles,
+            serial: NoSerial,
         },
         resting,
         sampler,

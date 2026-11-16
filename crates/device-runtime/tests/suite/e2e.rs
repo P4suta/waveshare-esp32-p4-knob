@@ -13,13 +13,17 @@ use device_core::{
 };
 use device_preview::{
     bench,
-    board::{Bench, Key, PanelStep, Turn, canvas},
+    board::{Bench, Incoming, Key, PanelStep, Turn, canvas, payload},
 };
 use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
     screen::{Entry, KeyGrid, LayerView, RingMenu, SystemList, ValueList},
+};
+use host_link::{
+    FRAME_CAPACITY, frame,
+    message::{Kind, Message, Refusal, Slot},
 };
 use p4knob_bsp::{haptics::pulse, timing::TUNING};
 use std::io;
@@ -1684,5 +1688,255 @@ fn a_store_that_fails_yields_the_defaults() -> io::Result<()> {
     bench.detent(Turn::Clockwise)?;
     bench.advance_us(200_000)?;
     assert_eq!(pulses(&bench.motor)?, [(35_000, 15_000)]);
+    Ok(())
+}
+
+/// The name that the device gives in its welcome.
+const FIRMWARE: &[u8] = concat!("knob ", env!("CARGO_PKG_VERSION")).as_bytes();
+const SECOND_ICON: Icon = Icon::Bedtime;
+const NOTHING: [Vec<u8>; 0] = [];
+
+fn label(text: &str) -> Name {
+    Name::new(text).unwrap_or_else(|| unreachable!("the test names are valid"))
+}
+
+fn slot(index: u8) -> Slot {
+    Slot::new(index).unwrap_or(Slot::FIRST)
+}
+
+/// A profile of one layer, whose home index equals the one of the built-in profile.
+fn second() -> Profile {
+    let layer = Layer::new(label("Second"))
+        .with_icon(SECOND_ICON)
+        .bind(Trigger::Clockwise, Action::Consumer(ConsumerUsage::MUTE));
+    Profile::new(label("Second"), &[layer], &[], DESK.home())
+        .unwrap_or_else(|fault| unreachable!("the second profile is valid: {fault:?}"))
+}
+
+/// A profile whose tap and clockwise step ask the host to run a command, and whose other step turns the volume down.
+fn hosting() -> Profile {
+    let layer = Layer::new(label("Host"))
+        .bind(Trigger::Tap, Action::Host(7))
+        .bind(Trigger::Clockwise, Action::Host(1))
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_DECREMENT),
+        );
+    Profile::new(label("Hosting"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the hosting profile is valid: {fault:?}"))
+}
+
+fn record_of(profile: &Profile) -> Vec<u8> {
+    let mut record = vec![0; device_core::profile::RECORD_CAPACITY];
+    let length = device_core::profile::encode(profile, &mut record).unwrap_or_default();
+    record.truncate(length);
+    record
+}
+
+fn framed(message: &Message<'_>) -> Vec<u8> {
+    let mut out = vec![0; FRAME_CAPACITY];
+    let length = frame::encode(&payload(message), &mut out).unwrap_or_default();
+    out.truncate(length);
+    out
+}
+
+fn welcome(active: u8, filled: [bool; 4]) -> Vec<u8> {
+    payload(&Message::Welcome {
+        active: slot(active),
+        filled,
+        firmware: FIRMWARE,
+    })
+}
+
+fn refused(kind: Kind, reason: Refusal) -> Vec<u8> {
+    payload(&Message::Refused { kind, reason })
+}
+
+#[test]
+fn a_greeting_gets_the_active_slot_the_filled_slots_and_the_firmware() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.profiles.put(2, &second()));
+    bench.host_sends(&Message::Hello)?;
+    assert_eq!(bench.host_heard(), NOTHING, "no program holds the channel");
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Hello)?;
+    assert_eq!(bench.host_heard(), [welcome(0, [true, false, true, false])]);
+    Ok(())
+}
+
+#[test]
+fn a_profile_in_the_first_slot_replaces_the_built_in_one() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.profiles.put(0, &second()));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let shown = layer_frame(&second(), DESK.home(), SECOND_ICON)?;
+    assert!(
+        bench.frames.last() == Some(&shown),
+        "the panel shows another frame"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_selection_of_a_filled_slot_takes_its_home_and_releases_every_key() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.profiles.put(1, &second()));
+    bench.link(true)?;
+    bench.detent(Turn::Clockwise)?;
+    let before = bench.sent.len();
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Select { slot: slot(1) })?;
+    assert_eq!(bench.sent[before..], RELEASES);
+    assert_eq!(bench.host_heard(), NOTHING, "a selection has no reply");
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.sent[before..],
+        all(&[&RELEASES, &stroke(ConsumerUsage::MUTE)]),
+        "the step runs the binding of the selected profile"
+    );
+    bench.host_sends(&Message::Hello)?;
+    assert_eq!(bench.host_heard(), [welcome(1, [true, true, false, false])]);
+    Ok(())
+}
+
+#[test]
+fn a_selection_of_a_profile_with_the_shown_home_draws_the_new_profile() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.profiles.put(1, &second()));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Select { slot: slot(1) })?;
+    let shown = layer_frame(&second(), DESK.home(), SECOND_ICON)?;
+    assert!(
+        bench.frames.last() == Some(&shown),
+        "the panel shows another frame"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_selection_of_an_empty_slot_changes_nothing() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(CONTROLLER_START_US)?;
+    let (sent, frames) = (bench.sent.len(), bench.frames.len());
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Select { slot: slot(3) })?;
+    assert_eq!(bench.host_heard(), [refused(Kind::Select, Refusal::Slot)]);
+    assert_eq!((bench.sent.len(), bench.frames.len()), (sent, frames));
+    Ok(())
+}
+
+#[test]
+fn a_written_profile_reaches_the_store_and_ends_the_run() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    let record = record_of(&second());
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Read { slot: slot(0) })?;
+    let desk = record_of(&DESK);
+    let read = payload(&Message::Record {
+        slot: slot(0),
+        record: &desk,
+    });
+    assert_eq!(bench.host_heard(), [read]);
+    bench.host_sends(&Message::Write {
+        slot: slot(1),
+        record: &record,
+    })?;
+    let written = payload(&Message::Written { slot: slot(1) });
+    assert_eq!(bench.host_heard().last(), Some(&written));
+    assert_eq!(rig.profiles.record(1), Some(record));
+    assert!(bench.restarted());
+    Ok(())
+}
+
+#[test]
+fn a_written_profile_ends_the_run_when_its_confirmation_finds_no_host() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.profiles.leave_on_save());
+    let record = record_of(&second());
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Write {
+        slot: slot(2),
+        record: &record,
+    })?;
+    assert_eq!(bench.host_heard(), NOTHING);
+    assert_eq!(rig.profiles.record(2), Some(record));
+    assert!(bench.restarted());
+    Ok(())
+}
+
+#[test]
+fn a_profile_that_fails_its_decoder_or_the_store_never_ends_the_run() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    let mut damaged = record_of(&second());
+    if let Some(byte) = damaged.get_mut(10) {
+        *byte ^= 0xFF;
+    }
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Write {
+        slot: slot(1),
+        record: &damaged,
+    })?;
+    rig.profiles.break_writes(true);
+    let record = record_of(&second());
+    bench.host_sends(&Message::Write {
+        slot: slot(1),
+        record: &record,
+    })?;
+    assert_eq!(
+        bench.host_heard(),
+        [
+            refused(Kind::Write, Refusal::Record),
+            refused(Kind::Write, Refusal::Store)
+        ]
+    );
+    assert_eq!(rig.profiles.record(1), None);
+    assert!(!bench.restarted());
+    Ok(())
+}
+
+#[test]
+fn a_host_action_reaches_the_host_and_never_a_later_one() -> io::Result<()> {
+    bench!(rig, bench, hosting());
+    bench.advance_us(CONTROLLER_START_US)?;
+    bench.host(Incoming::Arrive)?;
+    bench.rest(CENTER, 60_000)?;
+    bench.lift()?;
+    let asked = payload(&Message::Action { id: 7 });
+    assert_eq!(bench.host_heard(), std::slice::from_ref(&asked));
+    bench.host(Incoming::Leave)?;
+    bench.rest(CENTER, 60_000)?;
+    bench.lift()?;
+    bench.detent(Turn::Clockwise)?;
+    bench.host(Incoming::Arrive)?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(bench.host_heard(), [asked]);
+    Ok(())
+}
+
+#[test]
+fn a_burst_of_host_actions_without_a_host_holds_no_report() -> io::Result<()> {
+    bench!(rig, bench, hosting());
+    bench.link(true)?;
+    for _ in 0..12 {
+        bench.detent(Turn::Clockwise)?;
+    }
+    bench.detent(Turn::Counterclockwise)?;
+    assert_eq!(
+        bench.sent,
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_DECREMENT)])
+    );
+    Ok(())
+}
+
+#[test]
+fn a_frame_cut_by_a_departure_leaves_no_trace_in_the_next_frame() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    let hello = framed(&Message::Hello);
+    bench.host(Incoming::Arrive)?;
+    bench.host(Incoming::Bytes(hello.get(..2).unwrap_or_default().to_vec()))?;
+    bench.host(Incoming::Leave)?;
+    bench.host(Incoming::Arrive)?;
+    bench.host(Incoming::Bytes(hello))?;
+    assert_eq!(
+        bench.host_heard(),
+        [welcome(0, [true, false, false, false])]
+    );
     Ok(())
 }

@@ -9,6 +9,8 @@ mod display;
 mod motor;
 mod pace;
 pub mod ports;
+mod serial;
+pub mod slots;
 mod state;
 mod store;
 mod tasks;

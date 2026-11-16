@@ -4,13 +4,14 @@ use crate::{
     display::display_task,
     motor::motor_task,
     ports::{HidIo, KeysIo, KnobIo, SettingsStore, Timebase},
+    serial::serial_task,
+    slots::{LinkMemory, Restart, Slots},
     state::{Outgoing, Scene, System},
     store::{load, save},
 };
 use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition},
-    binding::Profile,
     settings::Settings,
     time::Micros,
 };
@@ -21,15 +22,16 @@ use embassy_futures::{
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
 
-/// Runs every task of the device on the given board and never returns.
+/// Runs every task of the device on the given board until the profile store takes a profile from the host.
 ///
 /// One thread polls the returned future, and each task keeps running when another one waits.
-/// The tasks borrow the frame that they draw, so the returned future stays small.
+/// The tasks borrow the frame that they draw and the buffers of the host link, so the returned future stays small.
 pub async fn run<P: Ports>(
     board: Board<P>,
-    profile: &Profile,
+    slots: Slots<'_>,
     pixels: &mut [u8; PIXELS],
-) -> Infallible {
+    memory: LinkMemory<'_>,
+) -> Restart {
     let Board {
         time,
         knob,
@@ -39,6 +41,8 @@ pub async fn run<P: Ports>(
         motor,
         mut store,
         hid,
+        profiles,
+        serial,
     } = board;
     let system = System::new();
     let written = load(&mut store);
@@ -51,12 +55,15 @@ pub async fn run<P: Ports>(
     );
     let outputs = join3(
         hid_task(&system, hid),
-        display_task(&system, &time, panel, pixels, profile, settings),
+        display_task(&system, &time, panel, pixels, slots, settings),
         motor_task(&system, &time, motor),
     );
-    let core = app_task(&system, profile, settings, store, written);
-    let ((never, ..), ..) = join3(inputs, core, outputs).await;
-    never
+    let core = app_task(&system, slots, settings, store, written);
+    let host = serial_task(&system, serial, profiles, slots, memory);
+    match select(join3(inputs, core, outputs), host).await {
+        Either::First(((never, ..), ..)) => match never {},
+        Either::Second(restart) => restart,
+    }
 }
 
 /// Passes each queued knob sample to the core.
@@ -95,20 +102,37 @@ async fn tick_task(system: &System, time: &impl Timebase) -> Infallible {
 /// The store takes the kept settings when they differ from the record that it last gave or took.
 async fn app_task(
     system: &System,
-    profile: &Profile,
+    slots: Slots<'_>,
     settings: Settings,
     mut store: impl SettingsStore,
     mut written: Option<Settings>,
 ) -> Infallible {
-    let mut app = App::new(TUNING, profile.home(), settings);
+    let mut app = App::new(TUNING, slots.first().home(), settings);
     let mut link_changes = 0_u32;
+    let mut active = 0;
     loop {
-        let event = system.events.receive().await;
+        let (event, selected) =
+            match select(system.events.receive(), system.selections.wait()).await {
+                Either::First(event) => (event, false),
+                Either::Second(slot) => {
+                    if slots.get(slot).is_none() {
+                        continue;
+                    }
+                    active = slot;
+                    system.active.set(slot);
+                    (Event::Selected, true)
+                }
+            };
         if matches!(event, Event::LinkUp | Event::LinkDown) {
             link_changes = link_changes.wrapping_add(1);
         }
+        let profile = slots.get(active).unwrap_or(slots.first());
         let Transition { state, effects } = app.transition(profile, event);
         app = state;
+        if let Some(id) = effects.host {
+            // A full queue drops the host action, so no wait for the host holds the core.
+            let _dropped = system.asks.try_send(id);
+        }
         if let Some(strength) = effects.haptic {
             system.haptic.signal(strength);
         }
@@ -118,10 +142,11 @@ async fn app_task(
             // The kept value applies without its record, so a failed write leaves the next keep to write.
             written = save(&mut store, &kept).ok().map(|()| kept);
         }
-        if effects.view.is_some() || effects.settings.is_some() {
+        if selected || effects.view.is_some() || effects.settings.is_some() {
             system.scene.signal(Scene {
                 view: app.view(),
                 settings: app.settings(),
+                slot: active,
             });
         }
         if let Some(report) = effects.send {

@@ -1,3 +1,4 @@
+pub mod absent;
 pub mod board;
 pub mod controller;
 pub mod display;

@@ -1,3 +1,4 @@
+use core::cell::Cell;
 use device_core::{
     app::{Event, View},
     hid::Report,
@@ -7,6 +8,8 @@ use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::
 
 /// The most inputs that wait for the core at once.
 pub const EVENTS: usize = 16;
+/// The most host actions that wait for the serial task at once.
+pub const ASKS: usize = 4;
 
 /// One report on its way to the link, with the link state that the core knew when it asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +24,8 @@ pub struct Outgoing {
 pub struct Scene {
     pub view: View,
     pub settings: Settings,
+    /// The slot of the profile that the view belongs to.
+    pub slot: u8,
 }
 
 /// What the tasks share.
@@ -34,6 +39,14 @@ pub struct System {
     pub scene: Signal<NoopRawMutex, Scene>,
     /// The strength of a haptic tick that the motor task owes.
     pub haptic: Signal<NoopRawMutex, Haptics>,
+    /// The slot of the profile that the core takes.
+    pub active: Cell<u8>,
+    /// A filled slot that the host selected, for the core to take.
+    pub selections: Signal<NoopRawMutex, u8>,
+    /// The host actions that the core asked for, which the serial task passes to the host.
+    ///
+    /// The core drops a host action when the queue is full, so no wait for the host holds the core.
+    pub asks: Channel<NoopRawMutex, u16, ASKS>,
 }
 
 impl System {
@@ -43,6 +56,9 @@ impl System {
             outbox: Channel::new(),
             scene: Signal::new(),
             haptic: Signal::new(),
+            active: Cell::new(0),
+            selections: Signal::new(),
+            asks: Channel::new(),
         }
     }
 }

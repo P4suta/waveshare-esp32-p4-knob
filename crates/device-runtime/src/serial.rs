@@ -1,0 +1,162 @@
+//! The task that answers the messages of a program on the host.
+
+use crate::{
+    ports::{ByteLink, LinkLost, ProfileStore},
+    slots::{LinkMemory, Restart, Slots},
+    state::System,
+};
+use device_core::profile::{self, RECORD_CAPACITY};
+use embassy_futures::select::{Either, select};
+use host_link::{
+    frame::{self, Decoder, Feed},
+    message::{self, Kind, Message, MessageFault, Refusal, Slot},
+};
+
+/// The name that the device gives in its welcome.
+const FIRMWARE: &[u8] = concat!("knob ", env!("CARGO_PKG_VERSION")).as_bytes();
+/// The bytes that one read of the channel takes at most.
+const CHUNK: usize = 64;
+
+/// What the device does with one message.
+enum Answer<'r> {
+    Nothing,
+    Reply(Message<'r>),
+    /// Hand the slot to the core, which selects its profile.
+    Select(u8),
+    /// The store took a profile, so the run ends after the reply.
+    Restart(Message<'r>),
+}
+
+const fn refused(kind: Kind, reason: Refusal) -> Answer<'static> {
+    Answer::Reply(Message::Refused { kind, reason })
+}
+
+/// Decides the answer to one message under the slots and the active slot.
+///
+/// A written record has to pass the profile decoder before the store takes it.
+fn answer<'r>(
+    message: Message<'_>,
+    slots: Slots<'_>,
+    active: u8,
+    store: &mut impl ProfileStore,
+    record: &'r mut [u8; RECORD_CAPACITY],
+) -> Answer<'r> {
+    match message {
+        Message::Hello => Answer::Reply(Message::Welcome {
+            active: Slot::new(active).unwrap_or(Slot::FIRST),
+            filled: slots.filled(),
+            firmware: FIRMWARE,
+        }),
+        Message::Select { slot } => {
+            if slots.get(slot.index()).is_some() {
+                Answer::Select(slot.index())
+            } else {
+                refused(Kind::Select, Refusal::Slot)
+            }
+        }
+        Message::Read { slot } => {
+            let length = slots
+                .get(slot.index())
+                .and_then(|profile| profile::encode(profile, record).ok());
+            match length.and_then(|length| record.get(..length)) {
+                Some(record) => Answer::Reply(Message::Record { slot, record }),
+                None => refused(Kind::Read, Refusal::Slot),
+            }
+        }
+        Message::Write {
+            slot,
+            record: written,
+        } => {
+            if profile::decode(written).is_err() {
+                refused(Kind::Write, Refusal::Record)
+            } else if store.save(slot.index(), written).is_err() {
+                refused(Kind::Write, Refusal::Store)
+            } else {
+                Answer::Restart(Message::Written { slot })
+            }
+        }
+        Message::Volume { .. }
+        | Message::Time { .. }
+        | Message::Welcome { .. }
+        | Message::Record { .. }
+        | Message::Action { .. }
+        | Message::Written { .. }
+        | Message::Refused { .. } => refused(message.kind(), Refusal::Unexpected),
+    }
+}
+
+/// Frames one message and writes it to the program that holds the channel.
+async fn send(
+    serial: &mut impl ByteLink,
+    message: &Message<'_>,
+    payload: &mut [u8],
+    out: &mut [u8],
+) -> Result<(), LinkLost> {
+    let Ok(length) = message.encode(payload) else {
+        return Ok(());
+    };
+    let Ok(framed) = frame::encode(payload.get(..length).unwrap_or_default(), out) else {
+        return Ok(());
+    };
+    serial.write(out.get(..framed).unwrap_or_default()).await
+}
+
+/// Answers each message of the program on the host and passes each host action of the core to it.
+///
+/// A departure of the program drops the frame that it began, and a message that finds no program goes nowhere.
+/// The run ends once the store took a written profile, even when its confirmation finds no program.
+pub async fn serial_task(
+    system: &System,
+    mut serial: impl ByteLink,
+    mut store: impl ProfileStore,
+    slots: Slots<'_>,
+    memory: LinkMemory<'_>,
+) -> Restart {
+    let LinkMemory {
+        frame,
+        out,
+        payload,
+        record,
+    } = memory;
+    let mut decoder = Decoder::new(frame);
+    let mut chunk = [0; CHUNK];
+    loop {
+        let count = match select(serial.read(&mut chunk), system.asks.receive()).await {
+            Either::First(Ok(count)) => count,
+            Either::First(Err(LinkLost)) => {
+                decoder.reset();
+                continue;
+            }
+            Either::Second(id) => {
+                let _gone = send(&mut serial, &Message::Action { id }, payload, out).await;
+                continue;
+            }
+        };
+        for &byte in chunk.get(..count).unwrap_or_default() {
+            let Feed::Frame(bytes) = decoder.feed(byte) else {
+                continue;
+            };
+            let next = match message::decode(bytes) {
+                Ok(message) => answer(message, slots, system.active.get(), &mut store, record),
+                Err(MessageFault::Format(_)) => refused(Kind::Hello, Refusal::Format),
+                Err(
+                    MessageFault::Empty
+                    | MessageFault::Kind(_)
+                    | MessageFault::Length { .. }
+                    | MessageFault::Field { .. },
+                ) => Answer::Nothing,
+            };
+            match next {
+                Answer::Nothing => {}
+                Answer::Reply(reply) => {
+                    let _gone = send(&mut serial, &reply, payload, out).await;
+                }
+                Answer::Select(slot) => system.selections.signal(slot),
+                Answer::Restart(reply) => {
+                    let _gone = send(&mut serial, &reply, payload, out).await;
+                    return Restart;
+                }
+            }
+        }
+    }
+}

@@ -168,6 +168,7 @@ dependencies = [
  "device-core",
  "device-runtime",
  "device-ui",
+ "host-link",
  "p4knob-bsp",
  "png",
  "sha2",
@@ -184,6 +185,7 @@ dependencies = [
  "device-ui",
  "embassy-futures",
  "embassy-sync",
+ "host-link",
  "p4knob-bsp",
 ]
 

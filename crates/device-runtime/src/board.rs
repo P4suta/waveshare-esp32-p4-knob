@@ -1,5 +1,6 @@
 use crate::ports::{
-    ControllerIo, HidIo, KeysIo, KnobIo, MotorIo, PanelIo, SettingsStore, Timebase,
+    ByteLink, ControllerIo, HidIo, KeysIo, KnobIo, MotorIo, PanelIo, ProfileStore, SettingsStore,
+    Timebase,
 };
 
 /// The port types of one board.
@@ -12,6 +13,8 @@ pub trait Ports {
     type Motor: MotorIo;
     type Store: SettingsStore;
     type Hid: HidIo;
+    type Profiles: ProfileStore;
+    type Serial: ByteLink;
 }
 
 /// One board behind its ports.
@@ -24,4 +27,6 @@ pub struct Board<P: Ports> {
     pub motor: P::Motor,
     pub store: P::Store,
     pub hid: P::Hid,
+    pub profiles: P::Profiles,
+    pub serial: P::Serial,
 }

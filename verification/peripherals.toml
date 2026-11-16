@@ -15,6 +15,14 @@ reason = "The desk tools issue adds the power, clock, motion, audio, and card po
 name = "wireless"
 reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
 
+[[deferral]]
+name = "serial adapter"
+reason = "The serial adapter issue fills the host serial port with the serial interface of the USB component."
+
+[[deferral]]
+name = "host tool"
+reason = "The host tool issue adds the socket of the simulator that stands in for the serial port, with its commands."
+
 
 
 
@@ -76,6 +84,39 @@ simulator = { commands = ["link"], outputs = ["report"] }
 diagnostics = { deferred = "desk tools" }
 settings = { deferred = "wireless" }
 firmware = { adapter = "UsbLink" }
+
+[[peripheral]]
+name = "host serial"
+port = "ByteLink"
+fake = "FakeSerial"
+cases = [
+  "a_greeting_gets_the_active_slot_the_filled_slots_and_the_firmware",
+  "a_selection_of_a_filled_slot_takes_its_home_and_releases_every_key",
+  "a_selection_of_a_profile_with_the_shown_home_draws_the_new_profile",
+  "a_selection_of_an_empty_slot_changes_nothing",
+  "a_host_action_reaches_the_host_and_never_a_later_one",
+  "a_burst_of_host_actions_without_a_host_holds_no_report",
+  "a_frame_cut_by_a_departure_leaves_no_trace_in_the_next_frame",
+]
+simulator = { deferred = "host tool" }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "The serial port takes no setting of the core." }
+firmware = { placeholder = "NoSerial", deferred = "serial adapter" }
+
+[[peripheral]]
+name = "profile store"
+port = "ProfileStore"
+fake = "FakeProfiles"
+cases = [
+  "a_profile_in_the_first_slot_replaces_the_built_in_one",
+  "a_written_profile_reaches_the_store_and_ends_the_run",
+  "a_written_profile_ends_the_run_when_its_confirmation_finds_no_host",
+  "a_profile_that_fails_its_decoder_or_the_store_never_ends_the_run",
+]
+simulator = { deferred = "host tool" }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "The profile store takes no setting of the core." }
+firmware = { adapter = "NvsProfiles" }
 
 [[peripheral]]
 name = "shared bus"

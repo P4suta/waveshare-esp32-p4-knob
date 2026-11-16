@@ -13,6 +13,7 @@ device-core = { path = "../device-core", version = "=0.1.0" }
 device-ui = { path = "../device-ui", version = "=0.1.0" }
 embassy-futures = "=0.1.2"
 embassy-sync = "=0.8.0"
+host-link = { path = "../host-link", version = "=0.1.0" }
 p4knob-bsp = { path = "../p4knob-bsp", version = "=0.1.0" }
 
 [dev-dependencies]

@@ -158,9 +158,47 @@ pub trait SettingsStore {
     fn save(&mut self, record: &[u8; RECORD_BYTES]) -> Result<(), StoreFault>;
 }
 
+/// The store that keeps one profile record in each slot across restarts.
+pub trait ProfileStore {
+    /// Reads the record of a slot into the buffer and returns its length.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the slot holds no record, the record outgrows the buffer, or the store gives none.
+    fn load(&mut self, slot: u8, record: &mut [u8]) -> Result<usize, StoreFault>;
+
+    /// Writes the record of a slot, which every later load of that slot has to give back.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store takes no record.
+    fn save(&mut self, slot: u8, record: &[u8]) -> Result<(), StoreFault>;
+}
+
 /// The link dropped before the host took a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkLost;
+
+/// A byte channel to a program on the host, such as the serial interface of the USB port.
+///
+/// The channel starts without a program.
+pub trait ByteLink {
+    /// Waits for bytes from the program and copies some of them into the buffer.
+    ///
+    /// Dropping the returned future loses no byte.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LinkLost`] once after the program left, and the channel drops the bytes of a frame that the program began.
+    fn read(&mut self, buffer: &mut [u8]) -> impl Future<Output = Result<usize, LinkLost>>;
+
+    /// Sends the bytes to the program that holds the channel.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LinkLost`] when no program holds the channel, and no byte of the call reaches a later program.
+    fn write(&mut self, bytes: &[u8]) -> impl Future<Output = Result<(), LinkLost>>;
+}
 
 /// One link that carries reports to a host.
 ///

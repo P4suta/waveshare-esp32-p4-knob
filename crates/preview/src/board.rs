@@ -1,21 +1,28 @@
 use co5300::Brightness;
-use core::convert::Infallible;
 use device_core::{
+    binding::Profile,
     hid::Report,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
+    profile::{self, RECORD_CAPACITY},
     settings::{RECORD_BYTES, Settings, decode, encode},
     time::Micros,
 };
-pub use device_runtime::run;
 use device_runtime::{
     board::{Board, Ports},
     ports::{
-        ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo, LinkLost, MotorIo, PanelFault,
-        PanelIo, SettingsStore, StoreFault, Timebase,
+        ByteLink, ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo, LinkLost, MotorIo,
+        PanelFault, PanelIo, ProfileStore, SettingsStore, StoreFault, Timebase,
     },
+    slots::{LinkMemory, Restart, SLOTS, stored},
 };
+pub use device_runtime::{run, slots::Slots};
 pub use device_ui::canvas::PIXELS;
+use host_link::{
+    FRAME_CAPACITY,
+    frame::{self, Decoder, Feed},
+    message::{Message, PAYLOAD_CAPACITY},
+};
 use p4knob_bsp::timing::{
     CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KEY_SETTLE_SAMPLES, KNOB_SAMPLE_US, KNOB_SETTLE_SAMPLES,
 };
@@ -381,6 +388,243 @@ impl SettingsStore for FakeStore<'_> {
     }
 }
 
+/// The profile store behind its port, with the record of each slot that the bench keeps there.
+pub struct Shelf {
+    records: [Cell<Option<Vec<u8>>>; SLOTS],
+    refuses_writes: Cell<bool>,
+    /// The program on the host leaves the serial channel when the store takes a record.
+    leaves_on_save: Cell<bool>,
+}
+
+impl Shelf {
+    const fn new() -> Self {
+        Self {
+            records: [const { Cell::new(None) }; SLOTS],
+            refuses_writes: Cell::new(false),
+            leaves_on_save: Cell::new(false),
+        }
+    }
+
+    /// The record that a slot holds.
+    pub fn record(&self, slot: u8) -> Option<Vec<u8>> {
+        let cell = self.records.get(usize::from(slot))?;
+        let record = cell.take();
+        cell.set(record.clone());
+        record
+    }
+
+    /// Stores the record of a profile in a slot.
+    pub fn put(&self, slot: u8, profile: &Profile) {
+        let mut record = [0; RECORD_CAPACITY];
+        if let (Some(cell), Ok(length)) = (
+            self.records.get(usize::from(slot)),
+            profile::encode(profile, &mut record),
+        ) {
+            cell.set(record.get(..length).map(<[u8]>::to_vec));
+        }
+    }
+
+    /// Makes the store take no record, or lets it take records again.
+    pub fn break_writes(&self, broken: bool) {
+        self.refuses_writes.set(broken);
+    }
+
+    /// Makes the program on the host leave the serial channel when the store takes the next record.
+    pub fn leave_on_save(&self) {
+        self.leaves_on_save.set(true);
+    }
+}
+
+/// A profile store that keeps its records on the shelf of the rig.
+pub struct FakeProfiles<'a> {
+    shelf: &'a Shelf,
+    line: &'a Line,
+}
+
+impl ProfileStore for FakeProfiles<'_> {
+    fn load(&mut self, slot: u8, record: &mut [u8]) -> Result<usize, StoreFault> {
+        let stored = self.shelf.record(slot).ok_or(StoreFault)?;
+        record
+            .get_mut(..stored.len())
+            .ok_or(StoreFault)?
+            .copy_from_slice(&stored);
+        Ok(stored.len())
+    }
+
+    fn save(&mut self, slot: u8, record: &[u8]) -> Result<(), StoreFault> {
+        if self.shelf.refuses_writes.get() {
+            return Err(StoreFault);
+        }
+        let cell = self
+            .shelf
+            .records
+            .get(usize::from(slot))
+            .ok_or(StoreFault)?;
+        cell.set(Some(record.to_vec()));
+        if self.shelf.leaves_on_save.take() {
+            self.line.up.set(false);
+        }
+        Ok(())
+    }
+}
+
+/// The serial channel to a program on the host.
+pub struct Line {
+    up: Cell<bool>,
+}
+
+impl Line {
+    const fn new() -> Self {
+        Self {
+            up: Cell::new(false),
+        }
+    }
+}
+
+/// What the program on the host does to the serial channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Incoming {
+    Arrive,
+    Leave,
+    Bytes(Vec<u8>),
+}
+
+/// A serial channel that delivers the bytes of the bench and notes each write.
+///
+/// A read keeps the bytes that the buffer couldn't hold, so a dropped read loses none.
+pub struct FakeSerial<'a> {
+    line: &'a Line,
+    incoming: Receiver<Incoming>,
+    pending: Vec<u8>,
+    written: Sender<Vec<u8>>,
+}
+
+impl ByteLink for FakeSerial<'_> {
+    async fn read(&mut self, buffer: &mut [u8]) -> Result<usize, LinkLost> {
+        loop {
+            if !self.pending.is_empty() {
+                let count = self.pending.len().min(buffer.len());
+                if let (Some(into), Some(from)) =
+                    (buffer.get_mut(..count), self.pending.get(..count))
+                {
+                    into.copy_from_slice(from);
+                }
+                self.pending.drain(..count);
+                return Ok(count);
+            }
+            match oldest(&self.incoming).await {
+                Incoming::Arrive => self.line.up.set(true),
+                Incoming::Leave => {
+                    self.line.up.set(false);
+                    return Err(LinkLost);
+                }
+                Incoming::Bytes(bytes) => {
+                    if self.line.up.get() {
+                        self.pending = bytes;
+                    }
+                }
+            }
+        }
+    }
+
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), LinkLost> {
+        if !self.line.up.get() {
+            return Err(LinkLost);
+        }
+        // A dropped bench needs no note.
+        let _ = self.written.send(bytes.to_vec());
+        Ok(())
+    }
+}
+
+/// Loads the profile of each slot from the store, and the first slot falls back to the given profile.
+pub fn slots(store: &mut impl ProfileStore, first: Profile) -> Vec<Option<Profile>> {
+    let mut record = [0; RECORD_CAPACITY];
+    (0..SLOTS)
+        .filter_map(|slot| u8::try_from(slot).ok())
+        .map(|slot| stored(store, slot, &mut record).or((slot == 0).then_some(first)))
+        .collect()
+}
+
+/// The buffers of the host link that a bench lends to the tasks.
+pub struct Memory {
+    frame: Vec<u8>,
+    out: Vec<u8>,
+    payload: Vec<u8>,
+    record: Vec<u8>,
+}
+
+impl Memory {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            frame: vec![0; FRAME_CAPACITY],
+            out: vec![0; FRAME_CAPACITY],
+            payload: vec![0; PAYLOAD_CAPACITY],
+            record: vec![0; RECORD_CAPACITY],
+        }
+    }
+
+    /// Lends the buffers to one run.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a buffer has another size.
+    pub fn lend(&mut self) -> io::Result<LinkMemory<'_>> {
+        Ok(LinkMemory {
+            frame: self
+                .frame
+                .as_mut_slice()
+                .try_into()
+                .map_err(io::Error::other)?,
+            out: self
+                .out
+                .as_mut_slice()
+                .try_into()
+                .map_err(io::Error::other)?,
+            payload: self
+                .payload
+                .as_mut_slice()
+                .try_into()
+                .map_err(io::Error::other)?,
+            record: self
+                .record
+                .as_mut_slice()
+                .try_into()
+                .map_err(io::Error::other)?,
+        })
+    }
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The payloads of the frames in a stream that the device wrote.
+#[must_use]
+pub fn payloads(stream: &[u8]) -> Vec<Vec<u8>> {
+    let mut buffer = vec![0; FRAME_CAPACITY];
+    let mut decoder = Decoder::new(&mut buffer);
+    let mut payloads = Vec::new();
+    for &byte in stream {
+        if let Feed::Frame(payload) = decoder.feed(byte) {
+            payloads.push(payload.to_vec());
+        }
+    }
+    payloads
+}
+
+/// The payload of one message, as a frame carries it.
+#[must_use]
+pub fn payload(message: &Message<'_>) -> Vec<u8> {
+    let mut out = vec![0; PAYLOAD_CAPACITY];
+    let length = message.encode(&mut out).unwrap_or_default();
+    out.truncate(length);
+    out
+}
+
 /// A motor that notes each drive with the time of the call.
 pub struct FakeMotor<'a> {
     clock: &'a Clock,
@@ -413,6 +657,8 @@ pub struct Rig {
     pub controller: Controller,
     pub panel: Panel,
     pub store: Store,
+    pub profiles: Shelf,
+    line: Line,
 }
 
 impl Rig {
@@ -422,6 +668,8 @@ impl Rig {
             controller: Controller::new(),
             panel: Panel::new(),
             store: Store::new(),
+            profiles: Shelf::new(),
+            line: Line::new(),
         }
     }
 }
@@ -453,12 +701,16 @@ macro_rules! bench {
         let $rig = $crate::board::Rig::new();
         let prepare: fn(&$crate::board::Rig) = $prepare;
         prepare(&$rig);
-        let (board, wires) = $crate::board::fakes(&$rig);
+        let (mut board, wires) = $crate::board::fakes(&$rig);
+        let slots = $crate::board::slots(&mut board.profiles, $profile);
+        let mut memory = $crate::board::Memory::new();
         let mut pixels = ::std::vec![0; $crate::board::PIXELS];
         let root = ::std::pin::pin!($crate::board::run(
             board,
-            &$profile,
-            $crate::board::canvas(&mut pixels)?
+            $crate::board::Slots::new(&slots)
+                .ok_or_else(|| ::std::io::Error::other("the first slot holds no profile"))?,
+            $crate::board::canvas(&mut pixels)?,
+            memory.lend()?
         ));
         let mut $bench = $crate::board::Bench::new(root, &$rig, wires)?;
     };
@@ -541,6 +793,8 @@ impl<'a> Ports for Fakes<'a> {
     type Motor = FakeMotor<'a>;
     type Store = FakeStore<'a>;
     type Hid = FakeHid;
+    type Profiles = FakeProfiles<'a>;
+    type Serial = FakeSerial<'a>;
 }
 
 /// The bench side of every fake.
@@ -554,6 +808,8 @@ pub struct Wires {
     frames: Receiver<Vec<u8>>,
     drives: Receiver<(u64, Drive)>,
     saves: Receiver<[u8; RECORD_BYTES]>,
+    serial: Sender<Incoming>,
+    written: Receiver<Vec<u8>>,
 }
 
 /// Builds a board of fakes on the given rig with the wires that drive it.
@@ -567,6 +823,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (shown_frames, frames) = channel();
     let (motor_drives, drives) = channel();
     let (stored, saves) = channel();
+    let (serial, incoming) = channel();
+    let (serial_writes, written) = channel();
     (
         Board {
             time: FakeTime(&rig.clock),
@@ -598,6 +856,16 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 taken: taken_reports,
                 answers: link_answers,
             },
+            profiles: FakeProfiles {
+                shelf: &rig.profiles,
+                line: &rig.line,
+            },
+            serial: FakeSerial {
+                line: &rig.line,
+                incoming,
+                pending: Vec::new(),
+                written: serial_writes,
+            },
         },
         Wires {
             knob,
@@ -609,6 +877,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             frames,
             drives,
             saves,
+            serial,
+            written,
         },
     )
 }
@@ -685,7 +955,11 @@ fn stuck(reason: &str) -> io::Error {
 
 /// Runs the tasks on a board of fakes and plays the person and the host.
 pub struct Bench<'a> {
-    root: Pin<&'a mut dyn Future<Output = Infallible>>,
+    root: Pin<&'a mut dyn Future<Output = Restart>>,
+    /// The run ended, so the bench polls it no more.
+    restarted: bool,
+    /// Every byte that the device wrote to the program on the host, in order.
+    pub serial: Vec<u8>,
     rig: &'a Rig,
     wires: Wires,
     woken: wake::Woken,
@@ -711,13 +985,15 @@ impl<'a> Bench<'a> {
     ///
     /// Returns an error when the tasks never go quiet.
     pub fn new(
-        root: Pin<&'a mut dyn Future<Output = Infallible>>,
+        root: Pin<&'a mut dyn Future<Output = Restart>>,
         rig: &'a Rig,
         wires: Wires,
     ) -> io::Result<Self> {
         let (woken, waker) = wake::Woken::new();
         let mut bench = Self {
             root,
+            restarted: false,
+            serial: Vec::new(),
             rig,
             wires,
             woken,
@@ -741,11 +1017,13 @@ impl<'a> Bench<'a> {
     /// Returns an error when the tasks never go quiet.
     pub fn settle(&mut self) -> io::Result<()> {
         for _ in 0..POLL_LIMIT {
-            let mut context = Context::from_waker(&self.waker);
-            match self.root.as_mut().poll(&mut context) {
-                Poll::Pending => {}
-                Poll::Ready(never) => match never {},
+            if !self.restarted {
+                let mut context = Context::from_waker(&self.waker);
+                if self.root.as_mut().poll(&mut context).is_ready() {
+                    self.restarted = true;
+                }
             }
+            self.serial.extend(self.wires.written.try_iter().flatten());
             let now = self.rig.clock.now().0;
             for record in self.wires.saves.try_iter() {
                 self.outputs.push(Output::Store { at: now, record });
@@ -906,6 +1184,44 @@ impl<'a> Bench<'a> {
             .link
             .send(up)
             .map_err(|_| stuck("the link port is gone"))
+    }
+
+    /// Whether the run ended because the profile store took a profile.
+    #[must_use]
+    pub const fn restarted(&self) -> bool {
+        self.restarted
+    }
+
+    /// Lets the program on the host open the serial channel, leave it, or send bytes, and polls the tasks.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks never go quiet.
+    pub fn host(&mut self, incoming: Incoming) -> io::Result<()> {
+        self.wires
+            .serial
+            .send(incoming)
+            .map_err(|_| stuck("the serial channel is gone"))?;
+        self.settle()
+    }
+
+    /// Lets the program on the host send one message in a frame.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the message has no frame or the tasks never go quiet.
+    pub fn host_sends(&mut self, message: &Message<'_>) -> io::Result<()> {
+        let mut out = vec![0; FRAME_CAPACITY];
+        let length = frame::encode(&payload(message), &mut out)
+            .map_err(|_| stuck("the message has no frame"))?;
+        out.truncate(length);
+        self.host(Incoming::Bytes(out))
+    }
+
+    /// The payloads of the frames that the device wrote to the program on the host.
+    #[must_use]
+    pub fn host_heard(&self) -> Vec<Vec<u8>> {
+        payloads(&self.serial)
     }
 
     /// Changes the link while the tasks run.

@@ -377,6 +377,7 @@ dependencies = [
  "device-ui",
  "embassy-futures",
  "embassy-sync",
+ "host-link",
  "p4knob-bsp",
 ]
 
@@ -839,6 +840,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "host-link"
+version = "0.1.0"
+
+[[package]]
 name = "iana-time-zone"
 version = "0.1.65"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1090,6 +1095,7 @@ dependencies = [
  "embassy-time",
  "embuild",
  "esp-idf-svc",
+ "host-link",
  "log",
  "p4knob-bsp",
 ]

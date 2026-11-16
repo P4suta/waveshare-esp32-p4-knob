@@ -1,11 +1,12 @@
 use crate::{
     pace::{RESTART_PAUSE_US, pause, pause_ms},
     ports::{PanelFault, PanelIo, Timebase},
+    slots::Slots,
     state::{Scene, System},
 };
 use co5300::{Brightness, PARAMETER_CAPACITY, RESET, ResetStep, Step, start};
 use core::convert::Infallible;
-use device_core::{app::View, binding::Profile, settings::Settings};
+use device_core::{app::View, settings::Settings};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     scene,
@@ -51,10 +52,11 @@ async fn begin(
 async fn show(
     panel: &mut impl PanelIo,
     pixels: &mut [u8; PIXELS],
-    profile: &Profile,
+    slots: Slots<'_>,
     scene: Scene,
 ) -> Result<(), PanelFault> {
     let mut canvas = Canvas::new(pixels);
+    let profile = slots.get(scene.slot).unwrap_or(slots.first());
     scene::draw(&mut canvas, profile, scene.view, scene.settings);
     let frame = panel.frame();
     if frame.len() != FRAME_BYTES {
@@ -81,12 +83,13 @@ pub async fn display_task(
     time: &impl Timebase,
     mut panel: impl PanelIo,
     pixels: &mut [u8; PIXELS],
-    profile: &Profile,
+    slots: Slots<'_>,
     settings: Settings,
 ) -> Infallible {
     let mut scene = Scene {
-        view: View::Layer(profile.home()),
+        view: View::Layer(slots.first().home()),
         settings,
+        slot: 0,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {
@@ -106,7 +109,7 @@ pub async fn display_task(
                     }
                     taken = wanted;
                 }
-                if show(&mut panel, pixels, profile, scene).await.is_err() {
+                if show(&mut panel, pixels, slots, scene).await.is_err() {
                     break;
                 }
                 scene = system.scene.wait().await;

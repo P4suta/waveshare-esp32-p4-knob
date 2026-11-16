@@ -152,7 +152,11 @@ It fails unless three status statements show a read count of the sampler that gr
 It also fails unless the start count of the placeholder panel grows from the first statement to the third one.
 The read count shows that the timer callback runs, and the start count shows that the thread polls the tasks.
 The emulated pins hold one level, so the run shows no sample of a turning knob and no key press.
-The emulated chip gave 2,440 bytes for the future, about two thousand reads a second, about a hundred waits a second, and no lost sample.
+The emulated chip gave 2,800 bytes for the future, about two thousand reads a second, about a hundred waits a second, and no lost sample.
+The first program with profile slots loaded them in the frame that also holds the future of the tasks.
+It stopped right after its start line with an instruction access fault, and the load in a frame of its own removed the fault.
+The violated contract was the rule of the program that the main stack holds the future alone, beside the heap that holds the frame.
+No host check runs the start of the program, and the size test covers the future alone, so the emulator probe was the first check to run it.
 The storage partition opened on the emulated chip.
 The emulator models no USB controller, so the stack failed to start there, and the program kept its tasks running with the link down.
 
@@ -392,6 +396,12 @@ They cover a report in flight, a lost link, a preview of a setting, the key grid
 Three temporary changes failed them: a selection without the release, one that keeps the layer, and one that keeps the screen.
 A selection that only cancels the contact failed the tap test, because a cancel keeps a tap that waits for a second tap.
 The host action tests reject a host action that leaves twice, sends a report, or loses its number in a record.
+The serial cases run the greeting, the selection of a filled and of an empty slot, the read, and the write.
+They refuse a damaged record and a record that a failing store refuses.
+They also run a host action before and after a departure, a burst of host actions without a program, and a frame that a departure cuts.
+Six temporary changes failed them, starting with a decoder that keeps a cut frame and a selection without a new scene.
+The others were a selection of an empty slot, a write without the profile decoder, a run that ends only after a confirmation, and a welcome at the first slot.
+The burst case shows that the fake drains the queue, and no case shows a core that waits on a full queue, because the fake refuses each write at once.
 Four temporary changes failed the link tests.
 They were a watch that ignores the count of downs or a lost report, and a delivery that ignores a failed report or prefers a down.
 A send read the counts of the port and then queued its report.
@@ -461,5 +471,7 @@ No hand has shown whether a finger comes to rest and turns the knob within the `
 No session has shown what a host does while a contact that never ends keeps Command down.
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.
 No device has kept a setting across a restart, and no session has shown the wear of the storage partition.
+No program has talked to a device over the serial port, because the firmware fills that port with a placeholder until the serial adapter issue.
+No device has loaded a profile from a slot or restarted after a profile write.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

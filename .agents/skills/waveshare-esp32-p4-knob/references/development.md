@@ -182,7 +182,7 @@ The wait runs on the thread of the device tasks, so every task waits for each co
 The link has one frame, so the copier writes into the frame that the stream reads.
 The framework sends a command and a read over the command channel at low power speed.
 A command waits for room in the command queue of the link without a time limit, and that path checks nothing about the stream.
-No placeholder remains, so the module `absent.rs` left the firmware.
+The module `absent.rs` holds the placeholder `NoSerial` for the host serial port until the serial adapter issue, and its reads never end and its writes fail.
 The controller port takes the adapter of `controller.rs`, which holds the shared bus and the reset line of the capacitive controller.
 Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.
 The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.
@@ -190,6 +190,10 @@ The framework warns at the start that the first generation is old.
 The settings store port takes the adapter of `store.rs`, which keeps one settings record in the non-volatile storage partition of the framework.
 The record lives under the namespace `knob` and the key `settings`, and a write commits before it returns.
 A missing entry or one of another length fails the load, so the runtime takes the defaults.
+The profile store port takes `NvsProfiles` of the same module, which keeps the record of each slot under the keys `profile0` to `profile3` of that namespace.
+The knob program loads the four slots onto the heap before the tasks start, and the first slot falls back to the built-in profile.
+It loads them in a frame of its own, because the frame that holds the future can't also hold a profile.
+It restarts the chip when the run ends after a profile write.
 A placeholder faults at each call, and its issue replaces it with an adapter.
 The motor port takes the adapter of `motor.rs`, which drives both inputs of the motor driver with the drive levels of the board crate.
 It drives the second input first, so a change from brake to coast passes no reverse drive.
@@ -210,6 +214,12 @@ Each report carries the count of downs that its sender read, because a report ca
 The device task discards a report with an earlier count before the next host arrives, and no counter changes, so no report of an earlier link reaches a later host.
 A port that fails to start leaves a link that stays down, and the tasks keep running.
 The settings store port reads and writes one record, and a write blocks the thread until the store has taken it.
+The profile store port reads and writes the record of one slot, and the board reads all four slots before the run.
+`run` takes the slots read only and the buffers of the host link from the board, and it ends with `Restart` once the profile store took a written profile.
+The serial task decodes the frames of the host serial port and answers a greeting, a selection, a read, and a write.
+A selection of a filled slot reaches the core task, which takes the profile of that slot from the next event and shows the slot in each scene.
+The core task drops a host action when the queue of four host actions is full, so no wait for the host holds the core.
+A departure of the program resets the frame decoder, and a reply or a host action that finds no program goes nowhere.
 
 ## Simulator
 
