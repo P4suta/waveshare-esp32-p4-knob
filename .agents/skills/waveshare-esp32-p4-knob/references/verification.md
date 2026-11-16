@@ -304,6 +304,13 @@ A decoder behind the clock has to count each detent after the timer steps back.
 The first clock rule repeated its furthest instant until the timer caught up, and no test fed its instants to the knob decoder.
 The trace test gave 5 of 20 steps under that rule, because a level holds for no time while the clock stands still.
 The clock repeats one instant at a step back and runs on with the timer since then.
+A clock reading may fall into the window before the timer guard repairs a step.
+The second clock rule kept the lead of every step, so such a reading left the instants seconds ahead of the timer for good.
+The clock tests read only timers that stay back, and a review found the defect.
+A forward jump of more than 100 ms takes back the lead since then.
+The clock tests read a timer that returns at the next reading, and the trace test ends within one sample of the timer after three repaired steps.
+Without the repair, the trace test ended 9 s ahead of the timer.
+A rule that repairs at every forward move failed the trace test of a timer that stays back.
 The device probe tests reject a transcript without the start of the program or with a future over its bound.
 They reject fewer than three status statements, a read count that stands still, and a panel start count that stands still.
 The registry tests reject a port without a firmware facet and a firmware type that fills no port of its record in its place.

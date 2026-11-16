@@ -36,6 +36,8 @@ struct Decoded {
     steps: usize,
     queued: usize,
     reads: usize,
+    /// The instant that the clock gave at the last read.
+    last: u64,
 }
 
 /// Reads the trace with a timer that gives `timer(read)` at each read.
@@ -44,9 +46,10 @@ fn decoded(timer: impl Fn(usize) -> u64) -> Decoded {
     let mut rule = Settle::new(KNOB_SETTLE_SAMPLES);
     let mut decoder = KnobDecoder::new(TUNING.knob);
     let trace = trace();
-    let (mut steps, mut queued) = (0, 0);
+    let (mut steps, mut queued, mut last) = (0, 0, 0);
     for (read, closed) in trace.iter().copied().enumerate() {
         let at = clock.at(Micros(timer(read)));
+        last = at.0;
         if rule.offer((closed, false), || true) == Offer::Taken {
             queued += 1;
             let (next, step) = decoder.sample(KnobSample {
@@ -63,6 +66,7 @@ fn decoded(timer: impl Fn(usize) -> u64) -> Decoded {
         steps,
         queued,
         reads: trace.len(),
+        last,
     }
 }
 
@@ -98,4 +102,30 @@ fn a_timer_that_steps_back_by_seconds_loses_no_detent() {
     };
     assert!(disturbed(steps_back[0]) < disturbed(steps_back[0] - 1));
     assert_eq!(decoded(disturbed).steps, BURSTS * DETENTS_IN_A_BURST);
+}
+
+#[test]
+fn a_step_back_that_the_guard_repairs_loses_no_detent_and_leaves_no_leap() {
+    let detent = CLOSED_READS + OPEN_READS;
+    let burst = DETENTS_IN_A_BURST * detent + PAUSE_READS;
+    let dips = [
+        REST_READS + 2 * detent + CLOSED_READS / 2,
+        REST_READS + burst + PAUSE_READS / 3,
+        REST_READS + 3 * burst + 4 * detent + CLOSED_READS + 3,
+    ];
+    let repaired = |read: usize| {
+        if dips.contains(&read) {
+            steady(read) - 3_000_000
+        } else {
+            steady(read)
+        }
+    };
+    let decoded = decoded(repaired);
+    assert_eq!(decoded.steps, BURSTS * DETENTS_IN_A_BURST);
+    let end = steady(decoded.reads - 1);
+    assert!(
+        decoded.last <= end + u64::from(KNOB_SAMPLE_US),
+        "the clock ended {} µs ahead of the timer",
+        decoded.last - end
+    );
 }

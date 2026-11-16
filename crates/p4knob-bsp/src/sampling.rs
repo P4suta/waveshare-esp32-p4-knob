@@ -69,18 +69,24 @@ pub enum Offer {
 
 /// A clock that follows the timer of the chip and never moves backward.
 ///
-/// The timer can step back by seconds while the motor spins.
+/// The timer can step back by seconds while the motor spins, and the timer guard puts it back within 500 µs.
 /// The clock repeats one instant at such a step and then runs on with the timer, so a decoder loses the time of one sample.
-/// A clock that waited for the timer to catch up would stand still for those seconds, and a level would hold for no time.
+/// A forward jump of the timer by more than [`Forward::REPAIR_JUMP_US`] counts as a repair and takes back the lead that the step left.
+/// A repaired step leaves no leap, and a step that stays leaves a clock that runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Forward {
     /// The last reading of the timer.
     reading: Micros,
-    /// How far the clock runs ahead of the timer, which is the sum of its steps back.
+    /// How far the clock runs ahead of the timer after the steps back that no repair took back.
     ahead_us: u64,
 }
 
 impl Forward {
+    /// The smallest forward jump of the timer between two readings that counts as the repair of a step.
+    ///
+    /// The sampler reads the timer every 500 µs, so a gap of this size between two readings means a jump of the timer.
+    pub const REPAIR_JUMP_US: u64 = 100_000;
+
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -98,9 +104,13 @@ impl Forward {
     }
 
     /// Takes a reading of the timer and gives the instant of the clock.
+    ///
+    /// A step back adds its size to the lead, and a repair takes back no more than its own jump, so the instant never falls.
     pub const fn at(&mut self, reading: Micros) -> Micros {
         if reading.0 < self.reading.0 {
             self.ahead_us = self.ahead_us.saturating_add(self.reading.0 - reading.0);
+        } else if reading.0 - self.reading.0 > Self::REPAIR_JUMP_US {
+            self.ahead_us = self.ahead_us.saturating_sub(reading.0 - self.reading.0);
         }
         self.reading = reading;
         Micros(reading.0.saturating_add(self.ahead_us))

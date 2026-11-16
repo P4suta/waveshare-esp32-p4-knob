@@ -21,7 +21,7 @@ pub fn waits() -> u32 {
 
 /// The time since the device started, which never moves backward.
 ///
-/// The timer of the chip can step back while the motor spins, and the clock then runs on from the instant that it gave last.
+/// The timer of the chip can step back while the motor spins, and the clock rule of the board keeps every instant from falling.
 /// No guard restores that timer yet, so a wait that such a step interrupts lasts longer by the step.
 #[must_use]
 pub fn now() -> Micros {

@@ -142,6 +142,8 @@ The module keeps the enable lines of the amplifier and of the coprocessor at the
 The frame of the screens lives on the heap, so the main stack holds the future of the tasks alone.
 The clock of the firmware reads the framework's timer through the clock rule of the board crate, so it never moves backward.
 That clock repeats one instant when the timer steps back and then runs on with the timer.
+A forward jump of the timer by more than 100 ms between two readings counts as the repair of a step and takes back the lead of that step.
+The timer guard repairs a step within 500 µs, so a repaired step leaves no leap in the instants.
 A wait ends at the timer reading of its instant, so a step back before a wait changes no later wait.
 No guard restores that timer yet, so a step back during a wait stretches that wait until the motor issue adds the guard.
 One timer callback reads both knob switches every 500 µs and both side keys every 10 ms, and it stamps each sample with that clock.
