@@ -189,6 +189,7 @@ The built-in profile holds no temporary layer, so the host link issue has to add
 The `PWR` key opens the system list on the layer view, with its first row highlighted.
 The list holds the settings `Brightness`, `Vibration`, and `Rotation` in that order, and the chosen row shows its present value.
 The row `Keys` comes before the settings when the profile holds a page of soft keys, and it shows no value.
+The row `Tools` follows the settings and shows no value.
 A setting stays out of the list until it has an effect on the device.
 A knob step moves the highlight by one row and stops at both ends.
 The motor ticks when the highlight moves, so a step at an end ticks nothing.
@@ -214,6 +215,7 @@ The [grid pattern](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) starts an edi
 The [listbox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) sets the focus on the selected option, so the values open on the kept one.
 The listbox pattern recommends keys for the first and the last option of a list with more than five options.
 Each setting offers five values or fewer for that reason, and a system list past five rows has to add a way to both ends.
+The built-in profile fills the five rows with `Keys`, the three settings, and `Tools`.
 Three Apple pages on the crown, the settings, and sliders returned a title alone on 2026-11-16, so no Apple source supports these rules.
 
 ## Soft keys
@@ -244,6 +246,34 @@ The grid keeps the up-event option, so a soft key acts like every other tap on t
 The knob with the `BOOT` key reaches every key of every page, so the grid needs no finger.
 [Consistent Navigation](https://www.w3.org/TR/WCAG22/#consistent-navigation) asks that a repeated navigation mechanism keeps its relative order.
 The key `More` keeps the sixth cell on every page for that reason.
+
+## Tool screens
+
+The row `Tools` opens the tool list with `Clock` highlighted, and the list holds `Clock`, `Timer`, `Stopwatch`, and `Focus` in that order.
+The tool list moves, takes taps, and ticks like the system list, and the `PWR` key returns to the system list with the row `Tools` highlighted.
+The `BOOT` key or a tap on the chosen row opens the view of that tool, and the `PWR` key returns to the tool list.
+The view names the tool over its time and states under the time whether the tool runs, waits at its start, or pauses.
+Each digit keeps one cell, so a change of one digit moves no other character.
+The rim shows the share of the time that remains on the timer and in a phase, and the second of the minute on the clock and the stopwatch.
+The `BOOT` key starts or pauses the timer, the stopwatch, and the focus cycle.
+A knob step sets a paused timer by one minute from 1 to 99 minutes, resets a paused stopwatch, and skips a paused phase of the focus cycle.
+A step on a running tool, on the clock, or at a limit of the timer changes nothing and ticks nothing.
+The clock shows the hours and the minutes of the local time that a host gave last, and it shows dashes over `Not set` before a host gives a time.
+The stopwatch adds the hours from one hour and holds at 99 hours, 59 minutes, and 59 seconds.
+The `BOOT` key gives the start that each phase of the focus cycle waits for.
+Four marks under the state count the works of the present round.
+The tools keep running on every other screen.
+The end of the timer or of a phase takes the view on every screen and asks the motor for its signal, whatever the vibration setting.
+The next knob step, key, or tap ends the showing and does nothing else, so an input meant for the end changes no tool and sends no report.
+The screen under the end then comes back, and a host selection during the end changes that screen alone.
+[Keyboard](https://www.w3.org/TR/WCAG22/#keyboard) asks that a keyboard operates every function, and the knob with both keys reaches every function of every tool.
+[No Keyboard Trap](https://www.w3.org/TR/WCAG22/#no-keyboard-trap) asks for a way back with the same means, which the `PWR` key gives on each tool and any input gives on an end.
+[Timing Adjustable](https://www.w3.org/TR/WCAG22/#timing-adjustable) covers each time limit that content sets, and the timer and the focus cycle run the times that the user starts.
+[Pause, Stop, Hide](https://www.w3.org/TR/WCAG22/#pause-stop-hide) covers information that updates on its own beside other content, and the view of a running tool shows its time alone and leaves with the `PWR` key.
+[Interruptions](https://www.w3.org/TR/WCAG22/#interruptions) at the highest conformance level asks that the user can postpone or suppress an interruption.
+[Change on Request](https://www.w3.org/TR/WCAG22/#change-on-request) at the same level asks that a change of context starts on request or that a mechanism turns such changes off.
+The project adopts neither criterion of that level, and an end meets neither, because it takes the view without a request at that moment.
+An end follows a start that the user gave with the `BOOT` key, and a pause before the end suppresses it.
 
 ## Rotation
 

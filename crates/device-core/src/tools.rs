@@ -295,3 +295,231 @@ impl WallClock {
         })
     }
 }
+
+/// One tool of the tool list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Clock,
+    Countdown,
+    Stopwatch,
+    Focus,
+}
+
+impl Tool {
+    /// The tools in the order of the tool list.
+    pub const ALL: [Self; 4] = [Self::Clock, Self::Countdown, Self::Stopwatch, Self::Focus];
+}
+
+/// What the view of a tool shows, in whole seconds.
+///
+/// `done` holds while the end of the countdown or the phase shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readout {
+    /// The local time of day, or none before a host gave the time.
+    Clock(Option<TimeOfDay>),
+    Countdown {
+        left_s: u32,
+        set_s: u32,
+        running: bool,
+        done: bool,
+    },
+    Stopwatch {
+        elapsed_s: u32,
+        running: bool,
+    },
+    /// The phase that runs or waits for a start, with the works that ended since the cycle began.
+    Focus {
+        phase: Phase,
+        left_s: u32,
+        works: u8,
+        running: bool,
+        done: bool,
+    },
+}
+
+impl Readout {
+    /// The tool that shows the readout.
+    #[must_use]
+    pub const fn tool(self) -> Tool {
+        match self {
+            Self::Clock(_) => Tool::Clock,
+            Self::Countdown { .. } => Tool::Countdown,
+            Self::Stopwatch { .. } => Tool::Stopwatch,
+            Self::Focus { .. } => Tool::Focus,
+        }
+    }
+}
+
+/// The tools of the device, with the end of a countdown or a phase that shows until the next input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tools {
+    clock: WallClock,
+    countdown: Countdown,
+    stopwatch: Stopwatch,
+    focus: Focus,
+    /// The tool whose end shows until the next input.
+    ended: Option<Tool>,
+    /// The instant of the last advance, which the clock shows.
+    now: Micros,
+}
+
+/// The whole seconds of a time, rounded up, so a countdown shows zero only at its end.
+fn whole_seconds_up(us: u64) -> u32 {
+    u32::try_from(us.div_ceil(SECOND_US)).unwrap_or(u32::MAX)
+}
+
+impl Tools {
+    /// The time of a new countdown.
+    pub const COUNTDOWN_US: u64 = 5 * MINUTE_US;
+    /// The shortest and the longest time that a step sets on a countdown.
+    pub const COUNTDOWN_LIMITS_US: (u64, u64) = (MINUTE_US, 99 * MINUTE_US);
+
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            clock: WallClock::new(),
+            countdown: Countdown::new(Self::COUNTDOWN_US),
+            stopwatch: Stopwatch::new(),
+            focus: Focus::new(),
+            ended: None,
+            now: Micros(0),
+        }
+    }
+
+    /// Moves every tool to an instant and reports whether a countdown or a phase ended.
+    pub fn advance(&mut self, at: Micros) -> bool {
+        if at.0 > self.now.0 {
+            self.now = at;
+        }
+        self.stopwatch.advance(at);
+        let counted = self.countdown.advance(at);
+        let phased = self.focus.advance(at);
+        if counted {
+            self.ended = Some(Tool::Countdown);
+        }
+        if phased {
+            self.ended = Some(Tool::Focus);
+        }
+        counted || phased
+    }
+
+    /// Ends the showing of an end, as any input does.
+    pub const fn acknowledge(&mut self) {
+        self.ended = None;
+    }
+
+    /// The tool whose end shows until the next input.
+    #[must_use]
+    pub const fn ended(&self) -> Option<Tool> {
+        self.ended
+    }
+
+    /// Takes the wall time that a host gives at an instant.
+    pub const fn set_time(&mut self, seconds: u64, offset_minutes: i16, at: Micros) {
+        self.clock.set(seconds, offset_minutes, at);
+    }
+
+    /// Starts or pauses a tool, as the boot key does on its view.
+    pub const fn toggle(&mut self, tool: Tool, at: Micros) {
+        match tool {
+            Tool::Clock => {}
+            Tool::Countdown => {
+                if self.countdown.running() {
+                    self.countdown.pause(at);
+                } else {
+                    self.countdown.start(at);
+                }
+            }
+            Tool::Stopwatch => {
+                if self.stopwatch.running() {
+                    self.stopwatch.pause(at);
+                } else {
+                    self.stopwatch.start(at);
+                }
+            }
+            Tool::Focus => {
+                if self.focus.running() {
+                    self.focus.pause(at);
+                } else {
+                    self.focus.start(at);
+                }
+            }
+        }
+    }
+
+    /// Takes a knob step on the view of a paused tool and reports whether the tool changed.
+    ///
+    /// A step sets a countdown by one minute, resets a stopwatch, and skips a phase of the focus cycle.
+    pub const fn step(&mut self, tool: Tool, clockwise: bool) -> bool {
+        match tool {
+            Tool::Clock => false,
+            Tool::Countdown => {
+                if self.countdown.running() {
+                    return false;
+                }
+                let (shortest, longest) = Self::COUNTDOWN_LIMITS_US;
+                let set = self.countdown.set_us();
+                let next = if clockwise {
+                    set.saturating_add(MINUTE_US)
+                } else {
+                    set.saturating_sub(MINUTE_US)
+                };
+                let next = if next < shortest {
+                    shortest
+                } else if next > longest {
+                    longest
+                } else {
+                    next
+                };
+                self.countdown.set(next);
+                next != set
+            }
+            Tool::Stopwatch => {
+                if self.stopwatch.running() {
+                    return false;
+                }
+                self.stopwatch.reset();
+                true
+            }
+            Tool::Focus => {
+                if self.focus.running() {
+                    return false;
+                }
+                self.focus.skip();
+                true
+            }
+        }
+    }
+
+    /// What the view of a tool shows at the last instant.
+    #[must_use]
+    pub fn readout(&self, tool: Tool) -> Readout {
+        match tool {
+            Tool::Clock => Readout::Clock(self.clock.local(self.now)),
+            Tool::Countdown => Readout::Countdown {
+                left_s: whole_seconds_up(self.countdown.left_us()),
+                set_s: whole_seconds_up(self.countdown.set_us()),
+                running: self.countdown.running(),
+                done: matches!(self.ended, Some(Tool::Countdown)),
+            },
+            Tool::Stopwatch => Readout::Stopwatch {
+                elapsed_s: u32::try_from(self.stopwatch.elapsed_us() / SECOND_US)
+                    .unwrap_or(u32::MAX),
+                running: self.stopwatch.running(),
+            },
+            Tool::Focus => Readout::Focus {
+                phase: self.focus.phase(),
+                left_s: whole_seconds_up(self.focus.left_us()),
+                works: self.focus.works(),
+                running: self.focus.running(),
+                done: matches!(self.ended, Some(Tool::Focus)),
+            },
+        }
+    }
+}
+
+impl Default for Tools {
+    fn default() -> Self {
+        Self::new()
+    }
+}

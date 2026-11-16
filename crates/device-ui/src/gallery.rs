@@ -4,9 +4,10 @@ use crate::{
     canvas::{Canvas, Ink},
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
-    screen::{Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row},
+    screen::{Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, ToolList, ToolView},
     text::{Align, TextStyle},
 };
+use device_core::tools::{Phase, Readout, TimeOfDay, Tool};
 
 /// One named frame.
 #[derive(Debug, Clone, Copy)]
@@ -16,7 +17,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 9] = [
+pub const SAMPLES: [Sample; 15] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -53,7 +54,88 @@ pub const SAMPLES: [Sample; 9] = [
         name: "diagnostics-list",
         draw: diagnostics_list,
     },
+    Sample {
+        name: "tool-list",
+        draw: |canvas| {
+            ToolList {
+                chosen: Tool::Countdown,
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "clock",
+        draw: |canvas| {
+            tool(
+                canvas,
+                Readout::Clock(Some(TimeOfDay {
+                    hour: 21,
+                    minute: 34,
+                    second: 15,
+                })),
+            );
+        },
+    },
+    Sample {
+        name: "timer-running",
+        draw: |canvas| {
+            tool(
+                canvas,
+                Readout::Countdown {
+                    left_s: 192,
+                    set_s: 300,
+                    running: true,
+                    done: false,
+                },
+            );
+        },
+    },
+    Sample {
+        name: "timer-done",
+        draw: |canvas| {
+            tool(
+                canvas,
+                Readout::Countdown {
+                    left_s: 0,
+                    set_s: 300,
+                    running: false,
+                    done: true,
+                },
+            );
+        },
+    },
+    Sample {
+        name: "stopwatch-past-an-hour",
+        draw: |canvas| {
+            tool(
+                canvas,
+                Readout::Stopwatch {
+                    elapsed_s: 4_517,
+                    running: true,
+                },
+            );
+        },
+    },
+    Sample {
+        name: "focus-rest-ready",
+        draw: |canvas| {
+            tool(
+                canvas,
+                Readout::Focus {
+                    phase: Phase::Rest,
+                    left_s: 300,
+                    works: 2,
+                    running: false,
+                    done: false,
+                },
+            );
+        },
+    },
 ];
+
+fn tool(canvas: &mut Canvas<'_>, readout: Readout) {
+    ToolView { readout }.draw(canvas);
+}
 
 const fn entry(icon: Icon, label: &'static str) -> Entry<'static> {
     Entry { icon, label }
@@ -212,14 +294,8 @@ fn icons(canvas: &mut Canvas<'_>) {
         canvas.icon(
             icon,
             IconSize::Small,
-            Position::px(59 + column * COLUMN_PITCH, 125 + row * ROW_PITCH),
+            Position::px(59 + column * COLUMN_PITCH, 121 + row * ROW_PITCH),
             Ink::White,
         );
     }
-    canvas.icon(
-        Icon::VolumeUp,
-        IconSize::Large,
-        Position::px(260, 384),
-        Ink::White,
-    );
 }

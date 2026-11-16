@@ -1,7 +1,9 @@
 use crate::{
     canvas::Canvas,
     icon::Icon,
-    screen::{Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ValueList},
+    screen::{
+        Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolList, ToolView, ValueList,
+    },
 };
 use device_core::{
     app::View,
@@ -72,6 +74,8 @@ pub fn draw(
             .draw(canvas);
         }
         View::Values { setting, chosen } => ValueList { setting, chosen }.draw(canvas),
+        View::Tools { chosen } => ToolList { chosen }.draw(canvas),
+        View::Tool(readout) => ToolView { readout }.draw(canvas),
         View::Keys { page, chosen } => {
             if let Some(held) = profile.page(page) {
                 let title = held.name();

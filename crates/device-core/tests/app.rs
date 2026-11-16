@@ -19,6 +19,7 @@ use device_core::{
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     system::SystemRow,
     time::Micros,
+    tools::{Phase, Readout, TimeOfDay, Tool},
 };
 
 const TUNING: Tuning = Tuning {
@@ -240,6 +241,12 @@ enum Logged {
     Send(Report),
     /// A binding asked the host to run the command of this number.
     Host(u16),
+    /// The tool list became the view or moved its highlight to this tool.
+    Tools(Tool),
+    /// A tool became the view or changed what it shows.
+    Tool(Readout),
+    /// A countdown or a phase ended, so the motor plays its signal.
+    Signal,
 }
 
 /// Drives the app the way the adapters do and keeps every effect in order.
@@ -338,6 +345,7 @@ impl Bench {
             settings,
             kept,
             host,
+            signal,
         } = transition.effects;
         let mut effects = Vec::new();
         if let Some(strength) = haptic {
@@ -352,7 +360,12 @@ impl Bench {
             View::System { chosen } => Logged::System(chosen),
             View::Values { setting, chosen } => Logged::Values(setting, chosen),
             View::Keys { page, chosen } => Logged::Keys(page, chosen),
+            View::Tools { chosen } => Logged::Tools(chosen),
+            View::Tool(readout) => Logged::Tool(readout),
         }));
+        if signal {
+            effects.push(Logged::Signal);
+        }
         if let Some(report) = send {
             assert!(!self.in_flight, "a report left while another was in flight");
             self.in_flight = true;
@@ -488,7 +501,10 @@ impl Bench {
                 | Logged::System(_)
                 | Logged::Values(..)
                 | Logged::Keys(..)
-                | Logged::Host(_) => None,
+                | Logged::Host(_)
+                | Logged::Tools(_)
+                | Logged::Tool(..)
+                | Logged::Signal => None,
             })
             .collect()
     }
@@ -504,7 +520,10 @@ impl Bench {
                 | Logged::System(_)
                 | Logged::Values(..)
                 | Logged::Keys(..)
-                | Logged::Host(_) => None,
+                | Logged::Host(_)
+                | Logged::Tools(_)
+                | Logged::Tool(..)
+                | Logged::Signal => None,
             })
             .collect()
     }
@@ -896,23 +915,28 @@ fn a_knob_step_on_the_system_list_moves_the_highlight_and_stops_at_both_ends() {
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
     let mut seen = Vec::new();
-    for clockwise in [true, true, true, false, false, false] {
+    for clockwise in [true, true, true, true, false, false, false, false] {
         bench.detent(clockwise);
         seen.push(bench.app.view());
     }
+    let tools = View::System {
+        chosen: SystemRow::Tools,
+    };
     assert_eq!(
         seen,
         [
             system(Setting::Haptics),
             system(Setting::Rotation),
+            tools,
+            tools,
             system(Setting::Rotation),
             system(Setting::Haptics),
             system(Setting::Brightness),
             system(Setting::Brightness)
         ]
     );
-    assert_eq!(bench.haptics(), 4, "a step at an end ticked");
-    assert_eq!(bench.effects.len(), 9, "a step at an end named a view");
+    assert_eq!(bench.haptics(), 6, "a step at an end ticked");
+    assert_eq!(bench.effects.len(), 13, "a step at an end named a view");
     bench.settle();
     assert_eq!(bench.sent(), []);
     assert_eq!(bench.app.layer(), VOLUME);
@@ -1149,11 +1173,17 @@ fn a_tap_on_an_empty_row_place_and_a_tap_off_the_rows_do_nothing() {
         bench.effects,
         [Logged::System(SystemRow::Setting(Setting::Brightness))]
     );
-    bench.detent(true);
-    bench.detent(true);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
     bench.tap_at(row(2));
-    assert_eq!(bench.app.view(), system(Setting::Rotation));
-    assert_eq!(bench.haptics(), 2);
+    assert_eq!(
+        bench.app.view(),
+        View::System {
+            chosen: SystemRow::Tools
+        }
+    );
+    assert_eq!(bench.haptics(), 3);
 }
 
 #[test]
@@ -3037,4 +3067,492 @@ fn a_host_action_asks_the_host_once_without_a_report() {
         assert_eq!(asked, [Logged::Host(7)]);
         assert_eq!(bench.sent(), []);
     }
+}
+
+const SECOND_US: u64 = 1_000_000;
+
+impl Bench {
+    /// Opens a tool from the layer view through the system list and the tool list.
+    fn open_tool(&mut self, tool: Tool) {
+        self.key(POWER_KEY);
+        for _ in 0..Setting::ALL.len() {
+            self.detent(true);
+        }
+        assert_eq!(
+            self.app.view(),
+            View::System {
+                chosen: SystemRow::Tools
+            },
+            "the tools row ends the system list"
+        );
+        self.key(BOOT_KEY);
+        let steps = Tool::ALL
+            .iter()
+            .position(|listed| *listed == tool)
+            .unwrap_or(0);
+        for _ in 0..steps {
+            self.detent(true);
+        }
+        assert_eq!(self.app.view(), View::Tools { chosen: tool });
+        self.key(BOOT_KEY);
+    }
+
+    fn readout(&self) -> Option<Readout> {
+        match self.app.view() {
+            View::Tool(readout) => Some(readout),
+            View::Layer(_)
+            | View::Menu { .. }
+            | View::System { .. }
+            | View::Values { .. }
+            | View::Keys { .. }
+            | View::Tools { .. } => None,
+        }
+    }
+
+    fn signals(&self) -> usize {
+        self.effects
+            .iter()
+            .filter(|effect| matches!(effect, Logged::Signal))
+            .count()
+    }
+
+    /// Moves the time forward with one tick, as a long wait without input does.
+    fn jump(&mut self, micros: u64) {
+        self.at += micros;
+        self.dispatch(Event::Tick(Micros(self.at)));
+    }
+}
+
+#[test]
+fn the_tools_row_opens_the_tool_list_and_a_tool_and_the_power_key_returns() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Countdown);
+    assert_eq!(
+        bench.readout(),
+        Some(Readout::Countdown {
+            left_s: 300,
+            set_s: 300,
+            running: false,
+            done: false
+        })
+    );
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: Tool::Countdown
+        }
+    );
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::System {
+            chosen: SystemRow::Tools
+        }
+    );
+}
+
+#[test]
+fn a_countdown_that_ends_on_another_screen_signals_once_and_takes_the_view_until_an_input() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Countdown);
+    for _ in 0..4 {
+        bench.detent(false);
+    }
+    assert_eq!(
+        bench.readout(),
+        Some(Readout::Countdown {
+            left_s: 60,
+            set_s: 60,
+            running: false,
+            done: false
+        }),
+        "a step sets a paused countdown in minutes"
+    );
+    bench.key(BOOT_KEY);
+    for _ in 0..3 {
+        bench.key(POWER_KEY);
+    }
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    bench.tick(61 * SECOND_US);
+    assert_eq!(bench.signals(), 1);
+    assert_eq!(
+        bench.app.view(),
+        View::Tool(Readout::Countdown {
+            left_s: 0,
+            set_s: 60,
+            running: false,
+            done: true
+        }),
+        "the end takes the view"
+    );
+    bench.tick(5 * SECOND_US);
+    assert_eq!(bench.signals(), 1, "the signal comes once");
+    let haptics = bench.haptics();
+    bench.detent(true);
+    assert_eq!(
+        bench.app.view(),
+        View::Layer(VOLUME),
+        "an input returns to the screen under the end"
+    );
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [],
+        "the input that ends the showing does nothing else"
+    );
+    assert_eq!(bench.haptics(), haptics);
+}
+
+#[test]
+fn a_knob_step_resets_a_paused_stopwatch_and_skips_a_paused_phase() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Stopwatch);
+    bench.key(BOOT_KEY);
+    bench.tick(3 * SECOND_US);
+    bench.key(BOOT_KEY);
+    assert!(matches!(
+        bench.readout(),
+        Some(Readout::Stopwatch {
+            elapsed_s: 3,
+            running: false
+        })
+    ));
+    bench.detent(true);
+    assert_eq!(
+        bench.readout(),
+        Some(Readout::Stopwatch {
+            elapsed_s: 0,
+            running: false
+        })
+    );
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    assert!(matches!(
+        bench.readout(),
+        Some(Readout::Focus {
+            phase: Phase::Work,
+            left_s: 1500,
+            running: false,
+            ..
+        })
+    ));
+    bench.detent(true);
+    assert!(matches!(
+        bench.readout(),
+        Some(Readout::Focus {
+            phase: Phase::Rest,
+            left_s: 300,
+            works: 1,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_host_time_sets_the_clock() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Clock);
+    assert_eq!(bench.readout(), Some(Readout::Clock(None)));
+    bench.dispatch(Event::Time {
+        seconds: 1_794_832_496,
+        offset_minutes: 540,
+    });
+    assert!(matches!(
+        bench.readout(),
+        Some(Readout::Clock(Some(TimeOfDay {
+            hour: 21,
+            minute: 34,
+            ..
+        })))
+    ));
+}
+
+#[test]
+fn a_countdown_that_ends_on_its_view_shows_its_end_until_an_input_that_does_nothing_else() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Countdown);
+    for _ in 0..4 {
+        bench.detent(false);
+    }
+    bench.key(BOOT_KEY);
+    bench.tick(61 * SECOND_US);
+    let ended = |set_s| {
+        Some(Readout::Countdown {
+            left_s: 0,
+            set_s,
+            running: false,
+            done: true,
+        })
+    };
+    let shown = |set_s| {
+        Some(Readout::Countdown {
+            left_s: 0,
+            set_s,
+            running: false,
+            done: false,
+        })
+    };
+    assert_eq!(bench.readout(), ended(60));
+    assert_eq!(bench.signals(), 1);
+    bench.detent(true);
+    assert_eq!(bench.readout(), shown(60), "a step ends the showing alone");
+    bench.detent(true);
+    assert_eq!(
+        bench.readout(),
+        Some(Readout::Countdown {
+            left_s: 120,
+            set_s: 120,
+            running: false,
+            done: false
+        }),
+        "the next step sets the paused countdown"
+    );
+    bench.key(BOOT_KEY);
+    bench.jump(121 * SECOND_US);
+    assert_eq!(bench.readout(), ended(120));
+    assert_eq!(bench.signals(), 2);
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.readout(),
+        shown(120),
+        "the boot key ends the showing alone"
+    );
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.readout(),
+        Some(Readout::Countdown {
+            left_s: 120,
+            set_s: 120,
+            running: true,
+            done: false
+        }),
+        "the next boot key starts the countdown again from its set time"
+    );
+}
+
+#[test]
+fn a_selection_keeps_the_end_and_its_dismissal_shows_the_home_layer() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Countdown);
+    for _ in 0..4 {
+        bench.detent(false);
+    }
+    bench.key(BOOT_KEY);
+    bench.jump(61 * SECOND_US);
+    bench.dispatch(Event::Selected);
+    assert!(matches!(
+        bench.readout(),
+        Some(Readout::Countdown { done: true, .. })
+    ));
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+}
+
+#[test]
+fn a_focus_phase_that_ends_takes_the_view_and_waits_for_a_start() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Focus);
+    bench.key(BOOT_KEY);
+    for _ in 0..3 {
+        bench.key(POWER_KEY);
+    }
+    bench.jump(25 * 60 * SECOND_US);
+    assert_eq!(bench.signals(), 1);
+    assert_eq!(
+        bench.app.view(),
+        View::Tool(Readout::Focus {
+            phase: Phase::Rest,
+            left_s: 300,
+            works: 1,
+            running: false,
+            done: true
+        })
+    );
+}
+
+#[test]
+fn the_boot_key_pauses_a_running_countdown_and_a_running_focus_cycle() {
+    for tool in [Tool::Countdown, Tool::Focus] {
+        let mut bench = Bench::new();
+        bench.open_tool(tool);
+        bench.key(BOOT_KEY);
+        bench.jump(10 * SECOND_US);
+        bench.key(BOOT_KEY);
+        let paused = bench.readout();
+        assert!(
+            matches!(
+                paused,
+                Some(
+                    Readout::Countdown {
+                        left_s: 290,
+                        running: false,
+                        ..
+                    } | Readout::Focus {
+                        left_s: 1490,
+                        running: false,
+                        ..
+                    }
+                )
+            ),
+            "{tool:?} {paused:?}"
+        );
+        bench.jump(10 * SECOND_US);
+        assert_eq!(bench.readout(), paused, "{tool:?}");
+    }
+}
+
+#[test]
+fn the_clock_takes_no_key_and_no_step() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Clock);
+    let haptics = bench.haptics();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.detent(false);
+    assert_eq!(bench.readout(), Some(Readout::Clock(None)));
+    assert_eq!(
+        bench.haptics(),
+        haptics,
+        "a step that changes nothing ticks nothing"
+    );
+}
+
+#[test]
+fn a_step_on_a_running_tool_changes_nothing_and_ticks_nothing() {
+    for tool in [Tool::Countdown, Tool::Stopwatch, Tool::Focus] {
+        let mut bench = Bench::new();
+        bench.open_tool(tool);
+        bench.key(BOOT_KEY);
+        let haptics = bench.haptics();
+        let running = bench.readout();
+        bench.detent(true);
+        bench.detent(false);
+        assert_eq!(bench.readout(), running, "{tool:?}");
+        assert_eq!(bench.haptics(), haptics, "{tool:?}");
+    }
+}
+
+#[test]
+fn a_countdown_holds_between_one_and_ninety_nine_minutes() {
+    let minutes = |bench: &Bench| match bench.readout() {
+        Some(Readout::Countdown { left_s, .. }) => left_s / 60,
+        _ => 0,
+    };
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Countdown);
+    for _ in 0..4 {
+        bench.detent(false);
+    }
+    assert_eq!(minutes(&bench), 1);
+    let haptics = bench.haptics();
+    bench.detent(false);
+    assert_eq!(minutes(&bench), 1);
+    assert_eq!(
+        bench.haptics(),
+        haptics,
+        "a step at the shortest time ticks nothing"
+    );
+    for _ in 0..98 {
+        bench.detent(true);
+    }
+    assert_eq!(minutes(&bench), 99);
+    let haptics = bench.haptics();
+    bench.detent(true);
+    assert_eq!(minutes(&bench), 99);
+    assert_eq!(
+        bench.haptics(),
+        haptics,
+        "a step at the longest time ticks nothing"
+    );
+}
+
+#[test]
+fn a_knob_step_on_the_tool_list_stops_at_both_ends() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Clock);
+    bench.key(POWER_KEY);
+    let haptics = bench.haptics();
+    bench.detent(false);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: Tool::Clock
+        }
+    );
+    for _ in 0..4 {
+        bench.detent(true);
+    }
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: Tool::Focus
+        }
+    );
+    assert_eq!(
+        bench.haptics(),
+        haptics + 3,
+        "a step at an end ticks nothing"
+    );
+}
+
+#[test]
+fn a_tap_on_the_tool_list_moves_its_highlight_and_opens_the_chosen_tool() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Clock);
+    bench.key(POWER_KEY);
+    bench.tap_at(row(2));
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: Tool::Countdown
+        }
+    );
+    bench.tap_at(row(1));
+    assert!(matches!(
+        bench.app.view(),
+        View::Tool(Readout::Countdown { .. })
+    ));
+}
+
+#[test]
+fn a_tap_ends_the_showing_of_an_end() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Countdown);
+    for _ in 0..4 {
+        bench.detent(false);
+    }
+    bench.key(BOOT_KEY);
+    bench.tick(61 * SECOND_US);
+    assert!(matches!(
+        bench.readout(),
+        Some(Readout::Countdown { done: true, .. })
+    ));
+    bench.tap_at(Point { x: 233, y: 233 });
+    assert!(matches!(
+        bench.readout(),
+        Some(Readout::Countdown { done: false, .. })
+    ));
+}
+
+#[test]
+fn a_running_stopwatch_names_each_new_second_once() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Stopwatch);
+    bench.key(BOOT_KEY);
+    bench.effects.clear();
+    bench.tick(3 * SECOND_US);
+    let named: Vec<u32> = bench
+        .effects
+        .iter()
+        .filter_map(|effect| {
+            if let Logged::Tool(Readout::Stopwatch { elapsed_s, .. }) = effect {
+                Some(*elapsed_s)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(named, [1, 2, 3]);
 }

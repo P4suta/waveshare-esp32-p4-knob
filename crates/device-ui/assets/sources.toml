@@ -105,6 +105,17 @@ local_file = "upstream/material-symbols/bluetooth.svg"
 sha256 = "fa89e4d1ae087b0c9a7d1bee9d674740888165593a105c3b36fe56eb4b4e6e0e"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/build/materialsymbolsrounded/build_fill1_48px.svg"
+title = "Material Symbols Rounded: build"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the tools row of the system list"
+local_file = "upstream/material-symbols/build.svg"
+sha256 = "285fccbc2cb790fa6a7a0ba7ce9d6d0137485ab1d08b0ab8ee6424178d89396e"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/check/materialsymbolsrounded/check_fill1_48px.svg"
 title = "Material Symbols Rounded: check"
 publisher = "Google"
@@ -147,6 +158,17 @@ license = "Apache-2.0"
 role = "Outline of the icon for pasting"
 local_file = "upstream/material-symbols/content_paste.svg"
 sha256 = "0042e25e2d46b8c118633f83977af05f5bba3d931281152f3eddbec150507f53"
+
+[[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/hourglass_top/materialsymbolsrounded/hourglass_top_fill1_48px.svg"
+title = "Material Symbols Rounded: hourglass_top"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the countdown"
+local_file = "upstream/material-symbols/hourglass_top.svg"
+sha256 = "a66be8d5451c531685b2af8249ce08285b76be1059b7d402e47562882d3b3055"
 
 [[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/info/materialsymbolsrounded/info_fill1_48px.svg"
@@ -248,6 +270,17 @@ local_file = "upstream/material-symbols/redo.svg"
 sha256 = "826c95649f2547abfcb06d384c39285ea49877e3f98c076d88759bfb0a339c96"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/schedule/materialsymbolsrounded/schedule_fill1_48px.svg"
+title = "Material Symbols Rounded: schedule"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the clock"
+local_file = "upstream/material-symbols/schedule.svg"
+sha256 = "19a01609f553842b23feebe4a50dc02a8c0797d9e11af07939e2ffd7f106a57b"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/screen_rotation/materialsymbolsrounded/screen_rotation_fill1_48px.svg"
 title = "Material Symbols Rounded: screen_rotation"
 publisher = "Google"
@@ -303,13 +336,24 @@ local_file = "upstream/material-symbols/tab.svg"
 sha256 = "a9a46ffdadc01c99cf1317ecc9cb1947a34cf5099c654f47bf8f48f7f3aa0c76"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/target/materialsymbolsrounded/target_fill1_48px.svg"
+title = "Material Symbols Rounded: target"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the focus cycle"
+local_file = "upstream/material-symbols/target.svg"
+sha256 = "6922fd929b270897fb74df35e8d8dd525bdfbf4df4f494772ed37fcc41c95bd4"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/timer/materialsymbolsrounded/timer_fill1_48px.svg"
 title = "Material Symbols Rounded: timer"
 publisher = "Google"
 retrieved = "2026-11-16"
 revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
 license = "Apache-2.0"
-role = "Outline of the icon for the dimming time"
+role = "Outline of the icon for the dimming time and the stopwatch"
 local_file = "upstream/material-symbols/timer.svg"
 sha256 = "e305eea483c9d5eb3cfd320b6cf44500e7f21558d933fb535d3d3a7336caee66"
 

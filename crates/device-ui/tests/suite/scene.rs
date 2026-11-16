@@ -6,6 +6,7 @@ use device_core::{
     registry::DESK,
     settings::{Setting, Settings},
     system::SystemRows,
+    tools::{Phase, Readout, Tool},
 };
 use device_ui::{
     scene,
@@ -78,8 +79,43 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
             views.push((View::Keys { page, chosen }, Settings::DEFAULT));
         }
     }
+    for chosen in Tool::ALL {
+        views.push((View::Tools { chosen }, Settings::DEFAULT));
+    }
+    for readout in WIDEST_READOUTS {
+        views.push((View::Tool(readout), Settings::DEFAULT));
+    }
     views
 }
+
+/// The readouts with the widest words that each tool shows.
+const WIDEST_READOUTS: [Readout; 5] = [
+    Readout::Clock(None),
+    Readout::Countdown {
+        left_s: 5_940,
+        set_s: 5_940,
+        running: false,
+        done: false,
+    },
+    Readout::Stopwatch {
+        elapsed_s: u32::MAX,
+        running: false,
+    },
+    Readout::Focus {
+        phase: Phase::LongRest,
+        left_s: 899,
+        works: 4,
+        running: false,
+        done: false,
+    },
+    Readout::Focus {
+        phase: Phase::Work,
+        left_s: 1_500,
+        works: 4,
+        running: false,
+        done: true,
+    },
+];
 
 /// Whether the screen of a view loses the end of a text.
 fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {

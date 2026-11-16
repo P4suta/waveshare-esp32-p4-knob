@@ -8,6 +8,7 @@ use device_core::{
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     settings::{Haptics, Rotation, Setting, Settings},
     system::{SystemRow, SystemRows},
+    tools::{Focus, Phase, Readout, TimeOfDay, Tool},
 };
 
 use crate::{
@@ -172,13 +173,6 @@ impl LayerView<'_> {
     const NAME: Position = Position::px(MIDDLE, 300);
     const NAME_WIDTH: u16 = 360;
     const LEVEL: Position = Position::px(MIDDLE, 346);
-    const DOTS_ROW: i32 = 384;
-    const DOT_RADIUS: i32 = 7;
-    const DOT_PITCH: i32 = 26;
-    const ARC_RADIUS: i32 = 230;
-    const ARC_THICKNESS: i32 = 16;
-    const ARC_START: Angle = Angle::degrees(225);
-    const ARC_DEGREES: i32 = 270;
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         canvas.icon(self.layer.icon, IconSize::Large, Self::ICON, Ink::White);
@@ -192,7 +186,7 @@ impl LayerView<'_> {
         );
         self.dots(canvas);
         if let Some(level) = self.level {
-            Self::arc(canvas, level);
+            rim(canvas, level);
             Self::digits(canvas, level);
         }
     }
@@ -222,42 +216,56 @@ impl LayerView<'_> {
             return;
         }
         let active = i32::from(self.index).min(count - 1);
-        for dot in 0..count {
-            let center = Position {
-                x: Length::half_px(2 * MIDDLE + Self::DOT_PITCH * (2 * dot - (count - 1))),
-                y: Length::px(Self::DOTS_ROW),
-            };
-            let radius = Length::px(Self::DOT_RADIUS);
-            if dot == active {
-                canvas.disc(center, radius, Ink::White);
-            } else {
-                canvas.ring(center, radius, Length::px(STROKE), Ink::White);
-            }
+        marks(canvas, count, |dot| dot == active);
+    }
+}
+
+/// The row of the marks under the words of a layer or a tool.
+const DOTS_ROW: i32 = 384;
+const DOT_RADIUS: i32 = 7;
+const DOT_PITCH: i32 = 26;
+const ARC_RADIUS: i32 = 230;
+const ARC_THICKNESS: i32 = 16;
+const ARC_START: Angle = Angle::degrees(225);
+const ARC_DEGREES: i32 = 270;
+
+/// Marks `count` places in a row with a disc on each place that `filled` names and a ring on the others.
+fn marks(canvas: &mut Canvas<'_>, count: i32, filled: impl Fn(i32) -> bool) {
+    for dot in 0..count {
+        let center = Position {
+            x: Length::half_px(2 * MIDDLE + DOT_PITCH * (2 * dot - (count - 1))),
+            y: Length::px(DOTS_ROW),
+        };
+        let radius = Length::px(DOT_RADIUS);
+        if filled(dot) {
+            canvas.disc(center, radius, Ink::White);
+        } else {
+            canvas.ring(center, radius, Length::px(STROKE), Ink::White);
         }
     }
+}
 
-    /// Draws a thin track along the rim and a thick arc over the share that the level covers.
-    fn arc(canvas: &mut Canvas<'_>, level: Level) {
-        let whole = Sweep::degrees(Self::ARC_DEGREES);
-        let track = Self::ARC_RADIUS - (Self::ARC_THICKNESS - STROKE) / 2;
-        canvas.arc(
-            Position::CENTER,
-            Length::px(track),
-            Length::px(STROKE),
-            Self::ARC_START,
-            whole,
-            Ink::White,
-        );
-        let share = i32::from(whole.value()) * i32::from(level.value()) / i32::from(Level::FULL.0);
-        canvas.arc(
-            Position::CENTER,
-            Length::px(Self::ARC_RADIUS),
-            Length::px(Self::ARC_THICKNESS),
-            Self::ARC_START,
-            Sweep::steps(share),
-            Ink::White,
-        );
-    }
+/// Draws a thin track along the rim and a thick arc over the share that the level covers.
+fn rim(canvas: &mut Canvas<'_>, level: Level) {
+    let whole = Sweep::degrees(ARC_DEGREES);
+    let track = ARC_RADIUS - (ARC_THICKNESS - STROKE) / 2;
+    canvas.arc(
+        Position::CENTER,
+        Length::px(track),
+        Length::px(STROKE),
+        ARC_START,
+        whole,
+        Ink::White,
+    );
+    let share = i32::from(whole.value()) * i32::from(level.value()) / i32::from(Level::FULL.0);
+    canvas.arc(
+        Position::CENTER,
+        Length::px(ARC_RADIUS),
+        Length::px(ARC_THICKNESS),
+        ARC_START,
+        Sweep::steps(share),
+        Ink::White,
+    );
 }
 
 /// Up to eight choices around the panel with the name of the chosen one in the middle.
@@ -591,6 +599,11 @@ impl SystemList<'_> {
         icon: Icon::Apps,
         label: "Keys",
     };
+    /// The row that opens the tool list.
+    const TOOLS: Entry<'static> = Entry {
+        icon: Icon::Build,
+        label: ToolList::TITLE,
+    };
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let blank = Words::Fixed("");
@@ -601,7 +614,7 @@ impl SystemList<'_> {
         }; SystemRows::MOST];
         for (words, listed) in words.iter_mut().zip(self.rows) {
             *words = match listed {
-                SystemRow::Keys => blank,
+                SystemRow::Keys | SystemRow::Tools => blank,
                 SystemRow::Setting(setting) => Words::of(*setting, self.settings),
             };
         }
@@ -609,6 +622,10 @@ impl SystemList<'_> {
             *row = match listed {
                 SystemRow::Keys => Row {
                     entry: Self::KEYS,
+                    value: "",
+                },
+                SystemRow::Tools => Row {
+                    entry: Self::TOOLS,
                     value: "",
                 },
                 SystemRow::Setting(setting) => Row {
@@ -660,5 +677,306 @@ impl ValueList {
             chosen: usize::from(self.chosen),
         }
         .draw(canvas);
+    }
+}
+
+/// The icon and the words that name a tool.
+const fn tool_entry(tool: Tool) -> Entry<'static> {
+    let (icon, label) = match tool {
+        Tool::Clock => (Icon::Schedule, "Clock"),
+        Tool::Countdown => (Icon::HourglassTop, "Timer"),
+        Tool::Stopwatch => (Icon::Timer, "Stopwatch"),
+        Tool::Focus => (Icon::Target, "Focus"),
+    };
+    Entry { icon, label }
+}
+
+/// The tool list with one tool highlighted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolList {
+    pub chosen: Tool,
+}
+
+impl ToolList {
+    const TITLE: &'static str = "Tools";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let rows = Tool::ALL.map(|tool| Row {
+            entry: tool_entry(tool),
+            value: "",
+        });
+        let chosen = Tool::ALL
+            .iter()
+            .position(|tool| *tool == self.chosen)
+            .unwrap_or(0);
+        ListView {
+            title: Self::TITLE,
+            rows: &rows,
+            chosen,
+        }
+        .draw(canvas);
+    }
+}
+
+/// The digits and the colons that a tool shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Digits {
+    bytes: [u8; Self::LONGEST],
+    length: usize,
+}
+
+/// The character of the digit in the ones place of a number.
+fn digit(value: u32) -> u8 {
+    b'0' + u8::try_from(value % 10).unwrap_or(0)
+}
+
+impl Digits {
+    const LONGEST: usize = 8;
+    const MINUTE_S: u32 = 60;
+    const HOUR_S: u32 = 60 * Self::MINUTE_S;
+    /// The longest time in minutes and seconds.
+    const MOST_MINUTES_S: u32 = 99 * Self::MINUTE_S + 59;
+    /// The longest time in hours, minutes, and seconds.
+    const MOST_HOURS_S: u32 = 99 * Self::HOUR_S + Self::HOUR_S - 1;
+
+    fn of(characters: &[u8]) -> Self {
+        let mut bytes = [0; Self::LONGEST];
+        let length = characters.len().min(Self::LONGEST);
+        for (place, character) in bytes.iter_mut().zip(characters) {
+            *place = *character;
+        }
+        Self { bytes, length }
+    }
+
+    /// Minutes and seconds, held at 99:59.
+    fn minutes(total_s: u32) -> Self {
+        let shown = total_s.min(Self::MOST_MINUTES_S);
+        let (minutes, seconds) = (shown / Self::MINUTE_S, shown % Self::MINUTE_S);
+        Self::of(&[
+            digit(minutes / 10),
+            digit(minutes),
+            b':',
+            digit(seconds / 10),
+            digit(seconds),
+        ])
+    }
+
+    /// Minutes and seconds under an hour, and hours, minutes, and seconds from an hour, held at 99:59:59.
+    fn elapsed(total_s: u32) -> Self {
+        if total_s < Self::HOUR_S {
+            return Self::minutes(total_s);
+        }
+        let shown = total_s.min(Self::MOST_HOURS_S);
+        let hours = shown / Self::HOUR_S;
+        let (minutes, seconds) = (shown / Self::MINUTE_S % 60, shown % Self::MINUTE_S);
+        let tens = (hours >= 10).then(|| digit(hours / 10));
+        let rest = [
+            digit(hours),
+            b':',
+            digit(minutes / 10),
+            digit(minutes),
+            b':',
+            digit(seconds / 10),
+            digit(seconds),
+        ];
+        let mut characters = [0; Self::LONGEST];
+        let mut length = 0;
+        for (place, character) in characters.iter_mut().zip(tens.into_iter().chain(rest)) {
+            *place = character;
+            length += 1;
+        }
+        Self::of(characters.get(..length).unwrap_or_default())
+    }
+
+    /// Hours and minutes of a time of day, or dashes before a host gave the time.
+    fn time_of_day(time: Option<TimeOfDay>) -> Self {
+        match time {
+            Some(time) => {
+                let (hours, minutes) = (u32::from(time.hour), u32::from(time.minute));
+                Self::of(&[
+                    digit(hours / 10),
+                    digit(hours),
+                    b':',
+                    digit(minutes / 10),
+                    digit(minutes),
+                ])
+            }
+            None => Self::of(b"--:--"),
+        }
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        self.bytes
+            .get(..self.length)
+            .and_then(|bytes| core::str::from_utf8(bytes).ok())
+            .unwrap_or("")
+    }
+}
+
+/// The view of one tool: its name, its time, its state, and the share of its time along the rim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolView {
+    pub readout: Readout,
+}
+
+impl ToolView {
+    const NAME: Position = Position::px(MIDDLE, 150);
+    const NAME_WIDTH: u16 = 280;
+    /// The baseline of the digits.
+    const DIGITS_ROW: i32 = 282;
+    /// The widest that the digits grow in the largest style that holds them.
+    const DIGITS_WIDTH: i32 = 380;
+    const STATE: Position = Position::px(MIDDLE, 344);
+    const STATE_WIDTH: u16 = 320;
+    /// The styles of the digits from the largest.
+    const DIGIT_STYLES: [TextStyle; 2] = [TextStyle::Value, TextStyle::Title];
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let name = tool_entry(self.readout.tool()).label;
+        canvas.text_within(
+            &ROW_STYLES,
+            name,
+            Self::NAME,
+            Align::Middle,
+            Self::NAME_WIDTH,
+            Ink::White,
+        );
+        Self::time(canvas, self.digits().as_str());
+        canvas.text_within(
+            &ROW_STYLES,
+            self.state(),
+            Self::STATE,
+            Align::Middle,
+            Self::STATE_WIDTH,
+            Ink::White,
+        );
+        if let Some(share) = self.share() {
+            rim(canvas, share);
+        }
+        if let Readout::Focus { phase, works, .. } = self.readout {
+            let rounds = i32::from(Focus::LONG_REST_EVERY);
+            let ended = match phase {
+                Phase::LongRest => rounds,
+                Phase::Work | Phase::Rest => i32::from(works) % rounds,
+            };
+            marks(canvas, rounds, |dot| dot < ended);
+        }
+    }
+
+    /// Writes the digits in cells of one width, so a change of one digit moves no other character.
+    ///
+    /// The digits take the largest style that holds them within their width.
+    fn time(canvas: &mut Canvas<'_>, digits: &str) {
+        let cells = |style: TextStyle| {
+            let digit = (b'0'..=b'9')
+                .filter_map(|byte| {
+                    core::str::from_utf8(&[byte])
+                        .ok()
+                        .map(|text| style.width(text))
+                })
+                .max()
+                .unwrap_or(0);
+            (i32::from(digit), i32::from(style.width(":")))
+        };
+        let width = |style: TextStyle| {
+            let (digit, colon) = cells(style);
+            digits
+                .chars()
+                .map(|character| if character == ':' { colon } else { digit })
+                .sum::<i32>()
+        };
+        let style = Self::DIGIT_STYLES
+            .into_iter()
+            .find(|style| width(*style) <= Self::DIGITS_WIDTH)
+            .unwrap_or(TextStyle::Title);
+        let (digit, colon) = cells(style);
+        let mut left = MIDDLE - width(style) / 2;
+        for character in digits.chars() {
+            let cell = if character == ':' { colon } else { digit };
+            canvas.line(
+                style,
+                core::iter::once(character),
+                Position {
+                    x: Length::half_px(2 * left + cell),
+                    y: Length::px(Self::DIGITS_ROW),
+                },
+                Align::Middle,
+                Ink::White,
+            );
+            left += cell;
+        }
+    }
+
+    /// The share of its time that the tool draws along the rim.
+    fn share(&self) -> Option<Level> {
+        let percent = |part: u32, whole: u32| {
+            let share = u64::from(part) * 100 / u64::from(whole.max(1));
+            Level::percent(u8::try_from(share).unwrap_or(u8::MAX))
+        };
+        let minute = Digits::MINUTE_S;
+        match self.readout {
+            Readout::Clock(time) => time.map(|time| percent(u32::from(time.second), minute)),
+            Readout::Countdown { left_s, set_s, .. } => Some(percent(left_s, set_s)),
+            Readout::Stopwatch { elapsed_s, .. } => Some(percent(elapsed_s % minute, minute)),
+            Readout::Focus { phase, left_s, .. } => {
+                let length_s = phase.length_us() / 1_000_000;
+                Some(percent(left_s, u32::try_from(length_s).unwrap_or(u32::MAX)))
+            }
+        }
+    }
+
+    /// The time that the tool shows.
+    #[must_use]
+    pub fn digits(&self) -> Digits {
+        match self.readout {
+            Readout::Clock(time) => Digits::time_of_day(time),
+            Readout::Countdown { left_s, .. } | Readout::Focus { left_s, .. } => {
+                Digits::minutes(left_s)
+            }
+            Readout::Stopwatch { elapsed_s, .. } => Digits::elapsed(elapsed_s),
+        }
+    }
+
+    /// Whether the tool runs, waits at its start, or pauses, and the end that shows.
+    #[must_use]
+    pub fn state(&self) -> &'static str {
+        match self.readout {
+            Readout::Clock(None) => "Not set",
+            Readout::Clock(Some(_)) => "",
+            Readout::Countdown { done: true, .. } => "Done",
+            Readout::Countdown { running: true, .. } | Readout::Stopwatch { running: true, .. } => {
+                "Running"
+            }
+            Readout::Countdown { left_s, set_s, .. } if left_s == set_s => "Ready",
+            Readout::Stopwatch { elapsed_s: 0, .. } => "Ready",
+            Readout::Countdown { .. } | Readout::Stopwatch { .. } => "Paused",
+            Readout::Focus {
+                phase, done: true, ..
+            } => match phase {
+                Phase::Work => "Rest done",
+                Phase::Rest | Phase::LongRest => "Work done",
+            },
+            Readout::Focus {
+                phase,
+                running: true,
+                ..
+            } => match phase {
+                Phase::Work => "Work",
+                Phase::Rest => "Rest",
+                Phase::LongRest => "Long rest",
+            },
+            Readout::Focus { phase, left_s, .. } => {
+                let ready = u64::from(left_s) * 1_000_000 == phase.length_us();
+                match (phase, ready) {
+                    (Phase::Work, true) => "Work ready",
+                    (Phase::Work, false) => "Work paused",
+                    (Phase::Rest, true) => "Rest ready",
+                    (Phase::Rest, false) => "Rest paused",
+                    (Phase::LongRest, true) => "Long rest ready",
+                    (Phase::LongRest, false) => "Long rest paused",
+                }
+            }
+        }
     }
 }

@@ -96,6 +96,7 @@ cases = [
   "a_host_volume_shows_on_the_volume_layer_and_a_silenced_output_shows_zero",
   "a_host_volume_shows_no_level_on_another_layer",
   "a_greeting_in_the_read_of_a_selection_names_the_selected_slot",
+  "a_host_time_sets_the_clock_that_the_panel_shows",
 ]
 simulator = { deferred = "host tool" }
 diagnostics = { deferred = "desk tools" }
@@ -191,6 +192,7 @@ cases = [
   "ticks_inside_one_pulse_join_into_the_next_pulse",
   "haptics_that_the_settings_turn_off_drive_nothing",
   "the_highlighted_strength_shapes_the_tick_of_the_vibration_values",
+  "a_countdown_that_ends_plays_the_signal_whatever_the_vibration_setting",
 ]
 simulator = { outputs = ["motor"] }
 diagnostics = { deferred = "desk tools" }

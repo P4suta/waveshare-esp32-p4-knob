@@ -158,6 +158,8 @@ The publisher runs a 500 µs timer while the motor spins and for 200 ms afterwar
 The firmware carries that guard as its component `knob_guard` and spins the motor only while the guard runs.
 Framework release 6 names the count of counters in its hardware layer, and release 5.5 names it in the chip capabilities.
 The firmware must apply an equivalent guard, and time-based decisions must tolerate a timestamp that moves backward.
+The end of a timer or a focus phase plays three pulses that each spin for 200 ms, brake for 30 ms, and rest for 170 ms.
+The publisher gives no signal for an end, so that pattern is a project choice within the cap of one pulse.
 
 ## Coprocessor link
 

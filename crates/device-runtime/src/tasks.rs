@@ -152,6 +152,9 @@ async fn app_task(
         if let Some(strength) = effects.haptic {
             system.haptic.signal(strength);
         }
+        if effects.signal {
+            system.signal.signal(());
+        }
         if let Some(kept) = effects.kept
             && written != Some(kept)
         {

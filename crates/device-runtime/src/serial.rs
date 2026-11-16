@@ -5,7 +5,10 @@ use crate::{
     slots::{LinkMemory, Restart, Slots},
     state::System,
 };
-use device_core::profile::{self, RECORD_CAPACITY};
+use device_core::{
+    app::Event,
+    profile::{self, RECORD_CAPACITY},
+};
 use embassy_futures::select::{Either, select};
 use host_link::{
     frame::{self, Decoder, Feed},
@@ -25,6 +28,11 @@ enum Answer<'r> {
     Select(u8),
     /// Hand the output volume of the host, from 0 to 100, to the core task, which shows it.
     Volume(u8),
+    /// Hand the wall time of the host to the core, which sets the clock.
+    Time {
+        seconds: u64,
+        offset_minutes: i16,
+    },
     /// The store took a profile, so the run ends after the reply.
     Restart(Message<'r>),
 }
@@ -78,8 +86,11 @@ fn answer<'r>(
             }
         }
         Message::Volume { level, muted } => Answer::Volume(if muted { 0 } else { level.percent() }),
-        Message::Time { .. }
-        | Message::Welcome { .. }
+        Message::Time { seconds, offset } => Answer::Time {
+            seconds,
+            offset_minutes: offset.minutes(),
+        },
+        Message::Welcome { .. }
         | Message::Record { .. }
         | Message::Action { .. }
         | Message::Written { .. }
@@ -159,6 +170,18 @@ pub async fn serial_task(
                     system.selections.signal(slot);
                 }
                 Answer::Volume(percent) => system.volumes.signal(percent),
+                Answer::Time {
+                    seconds,
+                    offset_minutes,
+                } => {
+                    system
+                        .events
+                        .send(Event::Time {
+                            seconds,
+                            offset_minutes,
+                        })
+                        .await;
+                }
                 Answer::Restart(reply) => {
                     let _gone = send(&mut serial, &reply, payload, out).await;
                     return Restart;

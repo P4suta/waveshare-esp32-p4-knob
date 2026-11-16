@@ -408,6 +408,12 @@ The host action tests reject a host action that leaves twice, sends a report, or
 The tool tests run each tool across a pause, a resumption, the end of a phase, and a backward instant.
 They give the wall clock a positive and a negative offset.
 Three temporary changes failed them: a backward instant that moves the start, a cycle without a long rest, and a signal that repeats.
+The tool screen tests reach each tool through the system list, run each key and knob step on each tool, and end a timer and a phase on another screen.
+Thirteen temporary changes failed them, among them a running tool that takes a step, a phase end without a signal, and a tool list that moves past an end.
+Two more failed the end cases: a key and a knob step that keep the end showing.
+The drawing tests pin the words of each state and the digits of each time, and a change of one digit keeps the other columns.
+The runtime cases end a timer under the setting that turns the ticks off, so the motor plays the three pulses of the signal alone.
+A host time sets the clock that the panel shows, and the device sends no reply to it.
 The serial cases run the greeting, the selection of a filled and of an empty slot, the read, and the write.
 They refuse a damaged record and a record that a failing store refuses.
 They also run a host action before and after a departure, a burst of host actions without a program, and a frame that a departure cuts.
@@ -489,6 +495,7 @@ A copy that never completes would stop every device task, because the wait for i
 No host has configured the device under that program, so no host has taken a report from the link adapter.
 No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
 No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.
+No hand has felt the signal of an end, and no device has shown a clock with a time from a host.
 The emulator models no motor, so its run shows the guard start and no repair.
 The emulator holds no device at the address of the capacitive controller, so the controller task faults and starts again there.
 No device has given a contact through the controller adapter, and no session has shown the timing of its bus transfers.

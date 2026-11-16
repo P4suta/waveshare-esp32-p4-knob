@@ -41,6 +41,10 @@ pub struct System {
     pub scene: Signal<NoopRawMutex, Scene>,
     /// The strength of a haptic tick that the motor task owes.
     pub haptic: Signal<NoopRawMutex, Haptics>,
+    /// The end of a countdown or a phase, whose signal the motor task owes.
+    ///
+    /// The signal has its own slot, so a tick of the same transition keeps its own.
+    pub signal: Signal<NoopRawMutex, ()>,
     /// The slot of the profile that the core takes.
     pub active: Cell<u8>,
     /// A filled slot that the host selected, for the core to take.
@@ -60,6 +64,7 @@ impl System {
             outbox: Channel::new(),
             scene: Signal::new(),
             haptic: Signal::new(),
+            signal: Signal::new(),
             active: Cell::new(0),
             selections: Signal::new(),
             volumes: Signal::new(),

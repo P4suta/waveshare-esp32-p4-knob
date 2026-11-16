@@ -3,11 +3,15 @@ use device_core::{
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     system::SystemRow,
+    tools::{Phase, Readout, TimeOfDay, Tool},
 };
 use device_ui::{
     canvas::Canvas,
     icon::Icon,
-    screen::{Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, SystemList, ValueList},
+    screen::{
+        Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, SystemList, ToolList, ToolView,
+        ValueList,
+    },
 };
 
 use crate::support::{Frame, at, every_pixel};
@@ -635,6 +639,18 @@ fn every_screen_stays_on_the_round_panel() {
             }
             .draw(canvas);
         }),
+        tool(Readout::Stopwatch {
+            elapsed_s: u32::MAX,
+            running: true,
+        }),
+        tool(Readout::Focus {
+            phase: Phase::LongRest,
+            left_s: 900,
+            works: 4,
+            running: false,
+            done: false,
+        }),
+        tool(Readout::Clock(None)),
     ];
     for (index, frame) in frames.iter().enumerate() {
         let mut frame_copy = Frame::new();
@@ -649,4 +665,167 @@ fn every_screen_stays_on_the_round_panel() {
         assert!(frame.contains(&255), "screen {index}");
         let _ = at(&canvas, 0, 0);
     }
+}
+
+fn tool(readout: Readout) -> Vec<u8> {
+    drawn(|canvas| ToolView { readout }.draw(canvas))
+}
+
+const fn countdown(left_s: u32, set_s: u32, running: bool, done: bool) -> Readout {
+    Readout::Countdown {
+        left_s,
+        set_s,
+        running,
+        done,
+    }
+}
+
+const fn focus(phase: Phase, left_s: u32, running: bool, done: bool) -> Readout {
+    Readout::Focus {
+        phase,
+        left_s,
+        works: 1,
+        running,
+        done,
+    }
+}
+
+#[test]
+fn the_system_list_names_the_tools_row_with_its_own_icon_and_no_value() {
+    let system_rows = [SystemRow::Setting(Setting::Rotation), SystemRow::Tools];
+    let rows = [
+        (Icon::ScreenRotation, "Rotation", "0 deg"),
+        (Icon::Build, "Tools", ""),
+    ];
+    for (index, chosen) in system_rows.into_iter().enumerate() {
+        let list = SystemList {
+            rows: &system_rows,
+            chosen,
+            settings: Settings::DEFAULT,
+        };
+        assert!(
+            drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
+            "{chosen:?}"
+        );
+    }
+}
+
+#[test]
+fn the_tool_list_names_each_tool_with_its_own_icon() {
+    let rows = [
+        (Icon::Schedule, "Clock", ""),
+        (Icon::HourglassTop, "Timer", ""),
+        (Icon::Timer, "Stopwatch", ""),
+        (Icon::Target, "Focus", ""),
+    ];
+    for (index, chosen) in Tool::ALL.into_iter().enumerate() {
+        assert!(
+            drawn(|canvas| ToolList { chosen }.draw(canvas)) == listed("Tools", &rows, index),
+            "{chosen:?}"
+        );
+    }
+}
+
+#[test]
+fn a_tool_states_its_time_in_minutes_and_seconds_and_hours_only_past_an_hour() {
+    let clock = |hour, minute| {
+        Readout::Clock(Some(TimeOfDay {
+            hour,
+            minute,
+            second: 59,
+        }))
+    };
+    let stopwatch = |elapsed_s| Readout::Stopwatch {
+        elapsed_s,
+        running: true,
+    };
+    for (readout, shown) in [
+        (clock(21, 34), "21:34"),
+        (clock(5, 7), "05:07"),
+        (Readout::Clock(None), "--:--"),
+        (countdown(300, 300, false, false), "05:00"),
+        (countdown(59, 300, true, false), "00:59"),
+        (countdown(5_940, 5_940, false, false), "99:00"),
+        (countdown(0, 60, false, true), "00:00"),
+        (stopwatch(0), "00:00"),
+        (stopwatch(3_599), "59:59"),
+        (stopwatch(3_600), "1:00:00"),
+        (stopwatch(359_999), "99:59:59"),
+        (stopwatch(u32::MAX), "99:59:59"),
+        (focus(Phase::Work, 1_500, false, false), "25:00"),
+    ] {
+        assert_eq!(ToolView { readout }.digits().as_str(), shown, "{readout:?}");
+    }
+}
+
+#[test]
+fn a_tool_states_whether_it_runs_and_names_the_end_that_shows() {
+    let stopwatch = |elapsed_s, running| Readout::Stopwatch { elapsed_s, running };
+    for (readout, state) in [
+        (Readout::Clock(None), "Not set"),
+        (
+            Readout::Clock(Some(TimeOfDay {
+                hour: 0,
+                minute: 0,
+                second: 0,
+            })),
+            "",
+        ),
+        (countdown(300, 300, false, false), "Ready"),
+        (countdown(200, 300, true, false), "Running"),
+        (countdown(200, 300, false, false), "Paused"),
+        (countdown(0, 300, false, true), "Done"),
+        (countdown(0, 300, false, false), "Paused"),
+        (stopwatch(0, false), "Ready"),
+        (stopwatch(5, true), "Running"),
+        (stopwatch(5, false), "Paused"),
+        (focus(Phase::Work, 1_500, false, false), "Work ready"),
+        (focus(Phase::Work, 900, true, false), "Work"),
+        (focus(Phase::Work, 900, false, false), "Work paused"),
+        (focus(Phase::Rest, 300, false, true), "Work done"),
+        (focus(Phase::LongRest, 900, false, true), "Work done"),
+        (focus(Phase::Work, 1_500, false, true), "Rest done"),
+        (focus(Phase::Rest, 300, false, false), "Rest ready"),
+        (focus(Phase::LongRest, 600, true, false), "Long rest"),
+        (
+            focus(Phase::LongRest, 600, false, false),
+            "Long rest paused",
+        ),
+    ] {
+        assert_eq!(ToolView { readout }.state(), state, "{readout:?}");
+    }
+}
+
+#[test]
+fn the_digits_of_a_tool_keep_their_cells_when_one_digit_changes() {
+    let ten = tool(countdown(600, 600, false, false));
+    let eleven = tool(countdown(660, 660, false, false));
+    let right = |frame: &[u8]| -> Vec<u8> {
+        frame
+            .chunks(466)
+            .flat_map(|row| row[233..].iter().copied())
+            .collect()
+    };
+    assert!(ten != eleven, "the minutes differ");
+    assert!(
+        right(&ten) == right(&eleven),
+        "the colon and the seconds keep their columns"
+    );
+}
+
+#[test]
+fn a_tool_draws_its_share_of_the_time_along_the_rim() {
+    let ended = rim(&tool(countdown(0, 600, false, true)));
+    let half = rim(&tool(countdown(300, 600, true, false)));
+    let full = rim(&tool(countdown(600, 600, false, false)));
+    assert!(ended > 1_000, "the track shows without a share: {ended}");
+    assert!(half > ended + 5_000, "{half}");
+    assert!(full > half + 5_000, "{full}");
+    let middle = f64::from(half - ended) / f64::from(full - ended);
+    assert!((0.47..0.53).contains(&middle), "{middle:.3}");
+    assert_eq!(
+        rim(&tool(Readout::Clock(None))),
+        0,
+        "a clock without a time has no share to draw"
+    );
 }

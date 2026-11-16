@@ -10,6 +10,7 @@ use device_core::{
     registry::DESK,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     system::{SystemRow, SystemRows},
+    tools::{Readout, TimeOfDay},
 };
 use device_preview::{
     bench,
@@ -19,11 +20,11 @@ use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
-    screen::{Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ValueList},
+    screen::{Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolView, ValueList},
 };
 use host_link::{
     FRAME_CAPACITY, frame,
-    message::{Kind, Level as HostLevel, Message, Refusal, Slot},
+    message::{Kind, Level as HostLevel, Message, Offset, Refusal, Slot},
 };
 use p4knob_bsp::{haptics::pulse, timing::TUNING};
 use std::io;
@@ -2012,5 +2013,89 @@ fn a_greeting_in_the_read_of_a_selection_names_the_selected_slot() -> io::Result
     .concat();
     bench.host(Incoming::Bytes(both))?;
     assert_eq!(bench.host_heard(), [welcome(1, [true, true, false, false])]);
+    Ok(())
+}
+
+/// The frame of one tool as the panel takes it.
+fn tool_frame(readout: Readout) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    ToolView { readout }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+#[test]
+fn a_countdown_that_ends_plays_the_signal_whatever_the_vibration_setting() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&DIM_AND_STILL));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_row(&mut bench, SystemRow::Tools)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..4 {
+        bench.detent(Turn::Counterclockwise)?;
+    }
+    bench.press(Key::Boot)?;
+    for _ in 0..3 {
+        bench.press(Key::Power)?;
+    }
+    assert_eq!(
+        bench.motor,
+        [(0, Drive::Coast)],
+        "the setting turns the ticks off"
+    );
+    bench.advance_us(61_000_000)?;
+    assert_eq!(pulses(&bench.motor)?, [(200_000, 30_000); 3]);
+    let starts: Vec<u64> = bench
+        .motor
+        .iter()
+        .filter(|(_, drive)| *drive == Drive::Spin)
+        .map(|(at, _)| *at)
+        .collect();
+    let apart: Vec<u64> = starts.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    assert_eq!(
+        apart,
+        [400_000, 400_000],
+        "each pulse rests before the next"
+    );
+    let ended = tool_frame(Readout::Countdown {
+        left_s: 0,
+        set_s: 60,
+        running: false,
+        done: true,
+    })?;
+    assert!(
+        bench.frames.last() == Some(&ended),
+        "the end takes the view"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_host_time_sets_the_clock_that_the_panel_shows() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_row(&mut bench, SystemRow::Tools)?;
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)?;
+    assert!(
+        bench.frames.last() == Some(&tool_frame(Readout::Clock(None))?),
+        "the clock waits for a time"
+    );
+    bench.host(Incoming::Arrive)?;
+    let offset = Offset::new(540).ok_or_else(|| io::Error::other("the offset is in range"))?;
+    bench.host_sends(&Message::Time {
+        seconds: 1_794_832_496,
+        offset,
+    })?;
+    let shown = tool_frame(Readout::Clock(Some(TimeOfDay {
+        hour: 21,
+        minute: 34,
+        second: 56,
+    })))?;
+    assert!(bench.frames.last() == Some(&shown), "the time of the host");
+    assert_eq!(bench.host_heard(), NOTHING, "a time has no reply");
     Ok(())
 }

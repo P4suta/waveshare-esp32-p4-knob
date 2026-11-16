@@ -21,7 +21,10 @@ fn the_system_list_holds_each_setting_in_the_order_of_the_settings() {
     assert!(plain.is_some());
     let Some(plain) = plain else { return };
     let rows = SystemRows::of(&plain);
-    assert_eq!(rows.as_slice(), [BRIGHTNESS, HAPTICS, ROTATION]);
+    assert_eq!(
+        rows.as_slice(),
+        [BRIGHTNESS, HAPTICS, ROTATION, SystemRow::Tools]
+    );
     assert!(rows.as_slice().len() <= SystemRows::MOST);
 }
 
@@ -29,7 +32,13 @@ fn the_system_list_holds_each_setting_in_the_order_of_the_settings() {
 fn the_system_list_of_the_built_in_profile_starts_with_the_key_row() {
     assert_eq!(
         SystemRows::of(&DESK).as_slice(),
-        [SystemRow::Keys, BRIGHTNESS, HAPTICS, ROTATION]
+        [
+            SystemRow::Keys,
+            BRIGHTNESS,
+            HAPTICS,
+            ROTATION,
+            SystemRow::Tools
+        ]
     );
 }
 
@@ -55,7 +64,13 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
     let rows = SystemRows::of(&paged);
     assert_eq!(
         rows.as_slice(),
-        [SystemRow::Keys, BRIGHTNESS, HAPTICS, ROTATION]
+        [
+            SystemRow::Keys,
+            BRIGHTNESS,
+            HAPTICS,
+            ROTATION,
+            SystemRow::Tools
+        ]
     );
     assert_eq!(rows.as_slice().len(), SystemRows::MOST);
     assert_eq!(rows.position(SystemRow::Keys), Some(0));
@@ -67,7 +82,10 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
     assert!(plain.is_some());
     let Some(plain) = plain else { return };
     let rows = SystemRows::of(&plain);
-    assert_eq!(rows.as_slice(), [BRIGHTNESS, HAPTICS, ROTATION]);
+    assert_eq!(
+        rows.as_slice(),
+        [BRIGHTNESS, HAPTICS, ROTATION, SystemRow::Tools]
+    );
     assert_eq!(rows.position(SystemRow::Keys), None);
     assert_eq!(rows.beside(SystemRow::Keys, true), None);
 }
@@ -84,7 +102,8 @@ fn a_row_names_its_place_and_its_neighbors_up_to_both_ends() {
     );
     assert_eq!(rows.beside(BRIGHTNESS, true), Some(HAPTICS));
     assert_eq!(rows.beside(HAPTICS, true), Some(ROTATION));
-    assert_eq!(rows.beside(ROTATION, true), None);
+    assert_eq!(rows.beside(ROTATION, true), Some(SystemRow::Tools));
+    assert_eq!(rows.beside(SystemRow::Tools, true), None);
     assert_eq!(rows.beside(ROTATION, false), Some(HAPTICS));
     assert_eq!(rows.beside(HAPTICS, false), Some(BRIGHTNESS));
     assert_eq!(rows.beside(BRIGHTNESS, false), None);

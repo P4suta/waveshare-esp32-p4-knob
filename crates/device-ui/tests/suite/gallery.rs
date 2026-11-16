@@ -6,7 +6,7 @@ use crate::support::{Frame, at, every_pixel};
 /// The digest of each sample frame, which whoever changes a frame records after viewing its exported image.
 ///
 /// `mise x -- just screens` exports the images and prints the digests.
-const RECORDED: [(&str, &str); 9] = [
+const RECORDED: [(&str, &str); 15] = [
     (
         "shapes",
         "c29a4e1ea14e2dc2ade6ffdc7f6b7c28b9ea61170aded9838b4d7f666c0e1f2d",
@@ -17,7 +17,7 @@ const RECORDED: [(&str, &str); 9] = [
     ),
     (
         "icons",
-        "bdd16c68bae7ec0b2d310e272ca696fe2ba8b9f1b726dfc9be145532f903ff9f",
+        "737c391b439b5b961d23411c090a53c101c4ea6acc628d7b682840958036a4e7",
     ),
     (
         "layer-with-level",
@@ -42,6 +42,30 @@ const RECORDED: [(&str, &str); 9] = [
     (
         "diagnostics-list",
         "0d5893370e38ab51cf543e1610ac5140837df7612bd092991fd92c4bc8b6c383",
+    ),
+    (
+        "tool-list",
+        "fd6803a8a5dc968f9f2f440555b55a2c3d464efccac42cf4e8de56502ccebaf6",
+    ),
+    (
+        "clock",
+        "9cf6d5fa1f5916ac01bdf2a3c67f21bf3619447b9d9f4d956431ea68bd5375bb",
+    ),
+    (
+        "timer-running",
+        "0b859c64d77f62f3dda709f534c966109c5c30689ff07616ad18dae5ba832409",
+    ),
+    (
+        "timer-done",
+        "1b171661a41c50d76bad31189a40b74d5e2f70ce8714d0bbb1f10e70b9d2ba06",
+    ),
+    (
+        "stopwatch-past-an-hour",
+        "b047f4da6539b14ce4cea048a4e1d25113b91a700b8319965842344d4bc818c1",
+    ),
+    (
+        "focus-rest-ready",
+        "441ba46ae94cce240729398858086893fc4a174bd08211f82b4fbef28044ff6f",
     ),
 ];
 

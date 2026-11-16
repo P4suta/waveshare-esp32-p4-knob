@@ -19,10 +19,13 @@ Its report model owns the report descriptor, the report identifiers, and the rep
 The USB component receives the descriptor from the core at start, and the Bluetooth profile and the emulator probe read the same bytes.
 `xtask` derives the probe's expected reports from the core's layouts.
 `App::transition` takes one event and returns the next state with one effect record.
-The record holds at most one report to send, one haptic tick with its strength, and one view to show.
+The record holds at most one report to send, one haptic tick with its strength, one signal of an end, and one view to show.
 It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
-The view is one layer, the ring menu, the system list, the values of one setting, or a page of soft keys, each with its highlight.
+The view is one layer, the ring menu, the system list, the values of one setting, a page of soft keys, or the tool list, each with its highlight.
+It can also be the readout of one tool, which names its time in whole seconds, so the view changes with each second that the panel has to show.
+The [tools decision record](../../../../docs/adr/reach-the-tools-from-the-system-list-and-run-them-with-the-side-keys.md) states how a person reaches the tools and meets an end.
+An end shows over the screen under it, so a change of that screen keeps the end, and the core moves the tools at the instant of each event.
 The [navigation decision record](../../../../docs/adr/reach-every-screen-with-the-knob-and-the-two-side-keys.md) states how a person moves between views.
 One function of the core changes the screen, and it closes the gestures of the earlier screen first.
 The core holds the kept settings and the highlighted value of one setting.
@@ -146,6 +149,8 @@ It keeps starting when the identity read fails, where the publisher's driver sto
 The runtime reads the settings once at its start and takes the defaults when the store gives no valid record.
 The core task writes the settings that a key kept when they differ from the record that the store last gave or took.
 The motor task spins and brakes the motor once per haptic tick with the strength that the tick carries, and ticks inside one pulse share the next pulse.
+The signal of an end has a slot of its own beside the slot of the tick.
+A step that ends a timer keeps its tick, and the motor plays the signal whatever the strength.
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
 A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
 The future measures 2,928 bytes on the development host with the fake ports.
@@ -225,6 +230,7 @@ The settings store port reads and writes one record, and a write blocks the thre
 The profile store port reads and writes the record of one slot, and the board reads all four slots before the run.
 `run` takes the slots read only and the buffers of the host link from the board, and it ends with `Restart` once the profile store took a written profile.
 The serial task decodes the frames of the host serial port and answers a greeting, a selection, a read, and a write.
+It passes a volume and a wall time of the host to the core task without a reply.
 A selection of a filled slot reaches the core task, which takes the profile of that slot from the next event and shows the slot in each scene.
 The core task drops a host action when the queue of four host actions is full, so no wait for the host holds the core.
 A departure of the program resets the frame decoder, and a reply or a host action that finds no program goes nowhere.

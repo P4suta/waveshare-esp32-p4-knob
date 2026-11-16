@@ -18,6 +18,18 @@ pub const COAST: [Level; 2] = [Level::Low, Level::Low];
 /// The longest time that the publisher lets the motor spin in one pulse.
 pub const LONGEST_SPIN_MS: u16 = 500;
 
+/// One pulse of the signal at the end of a countdown or a phase.
+///
+/// The settings of the ticks leave the signal alone, so an end reaches a hand that turned the ticks off.
+pub const SIGNAL_PULSE: Pulse = Pulse {
+    spin_ms: 200,
+    brake_ms: 30,
+};
+/// The rest after each pulse of the signal.
+pub const SIGNAL_REST_MS: u16 = 170;
+/// The pulses of the signal.
+pub const SIGNAL_PULSES: u8 = 3;
+
 /// The pulse of one tick at a strength, or none when the settings turn the motor off.
 ///
 /// The three pulses are the publisher's, and the motor needs about 30 ms to spin up.
@@ -41,4 +53,5 @@ const _: () = {
         }
         index += 1;
     }
+    assert!(SIGNAL_PULSE.spin_ms <= LONGEST_SPIN_MS);
 };

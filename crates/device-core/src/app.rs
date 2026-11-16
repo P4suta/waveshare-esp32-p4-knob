@@ -11,6 +11,7 @@ use crate::{
     settings::{Haptics, Setting, Settings},
     system::{SystemRow, SystemRows},
     time::Micros,
+    tools::{Readout, Tool, Tools},
 };
 
 /// The spacing of two steps in one direction below which an accelerating layer sends more strokes.
@@ -59,6 +60,11 @@ pub enum Event {
     Sent,
     /// A host selected the profile that this transition and the later ones take.
     Selected,
+    /// A host gave the seconds since the Unix epoch and the local offset in minutes at the last instant.
+    Time {
+        seconds: u64,
+        offset_minutes: i16,
+    },
 }
 
 /// What the panel shows.
@@ -74,6 +80,10 @@ pub enum View {
     Values { setting: Setting, chosen: u8 },
     /// One page of soft keys with one cell highlighted, from the first key to the sixth cell.
     Keys { page: u8, chosen: u8 },
+    /// The tool list with one tool highlighted.
+    Tools { chosen: Tool },
+    /// One tool with what it shows.
+    Tool(Readout),
 }
 
 /// What the adapters have to do after one transition.
@@ -93,6 +103,8 @@ pub struct Effects {
     pub kept: Option<Settings>,
     /// Ask the host over the host link to run the command of this number.
     pub host: Option<u16>,
+    /// A countdown or a phase ended, so the motor plays its signal.
+    pub signal: bool,
 }
 
 /// The next state with the effects of one event.
@@ -121,6 +133,10 @@ enum Screen {
     },
     /// One page of soft keys with one cell highlighted.
     Keys { page: u8, chosen: u8 },
+    /// The tool list with one tool highlighted.
+    Tools { chosen: Tool },
+    /// The view of one tool.
+    Tool(Tool),
 }
 
 /// Where a change of screen leads.
@@ -189,6 +205,9 @@ pub struct App {
     kept: Settings,
     /// The host action that the current transition asked for.
     host: Option<u16>,
+    tools: Tools,
+    /// A countdown or a phase ended during the current transition.
+    signaled: bool,
 }
 
 impl App {
@@ -211,6 +230,8 @@ impl App {
             screen: Screen::Layer,
             kept: settings,
             host: None,
+            tools: Tools::new(),
+            signaled: false,
         }
     }
 
@@ -220,6 +241,7 @@ impl App {
         let began_in = self.view();
         let began_with = self.settings();
         let mut asked = Asked::default();
+        let showing = self.tools.ended().is_some();
         if profile.layer(self.layer).is_none() {
             self.go(profile, Destination::Home);
         }
@@ -234,16 +256,19 @@ impl App {
                 self.pass(sample.at);
                 let (knob, step) = self.knob.sample(sample);
                 self.knob = knob;
-                if let Some(step) = step {
+                if let Some(step) = step
+                    && !self.dismissed(showing)
+                {
                     asked = Asked::tick(match self.screen {
                         Screen::Layer => self.turn(profile, step),
                         Screen::Menu { chosen } => {
                             self.browse(profile, chosen, step);
                             true
                         }
-                        Screen::System { .. } | Screen::Values { .. } => {
-                            self.scroll(profile, step == KnobStep::Clockwise)
-                        }
+                        Screen::System { .. }
+                        | Screen::Values { .. }
+                        | Screen::Tools { .. }
+                        | Screen::Tool(_) => self.scroll(profile, step == KnobStep::Clockwise),
                         Screen::Keys { .. } => self.walk(profile, step == KnobStep::Clockwise),
                     });
                 }
@@ -259,7 +284,7 @@ impl App {
                 };
                 let (gestures, gesture) = self.gestures.sample(sample, self.expect(profile));
                 self.gestures = gestures;
-                asked = self.complete(profile, gesture);
+                asked = self.complete(profile, gesture, showing);
             }
             Event::ContactLost(at) => {
                 self.pass(at);
@@ -269,16 +294,17 @@ impl App {
                 self.pass(at);
                 let (gestures, gesture) = self.gestures.advance(at, self.expect(profile));
                 self.gestures = gestures;
-                asked = self.complete(profile, gesture);
+                asked = self.complete(profile, gesture, showing);
             }
             Event::Keys(sample) => {
                 self.pass(sample.at);
                 let (keys, presses) = self.keys.sample(sample);
                 self.keys = keys;
-                if presses.boot {
+                let taken = (presses.boot || presses.power) && self.dismissed(showing);
+                if presses.boot && !taken {
                     asked = self.confirm(profile);
                 }
-                if presses.power {
+                if presses.power && !taken {
                     self.back(profile);
                 }
             }
@@ -302,6 +328,13 @@ impl App {
                 self.pump = self.pump.release_all();
                 (self.layer, self.screen) = (profile.home(), Screen::Layer);
                 self.quiet_us = 0;
+            }
+            Event::Time {
+                seconds,
+                offset_minutes,
+            } => {
+                let at = self.previous_at.unwrap_or(Micros(0));
+                self.tools.set_time(seconds, offset_minutes, at);
             }
         }
         if self.gestures.engaged() {
@@ -329,6 +362,7 @@ impl App {
         let settings = self.settings();
         let strength = settings.haptics();
         let host = self.host.take();
+        let signal = core::mem::take(&mut self.signaled);
         Transition {
             state: self,
             effects: Effects {
@@ -338,8 +372,20 @@ impl App {
                 settings: (settings != began_with).then_some(settings),
                 kept: asked.keep.then_some(self.kept),
                 host,
+                signal,
             },
         }
+    }
+
+    /// Takes an input as the end of the showing when an end showed before the input, and reports whether it did.
+    ///
+    /// The input that ends the showing does nothing else, so an input meant for the end changes no tool and sends nothing.
+    const fn dismissed(&mut self, showing: bool) -> bool {
+        if showing {
+            self.tools.acknowledge();
+            self.quiet_us = 0;
+        }
+        showing
     }
 
     /// Adds the forward time since the previous timestamp to the quiet period.
@@ -352,6 +398,9 @@ impl App {
         let elapsed = u32::try_from(elapsed).unwrap_or(u32::MAX);
         self.quiet_us = self.quiet_us.saturating_add(elapsed);
         self.since_step_us = self.since_step_us.saturating_add(elapsed);
+        if self.tools.advance(at) {
+            self.signaled = true;
+        }
     }
 
     /// Changes the screen, and closes the gestures of the earlier screen first.
@@ -378,7 +427,15 @@ impl App {
     }
 
     /// The gestures that the present screen separates from a plain tap.
+    ///
+    /// The end of a tool takes a plain tap at once.
     fn expect(&self, profile: &Profile) -> Expect {
+        if self.tools.ended().is_some() {
+            return Expect {
+                double_tap: false,
+                long_press: false,
+            };
+        }
         match self.screen {
             Screen::Layer => Expect {
                 double_tap: self.binding(profile, Trigger::DoubleTap) != Action::None,
@@ -387,7 +444,9 @@ impl App {
             Screen::Menu { .. }
             | Screen::System { .. }
             | Screen::Values { .. }
-            | Screen::Keys { .. } => Expect {
+            | Screen::Keys { .. }
+            | Screen::Tools { .. }
+            | Screen::Tool(_) => Expect {
                 double_tap: false,
                 long_press: false,
             },
@@ -403,6 +462,17 @@ impl App {
             Screen::System {
                 chosen: SystemRow::Keys,
             } => Destination::Screen(Screen::Keys { page: 0, chosen: 0 }),
+            Screen::System {
+                chosen: SystemRow::Tools,
+            } => Destination::Screen(Screen::Tools {
+                chosen: Tool::Clock,
+            }),
+            Screen::Tools { chosen } => Destination::Screen(Screen::Tool(chosen)),
+            Screen::Tool(tool) => {
+                let at = self.previous_at.unwrap_or(Micros(0));
+                self.tools.toggle(tool, at);
+                return asked;
+            }
             Screen::Keys { page, chosen } => return self.press(profile, page, chosen),
             Screen::System {
                 chosen: SystemRow::Setting(setting),
@@ -441,6 +511,10 @@ impl App {
             Screen::Values { setting, .. } => Screen::System {
                 chosen: SystemRow::Setting(setting),
             },
+            Screen::Tools { .. } => Screen::System {
+                chosen: SystemRow::Tools,
+            },
+            Screen::Tool(tool) => Screen::Tools { chosen: tool },
         };
         self.go(profile, Destination::Screen(to));
     }
@@ -469,6 +543,20 @@ impl App {
                     moved: true,
                 })
             }
+            Screen::Tools { chosen } => {
+                let place = Tool::ALL
+                    .iter()
+                    .position(|tool| *tool == chosen)
+                    .unwrap_or(0);
+                let next = if forward {
+                    place.checked_add(1)
+                } else {
+                    place.checked_sub(1)
+                };
+                next.and_then(|next| Tool::ALL.get(next))
+                    .map(|chosen| Screen::Tools { chosen: *chosen })
+            }
+            Screen::Tool(tool) => return self.tools.step(tool, forward),
             Screen::Layer | Screen::Menu { .. } | Screen::Keys { .. } => None,
         };
         let Some(to) = to else {
@@ -567,7 +655,11 @@ impl App {
                     (None, None) => Screen::Layer,
                 }
             }
-            Screen::Layer | Screen::Menu { .. } | Screen::Values { .. } => return,
+            Screen::Layer
+            | Screen::Menu { .. }
+            | Screen::Values { .. }
+            | Screen::Tools { .. }
+            | Screen::Tool(_) => return,
         };
         self.go(profile, Destination::Screen(to));
     }
@@ -640,11 +732,14 @@ impl App {
         feel.haptic()
     }
 
-    /// Takes a completed gesture on the present screen.
-    fn complete(&mut self, profile: &Profile, gesture: Option<Gesture>) -> Asked {
+    /// Takes a completed gesture on the present screen, or as the end of the showing of an end.
+    fn complete(&mut self, profile: &Profile, gesture: Option<Gesture>, showing: bool) -> Asked {
         let Some(gesture) = gesture else {
             return Asked::default();
         };
+        if self.dismissed(showing) {
+            return Asked::default();
+        }
         match self.screen {
             Screen::Layer => {
                 self.act(profile, gesture);
@@ -691,6 +786,17 @@ impl App {
                     None => Asked::default(),
                 }
             }
+            Screen::Tools { chosen } => {
+                let place = Tool::ALL
+                    .iter()
+                    .position(|tool| *tool == chosen)
+                    .unwrap_or(0);
+                self.touch(profile, gesture, Tool::ALL.len(), place)
+            }
+            Screen::Tool(_) => {
+                self.quiet_us = 0;
+                Asked::default()
+            }
         }
     }
 
@@ -719,7 +825,7 @@ impl App {
     fn settle(&mut self, profile: &Profile) {
         let (gestures, gesture) = self.gestures.settle();
         self.gestures = gestures;
-        let _layer_tap = self.complete(profile, gesture);
+        let _layer_tap = self.complete(profile, gesture, false);
     }
 
     /// Moves the highlight of the ring menu by one entry and wraps at both ends.
@@ -790,7 +896,10 @@ impl App {
 
     /// What the panel shows in this state.
     #[must_use]
-    pub const fn view(self) -> View {
+    pub fn view(self) -> View {
+        if let Some(tool) = self.tools.ended() {
+            return View::Tool(self.tools.readout(tool));
+        }
         match self.screen {
             Screen::Layer => View::Layer(self.layer),
             Screen::Menu { chosen } => View::Menu { chosen },
@@ -799,6 +908,8 @@ impl App {
                 setting, chosen, ..
             } => View::Values { setting, chosen },
             Screen::Keys { page, chosen } => View::Keys { page, chosen },
+            Screen::Tools { chosen } => View::Tools { chosen },
+            Screen::Tool(tool) => View::Tool(self.tools.readout(tool)),
         }
     }
 
@@ -815,7 +926,9 @@ impl App {
             | Screen::Menu { .. }
             | Screen::System { .. }
             | Screen::Values { .. }
-            | Screen::Keys { .. } => self.kept,
+            | Screen::Keys { .. }
+            | Screen::Tools { .. }
+            | Screen::Tool(_) => self.kept,
         }
     }
 
