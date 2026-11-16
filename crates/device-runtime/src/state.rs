@@ -1,6 +1,6 @@
 use core::cell::Cell;
 use device_core::{
-    app::{Event, View},
+    app::{Event, Light, View},
     hid::Report,
     settings::{Haptics, Settings},
 };
@@ -28,6 +28,8 @@ pub struct Scene {
     pub slot: u8,
     /// The output volume of the host in percent, once the host reports one.
     pub volume: Option<u8>,
+    /// How brightly the panel shows the view.
+    pub light: Light,
 }
 
 /// What the tasks share.

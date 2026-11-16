@@ -1,5 +1,6 @@
-use co5300::{Brightness, RESET, ResetStep, Step, start};
+use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON, RESET, ResetStep, Step, start};
 use device_core::{
+    app::Light,
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -2097,5 +2098,53 @@ fn a_host_time_sets_the_clock_that_the_panel_shows() -> io::Result<()> {
     })))?;
     assert!(bench.frames.last() == Some(&shown), "the time of the host");
     assert_eq!(bench.host_heard(), NOTHING, "a time has no reply");
+    Ok(())
+}
+
+/// The commands of the brightness and of the pixel switch among the steps of the panel.
+fn light_steps(steps: &[PanelStep]) -> Vec<PanelStep> {
+    let light = [BRIGHTNESS, DISPLAY_ON.opcode(), DISPLAY_OFF.opcode()];
+    steps
+        .iter()
+        .filter(|step| matches!(step, PanelStep::Write(opcode, _) if light.contains(opcode)))
+        .cloned()
+        .collect()
+}
+
+/// The brightness command of a light under the default settings.
+fn light_level(light: Light) -> io::Result<PanelStep> {
+    let level = light
+        .brightness(Settings::DEFAULT)
+        .and_then(|percent| Brightness::percent(percent.value()))
+        .ok_or_else(|| io::Error::other("the light has no brightness"))?;
+    Ok(PanelStep::Write(BRIGHTNESS, Vec::from([level.level()])))
+}
+
+#[test]
+fn a_quiet_panel_dims_turns_off_and_a_detent_wakes_it_without_a_report() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let started = bench.panel.len();
+    let sent = bench.sent.len();
+    bench.advance_us(120_000_000)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    let after = bench.panel.get(started..).unwrap_or_default();
+    assert_eq!(
+        light_steps(after),
+        [
+            light_level(Light::Dim)?,
+            PanelStep::Write(DISPLAY_OFF.opcode(), Vec::new()),
+            light_level(Light::Full)?,
+            PanelStep::Write(DISPLAY_ON.opcode(), Vec::new()),
+        ]
+    );
+    assert_eq!(bench.sent.len(), sent, "the waking detent sends no report");
+    assert_eq!(
+        bench.motor,
+        [(0, Drive::Coast)],
+        "the waking detent ticks nothing"
+    );
     Ok(())
 }

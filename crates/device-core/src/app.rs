@@ -8,7 +8,7 @@ use crate::{
     },
     layout::{self, RING_CENTER},
     pump::ReportPump,
-    settings::{Haptics, Setting, Settings},
+    settings::{Haptics, Percent, Setting, Settings},
     system::{SystemRow, SystemRows},
     time::Micros,
     tools::{Readout, Tool, Tools},
@@ -86,6 +86,32 @@ pub enum View {
     Tool(Readout),
 }
 
+/// How brightly the panel shows the view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Light {
+    /// The kept brightness.
+    Full,
+    /// A quarter of the kept brightness, after the time to dim.
+    Dim,
+    /// No pixel lit, after the time to turn off.
+    Off,
+}
+
+impl Light {
+    /// The brightness of the panel under the light and the settings, or none when no pixel lights.
+    ///
+    /// The dim light takes a quarter of the kept brightness and lights at least one percent.
+    #[must_use]
+    pub fn brightness(self, settings: Settings) -> Option<Percent> {
+        let kept = settings.brightness();
+        match self {
+            Self::Full => Some(kept),
+            Self::Dim => Percent::new((kept.value() / 4).max(1)),
+            Self::Off => None,
+        }
+    }
+}
+
 /// What the adapters have to do after one transition.
 ///
 /// Each kind arises once at most, so no transition can exceed the record.
@@ -105,6 +131,8 @@ pub struct Effects {
     pub host: Option<u16>,
     /// A countdown or a phase ended, so the motor plays its signal.
     pub signal: bool,
+    /// The light that the panel takes from this transition.
+    pub light: Option<Light>,
 }
 
 /// The next state with the effects of one event.
@@ -156,6 +184,7 @@ enum Destination {
 
 /// The sixth cell of a page of soft keys, which holds the change of page.
 const MORE: u8 = (layout::GRID_CELLS - 1) as u8;
+const SECOND_US: u64 = 1_000_000;
 
 /// What an input asks of the adapters beside its view and its report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -208,6 +237,11 @@ pub struct App {
     tools: Tools,
     /// A countdown or a phase ended during the current transition.
     signaled: bool,
+    light: Light,
+    /// The time since the last input or end, which decides the light.
+    idle_us: u64,
+    /// A finger that woke the dark panel rests, so its samples reach no gesture until it lifts.
+    waking: bool,
 }
 
 impl App {
@@ -232,6 +266,9 @@ impl App {
             host: None,
             tools: Tools::new(),
             signaled: false,
+            light: Light::Full,
+            idle_us: 0,
+            waking: false,
         }
     }
 
@@ -242,6 +279,7 @@ impl App {
         let began_with = self.settings();
         let mut asked = Asked::default();
         let showing = self.tools.ended().is_some();
+        let (began_light, dark) = (self.light, self.light == Light::Off);
         if profile.layer(self.layer).is_none() {
             self.go(profile, Destination::Home);
         }
@@ -257,6 +295,7 @@ impl App {
                 let (knob, step) = self.knob.sample(sample);
                 self.knob = knob;
                 if let Some(step) = step
+                    && !self.woken(dark)
                     && !self.dismissed(showing)
                 {
                     asked = Asked::tick(match self.screen {
@@ -275,20 +314,27 @@ impl App {
             }
             Event::Contact(sample) => {
                 self.pass(sample.at);
-                let rotation = self.settings().rotation();
-                let sample = ContactSample {
-                    at: sample.at,
-                    contact: sample
-                        .contact
-                        .map(|shown| rotation.to_content(shown, self.tuning.panel)),
-                };
-                let (gestures, gesture) = self.gestures.sample(sample, self.expect(profile));
-                self.gestures = gestures;
-                asked = self.complete(profile, gesture, showing);
+                let touching = sample.contact.is_some();
+                if touching {
+                    self.idle_us = 0;
+                }
+                if !self.held(dark, touching) {
+                    let rotation = self.settings().rotation();
+                    let sample = ContactSample {
+                        at: sample.at,
+                        contact: sample
+                            .contact
+                            .map(|shown| rotation.to_content(shown, self.tuning.panel)),
+                    };
+                    let (gestures, gesture) = self.gestures.sample(sample, self.expect(profile));
+                    self.gestures = gestures;
+                    asked = self.complete(profile, gesture, showing);
+                }
             }
             Event::ContactLost(at) => {
                 self.pass(at);
                 self.gestures = self.gestures.cancel();
+                self.waking = false;
             }
             Event::Tick(at) => {
                 self.pass(at);
@@ -300,7 +346,8 @@ impl App {
                 self.pass(sample.at);
                 let (keys, presses) = self.keys.sample(sample);
                 self.keys = keys;
-                let taken = (presses.boot || presses.power) && self.dismissed(showing);
+                let taken = (presses.boot || presses.power)
+                    && (self.woken(dark) || self.dismissed(showing));
                 if presses.boot && !taken {
                     asked = self.confirm(profile);
                 }
@@ -363,6 +410,7 @@ impl App {
         let strength = settings.haptics();
         let host = self.host.take();
         let signal = core::mem::take(&mut self.signaled);
+        self.light = self.lit();
         Transition {
             state: self,
             effects: Effects {
@@ -373,7 +421,42 @@ impl App {
                 kept: asked.keep.then_some(self.kept),
                 host,
                 signal,
+                light: (self.light != began_light).then_some(self.light),
             },
+        }
+    }
+
+    /// Notes an input, and reports whether it woke a dark panel, which takes the input alone.
+    const fn woken(&mut self, dark: bool) -> bool {
+        self.idle_us = 0;
+        dark
+    }
+
+    /// Takes a contact sample, and reports whether a finger that woke the dark panel holds it.
+    ///
+    /// A contact on a dark panel starts the hold and closes every gesture, and the lift ends the hold.
+    fn held(&mut self, dark: bool, touching: bool) -> bool {
+        if dark && touching && !self.waking {
+            self.waking = true;
+            self.gestures = self.gestures.cancel();
+        }
+        let held = self.waking;
+        if !touching {
+            self.waking = false;
+        }
+        held
+    }
+
+    /// The light that the time since the last input or end asks for under the kept settings.
+    fn lit(&self) -> Light {
+        let dim_us = u64::from(self.kept.dim_after_s()) * SECOND_US;
+        let off_us = u64::from(self.kept.sleep_after_s()) * SECOND_US;
+        if off_us != 0 && self.idle_us >= off_us {
+            Light::Off
+        } else if dim_us != 0 && self.idle_us >= dim_us {
+            Light::Dim
+        } else {
+            Light::Full
         }
     }
 
@@ -395,11 +478,13 @@ impl App {
             self.disturbed = true;
         }
         let elapsed = previous.map_or(0, |previous| at.forward_since(previous));
+        self.idle_us = self.idle_us.saturating_add(elapsed);
         let elapsed = u32::try_from(elapsed).unwrap_or(u32::MAX);
         self.quiet_us = self.quiet_us.saturating_add(elapsed);
         self.since_step_us = self.since_step_us.saturating_add(elapsed);
         if self.tools.advance(at) {
             self.signaled = true;
+            self.idle_us = 0;
         }
     }
 
@@ -930,6 +1015,12 @@ impl App {
             | Screen::Tools { .. }
             | Screen::Tool(_) => self.kept,
         }
+    }
+
+    /// How brightly the panel shows the view.
+    #[must_use]
+    pub const fn light(self) -> Light {
+        self.light
     }
 
     #[must_use]

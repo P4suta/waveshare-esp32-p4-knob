@@ -4,9 +4,14 @@ use crate::{
     slots::Slots,
     state::{Scene, System},
 };
-use co5300::{Brightness, PARAMETER_CAPACITY, RESET, ResetStep, Step, start};
+use co5300::{
+    Brightness, DISPLAY_OFF, DISPLAY_ON, PARAMETER_CAPACITY, RESET, ResetStep, Step, start,
+};
 use core::convert::Infallible;
-use device_core::{app::View, settings::Settings};
+use device_core::{
+    app::{Light, View},
+    settings::Settings,
+};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     scene,
@@ -76,14 +81,59 @@ async fn show(
     panel.present().await
 }
 
-/// The brightness that the settings ask of the panel.
-fn brightness(settings: Settings) -> Brightness {
+/// The brightness that the light and the settings of a scene ask of the panel, or none when no pixel lights.
+fn brightness(scene: Scene) -> Option<Brightness> {
+    scene
+        .light
+        .brightness(scene.settings)
+        .map(|percent| Brightness::percent(percent.value()).unwrap_or(Brightness::FULL))
+}
+
+/// The kept brightness of the settings.
+fn kept(settings: Settings) -> Brightness {
     Brightness::percent(settings.brightness().value()).unwrap_or(Brightness::FULL)
 }
 
-/// Starts the panel and shows the scene that the core is in, with the brightness of its settings.
+/// What the panel took last: its brightness and whether its pixels light.
+struct Taken {
+    brightness: Brightness,
+    lit: bool,
+}
+
+/// Shows a scene under its light.
 ///
-/// A panel that takes no start, no brightness, or no frame starts again after a pause, with the scene of that time.
+/// A lit scene takes its brightness, then its frame, and then the pixels turn on, so a wake shows the present scene.
+/// A dark scene turns the pixels off and draws nothing, and the stream goes on.
+async fn apply(
+    panel: &mut impl PanelIo,
+    pixels: &mut [u8; PIXELS],
+    slots: Slots<'_>,
+    scene: Scene,
+    taken: &mut Taken,
+) -> Result<(), PanelFault> {
+    let Some(wanted) = brightness(scene) else {
+        if taken.lit {
+            panel.write(DISPLAY_OFF.opcode(), DISPLAY_OFF.parameters())?;
+            taken.lit = false;
+        }
+        return Ok(());
+    };
+    if wanted != taken.brightness {
+        let command = wanted.command();
+        panel.write(command.opcode(), command.parameters())?;
+        taken.brightness = wanted;
+    }
+    show(panel, pixels, slots, scene).await?;
+    if !taken.lit {
+        panel.write(DISPLAY_ON.opcode(), DISPLAY_ON.parameters())?;
+        taken.lit = true;
+    }
+    Ok(())
+}
+
+/// Starts the panel and shows the scene that the core is in, under the light that the core decides.
+///
+/// A panel that takes no start, no command, or no frame starts again after a pause, with the scene of that time.
 pub async fn display_task(
     system: &System,
     time: &impl Timebase,
@@ -97,26 +147,26 @@ pub async fn display_task(
         settings,
         slot: 0,
         volume: None,
+        light: Light::Full,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {
             scene = entered;
         }
-        let mut taken = brightness(scene.settings);
-        if begin(&mut panel, time, taken).await.is_ok() {
+        // The start lights the pixels, so a dark scene starts at the kept brightness and turns them off after.
+        let mut taken = Taken {
+            brightness: brightness(scene).unwrap_or_else(|| kept(scene.settings)),
+            lit: true,
+        };
+        if begin(&mut panel, time, taken.brightness).await.is_ok() {
             loop {
                 if let Some(entered) = system.scene.try_take() {
                     scene = entered;
                 }
-                let wanted = brightness(scene.settings);
-                if wanted != taken {
-                    let command = wanted.command();
-                    if panel.write(command.opcode(), command.parameters()).is_err() {
-                        break;
-                    }
-                    taken = wanted;
-                }
-                if show(&mut panel, pixels, slots, scene).await.is_err() {
+                if apply(&mut panel, pixels, slots, scene, &mut taken)
+                    .await
+                    .is_err()
+                {
                     break;
                 }
                 scene = system.scene.wait().await;

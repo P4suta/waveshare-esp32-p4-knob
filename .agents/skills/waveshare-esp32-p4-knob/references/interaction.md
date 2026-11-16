@@ -275,6 +275,17 @@ The screen under the end then comes back, and a host selection during the end ch
 The project adopts neither criterion of that level, and an end meets neither, because it takes the view without a request at that moment.
 An end follows a start that the user gave with the `BOOT` key, and a pause before the end suppresses it.
 
+## Panel light
+
+The core counts the time since the last knob step, key press, contact, or end of a tool.
+After the time to dim of the kept settings, the panel shows a quarter of the kept brightness, and at least 1%.
+After the time to turn off, the panel turns its pixels off, and a zero time never dims or never turns off.
+The defaults dim after 30 seconds and turn off after 2 minutes.
+An input on a dimmed panel lights it fully and acts as usual, because the view stays visible.
+The input that wakes a dark panel lights it and does nothing else, so a step sends no report and ticks nothing.
+A finger that wakes a dark panel closes every gesture, and its samples reach no gesture until it lifts.
+The end of a tool lights the panel, and a host selection, a host time, or a change of the link leaves the light alone.
+
 ## Rotation
 
 The screens, the layouts, and the hit tests share one upright space.

@@ -19,7 +19,8 @@ Its report model owns the report descriptor, the report identifiers, and the rep
 The USB component receives the descriptor from the core at start, and the Bluetooth profile and the emulator probe read the same bytes.
 `xtask` derives the probe's expected reports from the core's layouts.
 `App::transition` takes one event and returns the next state with one effect record.
-The record holds at most one report to send, one haptic tick with its strength, one signal of an end, and one view to show.
+The record holds at most one report to send, one haptic tick with its strength, one signal of an end, one view to show, and one light of the panel.
+The [light decision record](../../../../docs/adr/dim-and-turn-off-the-panel-and-wake-it-without-an-action.md) states how the core dims, darkens, and wakes the panel.
 It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
 The view is one layer, the ring menu, the system list, the values of one setting, a page of soft keys, or the tool list, each with its highlight.
@@ -142,7 +143,9 @@ The controller task starts the capacitive controller and reads it every 10 ms.
 An unreadable report changes no contact, and five of them in a row cancel the contact and start the controller again.
 The display task starts the panel, draws the scene that the core names into a canvas that the caller lends, and presents one frame per change.
 A scene holds the view and the settings in effect as one value, so a value and its redraw arrive together.
-The display task sends the brightness of a scene before its frame when that brightness differs from the one that the panel took last.
+The display task sends the brightness of the light of a scene before its frame when that brightness differs from the one that the panel took last.
+A dark scene turns the pixels off with the display-off command and draws nothing, while the stream goes on.
+The next lit scene draws its frame before the display-on command, so a wake shows the present scene.
 The copy of a frame to the panel turns the content by the rotation of its scene, and the core turns each contact back by the same rotation.
 The [rotation decision record](../../../../docs/adr/turn-the-content-and-the-contacts-by-one-kept-rotation.md) states why both mappings sit at those two edges.
 It keeps starting when the identity read fails, where the publisher's driver stops, because those bytes serve diagnostics alone.
@@ -273,6 +276,7 @@ A script line with an unknown command, a missing or surplus argument, or a numbe
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.
 A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.
 A `brightness` line holds the parameter byte of each brightness command that the panel took, the one of its start included.
+A `pixels` line states that the panel turned its pixels off, or on again after they were off.
 A `store` line holds the bytes of each record that the store took.
 A replay reads no wall clock and takes every time from the bench clock, so one script gives one log.
 A script reaches no fault hook of the bench, so it can break no peripheral and move no clock back.

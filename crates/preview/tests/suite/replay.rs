@@ -140,7 +140,7 @@ fn the_log_names_each_frame_by_its_digest() -> io::Result<()> {
 #[test]
 fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()> {
     let recording = record(&format!(
-        "link up\nwait 600\nturn cw\ntap 233 233\n{}turn cw\npress boot\nwait 100\n",
+        "link up\nwait 600\nturn cw\ntap 233 233\n{}turn cw\npress boot\nwait 121000\nturn cw\nwait 100\n",
         open_values(Setting::Brightness)?
     ))?;
     let log = recording.log();

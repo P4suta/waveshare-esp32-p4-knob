@@ -135,6 +135,7 @@ async fn app_task(
                     settings: app.settings(),
                     slot: active,
                     volume,
+                    light: app.light(),
                 });
                 continue;
             }
@@ -161,12 +162,17 @@ async fn app_task(
             // The kept value applies without its record, so a failed write leaves the next keep to write.
             written = save(&mut store, &kept).ok().map(|()| kept);
         }
-        if selected || effects.view.is_some() || effects.settings.is_some() {
+        if selected
+            || effects.view.is_some()
+            || effects.settings.is_some()
+            || effects.light.is_some()
+        {
             system.scene.signal(Scene {
                 view: app.view(),
                 settings: app.settings(),
                 slot: active,
                 volume,
+                light: app.light(),
             });
         }
         if let Some(report) = effects.send {

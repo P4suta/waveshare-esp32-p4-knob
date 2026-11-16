@@ -99,6 +99,7 @@ The driver sends display on `0x29` and display off `0x28` on its [serial transpo
 The trace shows that the driver adds no display switch on the display link.
 The [saved pixel stream panel](upstream/esp-idf/components/esp_lcd/dsi/esp_lcd_panel_dpi.c) of framework release `v5.5.6` sets none either, so a build on that release can't turn this panel off.
 The panel codec sends the same two commands over the display link, and a device session has to confirm that the panel accepts them there.
+The light of the core turns the pixels off with `0x28` after the time to turn off, so that confirmation decides whether a quiet panel goes dark.
 The driver has no sleep sequence.
 The framework counts a wait in ticks and rounds down, so the 5 ms wait lasts no time at its default tick of 10 ms.
 No saved file of the publisher's framework examples sets another tick, and the notice of its Arduino archive states a tick of 1 ms.

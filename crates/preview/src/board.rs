@@ -1,4 +1,4 @@
-use co5300::Brightness;
+use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON};
 use device_core::{
     binding::Profile,
     hid::Report,
@@ -931,6 +931,8 @@ pub enum Output {
     Report { at: u64, report: Report },
     /// The panel took a brightness, as the parameter byte of its command.
     Brightness { at: u64, level: u8 },
+    /// The panel turned its pixels off, or on again after they were off.
+    Pixels { at: u64, lit: bool },
     /// The store took a settings record.
     Store { at: u64, record: [u8; RECORD_BYTES] },
 }
@@ -974,8 +976,10 @@ pub struct Bench<'a> {
     pub motor: Vec<(u64, Drive)>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
-    /// Every stored record, brightness, frame, drive, and report with its time, in that order within one poll.
+    /// Every stored record, brightness, switch of the pixels, frame, drive, and report with its time, in that order within one poll.
     pub outputs: Vec<Output>,
+    /// Whether the pixels of the panel light, which a start turns on.
+    lit: bool,
 }
 
 impl<'a> Bench<'a> {
@@ -1004,6 +1008,7 @@ impl<'a> Bench<'a> {
             motor: Vec::new(),
             prompt: true,
             outputs: Vec::new(),
+            lit: true,
         };
         bench.knob(None)?;
         bench.keys(None)?;
@@ -1037,6 +1042,17 @@ impl<'a> Bench<'a> {
                         at: now,
                         level: *level,
                     });
+                }
+                if let PanelStep::Write(opcode, _) = &step {
+                    let lit = match *opcode {
+                        opcode if opcode == DISPLAY_OFF.opcode() => Some(false),
+                        opcode if opcode == DISPLAY_ON.opcode() => Some(true),
+                        _ => None,
+                    };
+                    if let Some(lit) = lit.filter(|lit| *lit != self.lit) {
+                        self.lit = lit;
+                        self.outputs.push(Output::Pixels { at: now, lit });
+                    }
                 }
                 self.panel.push(step);
             }

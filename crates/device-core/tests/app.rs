@@ -1,5 +1,5 @@
 use device_core::{
-    app::{Acceleration, App, Effects, Event, Tuning, View},
+    app::{Acceleration, App, Effects, Event, Light, Tuning, View},
     binding::{
         Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger,
     },
@@ -247,6 +247,8 @@ enum Logged {
     Tool(Readout),
     /// A countdown or a phase ended, so the motor plays its signal.
     Signal,
+    /// The panel took another light.
+    Light(Light),
 }
 
 /// Drives the app the way the adapters do and keeps every effect in order.
@@ -346,6 +348,7 @@ impl Bench {
             kept,
             host,
             signal,
+            light,
         } = transition.effects;
         let mut effects = Vec::new();
         if let Some(strength) = haptic {
@@ -366,6 +369,7 @@ impl Bench {
         if signal {
             effects.push(Logged::Signal);
         }
+        effects.extend(light.map(Logged::Light));
         if let Some(report) = send {
             assert!(!self.in_flight, "a report left while another was in flight");
             self.in_flight = true;
@@ -504,7 +508,8 @@ impl Bench {
                 | Logged::Host(_)
                 | Logged::Tools(_)
                 | Logged::Tool(..)
-                | Logged::Signal => None,
+                | Logged::Signal
+                | Logged::Light(_) => None,
             })
             .collect()
     }
@@ -523,7 +528,8 @@ impl Bench {
                 | Logged::Host(_)
                 | Logged::Tools(_)
                 | Logged::Tool(..)
-                | Logged::Signal => None,
+                | Logged::Signal
+                | Logged::Light(_) => None,
             })
             .collect()
     }
@@ -3555,4 +3561,205 @@ fn a_running_stopwatch_names_each_new_second_once() {
         })
         .collect();
     assert_eq!(named, [1, 2, 3]);
+}
+
+const DIM_US: u64 = 30 * SECOND_US;
+const OFF_US: u64 = 120 * SECOND_US;
+
+impl Bench {
+    fn lights(&self) -> Vec<Light> {
+        self.effects
+            .iter()
+            .filter_map(|effect| {
+                if let Logged::Light(light) = effect {
+                    Some(*light)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    /// Starts on the volume layer under settings with these quiet times in seconds.
+    fn quiet(dim_after_s: u16, sleep_after_s: u16) -> Self {
+        let settings = Percent::new(60).and_then(|brightness| {
+            Settings::new(
+                brightness,
+                dim_after_s,
+                sleep_after_s,
+                Haptics::Medium,
+                KeyboardLayout::Us,
+                Rotation::Upright,
+            )
+        });
+        assert!(settings.is_some(), "{dim_after_s} {sleep_after_s}");
+        let settings = settings.unwrap_or(Settings::DEFAULT);
+        Self::linked(Self::offline_set(TUNING, profile(), VOLUME, settings))
+    }
+}
+
+#[test]
+fn the_panel_dims_after_the_time_to_dim_and_turns_off_after_the_time_to_turn_off() {
+    assert_eq!(
+        (
+            Settings::DEFAULT.dim_after_s(),
+            Settings::DEFAULT.sleep_after_s()
+        ),
+        (30, 120)
+    );
+    let mut bench = Bench::new();
+    assert_eq!(bench.app.light(), Light::Full);
+    bench.jump(DIM_US - SECOND_US);
+    assert_eq!(bench.app.light(), Light::Full);
+    bench.jump(SECOND_US);
+    assert_eq!(bench.app.light(), Light::Dim);
+    bench.jump(OFF_US - DIM_US - SECOND_US);
+    assert_eq!(bench.app.light(), Light::Dim);
+    bench.jump(SECOND_US);
+    assert_eq!(bench.app.light(), Light::Off);
+    assert_eq!(bench.lights(), [Light::Dim, Light::Off]);
+}
+
+#[test]
+fn a_zero_time_never_dims_or_never_turns_off() {
+    let day_us = 24 * 60 * 60 * SECOND_US;
+    let mut never_dims = Bench::quiet(0, 60);
+    never_dims.jump(59 * SECOND_US);
+    assert_eq!(never_dims.app.light(), Light::Full);
+    never_dims.jump(SECOND_US);
+    assert_eq!(never_dims.app.light(), Light::Off);
+    let mut never_sleeps = Bench::quiet(30, 0);
+    never_sleeps.jump(day_us);
+    assert_eq!(never_sleeps.app.light(), Light::Dim);
+    let mut never = Bench::quiet(0, 0);
+    never.jump(day_us);
+    assert_eq!(never.app.light(), Light::Full);
+    assert_eq!(never.lights(), []);
+}
+
+#[test]
+fn an_input_on_a_dim_panel_lights_it_and_acts_as_usual() {
+    let mut plain = Bench::new();
+    plain.detent(true);
+    plain.settle();
+    let mut dim = Bench::new();
+    dim.jump(DIM_US);
+    assert_eq!(dim.app.light(), Light::Dim);
+    dim.detent(true);
+    dim.settle();
+    assert_eq!(dim.app.light(), Light::Full);
+    assert_eq!(dim.sent(), plain.sent());
+    assert!(!dim.sent().is_empty());
+}
+
+#[test]
+fn the_input_that_wakes_a_dark_panel_does_nothing_else() {
+    for input in ["step", "boot", "power", "tap"] {
+        let mut bench = Bench::new();
+        bench.jump(OFF_US);
+        assert_eq!(bench.app.light(), Light::Off);
+        let haptics = bench.haptics();
+        match input {
+            "step" => bench.detent(true),
+            "boot" => bench.key(BOOT_KEY),
+            "power" => bench.key(POWER_KEY),
+            _ => bench.tap_at(CENTER),
+        }
+        bench.tick(500_000);
+        bench.settle();
+        assert_eq!(bench.app.light(), Light::Full, "{input}");
+        assert_eq!(bench.app.view(), View::Layer(VOLUME), "{input}");
+        assert_eq!(bench.sent(), [], "{input}");
+        assert_eq!(bench.haptics(), haptics, "{input}");
+    }
+}
+
+#[test]
+fn a_finger_that_wakes_a_dark_panel_does_nothing_until_it_lifts() {
+    let mut bench = Bench::new();
+    bench.jump(OFF_US);
+    bench.press(CENTER, 800_000);
+    assert_eq!(bench.app.light(), Light::Full);
+    assert_eq!(
+        bench.app.view(),
+        View::Layer(VOLUME),
+        "the waking finger opens no menu"
+    );
+    bench.lift();
+    bench.tick(500_000);
+    bench.settle();
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    assert_eq!(bench.sent(), [], "the waking finger taps nothing");
+    bench.tap_at(CENTER);
+    bench.tick(500_000);
+    bench.settle();
+    assert!(!bench.sent().is_empty(), "the next tap mutes");
+}
+
+#[test]
+fn an_end_lights_a_dark_panel() {
+    let mut bench = Bench::quiet(5, 10);
+    bench.open_tool(Tool::Countdown);
+    for _ in 0..4 {
+        bench.detent(false);
+    }
+    bench.key(BOOT_KEY);
+    bench.jump(11 * SECOND_US);
+    assert_eq!(bench.app.light(), Light::Off);
+    bench.jump(50 * SECOND_US);
+    assert_eq!(bench.app.light(), Light::Full);
+    assert!(matches!(
+        bench.app.view(),
+        View::Tool(Readout::Countdown { done: true, .. })
+    ));
+}
+
+#[test]
+fn a_host_message_changes_no_light() {
+    let mut bench = Bench::new();
+    bench.jump(OFF_US);
+    for event in [
+        Event::Selected,
+        Event::Time {
+            seconds: 1_794_832_496,
+            offset_minutes: 540,
+        },
+        Event::LinkDown,
+        Event::LinkUp,
+    ] {
+        bench.dispatch(event);
+        assert_eq!(bench.app.light(), Light::Off, "{event:?}");
+    }
+    let mut dim = Bench::new();
+    dim.jump(DIM_US);
+    dim.dispatch(Event::Selected);
+    assert_eq!(dim.app.light(), Light::Dim);
+}
+
+#[test]
+fn the_dim_light_takes_a_quarter_of_the_kept_brightness() {
+    let at = |percent| {
+        Percent::new(percent)
+            .and_then(|brightness| {
+                Settings::new(
+                    brightness,
+                    30,
+                    120,
+                    Haptics::Medium,
+                    KeyboardLayout::Us,
+                    Rotation::Upright,
+                )
+            })
+            .unwrap_or(Settings::DEFAULT)
+    };
+    let shown = |light: Light, percent| light.brightness(at(percent)).map(Percent::value);
+    assert_eq!(shown(Light::Full, 60), Some(60));
+    assert_eq!(shown(Light::Dim, 60), Some(15));
+    assert_eq!(shown(Light::Dim, 20), Some(5));
+    assert_eq!(
+        shown(Light::Dim, 3),
+        Some(1),
+        "a dim light lights at least one percent"
+    );
+    assert_eq!(shown(Light::Off, 60), None);
 }

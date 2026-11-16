@@ -173,11 +173,12 @@ cases = [
   "a_layer_shows_the_icon_that_it_holds",
   "a_detent_inside_a_stalled_frame_steps_once",
   "a_failed_identity_read_still_starts_the_panel",
+  "a_quiet_panel_dims_turns_off_and_a_detent_wakes_it_without_a_report",
   "a_panel_that_takes_no_start_starts_again_after_a_pause",
   "a_frame_that_the_panel_refuses_starts_the_panel_again",
   "the_knob_reaches_the_host_without_a_panel",
 ]
-simulator = { outputs = ["frame", "brightness"] }
+simulator = { outputs = ["frame", "brightness", "pixels"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["brightness", "rotation"] }
 firmware = { adapter = "Panel" }

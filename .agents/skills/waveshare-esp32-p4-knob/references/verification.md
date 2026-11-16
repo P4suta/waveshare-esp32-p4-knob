@@ -112,8 +112,10 @@ Its log shows that chord, and its last frame shows the key highlighted.
 `space-keys` changes to the page `Spaces` and taps its key `Right`, so its log shows Control with the Right arrow key.
 `timer-end` sets the timer to one minute, starts it, and returns to the volume layer.
 Its last frame shows the end over that layer, and its log shows the three pulses of the signal.
+`panel-sleep` waits two minutes, so its log shows the dim brightness and the pixels off.
+Its step then wakes the panel, and its log shows the full brightness, the pixels on, and no report.
 The fixture test passed in a Linux container with the pinned toolchain, so each of the sixteen scripts gave the log of the development host there.
-`timer-end` came after that run and hasn't run in the container.
+`timer-end` and `panel-sleep` came after that run and haven't run in the container.
 The container ran on the processor architecture of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
@@ -417,6 +419,9 @@ Two more failed the end cases: a key and a knob step that keep the end showing.
 The drawing tests pin the words of each state and the digits of each time, and a change of one digit keeps the other columns.
 The runtime cases end a timer under the setting that turns the ticks off, so the motor plays the three pulses of the signal alone.
 A host time sets the clock that the panel shows, and the device sends no reply to it.
+The light tests dim and darken the panel at the kept times, keep it lit under a zero time, and wake it with each input.
+Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
+The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.
 The serial cases run the greeting, the selection of a filled and of an empty slot, the read, and the write.
 They refuse a damaged record and a record that a failing store refuses.
 They also run a host action before and after a departure, a burst of host actions without a program, and a frame that a departure cuts.
@@ -502,6 +507,7 @@ No host has configured the device under that program, so no host has taken a rep
 No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
 No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.
 No hand has felt the signal of an end, and no device has shown a clock with a time from a host.
+No device has shown that the panel takes the display-off command over the display link, so no session has seen a quiet panel go dark.
 The emulator models no motor, so its run shows the guard start and no repair.
 The emulator holds no device at the address of the capacitive controller, so the controller task faults and starts again there.
 No device has given a contact through the controller adapter, and no session has shown the timing of its bus transfers.
