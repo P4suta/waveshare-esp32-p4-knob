@@ -1,4 +1,7 @@
-use device_core::registry::DESK;
+use device_core::{
+    registry::DESK,
+    settings::{RECORD_BYTES, Setting, Settings, encode},
+};
 use device_preview::{
     board::FRAME_BYTES,
     replay::{NoFrame, OUTPUTS, Recording, digest, play, replay, session, take},
@@ -9,6 +12,11 @@ use std::io;
 fn record(script: &str) -> io::Result<Recording> {
     let steps = parse(script).map_err(io::Error::other)?;
     replay(&DESK, &steps)
+}
+
+/// The log of the replay of a script.
+fn record_of(script: &str) -> io::Result<String> {
+    Ok(record(script)?.log())
 }
 
 /// The lines of a log whose second word names the given output.
@@ -49,6 +57,54 @@ fn the_log_holds_each_drive_of_the_motor_with_its_time() -> io::Result<()> {
     Ok(())
 }
 
+/// The lines of a kind without their times.
+fn untimed<'a>(log: &'a str, kind: &str) -> Vec<&'a str> {
+    lines(log, kind)
+        .into_iter()
+        .filter_map(|line| line.split_once(' ').map(|(_, rest)| rest))
+        .collect()
+}
+
+#[test]
+fn the_log_holds_each_brightness_that_the_panel_takes_from_its_start_on() -> io::Result<()> {
+    let recording = record("wait 600\npress power\npress boot\nturn cw\npress power\n")?;
+    let log = recording.log();
+    assert_eq!(
+        untimed(&log, "brightness"),
+        ["brightness 153", "brightness 204", "brightness 153"]
+    );
+    let first_frame = lines(&log, "frame")
+        .first()
+        .and_then(|line| line.split(' ').next())
+        .ok_or_else(|| io::Error::other("the log holds no frame"))?;
+    let start = lines(&log, "brightness")
+        .first()
+        .and_then(|line| line.split(' ').next())
+        .ok_or_else(|| io::Error::other("the log holds no brightness"))?;
+    assert!(
+        start.parse::<u64>().ok() < first_frame.parse::<u64>().ok(),
+        "the panel has to take its first brightness before its first frame"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_log_holds_each_record_that_the_store_takes() -> io::Result<()> {
+    let recording = record("wait 600\npress power\npress boot\nturn cw\npress boot\n")?;
+    let mut bytes = [0; RECORD_BYTES];
+    encode(&Setting::Brightness.with(Settings::DEFAULT, 3), &mut bytes)
+        .map_err(|fault| io::Error::other(format!("{fault:?}")))?;
+    let record: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(
+        untimed(&recording.log(), "store"),
+        [format!("store {record}")]
+    );
+
+    let unkept = record_of("wait 600\npress power\npress boot\nturn cw\npress power\n")?;
+    assert_eq!(untimed(&unkept, "store"), [""; 0]);
+    Ok(())
+}
+
 #[test]
 fn the_log_names_each_frame_by_its_digest() -> io::Result<()> {
     let recording = record("wait 600\npress boot\n")?;
@@ -67,7 +123,9 @@ fn the_log_names_each_frame_by_its_digest() -> io::Result<()> {
 
 #[test]
 fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()> {
-    let recording = record("link up\nwait 600\nturn cw\ntap 233 233\npress boot\nwait 100\n")?;
+    let recording = record(
+        "link up\nwait 600\nturn cw\ntap 233 233\npress power\npress boot\nturn cw\npress boot\nwait 100\n",
+    )?;
     let log = recording.log();
     assert!(log.ends_with('\n'));
     let mut kinds: Vec<&str> = Vec::new();

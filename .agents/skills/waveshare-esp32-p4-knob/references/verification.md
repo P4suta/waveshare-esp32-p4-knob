@@ -41,6 +41,7 @@ It takes the settle samples of the board after each knob or key level change, as
 One case moves the clock back by seconds and still expects each detent at the host.
 A fake takes its input from a queue and registers no waker, so the bench polls after each change that it makes.
 The fake panel can block the thread for a time with a detent inside, as a slow display link does.
+The fake panel can also refuse a frame or a command, and the fake store counts its records and can refuse a write.
 The controller model writes the reports of the publisher trace, and a test holds it to them.
 Each case compares what the host, the panel, and the motor took with the whole expected sequence.
 A frame comparison uses the interface crate with the icon that the case names.
@@ -59,6 +60,8 @@ The gate rejects a deferral that no record uses, so a finished piece of work has
 A record can leave wires to the firmware adapters with a reason, as the shared bus does.
 A simulator facet names the script commands and the log outputs of its peripheral.
 The gate rejects a name that the simulator lacks, and a command or an output that no record names.
+A settings facet names the settings of the core that change its peripheral.
+The gate rejects a setting that the core lacks, and a setting that no record names.
 
 ## Simulator fixtures
 
@@ -74,6 +77,10 @@ The scripts reach their layers through the ring menu, by the boot key and knob s
 `scroll-layer` takes three quick steps, so its log shows one line and then four lines for each step.
 `zoom-layer`, `history-layer`, `brightness-layer`, `jog-layer`, and `switch-layer` send their chords and usages in both directions.
 The last three also turn one step under a resting finger.
+`system-list` ends on the system list with the vibration row highlighted.
+`brightness-values` previews and keeps a brightness, so its log shows the command of the preview and the stored record.
+`vibration-values` highlights the strong vibration, so its log shows the longer pulse of that strength.
+`rotation` keeps a quarter turn, so its last frame shows the turned system list.
 Replays of `volume-layer`, `scroll-layer`, and `switch-layer` in a Linux container gave the logs of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.

@@ -20,7 +20,7 @@ Without a file to write, a window shows the panel.
 With a file to write, no window opens.
   --png FILE       write the last frame as an image
   --raw FILE       write the last frame as the panel took it
-  --log FILE       write each frame digest, motor drive, and report with its time
+  --log FILE       write each brightness, frame digest, motor drive, report, and stored record with its time
   --help, -h       print this text";
 
 /// The files that one replay writes without a window.

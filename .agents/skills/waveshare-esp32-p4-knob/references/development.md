@@ -132,6 +132,8 @@ An event script holds one command on each line, and a line that starts with `#` 
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.
 A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.
+A `brightness` line holds the parameter byte of each brightness command that the panel took, the one of its start included.
+A `store` line holds the bytes of each record that the store took.
 A replay reads no wall clock and takes every time from the bench clock, so one script gives one log.
 A script reaches no fault hook of the bench, so it can break no peripheral and move no clock back.
 `crates/native-preview` is the program behind `mise x -- just sim`, and it reads all its arguments into one plan before it acts.
@@ -144,7 +146,7 @@ The window starts with the link raised and prints each log line when its output 
 The bench clock follows the wall clock in the window by at most 100 ms in one update.
 One wheel unit of the window library turns one detent, and one update turns at most four detents.
 The wheel units of a mouse and of a trackpad are a guess, because nobody has turned either at the simulator.
-The simulator shows the layer view and the ring menu until the settings screens arrive.
+The simulator shows every screen of the core, and its store holds the kept settings until the program ends.
 
 ## Commands
 

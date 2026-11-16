@@ -1,4 +1,4 @@
-use device_core::registry::DESK;
+use device_core::{registry::DESK, settings::Setting};
 use device_preview::{
     image,
     replay::{OUTPUTS, replay},
@@ -683,6 +683,7 @@ fn peripherals() -> Result<(), TaskError> {
                 commands: &script::COMMANDS,
                 outputs: &OUTPUTS,
             },
+            settings: &Setting::ALL.map(Setting::name),
         },
         &Board {
             bus_devices: &bus_devices,
@@ -691,10 +692,11 @@ fn peripherals() -> Result<(), TaskError> {
     )
     .map_err(|fault| at(Path::new(PERIPHERALS), fault))?;
     println!(
-        "Peripheral registry covers {} ports, {} end-to-end cases, and {} simulator names, with {} adapter records and {} deferred records",
+        "Peripheral registry covers {} ports, {} end-to-end cases, {} simulator names, and {} settings, with {} adapter records and {} deferred records",
         coverage.implemented,
         coverage.cases,
         coverage.simulated,
+        coverage.settings,
         coverage.adapters,
         coverage.deferred
     );

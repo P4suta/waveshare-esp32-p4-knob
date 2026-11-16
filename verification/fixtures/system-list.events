@@ -1,0 +1,7 @@
+# The link comes up and the panel starts.
+link up
+wait 600
+# The power key opens the system list, and one step highlights the vibration row.
+press power
+turn cw 1
+wait 100

@@ -57,6 +57,7 @@ const SOURCES: Sources<'static> = Sources {
         commands: &[],
         outputs: &[],
     },
+    settings: &[],
 };
 
 /// The names of a simulator that the registry with filled simulator facets covers.
@@ -163,6 +164,7 @@ fn a_registry_that_matches_its_sources_passes() {
             adapters: 1,
             cases: 2,
             simulated: 0,
+            settings: 0,
         })
     );
 }
@@ -177,6 +179,7 @@ fn a_simulator_facet_names_script_commands_and_log_outputs() {
             adapters: 1,
             cases: 2,
             simulated: 3,
+            settings: 0,
         })
     );
 }
@@ -228,6 +231,104 @@ fn every_script_command_and_every_log_output_has_a_record() {
     assert_eq!(
         check(REGISTRY, &SIMULATED, &BOARD),
         Err(RegistryFault::UnlistedCommand(text("turn")))
+    );
+}
+
+/// The settings of a core that the registry with filled settings facets covers.
+const SETTINGS: [&str; 2] = ["brightness", "haptics"];
+
+const SET: Sources<'static> = Sources {
+    settings: &SETTINGS,
+    ..SOURCES
+};
+
+/// The registry with a setting on each record that has a port.
+fn set() -> String {
+    with(
+        "settings = { none = \"The layer of a profile holds the knob's feel.\" }",
+        "settings = { items = [\"brightness\"] }",
+    )
+    .replacen(
+        "settings = { none = \"The link has no setting.\" }",
+        "settings = { items = [\"haptics\", \"brightness\"] }",
+        1,
+    )
+}
+
+#[test]
+fn a_settings_facet_names_the_settings_of_the_core() {
+    assert_eq!(
+        check(&set(), &SET, &BOARD),
+        Ok(Coverage {
+            implemented: 2,
+            deferred: 2,
+            adapters: 1,
+            cases: 2,
+            simulated: 0,
+            settings: 2,
+        })
+    );
+}
+
+#[test]
+fn a_settings_facet_names_settings_that_exist() {
+    let registry = set().replacen("items = [\"brightness\"]", "items = [\"contrast\"]", 1);
+    assert_eq!(
+        check(&registry, &SET, &BOARD),
+        Err(RegistryFault::UnknownSetting {
+            peripheral: text("knob"),
+            setting: text("contrast")
+        })
+    );
+}
+
+#[test]
+fn every_setting_of_the_core_has_a_record() {
+    let more = Sources {
+        settings: &["brightness", "haptics", "rotation"],
+        ..SOURCES
+    };
+    assert_eq!(
+        check(&set(), &more, &BOARD),
+        Err(RegistryFault::UnlistedSetting(text("rotation")))
+    );
+    assert_eq!(
+        check(REGISTRY, &SET, &BOARD),
+        Err(RegistryFault::UnlistedSetting(text("brightness")))
+    );
+}
+
+#[test]
+fn a_settings_facet_holds_items_and_no_other_key() {
+    for facet in [
+        "{ items = [] }",
+        "{ items = [\"\"] }",
+        "{ items = \"brightness\" }",
+        "{ items = [1] }",
+        "{ items = [\"brightness\"], none = \"The knob has one.\" }",
+        "{ commands = [\"turn\"] }",
+    ] {
+        let registry = set().replacen("{ items = [\"brightness\"] }", facet, 1);
+        assert_eq!(
+            check(&registry, &SET, &BOARD),
+            Err(RegistryFault::Facet {
+                peripheral: text("knob"),
+                facet: "settings"
+            }),
+            "{facet}"
+        );
+    }
+    let registry = set().replacen(
+        "diagnostics = { deferred = \"desk tools\" }",
+        "diagnostics = { items = [\"brightness\"] }",
+        1,
+    );
+    assert_eq!(
+        check(&registry, &SET, &BOARD),
+        Err(RegistryFault::Facet {
+            peripheral: text("knob"),
+            facet: "diagnostics"
+        })
     );
 }
 

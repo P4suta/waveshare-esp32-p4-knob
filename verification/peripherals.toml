@@ -1,11 +1,8 @@
 # Each peripheral of the board with its port, its fake, and its end-to-end cases.
 # A record names the wires and the bus device of the board crate that belong to it.
 # A simulator facet names the script commands and the log outputs that drive and show the peripheral.
+# A settings facet names the settings of the core that change the peripheral.
 # A deferral names later work, and the gate rejects one that no record uses.
-
-[[deferral]]
-name = "presets"
-reason = "The preset issue adds the settings pages and the stored settings of the simulator."
 
 [[deferral]]
 name = "desk tools"
@@ -124,9 +121,9 @@ cases = [
   "a_frame_that_the_panel_refuses_starts_the_panel_again",
   "the_knob_reaches_the_host_without_a_panel",
 ]
-simulator = { outputs = ["frame"] }
+simulator = { outputs = ["frame", "brightness"] }
 diagnostics = { deferred = "desk tools" }
-settings = { deferred = "presets" }
+settings = { items = ["brightness", "rotation"] }
 
 [[peripheral]]
 name = "motor"
@@ -141,7 +138,7 @@ cases = [
 ]
 simulator = { outputs = ["motor"] }
 diagnostics = { deferred = "desk tools" }
-settings = { deferred = "presets" }
+settings = { items = ["haptics"] }
 
 [[peripheral]]
 name = "settings store"
@@ -158,7 +155,7 @@ cases = [
   "a_keep_writes_the_first_record_of_an_empty_store",
   "a_store_that_takes_no_write_keeps_the_value_and_the_next_keep_writes_again",
 ]
-simulator = { deferred = "presets" }
+simulator = { outputs = ["store"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The store keeps the settings and has none of its own." }
 

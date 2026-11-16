@@ -1,3 +1,4 @@
+use co5300::Brightness;
 use core::convert::Infallible;
 use device_core::{
     hid::Report,
@@ -353,23 +354,29 @@ impl Store {
     }
 }
 
-pub struct FakeStore<'a>(&'a Store);
+/// A store that notes each record that it takes.
+pub struct FakeStore<'a> {
+    store: &'a Store,
+    saves: Sender<[u8; RECORD_BYTES]>,
+}
 
 impl SettingsStore for FakeStore<'_> {
     fn load(&mut self, record: &mut [u8; RECORD_BYTES]) -> Result<(), StoreFault> {
-        if self.0.broken.get() {
+        if self.store.broken.get() {
             return Err(StoreFault);
         }
-        *record = self.0.record.get().ok_or(StoreFault)?;
+        *record = self.store.record.get().ok_or(StoreFault)?;
         Ok(())
     }
 
     fn save(&mut self, record: &[u8; RECORD_BYTES]) -> Result<(), StoreFault> {
-        if self.0.refuses_writes.get() {
+        if self.store.refuses_writes.get() {
             return Err(StoreFault);
         }
-        self.0.record.set(Some(*record));
-        self.0.writes.set(self.0.writes.get() + 1);
+        self.store.record.set(Some(*record));
+        self.store.writes.set(self.store.writes.get() + 1);
+        // A dropped bench needs no note.
+        let _ = self.saves.send(*record);
         Ok(())
     }
 }
@@ -546,6 +553,7 @@ pub struct Wires {
     panel_steps: Receiver<PanelStep>,
     frames: Receiver<Vec<u8>>,
     drives: Receiver<(u64, Drive)>,
+    saves: Receiver<[u8; RECORD_BYTES]>,
 }
 
 /// Builds a board of fakes on the given rig with the wires that drive it.
@@ -558,6 +566,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (steps, panel_steps) = channel();
     let (shown_frames, frames) = channel();
     let (motor_drives, drives) = channel();
+    let (stored, saves) = channel();
     (
         Board {
             time: FakeTime(&rig.clock),
@@ -580,7 +589,10 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 clock: &rig.clock,
                 drives: motor_drives,
             },
-            store: FakeStore(&rig.store),
+            store: FakeStore {
+                store: &rig.store,
+                saves: stored,
+            },
             hid: FakeHid {
                 changes,
                 taken: taken_reports,
@@ -596,6 +608,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             panel_steps,
             frames,
             drives,
+            saves,
         },
     )
 }
@@ -646,6 +659,10 @@ pub enum Output {
     Motor { at: u64, drive: Drive },
     /// The host took a report.
     Report { at: u64, report: Report },
+    /// The panel took a brightness, as the parameter byte of its command.
+    Brightness { at: u64, level: u8 },
+    /// The store took a settings record.
+    Store { at: u64, record: [u8; RECORD_BYTES] },
 }
 
 /// One side of the knob.
@@ -683,7 +700,7 @@ pub struct Bench<'a> {
     pub motor: Vec<(u64, Drive)>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
-    /// Every frame, drive, and report in the order of the three lists, with its time.
+    /// Every stored record, brightness, frame, drive, and report with its time, in that order within one poll.
     pub outputs: Vec<Output>,
 }
 
@@ -730,7 +747,21 @@ impl<'a> Bench<'a> {
                 Poll::Ready(never) => match never {},
             }
             let now = self.rig.clock.now().0;
-            self.panel.extend(self.wires.panel_steps.try_iter());
+            for record in self.wires.saves.try_iter() {
+                self.outputs.push(Output::Store { at: now, record });
+            }
+            for step in self.wires.panel_steps.try_iter() {
+                if let PanelStep::Write(opcode, parameters) = &step
+                    && *opcode == Brightness::FULL.command().opcode()
+                    && let Some(level) = parameters.first()
+                {
+                    self.outputs.push(Output::Brightness {
+                        at: now,
+                        level: *level,
+                    });
+                }
+                self.panel.push(step);
+            }
             for frame in self.wires.frames.try_iter() {
                 self.outputs.push(Output::Frame { at: now });
                 self.frames.push(frame);

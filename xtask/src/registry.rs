@@ -1,6 +1,8 @@
 use std::fmt;
 
 /// The facets of a peripheral that later issues fill beside its port.
+///
+/// A simulator facet can list script commands and log outputs, and a settings facet can list settings of the core.
 pub const FACETS: [&str; 3] = ["simulator", "diagnostics", "settings"];
 
 /// The names that the board crate gives its bus devices and its wires.
@@ -20,6 +22,8 @@ pub struct Sources<'a> {
     /// The source that holds the end-to-end cases.
     pub cases: &'a str,
     pub simulator: Simulator<'a>,
+    /// The names of the settings that the core offers.
+    pub settings: &'a [&'a str],
 }
 
 /// The script commands and the log outputs that the simulator knows.
@@ -89,6 +93,13 @@ pub enum RegistryFault {
     UnlistedCommand(String),
     /// A log output of the simulator has no record.
     UnlistedOutput(String),
+    /// A record names a setting that the core lacks.
+    UnknownSetting {
+        peripheral: String,
+        setting: String,
+    },
+    /// A setting of the core has no record.
+    UnlistedSetting(String),
     /// A record names a bus device that the board crate lacks.
     UnknownBusDevice {
         peripheral: String,
@@ -183,6 +194,16 @@ impl fmt::Display for RegistryFault {
             Self::UnlistedOutput(output) => {
                 write!(formatter, "no record names the log output {output}")
             }
+            Self::UnknownSetting {
+                peripheral,
+                setting,
+            } => write!(
+                formatter,
+                "peripheral {peripheral} names the setting {setting}, which the core lacks"
+            ),
+            Self::UnlistedSetting(setting) => {
+                write!(formatter, "no record names the setting {setting}")
+            }
             Self::UnknownBusDevice { peripheral, device } => write!(
                 formatter,
                 "peripheral {peripheral} names the bus device {device}, which the board lacks"
@@ -214,6 +235,8 @@ pub struct Coverage {
     pub cases: usize,
     /// The script commands and log outputs that the records name.
     pub simulated: usize,
+    /// The settings that the records name.
+    pub settings: usize,
 }
 
 /// Checks the registry and the sources in both directions.
@@ -249,6 +272,7 @@ pub fn check(
     let simulator = sources.simulator;
     let mut named_commands: Vec<&str> = Vec::new();
     let mut named_outputs: Vec<&str> = Vec::new();
+    let mut named_settings: Vec<&str> = Vec::new();
     let mut named_devices: Vec<&str> = Vec::new();
     let mut named_wires: Vec<&str> = Vec::new();
     let mut coverage = Coverage {
@@ -257,6 +281,7 @@ pub fn check(
         adapters: 0,
         cases: 0,
         simulated: 0,
+        settings: 0,
     };
     for (index, record) in records.iter().enumerate() {
         let name = text(record, "name").ok_or_else(|| RegistryFault::MissingField {
@@ -331,18 +356,20 @@ pub fn check(
                 peripheral: name.to_owned(),
                 facet,
             };
+            let keys: &[&str] = match facet {
+                "simulator" => &["commands", "outputs"],
+                "settings" => &["items"],
+                _ => &[],
+            };
             let names = value.as_table().filter(|table| {
-                facet == "simulator"
-                    && !table.is_empty()
-                    && table
-                        .keys()
-                        .all(|key| key == "commands" || key == "outputs")
+                !table.is_empty() && table.keys().all(|key| keys.contains(&key.as_str()))
             });
             if let Some(names) = names {
                 let mut named = 0;
                 for (key, known, listed) in [
                     ("commands", simulator.commands, &mut named_commands),
                     ("outputs", simulator.outputs, &mut named_outputs),
+                    ("items", sources.settings, &mut named_settings),
                 ] {
                     let items = names
                         .get(key)
@@ -354,16 +381,19 @@ pub fn check(
                             .ok_or_else(faulty)?;
                         let Some(known) = known.iter().find(|known| **known == item) else {
                             let (peripheral, item) = (name.to_owned(), item.to_owned());
-                            return Err(if key == "commands" {
-                                RegistryFault::UnknownCommand {
+                            return Err(match key {
+                                "commands" => RegistryFault::UnknownCommand {
                                     peripheral,
                                     command: item,
-                                }
-                            } else {
-                                RegistryFault::UnknownOutput {
+                                },
+                                "outputs" => RegistryFault::UnknownOutput {
                                     peripheral,
                                     output: item,
-                                }
+                                },
+                                _ => RegistryFault::UnknownSetting {
+                                    peripheral,
+                                    setting: item,
+                                },
                             });
                         };
                         if !listed.contains(known) {
@@ -458,6 +488,13 @@ pub fn check(
     {
         return Err(RegistryFault::UnlistedOutput((*output).to_owned()));
     }
+    if let Some(setting) = sources
+        .settings
+        .iter()
+        .find(|setting| !named_settings.contains(setting))
+    {
+        return Err(RegistryFault::UnlistedSetting((*setting).to_owned()));
+    }
     if let Some(device) = bus_devices
         .iter()
         .find(|device| !named_devices.contains(device))
@@ -475,6 +512,7 @@ pub fn check(
     }
     coverage.cases = named_cases.len();
     coverage.simulated = named_commands.len() + named_outputs.len();
+    coverage.settings = named_settings.len();
     Ok(coverage)
 }
 

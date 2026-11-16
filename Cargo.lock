@@ -164,6 +164,7 @@ version = "0.1.0"
 name = "device-preview"
 version = "0.1.0"
 dependencies = [
+ "co5300",
  "device-core",
  "device-runtime",
  "device-ui",
