@@ -22,7 +22,7 @@ The USB component receives the descriptor from the core at start, and the Blueto
 The record holds at most one report to send, one haptic tick with its strength, and one view to show.
 It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
-The view is one layer, the ring menu, the system list, or the values of one setting, each with its highlight.
+The view is one layer, the ring menu, the system list, the values of one setting, or a page of soft keys, each with its highlight.
 The [navigation decision record](../../../../docs/adr/reach-every-screen-with-the-knob-and-the-two-side-keys.md) states how a person moves between views.
 One function of the core changes the screen, and it closes the gestures of the earlier screen first.
 The core holds the kept settings and the highlighted value of one setting.

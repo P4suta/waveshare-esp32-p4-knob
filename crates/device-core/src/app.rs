@@ -1,5 +1,5 @@
 use crate::{
-    binding::{Action, KnobFeel, LayerChange, Profile, Trigger},
+    binding::{Action, KnobFeel, LayerChange, Page, Profile, Trigger},
     hid::{ConsumerReport, Report},
     input::{
         contact::{ContactSample, Expect, Gesture, GestureTiming, Gestures, Panel, Swipe},
@@ -70,6 +70,8 @@ pub enum View {
     System { chosen: SystemRow },
     /// The values that one setting offers, with one of them highlighted.
     Values { setting: Setting, chosen: u8 },
+    /// One page of soft keys with one cell highlighted, from the first key to the sixth cell.
+    Keys { page: u8, chosen: u8 },
 }
 
 /// What the adapters have to do after one transition.
@@ -113,6 +115,8 @@ enum Screen {
         chosen: u8,
         moved: bool,
     },
+    /// One page of soft keys with one cell highlighted.
+    Keys { page: u8, chosen: u8 },
 }
 
 /// Where a change of screen leads.
@@ -129,6 +133,9 @@ enum Destination {
     /// One screen over the active layer.
     Screen(Screen),
 }
+
+/// The sixth cell of a page of soft keys, which holds the change of page.
+const MORE: u8 = (layout::GRID_CELLS - 1) as u8;
 
 /// What an input asks of the adapters beside its view and its report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -214,6 +221,7 @@ impl App {
         {
             self.screen = Screen::Menu { chosen: self.layer };
         }
+        self.repair(profile);
         match event {
             Event::Knob(sample) => {
                 self.pass(sample.at);
@@ -229,6 +237,7 @@ impl App {
                         Screen::System { .. } | Screen::Values { .. } => {
                             self.scroll(profile, step == KnobStep::Clockwise)
                         }
+                        Screen::Keys { .. } => self.walk(profile, step == KnobStep::Clockwise),
                     });
                 }
             }
@@ -356,7 +365,10 @@ impl App {
                 double_tap: self.binding(profile, Trigger::DoubleTap) != Action::None,
                 long_press: true,
             },
-            Screen::Menu { .. } | Screen::System { .. } | Screen::Values { .. } => Expect {
+            Screen::Menu { .. }
+            | Screen::System { .. }
+            | Screen::Values { .. }
+            | Screen::Keys { .. } => Expect {
                 double_tap: false,
                 long_press: false,
             },
@@ -369,6 +381,10 @@ impl App {
         let to = match self.screen {
             Screen::Layer => Destination::Menu,
             Screen::Menu { chosen } => Destination::Layer(chosen),
+            Screen::System {
+                chosen: SystemRow::Keys,
+            } => Destination::Screen(Screen::Keys { page: 0, chosen: 0 }),
+            Screen::Keys { page, chosen } => return self.press(profile, page, chosen),
             Screen::System {
                 chosen: SystemRow::Setting(setting),
             } => Destination::Screen(Screen::Values {
@@ -400,6 +416,9 @@ impl App {
                 None => Screen::Layer,
             },
             Screen::Menu { .. } | Screen::System { .. } => Screen::Layer,
+            Screen::Keys { .. } => Screen::System {
+                chosen: SystemRow::Keys,
+            },
             Screen::Values { setting, .. } => Screen::System {
                 chosen: SystemRow::Setting(setting),
             },
@@ -431,13 +450,107 @@ impl App {
                     moved: true,
                 })
             }
-            Screen::Layer | Screen::Menu { .. } => None,
+            Screen::Layer | Screen::Menu { .. } | Screen::Keys { .. } => None,
         };
         let Some(to) = to else {
             return false;
         };
         self.go(profile, Destination::Screen(to));
         true
+    }
+
+    /// Moves the highlight of the key grid to the next cell that holds a key, and reports whether it moved.
+    fn walk(&mut self, profile: &Profile, forward: bool) -> bool {
+        self.quiet_us = 0;
+        self.last_step = None;
+        let Screen::Keys { page, chosen } = self.screen else {
+            return false;
+        };
+        let Some(held) = profile.page(page) else {
+            return false;
+        };
+        let last_key = held.key_count().saturating_sub(1);
+        let more = profile.page_count() > 1;
+        let next = if !forward && chosen == MORE {
+            Some(last_key)
+        } else if !forward {
+            chosen.checked_sub(1)
+        } else if chosen < last_key {
+            Some(chosen + 1)
+        } else if chosen == last_key && more {
+            Some(MORE)
+        } else {
+            None
+        };
+        let Some(chosen) = next else {
+            return false;
+        };
+        self.go(profile, Destination::Screen(Screen::Keys { page, chosen }));
+        true
+    }
+
+    /// Presses one cell of a page of soft keys.
+    ///
+    /// A key takes the highlight and runs its action, and the sixth cell opens the next page of a profile that holds one.
+    fn press(&mut self, profile: &Profile, page: u8, cell: u8) -> Asked {
+        self.quiet_us = 0;
+        let Some(held) = profile.page(page) else {
+            return Asked::default();
+        };
+        match held.key(cell) {
+            Some(key) => {
+                let action = key.action();
+                self.go(
+                    profile,
+                    Destination::Screen(Screen::Keys { page, chosen: cell }),
+                );
+                self.run(profile, action);
+                Asked::tick(true)
+            }
+            None if cell == MORE && profile.page_count() > 1 => {
+                let next = page.wrapping_add(1) % profile.page_count();
+                self.go(
+                    profile,
+                    Destination::Screen(Screen::Keys {
+                        page: next,
+                        chosen: 0,
+                    }),
+                );
+                Asked::tick(true)
+            }
+            None => Asked::default(),
+        }
+    }
+
+    /// Replaces a row, a page, or a cell that the profile no longer holds.
+    fn repair(&mut self, profile: &Profile) {
+        let to = match self.screen {
+            Screen::System { chosen } => {
+                let rows = SystemRows::of(profile);
+                match rows.as_slice().first() {
+                    Some(first) if rows.position(chosen).is_none() => {
+                        Screen::System { chosen: *first }
+                    }
+                    Some(_) | None => return,
+                }
+            }
+            Screen::Keys { page, chosen } => {
+                let more = profile.page_count() > 1;
+                let holds = |held: &Page| chosen < held.key_count() || (chosen == MORE && more);
+                match (
+                    profile.page(page),
+                    SystemRows::of(profile).as_slice().first(),
+                ) {
+                    (Some(held), _) if holds(held) => return,
+                    (Some(_), _) => Screen::Keys { page, chosen: 0 },
+                    (None, _) if profile.page_count() > 0 => Screen::Keys { page: 0, chosen: 0 },
+                    (None, Some(first)) => Screen::System { chosen: *first },
+                    (None, None) => Screen::Layer,
+                }
+            }
+            Screen::Layer | Screen::Menu { .. } | Screen::Values { .. } => return,
+        };
+        self.go(profile, Destination::Screen(to));
     }
 
     /// Takes a tap on a list of `count` rows around the row at `chosen`.
@@ -545,6 +658,20 @@ impl App {
                 usize::from(setting.choices()),
                 usize::from(chosen),
             ),
+            Screen::Keys { page, .. } => {
+                self.quiet_us = 0;
+                let Gesture::Tap(point) = gesture else {
+                    return Asked::default();
+                };
+                let keys = profile
+                    .page(page)
+                    .map_or(0, |held| usize::from(held.key_count()));
+                let cells = layout::page(keys, profile.page_count() > 1);
+                match layout::hit(&cells, point).and_then(|cell| u8::try_from(cell).ok()) {
+                    Some(cell) => self.press(profile, page, cell),
+                    None => Asked::default(),
+                }
+            }
         }
     }
 
@@ -635,6 +762,7 @@ impl App {
             Screen::Values {
                 setting, chosen, ..
             } => View::Values { setting, chosen },
+            Screen::Keys { page, chosen } => View::Keys { page, chosen },
         }
     }
 
@@ -647,9 +775,11 @@ impl App {
                 chosen,
                 moved: true,
             } if setting.previews() => setting.with(self.kept, chosen),
-            Screen::Layer | Screen::Menu { .. } | Screen::System { .. } | Screen::Values { .. } => {
-                self.kept
-            }
+            Screen::Layer
+            | Screen::Menu { .. }
+            | Screen::System { .. }
+            | Screen::Values { .. }
+            | Screen::Keys { .. } => self.kept,
         }
     }
 

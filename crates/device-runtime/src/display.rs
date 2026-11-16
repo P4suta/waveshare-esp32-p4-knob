@@ -5,11 +5,16 @@ use crate::{
 };
 use co5300::{Brightness, PARAMETER_CAPACITY, RESET, ResetStep, Step, start};
 use core::convert::Infallible;
-use device_core::{app::View, binding::Profile, settings::Settings, system::SystemRows};
+use device_core::{
+    app::View,
+    binding::{Page, Profile},
+    settings::Settings,
+    system::SystemRows,
+};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
-    screen::{Entry, LayerView, RingMenu, SystemList, ValueList},
+    screen::{Entry, KeyGrid, LayerView, RingMenu, SystemList, ValueList},
 };
 
 /// The bytes of one frame as the panel takes it, two per pixel.
@@ -107,6 +112,37 @@ async fn show(
             .draw(&mut canvas);
         }
         View::Values { setting, chosen } => ValueList { setting, chosen }.draw(&mut canvas),
+        View::Keys { page, chosen } => {
+            if let Some(held) = profile.page(page) {
+                let title = held.name();
+                let keys = || (0..held.key_count()).filter_map(|index| held.key(index));
+                let mut names = [None; Page::KEYS];
+                for (name, key) in names.iter_mut().zip(keys()) {
+                    *name = Some(key.name());
+                }
+                let mut entries = [Entry {
+                    icon: Icon::Info,
+                    label: "",
+                }; Page::KEYS];
+                let mut count = 0;
+                for ((entry, name), key) in
+                    entries.iter_mut().zip(names.iter().flatten()).zip(keys())
+                {
+                    *entry = Entry {
+                        icon: key.icon(),
+                        label: name.as_str(),
+                    };
+                    count += 1;
+                }
+                KeyGrid {
+                    title: title.as_str(),
+                    keys: entries.get(..count).unwrap_or(&[]),
+                    more: profile.page_count() > 1,
+                    chosen: usize::from(chosen),
+                }
+                .draw(&mut canvas);
+            }
+        }
     }
     let frame = panel.frame();
     if frame.len() != FRAME_BYTES {

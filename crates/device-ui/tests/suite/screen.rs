@@ -361,6 +361,31 @@ fn the_system_list_names_each_setting_with_its_present_value() {
 }
 
 #[test]
+fn the_system_list_names_the_key_row_with_its_own_icon_and_no_value() {
+    let system_rows = [
+        SystemRow::Keys,
+        SystemRow::Setting(Setting::Brightness),
+        SystemRow::Setting(Setting::Haptics),
+    ];
+    let rows = [
+        (Icon::Apps, "Keys", ""),
+        (Icon::LightMode, "Brightness", "60%"),
+        (Icon::Vibration, "Vibration", "Medium"),
+    ];
+    for (index, chosen) in system_rows.into_iter().enumerate() {
+        let list = SystemList {
+            rows: &system_rows,
+            chosen,
+            settings: Settings::DEFAULT,
+        };
+        assert!(
+            drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
+            "{chosen:?}"
+        );
+    }
+}
+
+#[test]
 fn the_values_of_a_setting_show_in_their_order_under_its_name() {
     let brightness = ["20%", "40%", "60%", "80%", "100%"];
     let strengths = ["Off", "Light", "Medium", "Strong"];

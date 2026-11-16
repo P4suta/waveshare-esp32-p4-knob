@@ -175,6 +175,30 @@ The listbox pattern recommends keys for the first and the last option of a list 
 Each setting offers five values or fewer for that reason, and a system list past five rows has to add a way to both ends.
 Three Apple pages on the crown, the settings, and sliders returned a title alone on 2026-11-16, so no Apple source supports these rules.
 
+## Soft keys
+
+A profile with a page of soft keys shows the row `Keys` first on the system list.
+The `BOOT` key or a tap on that row opens the first page with its first key highlighted.
+The key grid shows the name of the page over its keys, which fill the cells in order from the top left.
+A profile with more than one page shows the key `More` in the sixth cell of each page.
+A knob step moves the highlight to the next cell that holds a key, stops at both ends of the page, and sends no report.
+The `BOOT` key runs the action of the highlighted key.
+A tap on a key moves the highlight to that key and runs its action.
+The motor ticks once for each press of a key and for each move of the highlight.
+With the vibration off, a press of the highlighted key changes nothing on the device, and the host shows its effect.
+The key `More` opens the next page at its first key and returns from the last page to the first one.
+The `PWR` key returns to the system list with the row `Keys` highlighted.
+A key that changes the layer leaves the grid for the view of that layer.
+The grid marks no key under a finger, so a contact changes no view before it lifts.
+The grid sets no time limit, a link change changes nothing on it, and a temporary layer stays under it.
+A grid whose page the profile no longer holds shows the first page, and a grid without a page gives way to the system list.
+A system list whose highlighted row the profile no longer holds highlights its first row.
+[Pointer Gestures](https://www.w3.org/TR/WCAG22/#pointer-gestures) asks that a single pointer without a path operates each function that a path operates.
+The grid changes its page by a key for that reason and uses no finger path.
+[Pointer Cancellation](https://www.w3.org/TR/WCAG22/#pointer-cancellation) asks that a function completes on the up-event with a way to cancel it.
+A key runs when the finger lifts, and a finger that moves away runs nothing.
+The key `More` keeps the sixth cell on every page, because Consistent Navigation asks for one relative order of a repeated mechanism.
+
 ## Rotation
 
 The screens, the layouts, and the hit tests share one upright space.

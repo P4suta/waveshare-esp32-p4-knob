@@ -1,6 +1,6 @@
 use co5300::{Brightness, RESET, ResetStep, Step, start};
 use device_core::{
-    binding::{Action, Layer, LayerChange, Name, Profile, Trigger},
+    binding::{Action, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     hid::{Axis, ConsumerReport, ConsumerUsage, PointerReport, Report, ReportId},
     input::{contact::Point, target::Target},
     layout,
@@ -16,7 +16,7 @@ use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
-    screen::{Entry, LayerView, RingMenu, SystemList, ValueList},
+    screen::{Entry, KeyGrid, LayerView, RingMenu, SystemList, ValueList},
 };
 use p4knob_bsp::{haptics::pulse, timing::TUNING};
 use std::io;
@@ -76,6 +76,104 @@ fn system_frame(chosen: SystemRow, settings: Settings) -> io::Result<Vec<u8>> {
     }
     .draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The frame of the system list of a profile as the panel takes it, with one row highlighted.
+fn system_frame_of(
+    profile: &Profile,
+    chosen: SystemRow,
+    settings: Settings,
+) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    SystemList {
+        rows: SystemRows::of(profile).as_slice(),
+        chosen,
+        settings,
+    }
+    .draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The frame of one page of soft keys as the panel takes it, with one cell highlighted.
+fn keys_frame(profile: &Profile, page: u8, chosen: u8) -> io::Result<Vec<u8>> {
+    let held = profile
+        .page(page)
+        .ok_or_else(|| io::Error::other("the profile lacks the page"))?;
+    let keys: Vec<(Icon, Name)> = (0..held.key_count())
+        .filter_map(|index| held.key(index))
+        .map(|key| (key.icon(), key.name()))
+        .collect();
+    let entries: Vec<Entry<'_>> = keys
+        .iter()
+        .map(|(icon, name)| Entry {
+            icon: *icon,
+            label: name.as_str(),
+        })
+        .collect();
+    let title = held.name();
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    KeyGrid {
+        title: title.as_str(),
+        keys: &entries,
+        more: profile.page_count() > 1,
+        chosen: usize::from(chosen),
+    }
+    .draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The built-in layers with a page of two soft keys and a page of one.
+fn paged() -> io::Result<Profile> {
+    let no_page = || io::Error::other("the test page is no page");
+    let edit = Page::new(
+        name("Edit"),
+        &[
+            SoftKey::new(
+                name("Play"),
+                Icon::PlayPause,
+                Action::Consumer(ConsumerUsage::PLAY_PAUSE),
+            ),
+            SoftKey::new(
+                name("Mute"),
+                Icon::MicOff,
+                Action::Consumer(ConsumerUsage::MUTE),
+            ),
+        ],
+    )
+    .ok_or_else(no_page)?;
+    let spare = Page::new(
+        name("Spare"),
+        &[SoftKey::new(
+            name("Next"),
+            Icon::Redo,
+            Action::Consumer(ConsumerUsage::SCAN_NEXT_TRACK),
+        )],
+    )
+    .ok_or_else(no_page)?;
+    DESK.with_pages(&[edit, spare])
+        .map_err(|fault| io::Error::other(format!("{fault:?}")))
+}
+
+/// The middle of one cell of the key grid.
+fn cell(index: usize) -> io::Result<Point> {
+    match layout::grid(layout::GRID_CELLS)
+        .get(index)
+        .copied()
+        .flatten()
+    {
+        Some(Target::Box {
+            left,
+            top,
+            width,
+            height,
+        }) => Ok(Point {
+            x: left + width / 2,
+            y: top + height / 2,
+        }),
+        Some(Target::Disc { .. }) | None => Err(io::Error::other("no cell of the key grid")),
+    }
 }
 
 /// The row of a setting on the system list.
@@ -474,6 +572,42 @@ fn the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight() -> io:
         bench.sent, RELEASES,
         "a step on the system list sent a report"
     );
+    Ok(())
+}
+
+#[test]
+fn the_key_row_opens_the_grid_and_a_press_of_a_key_reaches_the_host() -> io::Result<()> {
+    let profile = paged()?;
+    bench!(_rig, bench, profile);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    bench.rest(cell(1)?, 60_000)?;
+    bench.lift()?;
+    let muted = all(&[&RELEASES, &stroke(ConsumerUsage::MUTE)]);
+    assert_eq!(bench.sent, muted, "a tap on a key has to run its action");
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(bench.sent, muted, "a step on the grid sent a report");
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)?;
+    assert_eq!(
+        bench.sent,
+        all(&[&muted, &stroke(ConsumerUsage::SCAN_NEXT_TRACK)]),
+        "the boot key has to run the highlighted key of the next page"
+    );
+    let frames = [
+        layer_frame(&profile, 0, Icon::VolumeUp)?,
+        system_frame_of(&profile, SystemRow::Keys, Settings::DEFAULT)?,
+        keys_frame(&profile, 0, 0)?,
+        keys_frame(&profile, 0, 1)?,
+        keys_frame(&profile, 0, 5)?,
+        keys_frame(&profile, 1, 0)?,
+    ];
+    assert_eq!(bench.frames.len(), frames.len());
+    for (index, (shown, expected)) in bench.frames.iter().zip(&frames).enumerate() {
+        assert!(shown == expected, "frame {index} differs");
+    }
     Ok(())
 }
 

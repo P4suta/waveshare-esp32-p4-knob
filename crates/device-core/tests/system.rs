@@ -1,4 +1,6 @@
 use device_core::{
+    binding::{Action, Layer, Name, Page, Profile, SoftKey},
+    icon::Icon,
     registry::DESK,
     settings::Setting,
     system::{SystemRow, SystemRows},
@@ -13,6 +15,45 @@ fn the_system_list_holds_each_setting_in_the_order_of_the_settings() {
     let rows = SystemRows::of(&DESK);
     assert_eq!(rows.as_slice(), [BRIGHTNESS, HAPTICS, ROTATION]);
     assert!(rows.as_slice().len() <= SystemRows::MOST);
+}
+
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap_or_else(|| unreachable!("test names are valid"))
+}
+
+/// A profile of one layer with one page of one soft key.
+fn paged() -> Option<Profile> {
+    let key = SoftKey::new(name("Key"), Icon::Keyboard, Action::None);
+    let page = Page::new(name("Page"), &[key])?;
+    Profile::new(name("Paged"), &[Layer::new(name("Layer"))], &[], 0)
+        .ok()?
+        .with_pages(&[page])
+        .ok()
+}
+
+#[test]
+fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
+    let paged = paged();
+    assert!(paged.is_some());
+    let Some(paged) = paged else { return };
+    let rows = SystemRows::of(&paged);
+    assert_eq!(
+        rows.as_slice(),
+        [SystemRow::Keys, BRIGHTNESS, HAPTICS, ROTATION]
+    );
+    assert_eq!(rows.as_slice().len(), SystemRows::MOST);
+    assert_eq!(rows.position(SystemRow::Keys), Some(0));
+    assert_eq!(rows.beside(SystemRow::Keys, true), Some(BRIGHTNESS));
+    assert_eq!(rows.beside(BRIGHTNESS, false), Some(SystemRow::Keys));
+    assert_eq!(rows.beside(SystemRow::Keys, false), None);
+
+    let plain = Profile::new(name("Plain"), &[Layer::new(name("Layer"))], &[], 0);
+    assert!(plain.is_ok());
+    let Ok(plain) = plain else { return };
+    let rows = SystemRows::of(&plain);
+    assert_eq!(rows.as_slice(), [BRIGHTNESS, HAPTICS, ROTATION]);
+    assert_eq!(rows.position(SystemRow::Keys), None);
+    assert_eq!(rows.beside(SystemRow::Keys, true), None);
 }
 
 #[test]

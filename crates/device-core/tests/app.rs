@@ -1,17 +1,18 @@
 use device_core::{
     app::{Acceleration, App, Effects, Event, Tuning, View},
-    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Profile, Trigger},
+    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger},
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
     },
+    icon::Icon,
     input::{
         contact::{ContactSample, GestureTiming, Panel, Point},
         keys::{KeySample, KeyTiming},
         knob::{KnobSample, KnobTiming},
         target::Target,
     },
-    layout::{self, LIST},
+    layout::{self, GRID_CELLS, LIST},
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     system::SystemRow,
     time::Micros,
@@ -231,6 +232,8 @@ enum Logged {
     System(SystemRow),
     /// The values of a setting became the view or moved their highlight to this value.
     Values(Setting, u8),
+    /// A page of soft keys became the view or moved its highlight to this cell.
+    Keys(u8, u8),
     Send(Report),
 }
 
@@ -342,6 +345,7 @@ impl Bench {
             View::Menu { chosen } => Logged::Menu(chosen),
             View::System { chosen } => Logged::System(chosen),
             View::Values { setting, chosen } => Logged::Values(setting, chosen),
+            View::Keys { page, chosen } => Logged::Keys(page, chosen),
         }));
         if let Some(report) = send {
             assert!(!self.in_flight, "a report left while another was in flight");
@@ -475,7 +479,8 @@ impl Bench {
                 | Logged::Layer(_)
                 | Logged::Menu(_)
                 | Logged::System(_)
-                | Logged::Values(..) => None,
+                | Logged::Values(..)
+                | Logged::Keys(..) => None,
             })
             .collect()
     }
@@ -489,7 +494,8 @@ impl Bench {
                 | Logged::Send(_)
                 | Logged::Menu(_)
                 | Logged::System(_)
-                | Logged::Values(..) => None,
+                | Logged::Values(..)
+                | Logged::Keys(..) => None,
             })
             .collect()
     }
@@ -1308,6 +1314,383 @@ fn a_kept_rotation_turns_the_taps_that_follow_it() {
     assert_eq!(bench.app.view(), system(Setting::Haptics));
 }
 
+const EDIT: u8 = 0;
+const SPARE: u8 = 1;
+/// The sixth cell of a page, which holds the change of page.
+const MORE: u8 = 5;
+const KEY_ROW: View = View::System {
+    chosen: SystemRow::Keys,
+};
+
+fn soft(text: &str, action: Action) -> SoftKey {
+    SoftKey::new(name(text), Icon::Keyboard, action)
+}
+
+fn page_of(text: &str, keys: &[SoftKey]) -> Page {
+    Page::new(name(text), keys).unwrap_or_else(|| unreachable!("test pages are valid"))
+}
+
+/// The page of three keys: one for undo, one for the `Mute` usage, and one that enters the scroll layer.
+fn edit() -> Page {
+    page_of(
+        "Edit",
+        &[
+            soft("Undo", Action::Keys(undo())),
+            soft("Mute", Action::Consumer(ConsumerUsage::MUTE)),
+            soft("Scroll", Action::Layer(LayerChange::To(SCROLL))),
+        ],
+    )
+}
+
+/// The test profile with the edit page and a page of two keys.
+fn paged() -> Profile {
+    let spare = page_of(
+        "Spare",
+        &[
+            soft("Play", Action::Consumer(ConsumerUsage::PLAY_PAUSE)),
+            soft("Chain", Action::Macro(0)),
+        ],
+    );
+    profile()
+        .with_pages(&[edit(), spare])
+        .unwrap_or_else(|fault| unreachable!("the paged profile is valid: {fault:?}"))
+}
+
+/// The test profile with the edit page alone.
+fn single() -> Profile {
+    profile()
+        .with_pages(&[edit()])
+        .unwrap_or_else(|fault| unreachable!("the profile of one page is valid: {fault:?}"))
+}
+
+/// The middle of one cell of the key grid.
+fn cell(index: usize) -> Point {
+    match layout::grid(GRID_CELLS).get(index).copied().flatten() {
+        Some(Target::Box {
+            left,
+            top,
+            width,
+            height,
+        }) => Point {
+            x: left + width / 2,
+            y: top + height / 2,
+        },
+        Some(Target::Disc { .. }) | None => unreachable!("the grid holds six boxes"),
+    }
+}
+
+const fn keys(page: u8, chosen: u8) -> View {
+    View::Keys { page, chosen }
+}
+
+impl Bench {
+    /// Starts on the key grid of a profile, at the first key of its first page.
+    fn on_the_grid(profile: Profile) -> Self {
+        let mut bench = Self::linked(Self::offline_under(profile, VOLUME));
+        bench.key(POWER_KEY);
+        bench.key(BOOT_KEY);
+        bench.effects.clear();
+        bench.ticks.clear();
+        bench
+    }
+}
+
+#[test]
+fn the_system_list_of_a_profile_with_pages_opens_at_the_key_row() {
+    let mut bench = Bench::linked(Bench::offline_under(paged(), VOLUME));
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), KEY_ROW);
+    bench.detent(true);
+    assert_eq!(bench.app.view(), system(Setting::Brightness));
+    bench.detent(false);
+    bench.detent(false);
+    assert_eq!(bench.app.view(), KEY_ROW);
+}
+
+#[test]
+fn the_boot_key_opens_the_first_page_at_its_first_key() {
+    let mut bench = Bench::linked(Bench::offline_under(paged(), VOLUME));
+    bench.key(POWER_KEY);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), keys(EDIT, 0));
+    assert_eq!(
+        bench.effects,
+        [Logged::System(SystemRow::Keys), Logged::Keys(EDIT, 0)]
+    );
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+
+    let mut bench = Bench::linked(Bench::offline_under(paged(), VOLUME));
+    bench.key(POWER_KEY);
+    bench.tap_at(row(1));
+    assert_eq!(bench.app.view(), keys(EDIT, 0));
+}
+
+#[test]
+fn a_knob_step_on_the_grid_moves_over_the_keys_and_stops_at_both_ends() {
+    let mut bench = Bench::on_the_grid(paged());
+    let mut seen = Vec::new();
+    for clockwise in [true, true, true, true, false, false, false, false] {
+        bench.detent(clockwise);
+        seen.push(bench.app.view());
+    }
+    assert_eq!(
+        seen,
+        [
+            keys(EDIT, 1),
+            keys(EDIT, 2),
+            keys(EDIT, MORE),
+            keys(EDIT, MORE),
+            keys(EDIT, 2),
+            keys(EDIT, 1),
+            keys(EDIT, 0),
+            keys(EDIT, 0)
+        ],
+        "a step has to skip the empty cells and stop at both ends"
+    );
+    assert_eq!(bench.haptics(), 6, "a step at an end ticked");
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn the_change_of_page_shows_for_a_profile_with_another_page_alone() {
+    let mut bench = Bench::on_the_grid(single());
+    for _ in 0..4 {
+        bench.detent(true);
+    }
+    assert_eq!(bench.app.view(), keys(EDIT, 2));
+    assert_eq!(bench.haptics(), 2);
+    bench.tap_at(cell(5));
+    assert_eq!(bench.app.view(), keys(EDIT, 2));
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn the_boot_key_runs_the_action_of_the_highlighted_key_and_stays_on_the_grid() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.key(BOOT_KEY);
+    bench.settle();
+    assert_eq!(bench.sent(), [Report::Keyboard(undo()), KEYBOARD_RELEASE]);
+    assert_eq!(bench.app.view(), keys(EDIT, 0));
+    assert_eq!(bench.haptics(), 1, "a press has to tick once");
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.settle();
+    assert_eq!(
+        bench.sent()[2..],
+        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
+    );
+    assert_eq!(bench.app.view(), keys(EDIT, 1));
+}
+
+#[test]
+fn a_tap_on_a_key_moves_the_highlight_there_and_runs_its_action() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.tap_at(cell(1));
+    bench.settle();
+    assert_eq!(bench.app.view(), keys(EDIT, 1));
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
+    );
+    assert_eq!(bench.haptics(), 1);
+    bench.tap_at(cell(1));
+    bench.settle();
+    assert_eq!(
+        bench.sent().len(),
+        4,
+        "a tap on the highlighted key ran nothing"
+    );
+    assert_eq!(bench.haptics(), 2);
+    assert_eq!(bench.layers(), []);
+}
+
+#[test]
+fn a_tap_between_the_keys_or_on_an_empty_cell_does_nothing() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.tap_at(CENTER);
+    bench.tap_at(cell(3));
+    bench.tap_at(cell(4));
+    bench.tap_at(Point { x: 233, y: 40 });
+    bench.settle();
+    assert_eq!(bench.effects, []);
+    assert_eq!(bench.app.view(), keys(EDIT, 0));
+}
+
+#[test]
+fn a_finger_on_a_key_changes_no_view_before_it_lifts() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.press(cell(1), 700_000);
+    bench.settle();
+    assert_eq!(bench.effects, [], "a finger on a key changed the view");
+    bench.lift();
+    bench.settle();
+    assert_eq!(bench.app.view(), keys(EDIT, 1));
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::MUTE), CONSUMER_RELEASE]
+    );
+}
+
+#[test]
+fn the_key_more_opens_the_next_page_and_returns_from_the_last_one() {
+    let mut bench = Bench::on_the_grid(paged());
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), keys(SPARE, 0));
+    bench.tap_at(cell(5));
+    assert_eq!(bench.app.view(), keys(EDIT, 0));
+    bench.tap_at(cell(5));
+    bench.detent(true);
+    bench.detent(true);
+    assert_eq!(
+        bench.app.view(),
+        keys(SPARE, MORE),
+        "a step has to pass the empty cells of a short page"
+    );
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+    assert_eq!(
+        bench.haptics(),
+        3 + 3 + 2,
+        "each change of page has to tick"
+    );
+}
+
+#[test]
+fn a_key_runs_the_presses_of_its_macro_in_order() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.tap_at(cell(5));
+    bench.tap_at(cell(1));
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [
+            Report::Keyboard(undo()),
+            KEYBOARD_RELEASE,
+            consumer(ConsumerUsage::PLAY_PAUSE),
+            CONSUMER_RELEASE
+        ]
+    );
+    assert_eq!(bench.app.view(), keys(SPARE, 1));
+}
+
+#[test]
+fn a_key_that_changes_the_layer_leaves_the_grid_for_that_layer() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.tap_at(cell(2));
+    assert_eq!(bench.app.view(), View::Layer(SCROLL));
+    assert_eq!(bench.app.layer(), SCROLL);
+    assert_eq!(bench.effects.last(), Some(&Logged::Layer(SCROLL)));
+
+    let mut bench = Bench::on_the_grid(paged());
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Layer(SCROLL));
+}
+
+#[test]
+fn the_power_key_returns_from_the_grid_to_the_key_row() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.detent(true);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), KEY_ROW);
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        keys(EDIT, 0),
+        "the grid has to open at its first key each time"
+    );
+    bench.key(POWER_KEY);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn the_grid_stays_without_input_and_through_a_link_change() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.detent(true);
+    bench.tick(60_000_000);
+    bench.dispatch(Event::LinkDown);
+    bench.dispatch(Event::LinkUp);
+    bench.settle();
+    assert_eq!(bench.app.view(), keys(EDIT, 1));
+
+    let mut quick = Bench::linked(Bench::offline_under(paged(), QUICK));
+    quick.key(POWER_KEY);
+    quick.key(BOOT_KEY);
+    quick.tick(u64::from(TUNING.layer_return_us) + 1_000_000);
+    assert_eq!(
+        quick.app.layer(),
+        QUICK,
+        "a temporary layer returned under the grid"
+    );
+    assert_eq!(quick.app.view(), keys(EDIT, 0));
+}
+
+#[test]
+fn a_path_or_a_long_rest_on_the_grid_runs_nothing_but_the_tap_of_the_rest() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.swipe(-150);
+    bench.swipe(150);
+    bench.settle();
+    assert_eq!(bench.effects, []);
+}
+
+#[test]
+fn a_screen_that_the_profile_no_longer_holds_gives_way_to_one_that_it_holds() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.tap_at(cell(5));
+    bench.detent(true);
+    assert_eq!(bench.app.view(), keys(SPARE, 1));
+    bench.profile = single();
+    bench.tick(10_000);
+    assert_eq!(
+        bench.app.view(),
+        keys(EDIT, 0),
+        "a lost page has to give way to the first page"
+    );
+    bench.profile = profile();
+    bench.tick(10_000);
+    assert_eq!(
+        bench.app.view(),
+        system(Setting::Brightness),
+        "a grid without a page has to give way to the system list"
+    );
+
+    let mut bench = Bench::linked(Bench::offline_under(paged(), VOLUME));
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), KEY_ROW);
+    bench.profile = profile();
+    bench.tick(10_000);
+    assert_eq!(
+        bench.app.view(),
+        system(Setting::Brightness),
+        "a lost row has to give way to the first row"
+    );
+
+    let mut bench = Bench::on_the_grid(paged());
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    assert_eq!(bench.app.view(), keys(EDIT, MORE));
+    bench.profile = single();
+    bench.tick(10_000);
+    assert_eq!(
+        bench.app.view(),
+        keys(EDIT, 0),
+        "a lost change of page has to give way to the first key"
+    );
+}
+
 /// The middle of the ring place of one layer of the test profile.
 fn place(layer: u8) -> Point {
     match layout::ring(3).get(usize::from(layer)).copied().flatten() {
@@ -1991,7 +2374,7 @@ fn a_layer_that_the_profile_lacks_gives_way_to_the_home_layer() {
 
 #[test]
 fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
-    let mut bench = Bench::offline(VOLUME);
+    let mut bench = Bench::offline_under(paged(), VOLUME);
     bench.dispatch(Event::LinkUp);
     let mut state = 0x9E37_79B9_u32;
     let mut online = true;
@@ -2000,7 +2383,7 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
     for _ in 0..6_000 {
         state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let seen = bench.effects.len();
-        match (state >> 24) % 14 {
+        match (state >> 24) % 17 {
             0 | 1 => bench.detent(true),
             2 => bench.detent(false),
             3 => bench.tap(),
@@ -2025,6 +2408,9 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
             10 => {
                 bench.key(POWER_KEY);
             }
+            11 => bench.tap_at(cell(0)),
+            12 => bench.tap_at(cell(1)),
+            13 => bench.tap_at(cell(5)),
             _ => {
                 bench.dispatch(Event::Sent);
             }

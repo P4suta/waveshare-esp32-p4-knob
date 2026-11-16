@@ -586,6 +586,11 @@ const fn named(setting: Setting) -> Entry<'static> {
 
 impl SystemList<'_> {
     const TITLE: &'static str = "System";
+    /// The row that opens the pages of soft keys.
+    const KEYS: Entry<'static> = Entry {
+        icon: Icon::Apps,
+        label: "Keys",
+    };
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let blank = Words::Fixed("");
@@ -596,11 +601,16 @@ impl SystemList<'_> {
         }; SystemRows::MOST];
         for (words, listed) in words.iter_mut().zip(self.rows) {
             *words = match listed {
+                SystemRow::Keys => blank,
                 SystemRow::Setting(setting) => Words::of(*setting, self.settings),
             };
         }
         for ((row, listed), words) in rows.iter_mut().zip(self.rows).zip(&words) {
             *row = match listed {
+                SystemRow::Keys => Row {
+                    entry: Self::KEYS,
+                    value: "",
+                },
                 SystemRow::Setting(setting) => Row {
                     entry: named(*setting),
                     value: words.as_str(),
