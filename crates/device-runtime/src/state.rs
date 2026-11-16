@@ -1,7 +1,7 @@
 use core::cell::Cell;
 use device_core::{
     app::{Event, Light, View},
-    diagnostics::BusAnswers,
+    diagnostics::{BusAnswers, UsbCounters},
     hid::Report,
     power::Battery,
     settings::{Haptics, Settings},
@@ -41,6 +41,8 @@ pub struct Scene {
     pub shift: Shift,
     /// The answers of the bus chips that the bus task passed last.
     pub bus: BusAnswers,
+    /// The counters of the USB port that the core task read last.
+    pub usb: UsbCounters,
 }
 
 /// What the bus task passes to the core task once in each power period when it changed.

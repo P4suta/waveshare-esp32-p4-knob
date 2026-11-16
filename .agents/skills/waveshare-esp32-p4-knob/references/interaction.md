@@ -267,6 +267,11 @@ The clock shows whether its oscillator stopped and its free byte from the readin
 The bus task passes new answers at most once in each power period, and a frame follows only while the sheet shows.
 A knob step, the `BOOT` key, and a tap change nothing on the sheet, and the `PWR` key returns to the diagnostics list.
 The [bus sheet decision record](../../../../docs/adr/show-the-answers-of-the-bus-chips-on-a-diagnostics-page.md) states why the sheet shows answers instead of verdicts.
+The sheet `USB` follows `Bus` and shows `Host ready` or `No host` over four counters of the USB port.
+The counters are the reports that the host took, the reports that failed, the downs of the bus, and the instrument sets that found no host or no room.
+Each counter shows up to 99,999 and a plus sign past that.
+The core task reads the counters once a second, and a frame follows only while the sheet shows and a counter changed.
+The sheet takes the same keys, steps, and taps as the sheet `Bus`.
 
 ## Battery view
 

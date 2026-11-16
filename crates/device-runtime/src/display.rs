@@ -10,7 +10,7 @@ use co5300::{
 use core::convert::Infallible;
 use device_core::{
     app::{Light, View},
-    diagnostics::BusAnswers,
+    diagnostics::{BusAnswers, UsbCounters},
     power::Battery,
     settings::Settings,
     shift::Shift,
@@ -74,6 +74,7 @@ async fn show(
             volume: scene.volume,
             battery: scene.battery,
             bus: scene.bus,
+            usb: scene.usb,
         },
     );
     let frame = panel.frame();
@@ -158,6 +159,7 @@ pub async fn display_task(
         battery: Battery::Unread,
         shift: Shift::MIDDLE,
         bus: BusAnswers::UNREAD,
+        usb: UsbCounters::UNREAD,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

@@ -491,6 +491,8 @@ The component cases queue a pair whole, send the note-off of a half-written pair
 They also discard a set of an earlier link and refuse a set of no packet, of three packets, and past a full queue.
 Five temporary changes of the component failed them, among them a dropped half-written pair and a held set across a down.
 A replay of the built-in profile logs every output but `midi`, because that profile binds no instrument action, and a replay of a mixer profile logs one packet.
+The USB sheet cases show the counters of the port, draw no frame for changed counters under the layer view, and draw five frames in five seconds under the sheet.
+Four temporary changes failed the sheet and the reading, among them counters without a clamp, a redraw under every view, and a reading on every tick.
 A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
 Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
 The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.
@@ -565,6 +567,7 @@ No device has shown a brightness, a tick strength, or a turned frame, and none h
 No device has signaled a firing of `Alarm`, and no session has measured how far the set minute lies from the minute of a host clock.
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
+No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
@@ -609,5 +612,6 @@ The bus sheet brought the host size to 4,376 bytes and the emulated size to 3,57
 The `Alarm` tool brought the host size to 4,448 bytes and the emulated size to 3,640 bytes.
 The instrument effect brought the host size to 4,464 bytes and the emulated size to 3,656 bytes.
 The instrument port brought the host size to 4,560 bytes and the emulated size to 3,664 bytes.
+The USB sheet brought the host size to 4,696 bytes and the emulated size to 3,736 bytes, which leaves 424 bytes under the bound.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

@@ -1,7 +1,9 @@
 use device_core::{
     app::View,
     binding::{Action, Layer, Name, Page, Profile, ProfileFault, SoftKey},
-    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet},
+    diagnostics::{
+        Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
+    },
     icon::Icon,
     layout::GRID_CELLS,
     power::{Battery, Charge, StateOfCharge},
@@ -29,6 +31,7 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
             volume,
             battery: Battery::Unread,
             bus: BusAnswers::UNREAD,
+            usb: UsbCounters::UNREAD,
         },
     );
     canvas.panel_pixels().collect()
@@ -101,8 +104,12 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
         views.push((View::Tool(readout), Settings::DEFAULT));
     }
     views.push((View::Battery, Settings::DEFAULT));
-    views.push((View::Diagnostics { chosen: Sheet::Bus }, Settings::DEFAULT));
-    views.push((View::Sheet(Sheet::Bus), Settings::DEFAULT));
+    for chosen in Sheet::ALL {
+        views.push((View::Diagnostics { chosen }, Settings::DEFAULT));
+    }
+    for sheet in Sheet::ALL {
+        views.push((View::Sheet(sheet), Settings::DEFAULT));
+    }
     views
 }
 
@@ -163,6 +170,15 @@ const WIDEST_BUS: BusAnswers = BusAnswers {
     }),
 };
 
+/// The counters with the widest words: each past the largest that a line shows in full.
+const WIDEST_USB: UsbCounters = UsbCounters {
+    ready: true,
+    taken: u32::MAX,
+    failed: u32::MAX,
+    downs: u32::MAX,
+    midi_dropped: u32::MAX,
+};
+
 /// The battery with the widest words: a full charge and a charger that does nothing.
 const FULL_AND_IDLE: Battery = match StateOfCharge::new(100) {
     Some(level) => Battery::Present {
@@ -185,6 +201,7 @@ fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
             volume: None,
             battery: FULL_AND_IDLE,
             bus: WIDEST_BUS,
+            usb: WIDEST_USB,
         },
     );
     canvas.cut()

@@ -3,7 +3,7 @@ use crate::{
     bus::bus_task,
     display::display_task,
     motor::motor_task,
-    ports::{HidIo, KeysIo, KnobIo, MidiIo, SettingsStore, Timebase},
+    ports::{HidIo, KeysIo, KnobIo, MidiIo, SettingsStore, Timebase, UsbWatch},
     serial::serial_task,
     slots::{LinkMemory, Restart, Slots},
     state::{BusReport, Outgoing, Scene, System},
@@ -12,7 +12,7 @@ use crate::{
 use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition, View},
-    diagnostics::{BusAnswers, Sheet},
+    diagnostics::{BusAnswers, Sheet, UsbCounters},
     power::Battery,
     settings::Settings,
     time::Micros,
@@ -23,6 +23,9 @@ use embassy_futures::{
     select::{Either, Either4, select, select4},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
+
+/// How often the core task reads the counters of the USB port.
+const COUNT_PERIOD_US: u64 = 1_000_000;
 
 /// Runs every task of the device on the given board until the profile store takes a profile from the host.
 ///
@@ -44,6 +47,7 @@ pub async fn run<P: Ports>(
         mut store,
         hid,
         midi,
+        usb,
         profiles,
         serial,
     } = board;
@@ -61,7 +65,7 @@ pub async fn run<P: Ports>(
         display_task(&system, &time, panel, pixels, slots, settings),
         motor_task(&system, &time, motor),
     );
-    let core = app_task(&system, slots, settings, store, midi, written);
+    let core = app_task(&system, slots, settings, store, midi, usb, written);
     let host = serial_task(&system, &time, serial, profiles, slots, memory);
     match select(join3(inputs, core, outputs), host).await {
         Either::First(((never, ..), ..)) => match never {},
@@ -109,6 +113,7 @@ async fn app_task(
     settings: Settings,
     mut store: impl SettingsStore,
     mut midi: impl MidiIo,
+    mut usb: impl UsbWatch,
     mut written: Option<Settings>,
 ) -> Infallible {
     let mut app = App::new(TUNING, slots.first().home(), settings);
@@ -119,6 +124,8 @@ async fn app_task(
         battery: Battery::Unread,
         answers: BusAnswers::UNREAD,
     };
+    let mut counters = UsbCounters::UNREAD;
+    let mut next_count = Micros(0);
     loop {
         let (event, selected) = match select4(
             system.events.receive(),
@@ -128,7 +135,32 @@ async fn app_task(
         )
         .await
         {
-            Either4::First(event) => (event, false),
+            Either4::First(event) => {
+                // The counters change with each report, so a tick reads them once a second and they draw only while their sheet shows.
+                if let Event::Tick(at) = event
+                    && at >= next_count
+                {
+                    next_count = Micros(at.0.saturating_add(COUNT_PERIOD_US));
+                    let read = usb.counters();
+                    if read != counters {
+                        counters = read;
+                        if app.view() == View::Sheet(Sheet::Usb) {
+                            system.scene.signal(Scene {
+                                view: app.view(),
+                                settings: app.settings(),
+                                slot: active,
+                                volume,
+                                light: app.light(),
+                                battery: report.battery,
+                                bus: report.answers,
+                                usb: counters,
+                                shift: app.shift(),
+                            });
+                        }
+                    }
+                }
+                (event, false)
+            }
             Either4::Second(slot) => {
                 if slots.get(slot).is_none() {
                     continue;
@@ -147,6 +179,7 @@ async fn app_task(
                     light: app.light(),
                     battery: report.battery,
                     bus: report.answers,
+                    usb: counters,
                     shift: app.shift(),
                 });
                 continue;
@@ -167,6 +200,7 @@ async fn app_task(
                     light: app.light(),
                     battery: report.battery,
                     bus: report.answers,
+                    usb: counters,
                     shift: app.shift(),
                 });
                 continue;
@@ -212,6 +246,7 @@ async fn app_task(
                 light: app.light(),
                 battery: report.battery,
                 bus: report.answers,
+                usb: counters,
                 shift: app.shift(),
             });
         }

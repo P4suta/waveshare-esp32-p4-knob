@@ -277,6 +277,8 @@ It passes a volume and a wall time of the host to the core task without a reply.
 A selection of a filled slot reaches the core task, which takes the profile of that slot from the next event and shows the slot in each scene.
 The core task drops a host action when the queue of four host actions is full, so no wait for the host holds the core.
 The core task passes the instrument packets of each transition to the `MidiIo` port, which queues every packet or none without waiting.
+The core task reads the `UsbWatch` port on the first tick of each second and keeps the counters for the scene.
+It signals a scene for changed counters only while the sheet `USB` shows, so the counters of a busy link draw no frame elsewhere.
 The USB component queues each set of packets with the count of downs at its arrival and discards a set of an earlier link.
 Its device task drops a set without a host on the interface or without room for its first packet.
 A set whose first packet left keeps its remaining packets for the next round, so a note-off follows its note-on.

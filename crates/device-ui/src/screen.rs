@@ -4,7 +4,7 @@
 
 use device_core::{
     binding::Profile,
-    diagnostics::{Answer, BusAnswers, Sheet},
+    diagnostics::{Answer, BusAnswers, Sheet, UsbCounters},
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     power::{Battery, Charge},
@@ -1196,6 +1196,10 @@ impl DiagnosticsList {
                     icon: Icon::SwapVert,
                     label: BusSheet::TITLE,
                 },
+                Sheet::Usb => Entry {
+                    icon: Icon::Usb,
+                    label: UsbSheet::TITLE,
+                },
             },
             value: "",
         });
@@ -1253,13 +1257,31 @@ impl Line {
         self
     }
 
+    /// The largest counter that a line shows in full.
+    const MOST_COUNTER: u32 = 99_999;
+
+    /// Adds a counter in decimal digits up to 99,999, and a plus sign past that.
+    fn counter(self, counter: u32) -> Self {
+        let line = self.digits(counter.min(Self::MOST_COUNTER));
+        if counter > Self::MOST_COUNTER {
+            line.text("+")
+        } else {
+            line
+        }
+    }
+
     /// Adds a count in decimal digits with its sign.
     fn count(mut self, count: i16) -> Self {
         if count < 0 {
             self.push(b'-');
         }
-        let mut magnitude = count.unsigned_abs();
-        let mut digits = [0; 5];
+        self.digits(u32::from(count.unsigned_abs()))
+    }
+
+    /// Adds a value in decimal digits.
+    fn digits(mut self, value: u32) -> Self {
+        let mut magnitude = value;
+        let mut digits = [0; 10];
         let mut used = 0;
         loop {
             if let Some(place) = digits.get_mut(used) {
@@ -1382,6 +1404,60 @@ impl BusSheet {
             Self::TITLE_PLACE,
             Align::Middle,
             Self::TITLE_WIDTH,
+            Ink::White,
+        );
+        for ((line, row), width) in self.lines().iter().zip(Self::ROWS).zip(Self::WIDTHS) {
+            canvas.text_within(
+                &ROW_STYLES,
+                line.as_str(),
+                Position::px(MIDDLE, row),
+                Align::Middle,
+                width,
+                Ink::White,
+            );
+        }
+    }
+}
+
+/// The sheet of the counters of the USB port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsbSheet {
+    pub counters: UsbCounters,
+}
+
+impl UsbSheet {
+    const TITLE: &'static str = "USB";
+    /// The baselines of the lines, from the top.
+    const ROWS: [i32; 5] = [156, 206, 256, 306, 356];
+    /// The widths of the lines, with the most near the middle where the panel is widest.
+    const WIDTHS: [u16; 5] = [380, 400, 420, 400, 380];
+
+    /// The words of each line: the host, the taken and the failed reports, the downs, and the dropped instrument sets.
+    #[must_use]
+    pub fn lines(&self) -> [Line; 5] {
+        let counters = self.counters;
+        [
+            Line::new().text(if counters.ready {
+                "Host ready"
+            } else {
+                "No host"
+            }),
+            Line::new().text("Taken ").counter(counters.taken),
+            Line::new().text("Failed ").counter(counters.failed),
+            Line::new().text("Downs ").counter(counters.downs),
+            Line::new()
+                .text("MIDI dropped ")
+                .counter(counters.midi_dropped),
+        ]
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        canvas.text_within(
+            &SMALL_STYLES,
+            Self::TITLE,
+            BusSheet::TITLE_PLACE,
+            Align::Middle,
+            BusSheet::TITLE_WIDTH,
             Ink::White,
         );
         for ((line, row), width) in self.lines().iter().zip(Self::ROWS).zip(Self::WIDTHS) {

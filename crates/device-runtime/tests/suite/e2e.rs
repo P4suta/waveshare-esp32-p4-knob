@@ -2,7 +2,7 @@ use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON, RESET, ResetStep, Step, start}
 use device_core::{
     app::Light,
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
-    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters},
+    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, UsbCounters},
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
@@ -27,7 +27,7 @@ use device_ui::{
     icon::Icon,
     screen::{
         BatteryView, BusSheet, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu,
-        SettingsList, SystemList, ToolView, ValueList,
+        SettingsList, SystemList, ToolView, UsbSheet, ValueList,
     },
 };
 use host_link::{
@@ -2933,5 +2933,89 @@ fn a_pair_without_room_for_both_packets_drops_whole() -> io::Result<()> {
     bench.rest(CENTER, 60_000)?;
     bench.lift()?;
     assert_eq!(packets(&bench).get(1..), Some(&KICK[..]));
+    Ok(())
+}
+
+/// Opens the USB sheet, the second page of the diagnostics list, from the layer view of the built-in profile.
+fn open_usb_sheet(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Device)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    bench.press(Key::Boot)
+}
+
+/// The frame of the USB sheet as the panel takes it.
+fn usb_frame(counters: UsbCounters) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    UsbSheet { counters }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The counters with a taken count that a step of the bench sets.
+const fn counted(taken: u32) -> UsbCounters {
+    UsbCounters {
+        ready: true,
+        taken,
+        failed: 2,
+        downs: 1,
+        midi_dropped: 3,
+    }
+}
+
+/// Moves the taken count of the port every tenth of a second for five seconds.
+fn count_up(bench: &mut Bench<'_>, rig: &Rig) -> io::Result<()> {
+    for taken in 0..50 {
+        rig.usb.set(counted(taken));
+        bench.advance_us(100_000)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn the_usb_page_shows_the_counters_of_the_port() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    rig.usb.set(counted(1_234));
+    open_usb_sheet(&mut bench)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last() == Some(&usb_frame(counted(1_234))?),
+        "the sheet shows the counters of the port"
+    );
+    Ok(())
+}
+
+#[test]
+fn counters_under_the_layer_view_draw_no_frame() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US + 1_000_000)?;
+    let frames = bench.frames.len();
+    count_up(&mut bench, &rig)?;
+    assert_eq!(
+        bench.frames.len(),
+        frames,
+        "counters that change under the layer view draw nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn counters_under_the_usb_page_draw_at_most_one_frame_a_second() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_usb_sheet(&mut bench)?;
+    bench.advance_us(1_000_000)?;
+    let frames = bench.frames.len();
+    count_up(&mut bench, &rig)?;
+    assert_eq!(
+        bench.frames.len() - frames,
+        5,
+        "five seconds of changing counters draw one frame in each second"
+    );
     Ok(())
 }

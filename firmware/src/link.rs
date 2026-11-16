@@ -1,7 +1,7 @@
 use crate::ffi::usb::UsbDevice;
 use core::future::pending;
-use device_core::hid::Report;
-use device_runtime::ports::{HidIo, LinkLost, MidiIo, MidiRefused};
+use device_core::{diagnostics::UsbCounters, hid::Report};
+use device_runtime::ports::{HidIo, LinkLost, MidiIo, MidiRefused, UsbWatch};
 use embassy_time::Timer;
 use p4knob_bsp::link::{Delivery, LinkWatch, Outcome};
 
@@ -22,6 +22,36 @@ impl UsbLink {
         Self {
             device,
             watch: LinkWatch::new(),
+        }
+    }
+}
+
+/// The counters of the USB port.
+///
+/// A watch without a started port reads the counters of a port that no host holds.
+pub struct UsbWatcher {
+    device: Option<UsbDevice>,
+}
+
+impl UsbWatcher {
+    #[must_use]
+    pub const fn new(device: Option<UsbDevice>) -> Self {
+        Self { device }
+    }
+}
+
+impl UsbWatch for UsbWatcher {
+    fn counters(&mut self) -> UsbCounters {
+        let Some(device) = &self.device else {
+            return UsbCounters::UNREAD;
+        };
+        let counts = device.counts();
+        UsbCounters {
+            ready: device.ready(),
+            taken: counts.taken,
+            failed: counts.failed,
+            downs: counts.downs,
+            midi_dropped: device.midi_dropped(),
         }
     }
 }

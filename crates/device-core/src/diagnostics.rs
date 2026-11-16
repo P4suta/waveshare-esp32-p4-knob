@@ -5,19 +5,47 @@
 pub enum Sheet {
     /// The answers of the power manager, the motion sensor, and the real-time clock.
     Bus,
+    /// The counters of the USB port.
+    Usb,
 }
 
 impl Sheet {
     /// The pages in the order of the diagnostics list.
-    pub const ALL: [Self; 1] = [Self::Bus];
+    pub const ALL: [Self; 2] = [Self::Bus, Self::Usb];
 
     /// The name that the peripheral registry gives the page.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Bus => "bus",
+            Self::Usb => "usb",
         }
     }
+}
+
+/// The counters of the USB port since the start, and whether a host holds the link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsbCounters {
+    pub ready: bool,
+    /// The input reports that the host took.
+    pub taken: u32,
+    /// The input reports that the bus failed to deliver.
+    pub failed: u32,
+    /// The times that the host left or suspended the bus.
+    pub downs: u32,
+    /// The sets of instrument packets that found no host or no room.
+    pub midi_dropped: u32,
+}
+
+impl UsbCounters {
+    /// The counters before the core task read the port.
+    pub const UNREAD: Self = Self {
+        ready: false,
+        taken: 0,
+        failed: 0,
+        downs: 0,
+        midi_dropped: 0,
+    };
 }
 
 /// What one bus chip answered.

@@ -1,6 +1,7 @@
 use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON};
 use device_core::{
     binding::Profile,
+    diagnostics::UsbCounters,
     hid::Report,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
@@ -15,7 +16,7 @@ use device_runtime::{
     ports::{
         ByteLink, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo,
         LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo,
-        PowerFault, PowerIo, ProfileStore, SettingsStore, StoreFault, Timebase,
+        PowerFault, PowerIo, ProfileStore, SettingsStore, StoreFault, Timebase, UsbWatch,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -945,6 +946,34 @@ pub fn payload(message: &Message<'_>) -> Vec<u8> {
 }
 
 /// A motor that notes each drive with the time of the call.
+/// The counters of the USB port, which a case sets.
+pub struct UsbPort {
+    counters: Cell<UsbCounters>,
+}
+
+impl UsbPort {
+    const fn new() -> Self {
+        Self {
+            counters: Cell::new(UsbCounters::UNREAD),
+        }
+    }
+
+    /// Gives the port these counters from now on.
+    pub fn set(&self, counters: UsbCounters) {
+        self.counters.set(counters);
+    }
+}
+
+pub struct FakeUsbWatch<'a> {
+    port: &'a UsbPort,
+}
+
+impl UsbWatch for FakeUsbWatch<'_> {
+    fn counters(&mut self) -> UsbCounters {
+        self.port.counters.get()
+    }
+}
+
 /// The instrument interface of the USB port, with the room that its queue has for the packets of one transition.
 pub struct Instrument {
     room: Cell<usize>,
@@ -1018,6 +1047,7 @@ pub struct Rig {
     pub store: Store,
     pub profiles: Shelf,
     pub midi: Instrument,
+    pub usb: UsbPort,
     line: Line,
 }
 
@@ -1033,6 +1063,7 @@ impl Rig {
             store: Store::new(),
             profiles: Shelf::new(),
             midi: Instrument::new(),
+            usb: UsbPort::new(),
             line: Line::new(),
         }
     }
@@ -1158,6 +1189,7 @@ impl<'a> Ports for Fakes<'a> {
     type Store = FakeStore<'a>;
     type Hid = FakeHid;
     type Midi = FakeMidi<'a>;
+    type Usb = FakeUsbWatch<'a>;
     type Profiles = FakeProfiles<'a>;
     type Serial = FakeSerial<'a>;
 }
@@ -1233,6 +1265,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 clock: &rig.clock,
                 taken: taken_packets,
             },
+            usb: FakeUsbWatch { port: &rig.usb },
             profiles: FakeProfiles {
                 shelf: &rig.profiles,
                 line: &rig.line,

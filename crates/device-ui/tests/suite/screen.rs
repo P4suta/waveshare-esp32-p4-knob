@@ -1,5 +1,7 @@
 use device_core::{
-    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet},
+    diagnostics::{
+        Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
+    },
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
     power::{Battery, Charge, StateOfCharge},
@@ -12,7 +14,8 @@ use device_ui::{
     icon::Icon,
     screen::{
         BatteryView, BusSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid, LayerView,
-        Level, ListView, RingMenu, Row, SettingsList, SystemList, ToolList, ToolView, ValueList,
+        Level, ListView, RingMenu, Row, SettingsList, SystemList, ToolList, ToolView, UsbSheet,
+        ValueList,
     },
 };
 
@@ -915,8 +918,8 @@ fn the_battery_view_draws_its_charge_along_the_rim() {
 }
 
 #[test]
-fn the_diagnostics_list_names_the_bus_sheet() {
-    let rows = [(Icon::SwapVert, "Bus", "")];
+fn the_diagnostics_list_names_the_bus_and_the_usb_sheets() {
+    let rows = [(Icon::SwapVert, "Bus", ""), (Icon::Usb, "USB", "")];
     for (index, chosen) in Sheet::ALL.into_iter().enumerate() {
         let list = DiagnosticsList { chosen };
         assert!(
@@ -924,6 +927,41 @@ fn the_diagnostics_list_names_the_bus_sheet() {
             "{chosen:?}"
         );
     }
+}
+
+#[test]
+fn the_usb_sheet_states_the_host_and_each_counter_up_to_five_digits() {
+    let lines = |counters| {
+        UsbSheet { counters }
+            .lines()
+            .map(|line| line.as_str().to_owned())
+    };
+    assert_eq!(
+        lines(UsbCounters::UNREAD),
+        [
+            "No host",
+            "Taken 0",
+            "Failed 0",
+            "Downs 0",
+            "MIDI dropped 0"
+        ]
+    );
+    assert_eq!(
+        lines(UsbCounters {
+            ready: true,
+            taken: 99_999,
+            failed: 100_000,
+            downs: 12,
+            midi_dropped: u32::MAX,
+        }),
+        [
+            "Host ready",
+            "Taken 99999",
+            "Failed 99999+",
+            "Downs 12",
+            "MIDI dropped 99999+"
+        ]
+    );
 }
 
 const POWER: PowerRegisters = PowerRegisters {

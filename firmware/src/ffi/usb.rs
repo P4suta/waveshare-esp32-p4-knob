@@ -87,6 +87,13 @@ impl UsbDevice {
         unsafe { sys::knob_usb_hid_report(report.id() as u8, bytes.as_ptr(), length, downs) }
     }
 
+    /// Counts the instrument sets that found no host on the interface or no room for their first packet.
+    #[must_use]
+    pub fn midi_dropped(&self) -> u32 {
+        // SAFETY: the function reads one atomic counter and takes no arguments.
+        unsafe { sys::knob_usb_midi_failed() }
+    }
+
     /// Queues the event packets of one transition for the instrument interface, every packet or none, and returns false when the port refuses them.
     ///
     /// The packets carry the count of downs that the caller read, and the port discards them unsent after a later down.

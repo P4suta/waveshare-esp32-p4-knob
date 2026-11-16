@@ -4308,6 +4308,38 @@ fn the_diagnostics_row_opens_the_bus_page_which_takes_no_key_no_step_and_no_tap(
     assert_eq!(bench.app.view(), row);
 }
 
+#[test]
+fn a_step_on_the_diagnostics_list_reaches_the_usb_page_which_takes_no_key_no_step_and_no_tap() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Diagnostics { chosen: Sheet::Bus });
+    bench.detent(true);
+    let list = View::Diagnostics { chosen: Sheet::Usb };
+    assert_eq!(
+        bench.app.view(),
+        list,
+        "the second page follows the bus page"
+    );
+    bench.detent(true);
+    assert_eq!(bench.app.view(), list, "the list ends at its last page");
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Usb));
+    let haptics = bench.haptics();
+    bench.key(BOOT_KEY);
+    bench.detent(false);
+    bench.tap_at(CENTER);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Usb));
+    assert_eq!(bench.haptics(), haptics, "the page ticks nothing");
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), list);
+    assert_eq!(Sheet::ALL.map(Sheet::name)[..], ["bus", "usb"]);
+}
+
 /// What the alarm view shows for a set time, an armed flag, and a wall time that a host gave or not.
 fn alarm_view(hour: u8, minute: u8, armed: bool, clock_set: bool) -> Option<Readout> {
     Some(Readout::Alarm {

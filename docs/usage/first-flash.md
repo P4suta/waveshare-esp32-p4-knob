@@ -116,3 +116,11 @@ The power line names the identity, both status registers, and the percentage reg
 The motion line names the identity of the sensor and whether its setup held, and the sample line follows a turn of the unit within two seconds.
 The clock line names the oscillator flag and the free byte, which the preceding clock check reads after the daemon sends the time.
 A line that states `no answer` or `chip` with another byte answers the questions of the preceding checks directly.
+
+## Instrument interface
+
+Write a profile with a layer that binds `midi` actions through `knobctl apply`, with a relative control change on the steps and a note on the tap.
+Open an app on the Mac that lists incoming Musical Instrument Digital Interface (MIDI) messages, turn the knob both ways, and tap the panel.
+Write which relative mode of the host reads one step as one step, and whether each note-off follows its note-on.
+Quit that app, turn the knob a few steps, and open it again, then write whether the packets of the closed time arrive late.
+Open `Device`, `Diagnostics`, and `USB`, and write its five lines, where `MIDI dropped` counts the sets that found no host or no room.

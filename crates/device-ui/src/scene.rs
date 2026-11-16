@@ -3,13 +3,13 @@ use crate::{
     icon::Icon,
     screen::{
         BatteryView, BusSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid, LayerView,
-        Level, RingMenu, SettingsList, SystemList, ToolList, ToolView, ValueList,
+        Level, RingMenu, SettingsList, SystemList, ToolList, ToolView, UsbSheet, ValueList,
     },
 };
 use device_core::{
     app::View,
     binding::{Page, Profile},
-    diagnostics::{BusAnswers, Sheet},
+    diagnostics::{BusAnswers, Sheet, UsbCounters},
     power::Battery,
     settings::Settings,
     system::SystemRows,
@@ -24,6 +24,8 @@ pub struct Status {
     pub battery: Battery,
     /// The answers of the bus chips.
     pub bus: BusAnswers,
+    /// The counters of the USB port.
+    pub usb: UsbCounters,
 }
 
 /// Draws the screen of one view of a profile, with the settings in effect and the status of the device.
@@ -96,6 +98,10 @@ pub fn draw(
         View::Diagnostics { chosen } => DiagnosticsList { chosen }.draw(canvas),
         View::Sheet(Sheet::Bus) => BusSheet {
             answers: status.bus,
+        }
+        .draw(canvas),
+        View::Sheet(Sheet::Usb) => UsbSheet {
+            counters: status.usb,
         }
         .draw(canvas),
         View::Display { chosen } => DisplayList { chosen, settings }.draw(canvas),

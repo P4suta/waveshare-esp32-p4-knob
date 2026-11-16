@@ -1,5 +1,6 @@
 use core::future::Future;
 use device_core::{
+    diagnostics::UsbCounters,
     hid::Report,
     input::{keys::KeySample, knob::KnobSample},
     settings::RECORD_BYTES,
@@ -275,6 +276,12 @@ pub trait HidIo {
     ///
     /// Returns [`LinkLost`] when the link drops first, and such a report never completes later.
     fn send(&mut self, report: Report) -> impl Future<Output = Result<(), LinkLost>>;
+}
+
+/// The counters of the USB port, which the USB sheet shows.
+pub trait UsbWatch {
+    /// Reads the counters of the port without waiting.
+    fn counters(&mut self) -> UsbCounters;
 }
 
 /// The instrument interface refused the packets of one transition, which drop whole.

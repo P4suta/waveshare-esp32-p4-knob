@@ -5,13 +5,15 @@ use crate::{
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
     screen::{
-        BatteryView, BusSheet, DeviceList, DisplayList, Entry, KeyGrid, LayerView, Level, ListView,
-        RingMenu, Row, SystemList, ToolList, ToolView,
+        BatteryView, BusSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid, LayerView,
+        Level, ListView, RingMenu, Row, SystemList, ToolList, ToolView, UsbSheet,
     },
     text::{Align, TextStyle},
 };
 use device_core::{
-    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters},
+    diagnostics::{
+        Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
+    },
     power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
     system::{DeviceRow, SystemRow},
@@ -26,7 +28,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 21] = [
+pub const SAMPLES: [Sample; 22] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -111,6 +113,21 @@ pub const SAMPLES: [Sample; 21] = [
                         stopped: false,
                         free_byte: 0xA4,
                     }),
+                },
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "usb-sheet",
+        draw: |canvas| {
+            UsbSheet {
+                counters: UsbCounters {
+                    ready: true,
+                    taken: 1_284,
+                    failed: 0,
+                    downs: 2,
+                    midi_dropped: 5,
                 },
             }
             .draw(canvas);
@@ -317,17 +334,7 @@ fn settings_list(canvas: &mut Canvas<'_>) {
 }
 
 fn diagnostics_list(canvas: &mut Canvas<'_>) {
-    ListView {
-        title: "Diagnostics",
-        rows: &[
-            row(Icon::Usb, "USB", "Mounted"),
-            row(Icon::Bluetooth, "Bluetooth", "Off"),
-            row(Icon::Wifi, "Network", "Joined"),
-            row(Icon::BatteryFull, "Battery", "82%"),
-        ],
-        chosen: 0,
-    }
-    .draw(canvas);
+    DiagnosticsList { chosen: Sheet::Usb }.draw(canvas);
 }
 
 fn shapes(canvas: &mut Canvas<'_>) {

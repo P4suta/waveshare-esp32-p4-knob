@@ -75,9 +75,23 @@ cases = [
   "a_report_from_before_a_link_loss_never_reaches_the_next_link",
 ]
 simulator = { commands = ["link"], outputs = ["report"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["usb"] }
 settings = { deferred = "wireless" }
 firmware = { adapter = "UsbLink" }
+
+[[peripheral]]
+name = "usb counters"
+port = "UsbWatch"
+fake = "FakeUsbWatch"
+cases = [
+  "the_usb_page_shows_the_counters_of_the_port",
+  "counters_under_the_layer_view_draw_no_frame",
+  "counters_under_the_usb_page_draw_at_most_one_frame_a_second",
+]
+simulator = { none = "The simulator holds no USB port, and the cases set the counters of its fake." }
+diagnostics = { pages = ["usb"] }
+settings = { none = "The counters of the USB port take no setting of the core." }
+firmware = { adapter = "UsbWatcher" }
 
 [[peripheral]]
 name = "instrument interface"
@@ -89,7 +103,7 @@ cases = [
   "a_pair_without_room_for_both_packets_drops_whole",
 ]
 simulator = { outputs = ["midi"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["usb"] }
 settings = { none = "The instrument interface takes no setting of the core." }
 firmware = { adapter = "UsbMidi" }
 
