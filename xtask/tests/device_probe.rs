@@ -9,9 +9,9 @@ ESP-ROM:esp32p4-eco5-20250219
 I (391) main_task: Calling app_main()
 knob started boot_key_high=true power_key_high=false usb=false guard=true store=true
 knob future bytes=2104
-knob status reads=2950 panel_starts=2 lost=0
-knob status reads=4950 panel_starts=3 lost=0
-knob status reads=6950 panel_starts=4 lost=0
+knob status reads=2950 waits=2 lost=0
+knob status reads=4950 waits=3 lost=0
+knob status reads=6950 waits=4 lost=0
 ";
 
 fn replacing(line: &str, replacement: &str) -> String {
@@ -31,7 +31,7 @@ fn a_complete_transcript_yields_the_observation() {
         Ok(DeviceObservation {
             future_bytes: 2104,
             reads: 6950,
-            panel_starts: 4,
+            waits: 4,
             boot_key_high: true,
             power_key_high: false,
             usb_started: false,
@@ -45,7 +45,7 @@ fn a_complete_transcript_yields_the_observation() {
 fn a_transcript_settles_with_its_last_status_or_a_crash() {
     assert!(device_settled(COMPLETE));
     assert!(!device_settled(&without(
-        "knob status reads=6950 panel_starts=4 lost=0"
+        "knob status reads=6950 waits=4 lost=0"
     )));
     assert!(!device_settled(""));
     assert!(device_settled(
@@ -124,14 +124,14 @@ fn a_future_over_its_bound_fails() {
 fn too_few_status_statements_fail() {
     assert_eq!(
         device_verdict(
-            &without("knob status reads=6950 panel_starts=4 lost=0"),
+            &without("knob status reads=6950 waits=4 lost=0"),
             FUTURE_BOUND
         ),
         Err(DeviceFault::FewStatuses { seen: 2 })
     );
     assert_eq!(
         device_verdict(
-            &replacing("reads=4950 panel_starts=3", "reads=x panel_starts=3"),
+            &replacing("reads=4950 waits=3", "reads=x waits=3"),
             FUTURE_BOUND
         ),
         Err(DeviceFault::FewStatuses { seen: 2 })
@@ -157,15 +157,14 @@ fn a_read_count_that_stands_still_fails() {
 }
 
 #[test]
-fn a_panel_start_count_that_stands_still_fails() {
-    let still =
-        replacing("panel_starts=3", "panel_starts=2").replace("panel_starts=4", "panel_starts=2");
+fn a_wait_count_that_stands_still_fails() {
+    let still = replacing("waits=3", "waits=2").replace("waits=4", "waits=2");
     assert_eq!(
         device_verdict(&still, FUTURE_BOUND),
-        Err(DeviceFault::PanelStartsStandStill { first: 2, last: 2 })
+        Err(DeviceFault::WaitsStandStill { first: 2, last: 2 })
     );
     assert!(
-        device_verdict(&replacing("panel_starts=3", "panel_starts=2"), FUTURE_BOUND).is_ok(),
-        "one status inside a pause of the panel task shows no stand still"
+        device_verdict(&replacing("waits=3", "waits=2"), FUTURE_BOUND).is_ok(),
+        "one status between two waits of the tasks shows no stand still"
     );
 }

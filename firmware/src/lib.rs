@@ -1,4 +1,3 @@
-pub mod absent;
 pub mod board;
 pub mod controller;
 pub mod display;
@@ -6,6 +5,7 @@ pub mod ffi;
 pub mod link;
 pub mod motor;
 pub mod output;
+pub mod panel;
 pub mod sampler;
 pub mod store;
 pub mod time;

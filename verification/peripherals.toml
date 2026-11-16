@@ -15,9 +15,6 @@ reason = "The desk tools issue adds the power, clock, motion, audio, and card po
 name = "wireless"
 reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
 
-[[deferral]]
-name = "panel adapter"
-reason = "The panel issue adds the firmware adapter of the display link and the panel."
 
 
 
@@ -142,7 +139,7 @@ cases = [
 simulator = { outputs = ["frame", "brightness"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["brightness", "rotation"] }
-firmware = { placeholder = "NoPanel", deferred = "panel adapter" }
+firmware = { adapter = "Panel" }
 
 [[peripheral]]
 name = "motor"

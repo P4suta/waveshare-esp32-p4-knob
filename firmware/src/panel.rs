@@ -1,0 +1,201 @@
+use crate::display::link_config;
+use core::sync::atomic::{AtomicU32, Ordering};
+use device_runtime::ports::{PanelFault, PanelIo};
+use esp_idf_svc::{
+    hal::{
+        cpu::Core,
+        gpio::{Output, PinDriver},
+        lcd::{DSI, LcdDriver, NoDpiPanel, WithDpiPanel},
+        ldo::{Adjustable, LDO3, LdoChannel, config::LdoChannelConfig},
+        task::thread::ThreadSpawnConfiguration,
+    },
+    sys::{ESP_FAIL, EspError},
+};
+use p4knob_bsp::{display::LINK, pins::PANEL_IN_RESET};
+use std::{
+    sync::mpsc::{Receiver, TryRecvError, sync_channel},
+    thread,
+};
+
+/// The bytes of one frame, two per pixel of the square panel.
+const FRAME_BYTES: usize = 2 * LINK.side as usize * LINK.side as usize;
+/// The stack of the start thread, which creates the bus of the link and ends.
+const START_STACK_BYTES: usize = 8192;
+
+// The framework crates name the regulator channel in a type, so the build stops when the board names another one.
+const _: () = assert!(LINK.regulator_channel == 3);
+
+static RESETS: AtomicU32 = AtomicU32::new(0);
+
+/// The bus of the display link in command mode or with its pixel stream.
+enum Driver {
+    Commands(LcdDriver<'static, NoDpiPanel>),
+    Streaming(LcdDriver<'static, WithDpiPanel>),
+    /// The pixel panel failed to start and took the bus with it.
+    Gone,
+}
+
+/// The powered display link.
+struct Link {
+    _supply: LdoChannel<'static, Adjustable>,
+    driver: Driver,
+}
+
+/// The panel behind its reset line and the display link.
+///
+/// A start thread creates the link, because the framework blocks until the clock generator of the link locks.
+/// Each call faults until the link arrives, and the frame takes its memory when the link arrives.
+/// A frame without memory stays empty, so the display task faults before it presents.
+pub struct Panel {
+    reset: PinDriver<'static, Output>,
+    arriving: Option<Receiver<Result<Link, EspError>>>,
+    link: Option<Link>,
+    frame: Vec<u8>,
+}
+
+impl Panel {
+    /// Starts the thread that powers the regulator of the link and creates its bus on the second core.
+    ///
+    /// # Errors
+    ///
+    /// Returns a failure when the thread doesn't start.
+    pub fn start(
+        regulator: LDO3<'static, Adjustable>,
+        dsi: DSI<'static>,
+        reset: PinDriver<'static, Output>,
+    ) -> Result<Self, EspError> {
+        let (sender, receiver) = sync_channel(1);
+        ThreadSpawnConfiguration {
+            pin_to_core: Some(Core::Core1),
+            stack_size: START_STACK_BYTES,
+            ..ThreadSpawnConfiguration::default()
+        }
+        .set()?;
+        let spawned = thread::Builder::new()
+            .stack_size(START_STACK_BYTES)
+            .spawn(move || {
+                let supply = LdoChannel::new(
+                    regulator,
+                    &LdoChannelConfig::new(i32::from(LINK.regulator_millivolts)),
+                );
+                let link = supply.and_then(|supply| {
+                    LcdDriver::new(dsi, &link_config()).map(|driver| Link {
+                        _supply: supply,
+                        driver: Driver::Commands(driver),
+                    })
+                });
+                if sender.send(link).is_err() {
+                    log::warn!("display link outlived its panel");
+                }
+            });
+        ThreadSpawnConfiguration::default().set()?;
+        spawned.map_err(|error| {
+            log::warn!("display link thread failed to start: {error}");
+            EspError::from_infallible::<ESP_FAIL>()
+        })?;
+        Ok(Self {
+            reset,
+            arriving: Some(receiver),
+            link: None,
+            frame: Vec::new(),
+        })
+    }
+
+    /// How often the display task drove the reset line, which grows with each start of the panel.
+    #[must_use]
+    pub fn resets() -> u32 {
+        RESETS.load(Ordering::Relaxed)
+    }
+
+    /// The link once the start thread handed it over.
+    fn link(&mut self) -> Result<&mut Link, PanelFault> {
+        if self.link.is_none()
+            && let Some(arriving) = &self.arriving
+        {
+            match arriving.try_recv() {
+                Ok(Ok(link)) => {
+                    self.link = Some(link);
+                    self.arriving = None;
+                    let mut frame = Vec::new();
+                    if frame.try_reserve_exact(FRAME_BYTES).is_ok() {
+                        frame.extend(core::iter::repeat_n(0, FRAME_BYTES));
+                        self.frame = frame;
+                    } else {
+                        log::warn!("no memory holds the frame of the panel");
+                    }
+                }
+                Ok(Err(error)) => {
+                    log::warn!("display link failed to start: {error}");
+                    self.arriving = None;
+                }
+                Err(TryRecvError::Disconnected) => self.arriving = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        self.link.as_mut().ok_or(PanelFault)
+    }
+}
+
+impl PanelIo for Panel {
+    fn reset(&mut self, asserted: bool) -> Result<(), PanelFault> {
+        RESETS.fetch_add(1, Ordering::Relaxed);
+        self.link()?;
+        self.reset
+            .set_level(PANEL_IN_RESET.when(asserted).is_high().into())
+            .map_err(|_| PanelFault)
+    }
+
+    fn write(&mut self, opcode: u8, parameters: &[u8]) -> Result<(), PanelFault> {
+        let sent = match &self.link()?.driver {
+            Driver::Commands(driver) => driver.tx_param(i32::from(opcode), parameters),
+            Driver::Streaming(driver) => driver.tx_param(i32::from(opcode), parameters),
+            Driver::Gone => return Err(PanelFault),
+        };
+        sent.map_err(|_| PanelFault)
+    }
+
+    fn read(&mut self, opcode: u8, bytes: &mut [u8]) -> Result<(), PanelFault> {
+        let read = match &self.link()?.driver {
+            Driver::Commands(driver) => driver.rx_param(i32::from(opcode), bytes),
+            Driver::Streaming(driver) => driver.rx_param(i32::from(opcode), bytes),
+            Driver::Gone => return Err(PanelFault),
+        };
+        read.map_err(|_| PanelFault)
+    }
+
+    fn stream(&mut self) -> Result<(), PanelFault> {
+        let link = self.link()?;
+        link.driver = match core::mem::replace(&mut link.driver, Driver::Gone) {
+            Driver::Commands(driver) => match driver.create_dpi_panel() {
+                Ok(streaming) => Driver::Streaming(streaming),
+                Err(error) => {
+                    log::warn!("display pixel stream failed to start: {error}");
+                    return Err(PanelFault);
+                }
+            },
+            Driver::Streaming(driver) => Driver::Streaming(driver),
+            Driver::Gone => return Err(PanelFault),
+        };
+        Ok(())
+    }
+
+    fn frame(&mut self) -> &mut [u8] {
+        &mut self.frame
+    }
+
+    async fn present(&mut self) -> Result<(), PanelFault> {
+        let side = i32::from(LINK.side);
+        let Some(Link {
+            driver: Driver::Streaming(driver),
+            ..
+        }) = &self.link
+        else {
+            return Err(PanelFault);
+        };
+        driver
+            .draw_bitmap(0, 0, side, side, &self.frame)
+            .map_err(|_| PanelFault)?;
+        driver.wait_for_draw();
+        Ok(())
+    }
+}

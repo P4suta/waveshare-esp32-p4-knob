@@ -1,4 +1,7 @@
-use core::cell::Cell;
+use core::{
+    cell::Cell,
+    sync::atomic::{AtomicU32, Ordering},
+};
 use critical_section::Mutex;
 use device_core::time::Micros;
 use device_runtime::ports::Timebase;
@@ -7,6 +10,14 @@ use p4knob_bsp::sampling::Forward;
 
 /// The clock rule of the board, which every reading of the timer passes.
 static CLOCK: Mutex<Cell<Forward>> = Mutex::new(Cell::new(Forward::new()));
+/// The waits that the tasks began, which grow while the thread polls them.
+static WAITS: AtomicU32 = AtomicU32::new(0);
+
+/// How many waits the tasks began since the start.
+#[must_use]
+pub fn waits() -> u32 {
+    WAITS.load(Ordering::Relaxed)
+}
 
 /// The time since the device started, which never moves backward.
 ///
@@ -40,6 +51,7 @@ impl Timebase for SystemTime {
     }
 
     fn wait_until(&self, at: Micros) -> impl Future<Output = ()> {
+        WAITS.fetch_add(1, Ordering::Relaxed);
         Timer::at(timer(at))
     }
 }

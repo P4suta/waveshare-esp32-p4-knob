@@ -217,8 +217,8 @@ pub struct DeviceObservation {
     pub future_bytes: u32,
     /// The sampler reads that the last status statement counts.
     pub reads: u32,
-    /// The panel starts that the last status statement counts.
-    pub panel_starts: u32,
+    /// The waits of the tasks that the last status statement counts.
+    pub waits: u32,
     pub boot_key_high: bool,
     pub power_key_high: bool,
     /// Whether the USB port started, which the emulated chip lacks.
@@ -237,7 +237,7 @@ pub enum DeviceFault {
     Future { bytes: u32, bound: u32 },
     FewStatuses { seen: usize },
     ReadsStandStill { earlier: u32, later: u32 },
-    PanelStartsStandStill { first: u32, last: u32 },
+    WaitsStandStill { first: u32, last: u32 },
 }
 
 impl fmt::Display for DeviceFault {
@@ -258,9 +258,9 @@ impl fmt::Display for DeviceFault {
                 formatter,
                 "the sampler read count went from {earlier} to {later}"
             ),
-            Self::PanelStartsStandStill { first, last } => write!(
+            Self::WaitsStandStill { first, last } => write!(
                 formatter,
-                "the panel start count went from {first} to {last}, so the tasks stand still"
+                "the count of waits went from {first} to {last}, so the tasks stand still"
             ),
         }
     }
@@ -282,11 +282,11 @@ fn device_statements(transcript: &str) -> impl Iterator<Item = &str> {
         .filter_map(|line| line.trim_end().strip_prefix(DEVICE_PREFIX))
 }
 
-/// The read count and the panel start count of each status statement.
+/// The read count and the count of waits of each status statement.
 fn statuses(transcript: &str) -> impl Iterator<Item = (u32, u32)> {
     device_statements(transcript)
         .filter_map(|statement| statement.strip_prefix("status "))
-        .filter_map(|fields| Some((field(fields, "reads")?, field(fields, "panel_starts")?)))
+        .filter_map(|fields| Some((field(fields, "reads")?, field(fields, "waits")?)))
 }
 
 /// Judges one emulator transcript of the device program.
@@ -341,7 +341,7 @@ pub fn device_verdict(
         });
     }
     if last <= first {
-        return Err(DeviceFault::PanelStartsStandStill {
+        return Err(DeviceFault::WaitsStandStill {
             first: *first,
             last: *last,
         });
@@ -349,7 +349,7 @@ pub fn device_verdict(
     Ok(DeviceObservation {
         future_bytes,
         reads: *reads,
-        panel_starts: *last,
+        waits: *last,
         boot_key_high,
         power_key_high,
         usb_started,

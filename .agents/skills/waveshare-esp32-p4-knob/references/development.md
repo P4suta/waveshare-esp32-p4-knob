@@ -135,7 +135,7 @@ The motor task spins and brakes the motor once per haptic tick with the strength
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
 A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
 The future measures 2,928 bytes on the development host with the fake ports.
-The future measures 1,944 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
+The future measures 2,440 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
 The `knob` program of the firmware takes the peripherals once and runs `run` with the built-in profile on the main task.
 Its board module binds each pin through `wire!` and builds the ports.
 The module keeps the enable lines of the amplifier and of the coprocessor at their inactive level until their adapters exist.
@@ -149,7 +149,14 @@ The settle rule of the board crate offers each sample to the queue of its port, 
 A full queue counts its loss, and the present levels enter once the queue has room.
 The knob queue holds 512 samples, which cover a quarter of a second of a turning knob while a task holds the thread.
 The callback reads on its period and uses no pin interrupt, which costs two thousand short reads a second.
-The panel takes the placeholder port of the module `absent.rs`.
+The panel port takes the adapter of `panel.rs`, which holds the reset line of the panel and the display link.
+A start thread on the second core powers regulator channel 3 and creates the bus of the link, because the framework blocks until the clock generator of the link locks.
+The thread hands the regulator and the bus to the adapter, and each call of the adapter faults until they arrive.
+The frame takes its memory when the link arrives and stays empty without it, so the display task faults before it presents.
+A command and a read go over the command channel of the link before the pixel stream starts and while it runs.
+The first start of the stream creates the pixel panel of the link, and a later start keeps it.
+A present draws the frame into the frame of the link and waits for the copy.
+No placeholder remains, so the module `absent.rs` left the firmware.
 The controller port takes the adapter of `controller.rs`, which holds the shared bus and the reset line of the capacitive controller.
 Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.
 The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.
@@ -254,8 +261,9 @@ The command needs `qemu-system-riscv32` from Espressif release `esp-develop-9.2.
 Set `P4KNOB_EMULATOR` to the executable when the search path lacks it.
 The command writes the serial transcript to `target/firmware/probe.log` and stops the emulator after the probe finishes, crashes, or runs for 60 seconds.
 It then runs the `knob` program on the emulated chip and writes its transcript to `target/firmware/knob-probe.log`.
-The program prints its start with both raw side key levels, the size of the future of `run`, and three status statements 1.5 seconds apart.
-A status statement counts the reads of the sampler, the starts of the placeholder panel, and the lost samples.
+The program prints its start with both raw side key levels and the outcome of each start: the USB port, the timer guard, and the store.
+It also prints the size of the future of `run` and three status statements 1.5 seconds apart.
+A status statement counts the reads of the sampler, the waits of the tasks, the drives of the panel reset line, and the lost samples.
 
 ## Vendored sources
 

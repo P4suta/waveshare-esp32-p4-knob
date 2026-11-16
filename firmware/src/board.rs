@@ -1,10 +1,10 @@
 use crate::{
-    absent::NoPanel,
     controller::Controller,
     ffi::{guard::Guard, usb::UsbDevice},
     link::UsbLink,
     motor::Motor,
     output::output,
+    panel::Panel,
     sampler::{Keys, Knob, Sampler, Switches},
     store::NvsStore,
     time::SystemTime,
@@ -24,7 +24,7 @@ use p4knob_bsp::{
     bus,
     pins::{
         AMPLIFIER_ENABLE, BOOT_KEY, BUS_CLOCK, BUS_DATA, CONTROLLER_RESET, KNOB_CLOCKWISE,
-        KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, POWER_KEY, RADIO_ENABLE,
+        KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, PANEL_RESET, POWER_KEY, RADIO_ENABLE,
     },
     wire,
 };
@@ -38,7 +38,7 @@ impl Ports for Onboard {
     type Knob = Knob;
     type Keys = Keys;
     type Controller = Controller;
-    type Panel = NoPanel;
+    type Panel = Panel;
     type Motor = Motor;
     type Store = NvsStore;
     type Hid = UsbLink;
@@ -112,6 +112,11 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         bus,
         output(wire!(pins.gpio27, CONTROLLER_RESET), CONTROLLER_RESET)?,
     );
+    let panel = Panel::start(
+        peripherals.ldo3,
+        peripherals.dsi,
+        output(wire!(pins.gpio29, PANEL_RESET), PANEL_RESET)?,
+    )?;
     let usb = UsbDevice::start()
         .inspect_err(|error| log::warn!("usb failed to start: {error}"))
         .ok();
@@ -134,7 +139,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             knob: Knob,
             keys: Keys,
             controller,
-            panel: NoPanel,
+            panel,
             motor,
             store,
             hid: UsbLink::new(usb),

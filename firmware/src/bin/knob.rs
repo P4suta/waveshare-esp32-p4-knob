@@ -6,9 +6,10 @@ use esp_idf_svc::{
     sys::EspError,
 };
 use p4knob_firmware::{
-    absent::NoPanel,
     board::{self, Started},
+    panel::Panel,
     sampler::Sampler,
+    time,
 };
 use std::{convert::Infallible, thread, time::Duration};
 
@@ -28,9 +29,10 @@ fn report_status() {
             for _ in 0..STATUSES {
                 thread::sleep(STATUS_PERIOD);
                 println!(
-                    "knob status reads={} panel_starts={} lost={}",
+                    "knob status reads={} waits={} panel_resets={} lost={}",
                     Sampler::reads(),
-                    NoPanel::starts(),
+                    time::waits(),
+                    Panel::resets(),
                     Sampler::lost()
                 );
             }

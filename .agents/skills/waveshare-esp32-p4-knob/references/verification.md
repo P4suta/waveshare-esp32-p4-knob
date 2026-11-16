@@ -132,7 +132,7 @@ It fails unless three status statements show a read count of the sampler that gr
 It also fails unless the start count of the placeholder panel grows from the first statement to the third one.
 The read count shows that the timer callback runs, and the start count shows that the thread polls the tasks.
 The emulated pins hold one level, so the run shows no sample of a turning knob and no key press.
-The emulated chip gave 1,944 bytes for the future, about two thousand reads a second, one panel start a second, and no lost sample.
+The emulated chip gave 2,440 bytes for the future, about two thousand reads a second, about a hundred waits a second, and no lost sample.
 The storage partition opened on the emulated chip.
 The emulator models no USB controller, so the stack failed to start there, and the program kept its tasks running with the link down.
 
@@ -397,7 +397,10 @@ No hand has turned the knob with a finger at rest on the panel.
 No device has run the `knob` program, and no host test runs the sampler, the board module, or a placeholder.
 No device has shown the resting level of the `PWR` key, the period of the sampler callback, or a queue under a stalled thread.
 The `knob` program drives neither reset line, so the panel and the capacitive controller keep the level of an undriven pin until their issues.
-No device has shown a frame or a contact from that program, because the placeholders stand for the panel and the controller.
+The display link never arrives on the emulated chip, because the emulator reports no locked clock generator, so the panel task faults there and the other tasks run.
+The emulated chip holds no external memory, and an early frame of 434,312 bytes stopped the program there with a failed allocation.
+The frame takes its memory when the link arrives since then.
+No device has shown a frame from that program.
 No host has configured the device under that program, so no host has taken a report from the link adapter.
 No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
 No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.

@@ -483,10 +483,10 @@ pub fn probe() -> Result<(), TaskError> {
     let device =
         device_verdict(&seen, TASKS_FUTURE_BYTES).map_err(|fault| at(&transcript, fault))?;
     println!(
-        "phase=probe program={PROGRAM} future_bytes={} reads={} panel_starts={} boot_key_high={} power_key_high={} usb_started={} guard_started={} store_opened={} transcript={} verdict=passed",
+        "phase=probe program={PROGRAM} future_bytes={} reads={} waits={} boot_key_high={} power_key_high={} usb_started={} guard_started={} store_opened={} transcript={} verdict=passed",
         device.future_bytes,
         device.reads,
-        device.panel_starts,
+        device.waits,
         device.boot_key_high,
         device.power_key_high,
         device.usb_started,
