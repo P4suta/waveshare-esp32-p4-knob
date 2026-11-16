@@ -1,6 +1,6 @@
 use crate::{
-    board::{Bench, Output},
-    script::Step,
+    board::{Bench, Output, PowerManager},
+    script::{PowerInput, Step},
 };
 use device_core::binding::Profile;
 use device_runtime::ports::Drive;
@@ -76,6 +76,17 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
             bench.lift()
         }
         Step::Swipe { from, to, ms } => bench.swipe(from, to, u64::from(ms) * 1_000),
+        Step::Battery(input) => {
+            let power = bench.power();
+            match input {
+                PowerInput::Connected { percent, charge } => power.state(
+                    [PowerManager::CONNECTED, PowerManager::charger(charge)],
+                    percent,
+                ),
+                PowerInput::Absent => power.state([0, 0], 0),
+            }
+            Ok(())
+        }
     }
 }
 

@@ -1,8 +1,8 @@
-use device_core::input::contact::Point;
+use device_core::{input::contact::Point, power::Charge};
 use device_preview::{
     board::{Key, Turn},
     script::{
-        COMMANDS, LINES, LONGEST_SWIPE_MS, LONGEST_WAIT_MS, MOST_DETENTS, Reason,
+        COMMANDS, LINES, LONGEST_SWIPE_MS, LONGEST_WAIT_MS, MOST_DETENTS, PowerInput, Reason,
         SHORTEST_SWIPE_MS, ScriptFault, Step, parse,
     },
 };
@@ -25,6 +25,11 @@ fn a_script_names_each_step_in_order() {
                 lift\n\
                 tap 233 233\n\
                 swipe 100 233 366 233 150\n\
+                battery 64 charging\n\
+                battery 100 charged\n\
+                battery 30 discharging\n\
+                battery 0 idle\n\
+                battery absent\n\
                 link down\n";
     assert_eq!(
         parse(text).as_deref(),
@@ -49,6 +54,23 @@ fn a_script_names_each_step_in_order() {
                 to: point(366, 233),
                 ms: 150
             },
+            Step::Battery(PowerInput::Connected {
+                percent: 64,
+                charge: Charge::Charging
+            }),
+            Step::Battery(PowerInput::Connected {
+                percent: 100,
+                charge: Charge::Charged
+            }),
+            Step::Battery(PowerInput::Connected {
+                percent: 30,
+                charge: Charge::Discharging
+            }),
+            Step::Battery(PowerInput::Connected {
+                percent: 0,
+                charge: Charge::Idle
+            }),
+            Step::Battery(PowerInput::Absent),
             Step::Link { up: false },
         ]
         .as_slice())
@@ -78,6 +100,7 @@ fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
         "lift",
         "tap 0 0",
         "swipe 0 0 1 1 10",
+        "battery absent",
     ];
     let first_words: Vec<&str> = lines
         .iter()
@@ -118,6 +141,14 @@ fn a_faulty_line_fails_with_its_number_and_its_reason() {
         ("tap 1 2 3\n", 1, Reason::Surplus),
         ("swipe 0 0 10 10\n", 1, Reason::Missing),
         ("swipe 0 0 10 466 50\n", 1, Reason::Range),
+        ("battery\n", 1, Reason::Missing),
+        ("battery 50\n", 1, Reason::Missing),
+        ("battery 50 full\n", 1, Reason::Malformed),
+        ("battery soon\n", 1, Reason::Malformed),
+        ("battery silent\n", 1, Reason::Malformed),
+        ("battery 101 idle\n", 1, Reason::Range),
+        ("battery 50 idle now\n", 1, Reason::Surplus),
+        ("battery absent now\n", 1, Reason::Surplus),
         ("# first\n\n\nwait x\n", 4, Reason::Malformed),
     ] {
         assert_eq!(parse(text), Err(ScriptFault { line, reason }), "{text:?}");
@@ -152,6 +183,7 @@ fn each_range_takes_its_bounds_and_nothing_past_them() {
             format!("swipe 0 0 1 1 {LONGEST_SWIPE_MS}"),
             format!("swipe 0 0 1 1 {}", LONGEST_SWIPE_MS + 1),
         ),
+        ("battery 100 idle".to_owned(), "battery 101 idle".to_owned()),
     ] {
         assert_eq!(
             parse(&accepted).map(|steps| steps.len()),

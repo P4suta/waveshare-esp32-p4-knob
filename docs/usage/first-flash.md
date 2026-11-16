@@ -90,3 +90,11 @@ A step of the knob then lights the panel and changes no volume.
 Run `knobctl daemon` once, so the device takes the time of the Mac, and write a profile, so the device restarts.
 The clock tool shows the time before the daemon greets the device again, because the real-time clock kept it.
 A clock that shows dashes after the restart points at the oscillator flag or at the free byte of the clock.
+
+## Battery
+
+Open the row `Battery` of the system list on a unit with a battery, and note the percentage and the state under it.
+Expect `Charging` or `Charged` while a plug supplies the board.
+Pull the plug and expect `On battery` within two seconds, because the bus task reads the power manager at that interval.
+A view that states `Not read` points at the identity or the transfers of the power manager, and `No battery` on a unit with a battery points at the status bit.
+Write the percentage and each state into the device record, so a later session can compare the charge mode bits.

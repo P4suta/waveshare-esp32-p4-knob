@@ -20,8 +20,6 @@ name = "host tool"
 reason = "The host tool issue adds the socket of the simulator that stands in for the serial port, with its commands."
 
 
-
-
 [[peripheral]]
 name = "system timer"
 port = "Timebase"
@@ -223,7 +221,18 @@ firmware = { adapter = "NvsStore" }
 [[peripheral]]
 name = "power"
 bus_device = "power"
-deferred = "desk tools"
+port = "PowerIo"
+fake = "FakeBus"
+cases = [
+  "a_charging_battery_reaches_the_battery_view",
+  "a_power_manager_that_falls_silent_shows_that_the_device_read_no_battery",
+  "each_kind_of_power_reading_reaches_the_battery_view",
+  "the_bus_task_reads_the_four_registers_every_two_seconds",
+]
+simulator = { commands = ["battery"] }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "The power manager takes no setting of the core." }
+firmware = { adapter = "Bus" }
 
 [[peripheral]]
 name = "clock"

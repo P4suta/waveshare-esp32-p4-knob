@@ -1,6 +1,6 @@
 use crate::{
     pace::{RESTART_PAUSE_US, pause, pause_ms},
-    ports::{ClockIo, ControllerFault, ControllerIo, Timebase},
+    ports::{ClockIo, ControllerFault, ControllerIo, PowerIo, Timebase},
     state::System,
 };
 use core::convert::Infallible;
@@ -10,12 +10,67 @@ use cst9217::{
 use device_core::{
     app::Event,
     input::contact::{ContactSample, Point},
+    power::{Battery, Charge, StateOfCharge},
     time::Micros,
 };
 use p4knob_bsp::{contact::point, timing::CONTROLLER_PERIOD_US};
 use pcf85063::{Kept, READ_BYTES, READ_START};
 
 const SECOND_US: u64 = 1_000_000;
+
+/// How often the bus task reads the power manager.
+const POWER_PERIOD_US: u64 = 2_000_000;
+
+/// The battery that the bus task read last and the instant of its next reading.
+struct Power {
+    next: Micros,
+    battery: Battery,
+}
+
+impl Power {
+    /// Reads the power manager once its period passed, and passes a changed battery to the core task.
+    fn poll(&mut self, system: &System, time: &impl Timebase, power: &mut impl PowerIo) {
+        let now = time.now();
+        if now < self.next {
+            return;
+        }
+        self.next = Micros(now.0.saturating_add(POWER_PERIOD_US));
+        let battery = read_battery(power);
+        if battery != self.battery {
+            self.battery = battery;
+            system.batteries.signal(battery);
+        }
+    }
+}
+
+/// Reads the registers of the power manager, each in its own transfer, and states the battery.
+///
+/// A refused transfer or a reading of another chip states that the device read no battery.
+fn read_battery(power: &mut impl PowerIo) -> Battery {
+    let mut values = [0; axp2101::REGISTERS.len()];
+    for (value, register) in values.iter_mut().zip(axp2101::REGISTERS) {
+        let Ok(read) = power.read(register) else {
+            return Battery::Unread;
+        };
+        *value = read;
+    }
+    match axp2101::read(values) {
+        Ok(axp2101::Reading::Absent) => Battery::Absent,
+        // The codec refuses a percentage past 100, so every reading names a state of charge.
+        Ok(axp2101::Reading::Present { percent, charge }) => {
+            StateOfCharge::new(percent).map_or(Battery::Unread, |level| Battery::Present {
+                level,
+                charge: match charge {
+                    axp2101::Charge::Charging => Charge::Charging,
+                    axp2101::Charge::Charged => Charge::Charged,
+                    axp2101::Charge::Discharging => Charge::Discharging,
+                    axp2101::Charge::Idle => Charge::Idle,
+                },
+            })
+        }
+        Err(_) => Battery::Unread,
+    }
+}
 
 /// Reads the real-time clock once, and a kept time sets the clock of the core with the instant of the read.
 ///
@@ -123,7 +178,8 @@ async fn read(controller: &mut impl ControllerIo, time: &impl Timebase) -> Readi
 async fn follow(
     system: &System,
     time: &impl Timebase,
-    controller: &mut (impl ControllerIo + ClockIo),
+    controller: &mut (impl ControllerIo + ClockIo + PowerIo),
+    power: &mut Power,
 ) {
     let mut resting = false;
     let mut unreadable = 0_u8;
@@ -133,6 +189,7 @@ async fn follow(
         time.wait_until(next).await;
         let reading = read(controller, time).await;
         write_owed(system, time, controller);
+        power.poll(system, time, controller);
         let at = time.now();
         if at > next {
             next = at;
@@ -176,18 +233,24 @@ async fn follow(
 /// The task reads on a period, as the publisher's examples do, so a lift arrives without an interrupt.
 /// The bus has this one owner, so each later device of the bus joins this task between two readings.
 /// It reads the real-time clock once in each run, and it writes each owed host time between two readings or after a restart pause.
+/// It reads the power manager every two seconds at the same places, so a dead controller leaves the battery reading alone.
 pub async fn bus_task(
     system: &System,
     time: &impl Timebase,
-    mut bus: impl ControllerIo + ClockIo,
+    mut bus: impl ControllerIo + ClockIo + PowerIo,
 ) -> Infallible {
     keep_time(system, time, &mut bus).await;
+    let mut power = Power {
+        next: time.now(),
+        battery: Battery::Unread,
+    };
     loop {
         if start(&mut bus, time).await.is_ok() {
-            follow(system, time, &mut bus).await;
+            follow(system, time, &mut bus, &mut power).await;
         } else {
             pause(time, RESTART_PAUSE_US).await;
         }
         write_owed(system, time, &mut bus);
+        power.poll(system, time, &mut bus);
     }
 }

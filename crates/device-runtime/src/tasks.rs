@@ -12,13 +12,14 @@ use crate::{
 use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition},
+    power::Battery,
     settings::Settings,
     time::Micros,
 };
 use device_ui::canvas::PIXELS;
 use embassy_futures::{
     join::{join3, join4},
-    select::{Either, Either3, select, select3},
+    select::{Either, Either4, select, select4},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
 
@@ -111,16 +112,18 @@ async fn app_task(
     let mut link_changes = 0_u32;
     let mut active = 0;
     let mut volume = None;
+    let mut battery = Battery::Unread;
     loop {
-        let (event, selected) = match select3(
+        let (event, selected) = match select4(
             system.events.receive(),
             system.selections.wait(),
             system.volumes.wait(),
+            system.batteries.wait(),
         )
         .await
         {
-            Either3::First(event) => (event, false),
-            Either3::Second(slot) => {
+            Either4::First(event) => (event, false),
+            Either4::Second(slot) => {
                 if slots.get(slot).is_none() {
                     continue;
                 }
@@ -128,7 +131,7 @@ async fn app_task(
                 system.active.set(slot);
                 (Event::Selected, true)
             }
-            Either3::Third(percent) => {
+            Either4::Third(percent) => {
                 volume = Some(percent);
                 system.scene.signal(Scene {
                     view: app.view(),
@@ -136,6 +139,19 @@ async fn app_task(
                     slot: active,
                     volume,
                     light: app.light(),
+                    battery,
+                });
+                continue;
+            }
+            Either4::Fourth(read) => {
+                battery = read;
+                system.scene.signal(Scene {
+                    view: app.view(),
+                    settings: app.settings(),
+                    slot: active,
+                    volume,
+                    light: app.light(),
+                    battery,
                 });
                 continue;
             }
@@ -173,6 +189,7 @@ async fn app_task(
                 slot: active,
                 volume,
                 light: app.light(),
+                battery,
             });
         }
         if let Some(report) = effects.send {

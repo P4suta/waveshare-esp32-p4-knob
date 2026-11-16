@@ -238,7 +238,7 @@ They reject a panel start that differs from the codec, a frame that differs from
 They reject a knob that stops without a controller or without a panel.
 They reject a motor pulse of another length, a spin without its brake, and a pulse when the settings turn the motor off.
 They reject a damaged or missing settings record that changes the defaults.
-The size test rejects a future of `run` beyond 4 KiB.
+The size test rejects a future of `run` beyond an eighth of the main stack of the board crate.
 The registry tests reject each missing field, each name that doesn't exist, and each item without a record.
 The built-in profile tests reject a preset that sends other bytes than its cited usage or chord.
 The app tests reject more strokes in one step than the longest run of the pump and a stroke that the pump drops.
@@ -428,6 +428,14 @@ They refuse a stopped clock, hours of twelve, a lost time, a foreign free byte, 
 Seven temporary changes failed them, among them a calendar without leap years, a Saturday taken for a Friday, and a free byte without its bias.
 The clock runtime cases keep a time before the start, take a host time into the registers, and keep the clock unset after a lost time.
 A dead clock costs one read in each run and one write for each host time, and four temporary changes failed those cases.
+The power codec tests read each charge mode, a finished charge outside both modes, and a missing battery whatever its percentage.
+They refuse another identity and a percentage past 100, and seven temporary changes failed them, among them a finished charge that wins over a charge mode.
+The battery runtime cases show a charging battery on the battery view, a power manager that falls silent, and each reading that the codec names.
+They count the transfers of a reading every two seconds with a working controller and with a silent one.
+Eleven temporary changes failed them, among them a reading outside the restarts, a refused transfer that reads as a missing battery, and a period of one second.
+A replay case sets each state of the `battery` command and finds it on the battery view.
+The battery screen tests open the view from its row by key and by tap, return to the row, and show the percentage on the chosen row.
+Five temporary changes failed them, among them a step that ticks on the view and a rim for a battery without a reading.
 A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
 Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
 The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.
@@ -518,6 +526,7 @@ No hand has felt a tick from the motor adapter, and no device has shown the time
 No hand has felt the signal of an end, and no device has shown a clock with a time from a host.
 No device has shown that the panel takes the display-off command over the display link, so no session has seen a quiet panel go dark.
 No device has shown the oscillator flag clear after a write, and no session has shown which variant of the real-time clock the unit carries.
+No device has shown a battery percentage or a charge mode through the power manager, and no session has shown the delivered battery.
 The emulator models no motor, so its run shows the guard start and no repair.
 The emulator holds no device at the address of the capacitive controller, so the bus task faults and starts again there.
 No device has given a contact through the bus adapter, and no session has shown the timing of its bus transfers.
@@ -532,5 +541,7 @@ No device has loaded a profile from a slot or restarted after a profile write.
 No run has decoded a full profile record on the main stack, neither at the start nor under the future.
 The emulated chip holds no stored record and no serial interface.
 The main stack grew from 16 KiB to 32 KiB for that decode, and the bound of the future stayed at 4 KiB.
+The host size of the future, which counts eight bytes for each pointer, reached 4,096 bytes with the clock and 4,192 bytes with the battery.
+The main stack then grew to 40 KiB, so the bound of an eighth became 5 KiB, and the emulated chip gave 3,408 bytes with the battery.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

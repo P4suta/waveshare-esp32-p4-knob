@@ -94,6 +94,20 @@ pub trait ClockIo {
     fn read(&mut self, bytes: &mut [u8]) -> Result<(), ClockFault>;
 }
 
+/// The power manager took no bus transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PowerFault;
+
+/// The power manager behind its bus address.
+pub trait PowerIo {
+    /// Reads one register in one bus transfer, which writes the register and reads its value after a repeated start.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the power manager takes no transfer.
+    fn read(&mut self, register: u8) -> Result<u8, PowerFault>;
+}
+
 /// The panel took no level, no command, or no frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PanelFault;

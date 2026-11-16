@@ -5,11 +5,13 @@ use crate::{
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
     screen::{
-        DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, ToolList, ToolView,
+        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row,
+        ToolList, ToolView,
     },
     text::{Align, TextStyle},
 };
 use device_core::{
+    power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
     tools::{Phase, Readout, TimeOfDay, Tool},
 };
@@ -22,7 +24,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 16] = [
+pub const SAMPLES: [Sample; 17] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -65,6 +67,18 @@ pub const SAMPLES: [Sample; 16] = [
             DisplayList {
                 chosen: Setting::DimAfter,
                 settings: Settings::DEFAULT,
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "battery-charging",
+        draw: |canvas| {
+            BatteryView {
+                battery: StateOfCharge::new(64).map_or(Battery::Unread, |level| Battery::Present {
+                    level,
+                    charge: Charge::Charging,
+                }),
             }
             .draw(canvas);
         },

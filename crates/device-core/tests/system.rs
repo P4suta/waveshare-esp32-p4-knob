@@ -21,9 +21,15 @@ fn the_system_list_holds_the_display_row_the_vibration_and_the_tools_in_that_ord
     let rows = SystemRows::of(&plain);
     assert_eq!(
         rows.as_slice(),
-        [SystemRow::Display, HAPTICS, SystemRow::Tools]
+        [
+            SystemRow::Display,
+            HAPTICS,
+            SystemRow::Battery,
+            SystemRow::Tools
+        ]
     );
     assert!(rows.as_slice().len() <= SystemRows::MOST);
+    assert_eq!(SystemRows::MOST, 5, "a list holds five rows or fewer");
 }
 
 #[test]
@@ -34,6 +40,7 @@ fn the_system_list_of_the_built_in_profile_starts_with_the_key_row() {
             SystemRow::Keys,
             SystemRow::Display,
             HAPTICS,
+            SystemRow::Battery,
             SystemRow::Tools
         ]
     );
@@ -65,6 +72,7 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
             SystemRow::Keys,
             SystemRow::Display,
             HAPTICS,
+            SystemRow::Battery,
             SystemRow::Tools
         ]
     );
@@ -83,7 +91,12 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
     let rows = SystemRows::of(&plain);
     assert_eq!(
         rows.as_slice(),
-        [SystemRow::Display, HAPTICS, SystemRow::Tools]
+        [
+            SystemRow::Display,
+            HAPTICS,
+            SystemRow::Battery,
+            SystemRow::Tools
+        ]
     );
     assert_eq!(rows.position(SystemRow::Keys), None);
     assert_eq!(rows.beside(SystemRow::Keys, true), None);
@@ -96,13 +109,27 @@ fn a_row_names_its_place_and_its_neighbors_up_to_both_ends() {
     let Some(plain) = plain else { return };
     let rows = SystemRows::of(&plain);
     assert_eq!(
-        [SystemRow::Display, HAPTICS, SystemRow::Tools].map(|row| rows.position(row)),
-        [Some(0), Some(1), Some(2)]
+        [
+            SystemRow::Display,
+            HAPTICS,
+            SystemRow::Battery,
+            SystemRow::Tools
+        ]
+        .map(|row| rows.position(row)),
+        [Some(0), Some(1), Some(2), Some(3)]
     );
     assert_eq!(rows.beside(SystemRow::Display, true), Some(HAPTICS));
-    assert_eq!(rows.beside(HAPTICS, true), Some(SystemRow::Tools));
+    assert_eq!(rows.beside(HAPTICS, true), Some(SystemRow::Battery));
+    assert_eq!(
+        rows.beside(SystemRow::Battery, true),
+        Some(SystemRow::Tools)
+    );
     assert_eq!(rows.beside(SystemRow::Tools, true), None);
-    assert_eq!(rows.beside(SystemRow::Tools, false), Some(HAPTICS));
+    assert_eq!(
+        rows.beside(SystemRow::Tools, false),
+        Some(SystemRow::Battery)
+    );
+    assert_eq!(rows.beside(SystemRow::Battery, false), Some(HAPTICS));
     assert_eq!(rows.beside(HAPTICS, false), Some(SystemRow::Display));
     assert_eq!(rows.beside(SystemRow::Display, false), None);
     assert_eq!(

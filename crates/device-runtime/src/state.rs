@@ -2,6 +2,7 @@ use core::cell::Cell;
 use device_core::{
     app::{Event, Light, View},
     hid::Report,
+    power::Battery,
     settings::{Haptics, Settings},
     time::Micros,
 };
@@ -32,6 +33,8 @@ pub struct Scene {
     pub volume: Option<u8>,
     /// How brightly the panel shows the view.
     pub light: Light,
+    /// The battery that the power manager states last.
+    pub battery: Battery,
 }
 
 /// What the tasks share.
@@ -45,6 +48,8 @@ pub struct System {
     pub scene: Signal<NoopRawMutex, Scene>,
     /// The strength of a haptic tick that the motor task owes.
     pub haptic: Signal<NoopRawMutex, Haptics>,
+    /// The battery that the bus task read last, for the core task to show.
+    pub batteries: Signal<NoopRawMutex, Battery>,
     /// The host time that the bus task owes the real-time clock, with the instant of its arrival.
     pub clock_writes: Signal<NoopRawMutex, (Kept, Micros)>,
     /// The end of a countdown or a phase, whose signal the motor task owes.
@@ -72,6 +77,7 @@ impl System {
             haptic: Signal::new(),
             signal: Signal::new(),
             clock_writes: Signal::new(),
+            batteries: Signal::new(),
             active: Cell::new(0),
             selections: Signal::new(),
             volumes: Signal::new(),

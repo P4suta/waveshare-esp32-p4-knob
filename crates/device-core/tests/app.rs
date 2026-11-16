@@ -17,7 +17,7 @@ use device_core::{
     layout::{self, GRID_CELLS, LIST},
     pump::ReportPump,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
-    system::SystemRow,
+    system::{SystemRow, SystemRows},
     time::Micros,
     tools::{Phase, Readout, TimeOfDay, Tool},
 };
@@ -249,6 +249,8 @@ enum Logged {
     Tool(Readout),
     /// A countdown or a phase ended, so the motor plays its signal.
     Signal,
+    /// The battery view became the view.
+    Battery,
     /// The panel took another light.
     Light(Light),
 }
@@ -368,6 +370,7 @@ impl Bench {
             View::Keys { page, chosen } => Logged::Keys(page, chosen),
             View::Tools { chosen } => Logged::Tools(chosen),
             View::Tool(readout) => Logged::Tool(readout),
+            View::Battery => Logged::Battery,
         }));
         if signal {
             effects.push(Logged::Signal);
@@ -513,7 +516,8 @@ impl Bench {
                 | Logged::Tools(_)
                 | Logged::Tool(..)
                 | Logged::Signal
-                | Logged::Light(_) => None,
+                | Logged::Light(_)
+                | Logged::Battery => None,
             })
             .collect()
     }
@@ -534,7 +538,8 @@ impl Bench {
                 | Logged::Tools(_)
                 | Logged::Tool(..)
                 | Logged::Signal
-                | Logged::Light(_) => None,
+                | Logged::Light(_)
+                | Logged::Battery => None,
             })
             .collect()
     }
@@ -935,26 +940,31 @@ fn a_knob_step_on_the_system_list_moves_the_highlight_and_stops_at_both_ends() {
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
     let mut seen = Vec::new();
-    for clockwise in [true, true, true, false, false, false] {
+    for clockwise in [true, true, true, true, false, false, false, false] {
         bench.detent(clockwise);
         seen.push(bench.app.view());
     }
     let tools = View::System {
         chosen: SystemRow::Tools,
     };
+    let battery = View::System {
+        chosen: SystemRow::Battery,
+    };
     assert_eq!(
         seen,
         [
             system(Setting::Haptics),
+            battery,
             tools,
             tools,
+            battery,
             system(Setting::Haptics),
             DISPLAY_ROW,
             DISPLAY_ROW
         ]
     );
-    assert_eq!(bench.haptics(), 4, "a step at an end ticked");
-    assert_eq!(bench.effects.len(), 9, "a step at an end named a view");
+    assert_eq!(bench.haptics(), 6, "a step at an end ticked");
+    assert_eq!(bench.effects.len(), 13, "a step at an end named a view");
     bench.settle();
     assert_eq!(bench.sent(), []);
     assert_eq!(bench.app.layer(), VOLUME);
@@ -1184,7 +1194,7 @@ fn a_tap_beside_the_chosen_row_moves_the_highlight_there_with_a_tick() {
     assert_eq!(
         bench.app.view(),
         View::System {
-            chosen: SystemRow::Tools
+            chosen: SystemRow::Battery
         }
     );
     bench.tap_at(row(0));
@@ -1200,7 +1210,7 @@ fn a_tap_on_an_empty_row_place_and_a_tap_off_the_rows_do_nothing() {
     bench.tap_at(row(0));
     bench.tap_at(Point { x: 233, y: 40 });
     assert_eq!(bench.effects, [Logged::System(SystemRow::Display)]);
-    for _ in 0..2 {
+    for _ in 0..3 {
         bench.detent(true);
     }
     bench.tap_at(row(2));
@@ -1210,7 +1220,7 @@ fn a_tap_on_an_empty_row_place_and_a_tap_off_the_rows_do_nothing() {
             chosen: SystemRow::Tools
         }
     );
-    assert_eq!(bench.haptics(), 2);
+    assert_eq!(bench.haptics(), 3);
 }
 
 #[test]
@@ -1259,7 +1269,7 @@ fn a_path_on_a_system_screen_runs_nothing_and_two_taps_count_one_by_one() {
     assert_eq!(
         bench.app.view(),
         View::System {
-            chosen: SystemRow::Tools
+            chosen: SystemRow::Battery
         }
     );
     bench.settle();
@@ -3099,7 +3109,10 @@ impl Bench {
     /// Opens a tool from the layer view through the system list and the tool list.
     fn open_tool(&mut self, tool: Tool) {
         self.key(POWER_KEY);
-        for _ in 0..Setting::ALL.len() {
+        let steps = SystemRows::of(&self.profile)
+            .position(SystemRow::Tools)
+            .unwrap_or(0);
+        for _ in 0..steps {
             self.detent(true);
         }
         assert_eq!(
@@ -3130,7 +3143,8 @@ impl Bench {
             | View::Display { .. }
             | View::Values { .. }
             | View::Keys { .. }
-            | View::Tools { .. } => None,
+            | View::Tools { .. }
+            | View::Battery => None,
         }
     }
 
@@ -3924,5 +3938,38 @@ fn a_time_counts_from_the_instant_that_it_names() {
             minute: 34,
             second: 58
         })))
+    );
+}
+
+#[test]
+fn the_battery_row_opens_the_battery_view_which_takes_no_key_no_step_and_no_tap() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    for _ in 0..2 {
+        bench.detent(true);
+    }
+    let battery_row = View::System {
+        chosen: SystemRow::Battery,
+    };
+    assert_eq!(bench.app.view(), battery_row);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Battery);
+    let haptics = bench.haptics();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tap_at(CENTER);
+    assert_eq!(bench.app.view(), View::Battery);
+    assert_eq!(
+        bench.haptics(),
+        haptics,
+        "a step that changes nothing ticks nothing"
+    );
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), battery_row);
+    bench.tap_at(row(1));
+    assert_eq!(
+        bench.app.view(),
+        View::Battery,
+        "a tap on the chosen row opens the view"
     );
 }

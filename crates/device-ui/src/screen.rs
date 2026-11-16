@@ -6,6 +6,7 @@ use device_core::{
     binding::Profile,
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
+    power::{Battery, Charge},
     settings::{Haptics, Rotation, Setting, Settings},
     system::{SystemRow, SystemRows},
     tools::{Focus, Phase, Readout, TimeOfDay, Tool},
@@ -522,6 +523,8 @@ pub struct SystemList<'a> {
     pub chosen: SystemRow,
     /// The settings in effect.
     pub settings: Settings,
+    /// The battery that the power manager states, which the battery row shows.
+    pub battery: Battery,
 }
 
 /// The words that state one value of a setting.
@@ -572,6 +575,14 @@ impl Words {
         let digit = |value: u16| b'0' + u8::try_from(value % 10).unwrap_or(0);
         let digits = [(value >= 10).then(|| digit(value / 10)), Some(digit(value))];
         Self::built(digits.into_iter().flatten().chain(unit.iter().copied()))
+    }
+
+    /// The charge of a battery in percent, or dashes without a reading of a battery.
+    fn battery(battery: Battery) -> Self {
+        match battery {
+            Battery::Present { level, .. } => Self::percent(level.percent()),
+            Battery::Absent | Battery::Unread => Self::Fixed("--%"),
+        }
     }
 
     /// The words for the value that the settings hold for one setting.
@@ -636,6 +647,11 @@ impl SystemList<'_> {
         icon: Icon::DisplaySettings,
         label: DisplayList::TITLE,
     };
+    /// The row that opens the battery view.
+    const BATTERY: Entry<'static> = Entry {
+        icon: Icon::BatteryFull,
+        label: BatteryView::NAME,
+    };
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let blank = Words::Fixed("");
@@ -647,6 +663,7 @@ impl SystemList<'_> {
         for (words, listed) in words.iter_mut().zip(self.rows) {
             *words = match listed {
                 SystemRow::Keys | SystemRow::Display | SystemRow::Tools => blank,
+                SystemRow::Battery => Words::battery(self.battery),
                 SystemRow::Setting(setting) => Words::of(*setting, self.settings),
             };
         }
@@ -663,6 +680,10 @@ impl SystemList<'_> {
                 SystemRow::Display => Row {
                     entry: Self::DISPLAY,
                     value: "",
+                },
+                SystemRow::Battery => Row {
+                    entry: Self::BATTERY,
+                    value: words.as_str(),
                 },
                 SystemRow::Setting(setting) => Row {
                     entry: named(*setting),
@@ -883,13 +904,66 @@ impl Digits {
     }
 }
 
-/// The view of one tool: its name, its time, its state, and the share of its time along the rim.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ToolView {
-    pub readout: Readout,
+/// The width of one character of a style in whole pixels.
+fn character_width(style: TextStyle, character: char) -> i32 {
+    let mut buffer = [0; 4];
+    i32::from(style.width(character.encode_utf8(&mut buffer)))
 }
 
-impl ToolView {
+/// The cell of a character: one width for each digit and the dash, and its own width for any other character.
+fn cell(style: TextStyle, character: char) -> i32 {
+    if character.is_ascii_digit() || character == '-' {
+        ('0'..='9')
+            .map(|digit| character_width(style, digit))
+            .max()
+            .unwrap_or(0)
+    } else {
+        character_width(style, character)
+    }
+}
+
+/// The styles of large digits from the largest.
+const DIGIT_STYLES: [TextStyle; 2] = [TextStyle::Value, TextStyle::Title];
+
+/// Writes digits in cells of one width on a baseline, so a change of one digit moves no other character.
+///
+/// The digits take the largest style that holds them within the width.
+fn in_cells(canvas: &mut Canvas<'_>, digits: &str, baseline: i32, width: i32) {
+    let wide = |style: TextStyle| {
+        digits
+            .chars()
+            .map(|character| cell(style, character))
+            .sum::<i32>()
+    };
+    let style = DIGIT_STYLES
+        .into_iter()
+        .find(|style| wide(*style) <= width)
+        .unwrap_or(TextStyle::Title);
+    let mut left = MIDDLE - wide(style) / 2;
+    for character in digits.chars() {
+        let cell = cell(style, character);
+        canvas.line(
+            style,
+            core::iter::once(character),
+            Position {
+                x: Length::half_px(2 * left + cell),
+                y: Length::px(baseline),
+            },
+            Align::Middle,
+            Ink::White,
+        );
+        left += cell;
+    }
+}
+
+/// The layout that the tool views and the battery view share: a name over large digits and a state under them.
+struct Stated<'a> {
+    name: &'a str,
+    digits: &'a str,
+    state: &'a str,
+}
+
+impl Stated<'_> {
     const NAME: Position = Position::px(MIDDLE, 150);
     const NAME_WIDTH: u16 = 280;
     /// The baseline of the digits.
@@ -898,28 +972,42 @@ impl ToolView {
     const DIGITS_WIDTH: i32 = 380;
     const STATE: Position = Position::px(MIDDLE, 344);
     const STATE_WIDTH: u16 = 320;
-    /// The styles of the digits from the largest.
-    const DIGIT_STYLES: [TextStyle; 2] = [TextStyle::Value, TextStyle::Title];
 
-    pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let name = tool_entry(self.readout.tool()).label;
+    fn draw(&self, canvas: &mut Canvas<'_>) {
         canvas.text_within(
             &ROW_STYLES,
-            name,
+            self.name,
             Self::NAME,
             Align::Middle,
             Self::NAME_WIDTH,
             Ink::White,
         );
-        Self::time(canvas, self.digits().as_str());
+        in_cells(canvas, self.digits, Self::DIGITS_ROW, Self::DIGITS_WIDTH);
         canvas.text_within(
             &ROW_STYLES,
-            self.state(),
+            self.state,
             Self::STATE,
             Align::Middle,
             Self::STATE_WIDTH,
             Ink::White,
         );
+    }
+}
+
+/// The view of one tool: its name, its time, its state, and the share of its time along the rim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolView {
+    pub readout: Readout,
+}
+
+impl ToolView {
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        Stated {
+            name: tool_entry(self.readout.tool()).label,
+            digits: self.digits().as_str(),
+            state: self.state(),
+        }
+        .draw(canvas);
         if let Some(share) = self.share() {
             rim(canvas, share);
         }
@@ -930,50 +1018,6 @@ impl ToolView {
                 Phase::Work | Phase::Rest => i32::from(works) % rounds,
             };
             marks(canvas, rounds, |dot| dot < ended);
-        }
-    }
-
-    /// Writes the digits in cells of one width, so a change of one digit moves no other character.
-    ///
-    /// The digits take the largest style that holds them within their width.
-    fn time(canvas: &mut Canvas<'_>, digits: &str) {
-        let cells = |style: TextStyle| {
-            let digit = (b'0'..=b'9')
-                .filter_map(|byte| {
-                    core::str::from_utf8(&[byte])
-                        .ok()
-                        .map(|text| style.width(text))
-                })
-                .max()
-                .unwrap_or(0);
-            (i32::from(digit), i32::from(style.width(":")))
-        };
-        let width = |style: TextStyle| {
-            let (digit, colon) = cells(style);
-            digits
-                .chars()
-                .map(|character| if character == ':' { colon } else { digit })
-                .sum::<i32>()
-        };
-        let style = Self::DIGIT_STYLES
-            .into_iter()
-            .find(|style| width(*style) <= Self::DIGITS_WIDTH)
-            .unwrap_or(TextStyle::Title);
-        let (digit, colon) = cells(style);
-        let mut left = MIDDLE - width(style) / 2;
-        for character in digits.chars() {
-            let cell = if character == ':' { colon } else { digit };
-            canvas.line(
-                style,
-                core::iter::once(character),
-                Position {
-                    x: Length::half_px(2 * left + cell),
-                    y: Length::px(Self::DIGITS_ROW),
-                },
-                Align::Middle,
-                Ink::White,
-            );
-            left += cell;
         }
     }
 
@@ -1046,6 +1090,49 @@ impl ToolView {
                     (Phase::LongRest, false) => "Long rest paused",
                 }
             }
+        }
+    }
+}
+
+/// The view of the battery: its name, its charge in percent, what its charger does, and its charge along the rim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatteryView {
+    pub battery: Battery,
+}
+
+impl BatteryView {
+    const NAME: &'static str = "Battery";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        Stated {
+            name: Self::NAME,
+            digits: self.digits().as_str(),
+            state: self.state(),
+        }
+        .draw(canvas);
+        if let Battery::Present { level, .. } = self.battery {
+            rim(canvas, Level::percent(level.percent()));
+        }
+    }
+
+    /// The charge in percent, or dashes without a reading of a battery.
+    #[must_use]
+    pub fn digits(&self) -> Digits {
+        Digits::of(Words::battery(self.battery).as_str().as_bytes())
+    }
+
+    /// What the charger does, or why the view shows no charge.
+    #[must_use]
+    pub const fn state(&self) -> &'static str {
+        match self.battery {
+            Battery::Present { charge, .. } => match charge {
+                Charge::Charging => "Charging",
+                Charge::Charged => "Charged",
+                Charge::Discharging => "On battery",
+                Charge::Idle => "Not charging",
+            },
+            Battery::Absent => "No battery",
+            Battery::Unread => "Not read",
         }
     }
 }

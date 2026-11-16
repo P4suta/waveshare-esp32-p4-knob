@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/axp2101",
   "crates/co5300",
   "crates/cst9217",
   "crates/device-core",

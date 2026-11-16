@@ -84,6 +84,17 @@ The saved clock example reads seven registers from `04h` and writes none.
 The firmware reads `00h` through `0Ah` in one access and writes `03h` through `0Ah` in one access, so it never changes the load capacitance bit of `Control_1`.
 The chip answers at 400 kHz, which the A variant states for supply voltages from 1.8 V to 5.5 V.
 
+## Power manager
+
+The saved power example reads each register in one transfer that writes the register and reads its value after a repeated start.
+It takes `03h` as the chip identity and accepts `47h` and `4Ah`.
+Bit 3 of status 1 at `00h` states a connected battery, and bit 5 states a good supply on the bus input.
+Bits 7 to 5 of status 2 at `01h` hold the charge mode, in which 1 charges, 2 discharges, and 0 stands by.
+Bits 2 to 0 of status 2 hold the charger status, in which 4 names a finished charge.
+`A4h` holds the battery percentage, which the example takes as valid up to 100.
+The firmware reads those four registers every two seconds with the same transfer and writes none.
+No device session has shown the charge mode or the percentage of an attached battery.
+
 ## Display link
 
 The saved device definition configures one data lane at 480 Mbit/s and a pixel clock of 16 MHz.

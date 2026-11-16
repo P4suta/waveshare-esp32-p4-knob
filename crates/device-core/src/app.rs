@@ -87,6 +87,8 @@ pub enum View {
     Tools { chosen: Tool },
     /// One tool with what it shows.
     Tool(Readout),
+    /// The battery that the power manager states, which the scene of the runtime carries.
+    Battery,
 }
 
 /// How brightly the panel shows the view.
@@ -170,6 +172,8 @@ enum Screen {
     Tools { chosen: Tool },
     /// The view of one tool.
     Tool(Tool),
+    /// The view of the battery.
+    Battery,
 }
 
 /// Where a change of screen leads.
@@ -313,7 +317,8 @@ impl App {
                         | Screen::Display { .. }
                         | Screen::Values { .. }
                         | Screen::Tools { .. }
-                        | Screen::Tool(_) => self.scroll(profile, step == KnobStep::Clockwise),
+                        | Screen::Tool(_)
+                        | Screen::Battery => self.scroll(profile, step == KnobStep::Clockwise),
                         Screen::Keys { .. } => self.walk(profile, step == KnobStep::Clockwise),
                     });
                 }
@@ -539,7 +544,8 @@ impl App {
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }
-            | Screen::Tool(_) => Expect {
+            | Screen::Tool(_)
+            | Screen::Battery => Expect {
                 double_tap: false,
                 long_press: false,
             },
@@ -565,6 +571,10 @@ impl App {
             } => Destination::Screen(Screen::Display {
                 chosen: Setting::Brightness,
             }),
+            Screen::System {
+                chosen: SystemRow::Battery,
+            } => Destination::Screen(Screen::Battery),
+            Screen::Battery => return asked,
             Screen::Tools { chosen } => Destination::Screen(Screen::Tool(chosen)),
             Screen::Tool(tool) => {
                 let at = self.previous_at.unwrap_or(Micros(0));
@@ -613,6 +623,9 @@ impl App {
                 chosen: SystemRow::Tools,
             },
             Screen::Tool(tool) => Screen::Tools { chosen: tool },
+            Screen::Battery => Screen::System {
+                chosen: SystemRow::Battery,
+            },
         };
         self.go(profile, Destination::Screen(to));
     }
@@ -679,6 +692,7 @@ impl App {
                     .map(|chosen| Screen::Tools { chosen: *chosen })
             }
             Screen::Tool(tool) => return self.tools.step(tool, forward),
+            Screen::Battery => return false,
             Screen::Layer | Screen::Menu { .. } | Screen::Keys { .. } => None,
         };
         let Some(to) = to else {
@@ -782,7 +796,8 @@ impl App {
             | Screen::Display { .. }
             | Screen::Values { .. }
             | Screen::Tools { .. }
-            | Screen::Tool(_) => return,
+            | Screen::Tool(_)
+            | Screen::Battery => return,
         };
         self.go(profile, Destination::Screen(to));
     }
@@ -923,7 +938,7 @@ impl App {
                     .unwrap_or(0);
                 self.touch(profile, gesture, Tool::ALL.len(), place)
             }
-            Screen::Tool(_) => {
+            Screen::Tool(_) | Screen::Battery => {
                 self.quiet_us = 0;
                 Asked::default()
             }
@@ -1041,6 +1056,7 @@ impl App {
             Screen::Keys { page, chosen } => View::Keys { page, chosen },
             Screen::Tools { chosen } => View::Tools { chosen },
             Screen::Tool(tool) => View::Tool(self.tools.readout(tool)),
+            Screen::Battery => View::Battery,
         }
     }
 
@@ -1060,7 +1076,8 @@ impl App {
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }
-            | Screen::Tool(_) => self.kept,
+            | Screen::Tool(_)
+            | Screen::Battery => self.kept,
         }
     }
 

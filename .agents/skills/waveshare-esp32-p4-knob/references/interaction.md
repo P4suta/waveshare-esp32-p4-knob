@@ -187,8 +187,8 @@ The built-in profile holds no temporary layer, so the host link issue has to add
 ## System list
 
 The `PWR` key opens the system list on the layer view, with its first row highlighted.
-The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Display`, `Vibration`, and `Tools`.
-The chosen row `Vibration` shows its present value, and the other rows show no value.
+The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Display`, `Vibration`, `Battery`, and `Tools`.
+The chosen row `Vibration` shows its present value, the chosen row `Battery` shows the battery percentage, and the other rows show no value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
 The chosen row of the display list shows its present value, and that list moves and takes taps like the system list.
 A setting stays out of the lists until it has an effect on the device.
@@ -252,6 +252,20 @@ The grid keeps the up-event option, so a soft key acts like every other tap on t
 The knob with the `BOOT` key reaches every key of every page, so the grid needs no finger.
 [Consistent Navigation](https://www.w3.org/TR/WCAG22/#consistent-navigation) asks that a repeated navigation mechanism keeps its relative order.
 The key `More` keeps the sixth cell on every page for that reason.
+
+## Battery view
+
+The row `Battery` shows the percentage that the power manager stated last, or dashes without a reading of a battery.
+The `BOOT` key or a tap on the chosen row opens the battery view, and the `PWR` key returns to the system list with the row `Battery` highlighted.
+The view names the battery over its percentage, and each digit keeps one cell like the tool views.
+Under the percentage it states `Charging`, `Charged`, `On battery`, or `Not charging` from the charge mode and the charger status.
+It shows dashes over `No battery` when the power manager states no connected battery, and over `Not read` when the device read no battery.
+The rim shows the percentage, and a view without a percentage draws no rim.
+A knob step, the `BOOT` key, and a tap change nothing on the view and tick nothing.
+The row and the view change when a reading of the power manager differs from the one before, and the bus task takes a reading every two seconds.
+[Pause, Stop, Hide](https://www.w3.org/TR/WCAG22/#pause-stop-hide) asks for a way to pause, stop, or hide information that updates on its own beside other content.
+The chosen row alone shows the percentage, so a knob step hides it, and the view shows the battery alone and leaves with the `PWR` key.
+The [battery decision record](../../../../docs/adr/read-the-battery-between-contact-readings-and-show-it-on-its-own-view.md) states why the battery takes its own view.
 
 ## Tool screens
 

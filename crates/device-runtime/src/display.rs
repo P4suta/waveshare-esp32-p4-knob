@@ -10,11 +10,12 @@ use co5300::{
 use core::convert::Infallible;
 use device_core::{
     app::{Light, View},
+    power::Battery,
     settings::Settings,
 };
 use device_ui::{
     canvas::{Canvas, PIXELS},
-    scene,
+    scene::{self, Status},
 };
 
 /// The bytes of one frame as the panel takes it, two per pixel.
@@ -67,7 +68,10 @@ async fn show(
         profile,
         scene.view,
         scene.settings,
-        scene.volume,
+        Status {
+            volume: scene.volume,
+            battery: scene.battery,
+        },
     );
     let frame = panel.frame();
     if frame.len() != FRAME_BYTES {
@@ -148,6 +152,7 @@ pub async fn display_task(
         slot: 0,
         volume: None,
         light: Light::Full,
+        battery: Battery::Unread,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

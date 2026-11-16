@@ -2,18 +2,28 @@ use crate::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolList, ToolView,
-        ValueList,
+        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolList,
+        ToolView, ValueList,
     },
 };
 use device_core::{
     app::View,
     binding::{Page, Profile},
+    power::Battery,
     settings::Settings,
     system::SystemRows,
 };
 
-/// Draws the screen of one view of a profile, with the settings in effect.
+/// What the device reads from outside its profile and its settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Status {
+    /// The output volume that the host reports, when it reports one.
+    pub volume: Option<u8>,
+    /// The battery that the power manager states.
+    pub battery: Battery,
+}
+
+/// Draws the screen of one view of a profile, with the settings in effect and the status of the device.
 ///
 /// A layer or a page that the profile lacks draws nothing.
 /// A layer that turns the volume shows the volume that the host reports, when it reports one.
@@ -22,8 +32,9 @@ pub fn draw(
     profile: &Profile,
     view: View,
     settings: Settings,
-    volume: Option<u8>,
+    status: Status,
 ) {
+    let volume = status.volume;
     match view {
         View::Layer(layer) => {
             if let Some(shown) = profile.layer(layer) {
@@ -71,6 +82,7 @@ pub fn draw(
                 rows: SystemRows::of(profile).as_slice(),
                 chosen,
                 settings,
+                battery: status.battery,
             }
             .draw(canvas);
         }
@@ -78,6 +90,10 @@ pub fn draw(
         View::Values { setting, chosen } => ValueList { setting, chosen }.draw(canvas),
         View::Tools { chosen } => ToolList { chosen }.draw(canvas),
         View::Tool(readout) => ToolView { readout }.draw(canvas),
+        View::Battery => BatteryView {
+            battery: status.battery,
+        }
+        .draw(canvas),
         View::Keys { page, chosen } => {
             if let Some(held) = profile.page(page) {
                 let title = held.name();

@@ -1,11 +1,13 @@
-use device_runtime::ports::{ClockFault, ClockIo, ControllerFault, ControllerIo};
+use device_runtime::ports::{
+    ClockFault, ClockIo, ControllerFault, ControllerIo, PowerFault, PowerIo,
+};
 use esp_idf_svc::hal::{
     delay::TickType,
     gpio::{Output, PinDriver},
     i2c::I2cDriver,
 };
 use p4knob_bsp::{
-    bus::{CAPACITIVE_CONTROLLER, CLOCK},
+    bus::{CAPACITIVE_CONTROLLER, CLOCK, POWER},
     pins::CONTROLLER_IN_RESET,
 };
 
@@ -73,5 +75,21 @@ impl ClockIo for Bus {
                 TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
             )
             .map_err(|_| ClockFault)
+    }
+}
+
+impl PowerIo for Bus {
+    fn read(&mut self, register: u8) -> Result<u8, PowerFault> {
+        let mut value = [0];
+        self.bus
+            .write_read(
+                POWER.address.value(),
+                &[register],
+                &mut value,
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| PowerFault)?;
+        let [read] = value;
+        Ok(read)
     }
 }

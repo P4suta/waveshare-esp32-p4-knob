@@ -1,9 +1,9 @@
 # The link comes up and the panel starts.
 link up
 wait 600
-# The power key opens the system list, three steps highlight the tools row, and the boot key opens the tool list.
+# The power key opens the system list, four steps highlight the tools row, and the boot key opens the tool list.
 press power
-turn cw 3
+turn cw 4
 wait 200
 press boot
 # One step highlights the timer, and the boot key opens it.

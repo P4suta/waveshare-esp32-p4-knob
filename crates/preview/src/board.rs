@@ -4,6 +4,7 @@ use device_core::{
     hid::Report,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
+    power::Charge,
     profile::{self, RECORD_CAPACITY},
     settings::{RECORD_BYTES, Settings, decode, encode},
     time::Micros,
@@ -12,7 +13,8 @@ use device_runtime::{
     board::{Board, Ports},
     ports::{
         ByteLink, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo,
-        LinkLost, MotorIo, PanelFault, PanelIo, ProfileStore, SettingsStore, StoreFault, Timebase,
+        LinkLost, MotorIo, PanelFault, PanelIo, PowerFault, PowerIo, ProfileStore, SettingsStore,
+        StoreFault, Timebase,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -219,10 +221,96 @@ impl Calendar {
     }
 }
 
+/// The power manager behind the bus, as the registers that the bench sets.
+pub struct PowerManager {
+    identity: Cell<u8>,
+    status: Cell<[u8; 2]>,
+    percent: Cell<u8>,
+    silent: Cell<bool>,
+    transfers: Cell<u32>,
+}
+
+impl PowerManager {
+    /// Status 1 with a connected battery.
+    pub const CONNECTED: u8 = 1 << 3;
+    /// Status 2 in charge mode 1, which charges.
+    pub const CHARGING: u8 = 1 << 5;
+    /// Status 2 in charge mode 2, which discharges.
+    pub const DISCHARGING: u8 = 2 << 5;
+    /// Status 2 with the charger done outside both charge modes.
+    pub const CHARGER_DONE: u8 = 4;
+
+    /// Status 2 that states what the charger does.
+    #[must_use]
+    pub const fn charger(charge: Charge) -> u8 {
+        match charge {
+            Charge::Charging => Self::CHARGING,
+            Charge::Charged => Self::CHARGER_DONE,
+            Charge::Discharging => Self::DISCHARGING,
+            Charge::Idle => 0,
+        }
+    }
+
+    /// An AXP2101 with a connected battery at 82 percent that runs the device.
+    const fn new() -> Self {
+        Self {
+            identity: Cell::new(0x4A),
+            status: Cell::new([Self::CONNECTED, Self::DISCHARGING]),
+            percent: Cell::new(82),
+            silent: Cell::new(false),
+            transfers: Cell::new(0),
+        }
+    }
+
+    /// Sets the identity register, which names the chip.
+    pub fn set_identity(&self, identity: u8) {
+        self.identity.set(identity);
+    }
+
+    /// Sets the two status registers and the battery percentage.
+    pub fn state(&self, status: [u8; 2], percent: u8) {
+        self.status.set(status);
+        self.percent.set(percent);
+    }
+
+    /// Makes the power manager take no transfer, or lets it answer again.
+    pub fn silence(&self, silent: bool) {
+        self.silent.set(silent);
+    }
+
+    /// How many transfers the bus task began with the power manager, the refused ones included.
+    pub fn transfers(&self) -> u32 {
+        self.transfers.get()
+    }
+
+    fn value(&self, register: u8) -> u8 {
+        let [status_1, status_2] = self.status.get();
+        match register {
+            0x00 => status_1,
+            0x01 => status_2,
+            0x03 => self.identity.get(),
+            0xA4 => self.percent.get(),
+            _ => 0,
+        }
+    }
+}
+
 /// The shared bus behind its adapter, with the devices that the bench models on it.
 pub struct FakeBus<'a> {
     controller: &'a Controller,
     calendar: &'a Calendar,
+    power: &'a PowerManager,
+}
+
+impl PowerIo for FakeBus<'_> {
+    fn read(&mut self, register: u8) -> Result<u8, PowerFault> {
+        let power = self.power;
+        power.transfers.set(power.transfers.get().saturating_add(1));
+        if power.silent.get() {
+            return Err(PowerFault);
+        }
+        Ok(power.value(register))
+    }
 }
 
 impl ClockIo for FakeBus<'_> {
@@ -776,6 +864,7 @@ pub struct Rig {
     clock: Clock,
     pub controller: Controller,
     pub calendar: Calendar,
+    pub power: PowerManager,
     pub panel: Panel,
     pub store: Store,
     pub profiles: Shelf,
@@ -788,6 +877,7 @@ impl Rig {
             clock: Clock::new(),
             controller: Controller::new(),
             calendar: Calendar::new(),
+            power: PowerManager::new(),
             panel: Panel::new(),
             store: Store::new(),
             profiles: Shelf::new(),
@@ -959,6 +1049,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             bus: FakeBus {
                 controller: &rig.controller,
                 calendar: &rig.calendar,
+                power: &rig.power,
             },
             panel: FakePanel {
                 panel: &rig.panel,
@@ -1313,6 +1404,12 @@ impl<'a> Bench<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The power manager of the rig, which the next reading of the bus task reads.
+    #[must_use]
+    pub const fn power(&self) -> &PowerManager {
+        &self.rig.power
     }
 
     /// Changes the link without letting a task run.

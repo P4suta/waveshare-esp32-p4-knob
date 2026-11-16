@@ -8,6 +8,7 @@ use device_core::{
     },
     input::{contact::Point, target::Target},
     layout,
+    power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     system::{SystemRow, SystemRows},
@@ -15,14 +16,15 @@ use device_core::{
 };
 use device_preview::{
     bench,
-    board::{Bench, Incoming, Key, PanelStep, Turn, canvas, payload},
+    board::{Bench, Incoming, Key, PanelStep, PowerManager, Turn, canvas, payload},
 };
 use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
     screen::{
-        DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolView, ValueList,
+        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolView,
+        ValueList,
     },
 };
 use host_link::{
@@ -85,10 +87,22 @@ fn system_frame(chosen: SystemRow, settings: Settings) -> io::Result<Vec<u8>> {
         rows: SystemRows::of(&DESK).as_slice(),
         chosen,
         settings,
+        battery: BENCH_BATTERY,
     }
     .draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
 }
+
+/// A battery at a percentage with its charger.
+const fn present(percent: u8, charge: Charge) -> Battery {
+    match StateOfCharge::new(percent) {
+        Some(level) => Battery::Present { level, charge },
+        None => unreachable!(),
+    }
+}
+
+/// The battery that the bench reads unless a case sets another.
+const BENCH_BATTERY: Battery = present(82, Charge::Discharging);
 
 /// The frame of the system list of a profile as the panel takes it, with one row highlighted.
 fn system_frame_of(
@@ -102,6 +116,7 @@ fn system_frame_of(
         rows: SystemRows::of(profile).as_slice(),
         chosen,
         settings,
+        battery: BENCH_BATTERY,
     }
     .draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
@@ -2306,6 +2321,114 @@ fn a_dead_real_time_clock_costs_one_read_in_each_run_and_drops_a_write() -> io::
         rig.calendar.transfers(),
         2,
         "a refused write of the clock has to leave without a retry"
+    );
+    Ok(())
+}
+
+/// The frame of the battery view as the panel takes it.
+fn battery_frame(battery: Battery) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    BatteryView { battery }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// Opens the battery view from the layer view of the built-in profile.
+fn open_battery(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Battery)?;
+    bench.press(Key::Boot)
+}
+
+#[test]
+fn a_charging_battery_reaches_the_battery_view() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig
+        .power
+        .state([PowerManager::CONNECTED, PowerManager::CHARGING], 64));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_battery(&mut bench)?;
+    assert!(
+        bench.frames.last() == Some(&battery_frame(present(64, Charge::Charging))?),
+        "the battery view shows the charging battery at 64 percent"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_power_manager_that_falls_silent_shows_that_the_device_read_no_battery() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_battery(&mut bench)?;
+    assert!(
+        bench.frames.last() == Some(&battery_frame(BENCH_BATTERY)?),
+        "the bench starts with a battery at 82 percent that runs the device"
+    );
+    rig.power.silence(true);
+    bench.advance_us(2_100_000)?;
+    assert!(
+        bench.frames.last() == Some(&battery_frame(Battery::Unread)?),
+        "a refused transfer shows that the device read no battery"
+    );
+    Ok(())
+}
+
+#[test]
+fn each_kind_of_power_reading_reaches_the_battery_view() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_battery(&mut bench)?;
+    let connected = PowerManager::CONNECTED;
+    for (identity, status, percent, battery) in [
+        (0x00, [connected, 0], 50, Battery::Unread),
+        (
+            0x47,
+            [connected, PowerManager::CHARGER_DONE],
+            50,
+            present(50, Charge::Charged),
+        ),
+        (0x47, [connected, 0], 50, present(50, Charge::Idle)),
+        (0x47, [connected, 0], 101, Battery::Unread),
+        (0x4A, [0, 0], 101, Battery::Absent),
+        (
+            0x4A,
+            [connected, PowerManager::CHARGING],
+            100,
+            present(100, Charge::Charging),
+        ),
+    ] {
+        rig.power.set_identity(identity);
+        rig.power.state(status, percent);
+        bench.advance_us(2_100_000)?;
+        assert!(
+            bench.frames.last() == Some(&battery_frame(battery)?),
+            "{identity:#04x} {status:?} {percent} has to show {battery:?}"
+        );
+    }
+    Ok(())
+}
+
+/// The transfers of one reading of the power manager, one for each register.
+const READING_TRANSFERS: u32 = 4;
+
+#[test]
+fn the_bus_task_reads_the_four_registers_every_two_seconds() -> io::Result<()> {
+    {
+        bench!(rig, bench, DESK);
+        bench.advance_us(10_000_000)?;
+        assert_eq!(
+            rig.power.transfers(),
+            5 * READING_TRANSFERS,
+            "the readings after the controller start, at 2, 4, 6, and 8 seconds"
+        );
+    }
+    bench!(rig, bench, DESK, |rig| rig.controller.silence(true));
+    bench.advance_us(10_000_000)?;
+    assert_eq!(
+        rig.power.transfers(),
+        5 * READING_TRANSFERS,
+        "the restarts of a silent controller read the power manager every two seconds"
     );
     Ok(())
 }

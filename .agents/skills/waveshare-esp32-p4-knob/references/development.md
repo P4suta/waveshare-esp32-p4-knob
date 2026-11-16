@@ -9,6 +9,8 @@ Every dependency pins an exact version.
 The workspace lint table forbids unsafe code and denies panics, unwraps, and wildcard matches on enumerations.
 `clippy.toml` disallows heap indirection and shared mutation types, so a necessary use needs an item-scoped expectation with a reason.
 The root workspace excludes the firmware, the fuzz targets, and vendored crates, which keep their own lockfiles.
+The firmware gates build with `--locked`, so a new path dependency of a crate that the firmware uses enters `firmware/Cargo.lock` through `cargo metadata --offline --format-version 1` in `firmware`.
+That command adds the new package and keeps every other resolution, and its `--no-deps` form writes nothing.
 The [decision records](../../../../docs/adr) define the architecture that later changes build.
 
 ## Portable core
@@ -92,7 +94,7 @@ It also owns the sample periods and the limits that the decoders of the core tak
 It stops the build when two wires share a pin or two devices share a bus address.
 Its `wire!` takes a pin field of the framework crates and stops the build unless the field is the pin of the named wire.
 Its sampling module holds the settle rule and the clock rule that the firmware adapters apply.
-Its stack module holds the main stack of the firmware, 32 KiB, and the bound of the future of `run`, an eighth of that stack.
+Its stack module holds the main stack of the firmware, 40 KiB, and the bound of the future of `run`, an eighth of that stack.
 The rest of the stack holds the decode of a written profile record, which the serial task runs under the future.
 The firmware gate requires the generated configuration to carry that main stack.
 Its haptics module holds the levels of the two motor driver inputs for spin, brake, and coast.
@@ -109,6 +111,10 @@ It reads `Control_1` through the years register and refuses a stopped clock, hou
 It writes the free byte and the time in one access and refuses a time outside 2000 through 2099 and an offset off the quarter hours.
 The free byte holds the offset in quarter hours plus `80h`, so the reset value `00h` names no offset.
 The [clock decision record](../../../../docs/adr/keep-universal-time-in-the-real-time-clock-and-the-offset-in-its-free-byte.md) states why the offset lives in that byte.
+`crates/axp2101` is a `no_std` crate without dependencies that turns four registers of the power manager into a battery reading.
+It names the identity, the two status registers, and the percentage in the order of the publisher's example.
+It reads a missing battery whatever the percentage, and it refuses another identity and a percentage past 100 with a battery.
+The core keeps the percentage of a battery as a state of charge, which takes 0 through 100 and nothing past it.
 
 ## Host link crate
 
@@ -150,6 +156,8 @@ Each later device of the bus joins that task between two readings, because the l
 The bus task reads the real-time clock once in each run, and a kept time reaches the core with the instant of the read.
 A host time reaches the core and the clock with the instant of its arrival.
 The bus task writes it between two readings or after a restart pause, moved on by the whole seconds since then, and a refused write leaves without a retry.
+The bus task reads the power manager every two seconds between two readings and after each restart pause, so a dead controller leaves the battery reading alone.
+A refused transfer or a refused reading names no battery, and a battery that differs from the last reading reaches the core task, which puts it in the scene.
 An unreadable report changes no contact, and five of them in a row cancel the contact and start the controller again.
 The display task starts the panel, draws the scene that the core names into a canvas that the caller lends, and presents one frame per change.
 A scene holds the view and the settings in effect as one value, so a value and its redraw arrive together.
@@ -282,6 +290,7 @@ A new program hears no byte from before its arrival, and a profile write starts 
 An event script holds one command on each line, and a line that starts with `#` is a comment.
 `wait` lets milliseconds pass, `turn` turns the knob by detents, and `press` presses the `boot` or the `power` key.
 `link` raises or drops the host link, and `touch`, `lift`, `tap`, and `swipe` move a finger over panel pixels.
+`battery` sets a connected battery at a percentage with `charging`, `charged`, `discharging`, or `idle`, or no battery with `absent`.
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.
 A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.

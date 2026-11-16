@@ -7,6 +7,8 @@ pub enum SystemRow {
     Keys,
     /// The settings of the panel.
     Display,
+    /// The battery that the power manager states.
+    Battery,
     /// The tools that work without a host.
     Tools,
     /// One setting with the values that it offers.
@@ -22,9 +24,12 @@ pub struct SystemRows {
 
 impl SystemRows {
     /// The most rows that a system list holds.
-    pub const MOST: usize = 4;
+    pub const MOST: usize = 5;
 
-    /// The rows for a profile: the key row when the profile holds a page of soft keys, the display row, the settings off the display list, and the tools row.
+    /// The rows for a profile in their order.
+    ///
+    /// The key row comes first when the profile holds a page of soft keys.
+    /// The display row, the settings off the display list, the battery row, and the tools row follow.
     #[must_use]
     pub fn of(profile: &Profile) -> Self {
         let keys = (profile.page_count() > 0).then_some(SystemRow::Keys);
@@ -36,7 +41,7 @@ impl SystemRows {
             .into_iter()
             .chain([SystemRow::Display])
             .chain(settings)
-            .chain([SystemRow::Tools]);
+            .chain([SystemRow::Battery, SystemRow::Tools]);
         let mut rows = [SystemRow::Keys; Self::MOST];
         let mut count = 0;
         for (row, listed) in rows.iter_mut().zip(listed) {

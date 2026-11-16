@@ -1,6 +1,7 @@
 use device_core::{
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
+    power::{Battery, Charge, StateOfCharge},
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     system::SystemRow,
     tools::{Phase, Readout, TimeOfDay, Tool},
@@ -9,8 +10,8 @@ use device_ui::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, SystemList,
-        ToolList, ToolView, ValueList,
+        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row,
+        SystemList, ToolList, ToolView, ValueList,
     },
 };
 
@@ -356,6 +357,7 @@ fn the_system_list_names_each_setting_with_its_present_value() {
                 rows: &system_rows,
                 chosen,
                 settings,
+                battery: Battery::Unread,
             };
             assert!(
                 drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
@@ -382,6 +384,7 @@ fn the_system_list_names_the_key_row_with_its_own_icon_and_no_value() {
             rows: &system_rows,
             chosen,
             settings: Settings::DEFAULT,
+            battery: Battery::Unread,
         };
         assert!(
             drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
@@ -712,6 +715,7 @@ fn the_system_list_names_the_tools_row_with_its_own_icon_and_no_value() {
             rows: &system_rows,
             chosen,
             settings: Settings::DEFAULT,
+            battery: Battery::Unread,
         };
         assert!(
             drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
@@ -859,6 +863,7 @@ fn the_system_list_names_the_display_row_with_its_own_icon_and_no_value() {
             rows: &system_rows,
             chosen,
             settings: Settings::DEFAULT,
+            battery: Battery::Unread,
         };
         assert!(
             drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
@@ -884,5 +889,79 @@ fn the_display_list_names_each_display_setting_with_its_present_value() {
             drawn(|canvas| list.draw(canvas)) == listed("Display", &rows, index),
             "{chosen:?}"
         );
+    }
+}
+
+#[test]
+fn the_battery_row_of_the_system_list_shows_the_percentage_or_dashes_without_one() {
+    let system_rows = [
+        SystemRow::Display,
+        SystemRow::Setting(Setting::Haptics),
+        SystemRow::Battery,
+        SystemRow::Tools,
+    ];
+    for (battery, value) in [
+        (present(82, Charge::Discharging), "82%"),
+        (present(100, Charge::Charged), "100%"),
+        (Battery::Absent, "--%"),
+        (Battery::Unread, "--%"),
+    ] {
+        let rows = [
+            (Icon::DisplaySettings, "Display", ""),
+            (Icon::Vibration, "Vibration", "Medium"),
+            (Icon::BatteryFull, "Battery", value),
+            (Icon::Build, "Tools", ""),
+        ];
+        for (index, chosen) in system_rows.into_iter().enumerate() {
+            let list = SystemList {
+                rows: &system_rows,
+                chosen,
+                settings: Settings::DEFAULT,
+                battery,
+            };
+            assert!(
+                drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
+                "{battery:?} {chosen:?}"
+            );
+        }
+    }
+}
+
+const fn present(percent: u8, charge: Charge) -> Battery {
+    match StateOfCharge::new(percent) {
+        Some(level) => Battery::Present { level, charge },
+        None => unreachable!(),
+    }
+}
+
+#[test]
+fn the_battery_view_states_its_charge_and_what_its_charger_does() {
+    for (battery, digits, state) in [
+        (present(82, Charge::Charging), "82%", "Charging"),
+        (present(100, Charge::Charged), "100%", "Charged"),
+        (present(7, Charge::Discharging), "7%", "On battery"),
+        (present(0, Charge::Idle), "0%", "Not charging"),
+        (Battery::Absent, "--%", "No battery"),
+        (Battery::Unread, "--%", "Not read"),
+    ] {
+        let view = BatteryView { battery };
+        assert_eq!(view.digits().as_str(), digits, "{battery:?}");
+        assert_eq!(view.state(), state, "{battery:?}");
+    }
+}
+
+#[test]
+fn the_battery_view_draws_its_charge_along_the_rim() {
+    let battery = |battery| rim(&drawn(|canvas| BatteryView { battery }.draw(canvas)));
+    let empty = battery(present(0, Charge::Discharging));
+    let half = battery(present(50, Charge::Discharging));
+    let full = battery(present(100, Charge::Discharging));
+    assert!(empty > 1_000, "the track shows without a charge: {empty}");
+    assert!(half > empty + 5_000, "{half}");
+    assert!(full > half + 5_000, "{full}");
+    let middle = f64::from(half - empty) / f64::from(full - empty);
+    assert!((0.47..0.53).contains(&middle), "{middle:.3}");
+    for unknown in [Battery::Absent, Battery::Unread] {
+        assert_eq!(battery(unknown), 0, "{unknown:?} has no charge to draw");
     }
 }

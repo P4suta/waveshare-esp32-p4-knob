@@ -1,5 +1,5 @@
 use crate::board::{Key, Turn};
-use device_core::{input::contact::Point, layout::PANEL};
+use device_core::{input::contact::Point, layout::PANEL, power::Charge};
 use std::fmt;
 
 /// The most lines that one script holds.
@@ -12,10 +12,12 @@ pub const SHORTEST_SWIPE_MS: u32 = 10;
 pub const LONGEST_SWIPE_MS: u32 = 5_000;
 /// The most detents that one `turn` covers.
 pub const MOST_DETENTS: u32 = 100;
+/// The largest percentage that one `battery` line sets.
+pub const FULL_BATTERY: u32 = 100;
 
 /// The first word of every script command.
-pub const COMMANDS: [&str; 8] = [
-    "wait", "turn", "press", "link", "touch", "lift", "tap", "swipe",
+pub const COMMANDS: [&str; 9] = [
+    "wait", "turn", "press", "link", "touch", "lift", "tap", "swipe", "battery",
 ];
 
 /// One step of an event script.
@@ -37,6 +39,17 @@ pub enum Step {
     Tap(Point),
     /// Moves a finger from one point to another and lifts it.
     Swipe { from: Point, to: Point, ms: u32 },
+    /// Sets what the power manager states about the battery.
+    Battery(PowerInput),
+}
+
+/// What a `battery` line sets on the power manager.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerInput {
+    /// A connected battery at a percentage, with what its charger does.
+    Connected { percent: u8, charge: Charge },
+    /// No connected battery.
+    Absent,
 }
 
 /// Why a script line names no step.
@@ -147,6 +160,20 @@ fn step<'a>(command: &str, words: &mut impl Iterator<Item = &'a str>) -> Result<
             to: point(words)?,
             ms: number(word(words)?, SHORTEST_SWIPE_MS, LONGEST_SWIPE_MS)?,
         },
+        "battery" => Step::Battery(match word(words)? {
+            "absent" => PowerInput::Absent,
+            percent => PowerInput::Connected {
+                percent: number(percent, 0, FULL_BATTERY)
+                    .and_then(|value| u8::try_from(value).map_err(|_| Reason::Range))?,
+                charge: match word(words)? {
+                    "charging" => Charge::Charging,
+                    "charged" => Charge::Charged,
+                    "discharging" => Charge::Discharging,
+                    "idle" => Charge::Idle,
+                    _ => return Err(Reason::Malformed),
+                },
+            },
+        }),
         _ => return Err(Reason::Unknown),
     };
     if words.next().is_some() {

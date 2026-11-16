@@ -1,12 +1,17 @@
 use device_core::{
+    power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{RECORD_BYTES, Setting, Settings, encode},
     system::{SystemRow, SystemRows},
 };
 use device_preview::{
-    board::FRAME_BYTES,
+    board::{FRAME_BYTES, canvas},
     replay::{NoFrame, OUTPUTS, Recording, digest, play, replay, session, take},
     script::parse,
+};
+use device_ui::{
+    canvas::{Canvas, PIXELS},
+    screen::BatteryView,
 };
 use std::io;
 
@@ -246,4 +251,46 @@ fn a_missing_frame_names_its_cause_for_a_person() {
         NoFrame.to_string(),
         "the replay ended before the panel showed a frame"
     );
+}
+
+/// A battery at a percentage with its charger.
+const fn present(percent: u8, charge: Charge) -> Battery {
+    match StateOfCharge::new(percent) {
+        Some(level) => Battery::Present { level, charge },
+        None => unreachable!(),
+    }
+}
+
+/// The frame of the battery view as the panel takes it.
+fn battery_frame(battery: Battery) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    BatteryView { battery }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+#[test]
+fn a_battery_line_sets_what_the_battery_view_shows() -> io::Result<()> {
+    let steps = SystemRows::of(&DESK)
+        .position(SystemRow::Battery)
+        .ok_or_else(|| io::Error::other("the built-in profile lists the battery row"))?;
+    let open = format!("link up\nwait 600\npress power\nturn cw {steps}\nwait 200\npress boot\n");
+    for (lines, battery) in [
+        ("battery 64 charging", present(64, Charge::Charging)),
+        ("battery 100 charged", present(100, Charge::Charged)),
+        ("battery 30 discharging", present(30, Charge::Discharging)),
+        ("battery 0 idle", present(0, Charge::Idle)),
+        ("battery absent", Battery::Absent),
+        (
+            "battery absent\nwait 2100\nbattery 64 charging",
+            present(64, Charge::Charging),
+        ),
+    ] {
+        let recording = record(&format!("{open}{lines}\nwait 2100\n"))?;
+        assert!(
+            recording.frame().map_err(io::Error::other)? == battery_frame(battery)?,
+            "{lines:?} has to show {battery:?}"
+        );
+    }
+    Ok(())
 }

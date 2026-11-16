@@ -3,13 +3,14 @@ use device_core::{
     binding::{Action, Layer, Name, Page, Profile, ProfileFault, SoftKey},
     icon::Icon,
     layout::GRID_CELLS,
+    power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{Setting, Settings},
     system::SystemRows,
     tools::{Phase, Readout, Tool},
 };
 use device_ui::{
-    scene,
+    scene::{self, Status},
     screen::{Entry, LayerView, Level},
 };
 
@@ -18,7 +19,16 @@ use crate::support::Frame;
 fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
     let mut frame = Frame::new();
     let mut canvas = frame.canvas();
-    scene::draw(&mut canvas, profile, view, Settings::DEFAULT, volume);
+    scene::draw(
+        &mut canvas,
+        profile,
+        view,
+        Settings::DEFAULT,
+        Status {
+            volume,
+            battery: Battery::Unread,
+        },
+    );
     canvas.panel_pixels().collect()
 }
 
@@ -88,6 +98,7 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
     for readout in WIDEST_READOUTS {
         views.push((View::Tool(readout), Settings::DEFAULT));
     }
+    views.push((View::Battery, Settings::DEFAULT));
     views
 }
 
@@ -120,11 +131,29 @@ const WIDEST_READOUTS: [Readout; 5] = [
     },
 ];
 
+/// The battery with the widest words: a full charge and a charger that does nothing.
+const FULL_AND_IDLE: Battery = match StateOfCharge::new(100) {
+    Some(level) => Battery::Present {
+        level,
+        charge: Charge::Idle,
+    },
+    None => unreachable!(),
+};
+
 /// Whether the screen of a view loses the end of a text.
 fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
     let mut frame = Frame::new();
     let mut canvas = frame.canvas();
-    scene::draw(&mut canvas, profile, view, settings, None);
+    scene::draw(
+        &mut canvas,
+        profile,
+        view,
+        settings,
+        Status {
+            volume: None,
+            battery: FULL_AND_IDLE,
+        },
+    );
     canvas.cut()
 }
 
