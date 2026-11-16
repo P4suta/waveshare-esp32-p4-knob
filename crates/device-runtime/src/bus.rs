@@ -1,7 +1,7 @@
 use crate::{
     pace::{RESTART_PAUSE_US, pause, pause_ms},
     ports::{ClockIo, ControllerFault, ControllerIo, MotionIo, PowerIo, Timebase},
-    state::System,
+    state::{BusReport, System},
 };
 use core::convert::Infallible;
 use cst9217::{
@@ -9,6 +9,7 @@ use cst9217::{
 };
 use device_core::{
     app::Event,
+    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters},
     input::{
         contact::{ContactSample, Point},
         motion::{Motion, MotionSample},
@@ -29,22 +30,37 @@ const POWER_PERIOD_US: u64 = 2_000_000;
 
 /// The other devices of the bus, which the task reads between two contact readings and after a restart pause.
 struct Peers {
-    power: Power,
+    /// The instant of the next reading of the power manager.
+    next_power: Micros,
     /// The motion sensor once its setup holds.
     motion: Option<Sensor>,
+    report: BusReport,
+    /// The report that the core task took last, or none before the first.
+    passed: Option<BusReport>,
 }
 
 impl Peers {
-    /// Reads each device whose period passed.
+    /// Reads each device whose period passed, and passes a changed report once in each power period.
     async fn poll(
         &mut self,
         system: &System,
         time: &impl Timebase,
         bus: &mut (impl PowerIo + MotionIo),
     ) {
-        self.power.poll(system, time, bus);
         if let Some(motion) = self.motion.as_mut() {
-            motion.poll(system, time, bus).await;
+            motion
+                .poll(system, time, bus, &mut self.report.answers.motion)
+                .await;
+        }
+        let now = time.now();
+        if now < self.next_power {
+            return;
+        }
+        self.next_power = Micros(now.0.saturating_add(POWER_PERIOD_US));
+        (self.report.battery, self.report.answers.power) = read_power(bus);
+        if self.passed != Some(self.report) {
+            self.passed = Some(self.report);
+            system.reports.signal(self.report);
         }
     }
 }
@@ -59,27 +75,46 @@ impl Sensor {
     /// Reads the identity and writes the setup of the publisher's example, and gives the readings that follow when both hold.
     ///
     /// Another identity or a refused transfer ends the setup, so the sensor gives no reading in this run.
-    fn set_up(time: &impl Timebase, sensor: &mut impl MotionIo) -> Option<Self> {
+    fn set_up(
+        time: &impl Timebase,
+        sensor: &mut impl MotionIo,
+    ) -> (Option<Self>, Answer<MotionAnswer>) {
         let mut identity = [0];
-        sensor
+        if sensor
             .read(qmi8658::IDENTITY_REGISTER, &mut identity)
-            .ok()?;
-        if identity != [qmi8658::IDENTITY] {
-            return None;
+            .is_err()
+        {
+            return (None, Answer::Silent);
         }
-        for write in qmi8658::SETUP {
-            sensor.write(write).ok()?;
+        let [identity] = identity;
+        if identity != qmi8658::IDENTITY {
+            return (None, Answer::Foreign(identity));
         }
-        Some(Self {
+        let set_up = qmi8658::SETUP
+            .into_iter()
+            .all(|write| sensor.write(write).is_ok());
+        let answer = Answer::Read(MotionAnswer {
+            identity,
+            set_up,
+            sample: None,
+        });
+        let sensor = set_up.then(|| Self {
             next: time.now(),
             motion: Motion::new(MOTION),
-        })
+        });
+        (sensor, answer)
     }
 
-    /// Reads the sensor once its period passed, and passes a motion to the core.
+    /// Reads the sensor once its period passed, notes the sample in the answer, and passes a motion to the core.
     ///
-    /// A refused reading leaves the detector as it is.
-    async fn poll(&mut self, system: &System, time: &impl Timebase, sensor: &mut impl MotionIo) {
+    /// A refused reading leaves the detector as it is and states no answer.
+    async fn poll(
+        &mut self,
+        system: &System,
+        time: &impl Timebase,
+        sensor: &mut impl MotionIo,
+        answer: &mut Answer<MotionAnswer>,
+    ) {
         let now = time.now();
         if now < self.next {
             return;
@@ -94,9 +129,15 @@ impl Sensor {
         });
         let mut bytes = [0; qmi8658::SAMPLE_BYTES];
         if sensor.read(qmi8658::SAMPLE_START, &mut bytes).is_err() {
+            *answer = Answer::Silent;
             return;
         }
         let qmi8658::Sample { x, y, z } = qmi8658::sample(bytes);
+        *answer = Answer::Read(MotionAnswer {
+            identity: qmi8658::IDENTITY,
+            set_up: true,
+            sample: Some([x, y, z]),
+        });
         let (motion, moved) = self.motion.sample(MotionSample { at: now, x, y, z });
         self.motion = motion;
         if moved {
@@ -105,43 +146,28 @@ impl Sensor {
     }
 }
 
-/// The battery that the bus task read last and the instant of its next reading.
-struct Power {
-    next: Micros,
-    battery: Battery,
-}
-
-impl Power {
-    /// Reads the power manager once its period passed, and passes a changed battery to the core task.
-    fn poll(&mut self, system: &System, time: &impl Timebase, power: &mut impl PowerIo) {
-        let now = time.now();
-        if now < self.next {
-            return;
-        }
-        self.next = Micros(now.0.saturating_add(POWER_PERIOD_US));
-        let battery = read_battery(power);
-        if battery != self.battery {
-            self.battery = battery;
-            system.batteries.signal(battery);
-        }
-    }
-}
-
-/// Reads the registers of the power manager, each in its own transfer, and states the battery.
+/// Reads the registers of the power manager, each in its own transfer, and states the battery with the answer of the chip.
 ///
 /// A refused transfer or a reading of another chip states that the device read no battery.
-fn read_battery(power: &mut impl PowerIo) -> Battery {
+fn read_power(power: &mut impl PowerIo) -> (Battery, Answer<PowerRegisters>) {
     let mut values = [0; axp2101::REGISTERS.len()];
     for (value, register) in values.iter_mut().zip(axp2101::REGISTERS) {
         let Ok(read) = power.read(register) else {
-            return Battery::Unread;
+            return (Battery::Unread, Answer::Silent);
         };
         *value = read;
     }
+    let [identity, status_1, status_2, percent] = values;
+    let registers = Answer::Read(PowerRegisters {
+        identity,
+        status_1,
+        status_2,
+        percent,
+    });
     match axp2101::read(values) {
-        Ok(axp2101::Reading::Absent) => Battery::Absent,
+        Ok(axp2101::Reading::Absent) => (Battery::Absent, registers),
         // The codec refuses a percentage past 100, so every reading names a state of charge.
-        Ok(axp2101::Reading::Present { percent, charge }) => {
+        Ok(axp2101::Reading::Present { percent, charge }) => (
             StateOfCharge::new(percent).map_or(Battery::Unread, |level| Battery::Present {
                 level,
                 charge: match charge {
@@ -150,20 +176,27 @@ fn read_battery(power: &mut impl PowerIo) -> Battery {
                     axp2101::Charge::Discharging => Charge::Discharging,
                     axp2101::Charge::Idle => Charge::Idle,
                 },
-            })
+            }),
+            registers,
+        ),
+        Err(axp2101::PowerFault::Identity(identity)) => {
+            (Battery::Unread, Answer::Foreign(identity))
         }
-        Err(_) => Battery::Unread,
+        Err(axp2101::PowerFault::Percent(_)) => (Battery::Unread, registers),
     }
 }
 
 /// Reads the real-time clock once, and a kept time sets the clock of the core with the instant of the read.
 ///
 /// A refused transfer or a reading without a time leaves the clock of the core as it is.
-async fn keep_time(system: &System, time: &impl Timebase, clock: &mut impl ClockIo) {
-    let mut registers = [0; READ_BYTES];
-    if clock.write(&[READ_START]).is_err() || clock.read(&mut registers).is_err() {
-        return;
-    }
+async fn keep_time(
+    system: &System,
+    time: &impl Timebase,
+    clock: &mut impl ClockIo,
+) -> Answer<ClockAnswer> {
+    let Some(registers) = read_clock(clock) else {
+        return Answer::Silent;
+    };
     if let Ok(kept) = pcf85063::read(&registers) {
         let at = time.now();
         system
@@ -175,22 +208,42 @@ async fn keep_time(system: &System, time: &impl Timebase, clock: &mut impl Clock
             })
             .await;
     }
+    clock_answer(&registers)
+}
+
+/// Reads the registers from `Control_1` through the years register, or none from a clock that takes no transfer.
+fn read_clock(clock: &mut impl ClockIo) -> Option<[u8; READ_BYTES]> {
+    let mut registers = [0; READ_BYTES];
+    (clock.write(&[READ_START]).is_ok() && clock.read(&mut registers).is_ok()).then_some(registers)
+}
+
+/// The oscillator flag and the free byte of a reading of the clock.
+const fn clock_answer(registers: &[u8; READ_BYTES]) -> Answer<ClockAnswer> {
+    Answer::Read(ClockAnswer {
+        stopped: pcf85063::oscillator_stopped(registers),
+        free_byte: pcf85063::free_byte(registers),
+    })
 }
 
 /// Writes the host time that the clock is owed, moved on by the whole seconds since its arrival.
 ///
 /// A refused write leaves without a retry, so a dead chip costs one transfer for each host time.
-fn write_owed(system: &System, time: &impl Timebase, clock: &mut impl ClockIo) {
-    let Some((kept, arrived)) = system.clock_writes.try_take() else {
-        return;
-    };
+/// A written time reads the clock again, and the answer of that reading or of the refused write follows.
+fn write_owed(
+    system: &System,
+    time: &impl Timebase,
+    clock: &mut impl ClockIo,
+) -> Option<Answer<ClockAnswer>> {
+    let (kept, arrived) = system.clock_writes.try_take()?;
     let moved = Kept {
         seconds: kept.seconds + time.now().forward_since(arrived) / SECOND_US,
         ..kept
     };
-    if let Ok(bytes) = pcf85063::write(moved) {
-        let _dropped = clock.write(&bytes);
+    let bytes = pcf85063::write(moved).ok()?;
+    if clock.write(&bytes).is_err() {
+        return Some(Answer::Silent);
     }
+    Some(read_clock(clock).map_or(Answer::Silent, |registers| clock_answer(&registers)))
 }
 
 /// The bytes of the three answers that the start sequence reads.
@@ -272,7 +325,9 @@ async fn follow(
         next = Micros(next.0.saturating_add(u64::from(CONTROLLER_PERIOD_US)));
         time.wait_until(next).await;
         let reading = read(controller, time).await;
-        write_owed(system, time, controller);
+        if let Some(clock) = write_owed(system, time, controller) {
+            peers.report.answers.clock = clock;
+        }
         peers.poll(system, time, controller).await;
         let at = time.now();
         if at > next {
@@ -324,13 +379,20 @@ pub async fn bus_task(
     time: &impl Timebase,
     mut bus: impl ControllerIo + ClockIo + PowerIo + MotionIo,
 ) -> Infallible {
-    keep_time(system, time, &mut bus).await;
+    let clock = keep_time(system, time, &mut bus).await;
+    let (motion, answer) = Sensor::set_up(time, &mut bus);
     let mut peers = Peers {
-        power: Power {
-            next: time.now(),
+        next_power: time.now(),
+        motion,
+        report: BusReport {
             battery: Battery::Unread,
+            answers: BusAnswers {
+                power: Answer::Unread,
+                motion: answer,
+                clock,
+            },
         },
-        motion: Sensor::set_up(time, &mut bus),
+        passed: None,
     };
     loop {
         if start(&mut bus, time).await.is_ok() {
@@ -338,7 +400,9 @@ pub async fn bus_task(
         } else {
             pause(time, RESTART_PAUSE_US).await;
         }
-        write_owed(system, time, &mut bus);
+        if let Some(clock) = write_owed(system, time, &mut bus) {
+            peers.report.answers.clock = clock;
+        }
         peers.poll(system, time, &mut bus).await;
     }
 }

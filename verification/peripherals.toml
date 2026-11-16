@@ -9,7 +9,7 @@
 
 [[deferral]]
 name = "desk tools"
-reason = "The desk tools issue adds the power, clock, motion, audio, and card ports with the diagnostics pages."
+reason = "Later issues add the audio and card ports and the diagnostics pages of the records that defer them."
 
 [[deferral]]
 name = "wireless"
@@ -230,9 +230,10 @@ cases = [
   "a_power_manager_that_falls_silent_shows_that_the_device_read_no_battery",
   "each_kind_of_power_reading_reaches_the_battery_view",
   "the_bus_task_reads_the_four_registers_every_two_seconds",
+  "the_bus_page_shows_the_answers_of_each_bus_chip",
 ]
 simulator = { commands = ["battery"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["bus"] }
 settings = { none = "The power manager takes no setting of the core." }
 firmware = { adapter = "Bus" }
 
@@ -247,9 +248,10 @@ cases = [
   "a_host_time_reaches_the_real_time_clock",
   "a_stopped_oscillator_leaves_the_clock_unset",
   "a_dead_real_time_clock_costs_one_read_in_each_run_and_drops_a_write",
+  "the_bus_page_shows_the_clock_reading_after_a_written_host_time",
 ]
 simulator = { none = "No script command moves the real-time clock, and a host time reaches it through the serial socket." }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["bus"] }
 settings = { none = "The real-time clock takes no setting of the core." }
 firmware = { adapter = "Bus" }
 
@@ -263,9 +265,11 @@ cases = [
   "a_tilted_device_wakes_a_dark_panel_without_a_report",
   "a_motion_sensor_without_its_setup_wakes_nothing",
   "the_bus_task_sets_up_the_motion_sensor_once_and_reads_it_every_tenth_of_a_second",
+  "readings_under_the_layer_view_draw_no_frame",
+  "readings_under_the_bus_page_draw_one_frame_in_each_power_period",
 ]
 simulator = { commands = ["tilt"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["bus"] }
 settings = { none = "No setting of the core changes the motion sensor." }
 firmware = { adapter = "Bus" }
 

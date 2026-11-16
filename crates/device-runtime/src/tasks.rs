@@ -6,12 +6,13 @@ use crate::{
     ports::{HidIo, KeysIo, KnobIo, SettingsStore, Timebase},
     serial::serial_task,
     slots::{LinkMemory, Restart, Slots},
-    state::{Outgoing, Scene, System},
+    state::{BusReport, Outgoing, Scene, System},
     store::{load, save},
 };
 use core::convert::Infallible;
 use device_core::{
-    app::{App, Event, Transition},
+    app::{App, Event, Transition, View},
+    diagnostics::{BusAnswers, Sheet},
     power::Battery,
     settings::Settings,
     time::Micros,
@@ -112,13 +113,16 @@ async fn app_task(
     let mut link_changes = 0_u32;
     let mut active = 0;
     let mut volume = None;
-    let mut battery = Battery::Unread;
+    let mut report = BusReport {
+        battery: Battery::Unread,
+        answers: BusAnswers::UNREAD,
+    };
     loop {
         let (event, selected) = match select4(
             system.events.receive(),
             system.selections.wait(),
             system.volumes.wait(),
-            system.batteries.wait(),
+            system.reports.wait(),
         )
         .await
         {
@@ -139,20 +143,28 @@ async fn app_task(
                     slot: active,
                     volume,
                     light: app.light(),
-                    battery,
+                    battery: report.battery,
+                    bus: report.answers,
                     shift: app.shift(),
                 });
                 continue;
             }
             Either4::Fourth(read) => {
-                battery = read;
+                // The answers change with each reading, so they draw a frame only while their sheet shows.
+                let shown = read.battery != report.battery
+                    || (read.answers != report.answers && app.view() == View::Sheet(Sheet::Bus));
+                report = read;
+                if !shown {
+                    continue;
+                }
                 system.scene.signal(Scene {
                     view: app.view(),
                     settings: app.settings(),
                     slot: active,
                     volume,
                     light: app.light(),
-                    battery,
+                    battery: report.battery,
+                    bus: report.answers,
                     shift: app.shift(),
                 });
                 continue;
@@ -192,7 +204,8 @@ async fn app_task(
                 slot: active,
                 volume,
                 light: app.light(),
-                battery,
+                battery: report.battery,
+                bus: report.answers,
                 shift: app.shift(),
             });
         }

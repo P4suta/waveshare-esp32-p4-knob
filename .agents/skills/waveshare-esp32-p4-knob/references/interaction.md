@@ -190,7 +190,8 @@ The `PWR` key opens the system list on the layer view, with its first row highli
 The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Settings`, `Tools`, and `Device`, which show no value.
 The row `Settings` opens the settings list of `Display` and `Vibration` with `Display` highlighted, and the chosen row `Vibration` shows its present value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
-The row `Device` opens the device list, which holds `Battery` for now.
+The row `Device` opens the device list of `Battery` and `Diagnostics`.
+The row `Diagnostics` opens the diagnostics list, which holds the sheet `Bus` for now.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
@@ -255,6 +256,17 @@ The grid keeps the up-event option, so a soft key acts like every other tap on t
 The knob with the `BOOT` key reaches every key of every page, so the grid needs no finger.
 [Consistent Navigation](https://www.w3.org/TR/WCAG22/#consistent-navigation) asks that a repeated navigation mechanism keeps its relative order.
 The key `More` keeps the sixth cell on every page for that reason.
+
+## Diagnostics
+
+The sheet `Bus` shows the answers of the power manager, the motion sensor, and the real-time clock, one line each, and the last sample of the sensor.
+A line states `not read` before the first reading, `no answer` for a chip that took no transfer, and `chip` with the identity byte of another chip.
+The power manager shows its identity, both status registers, and its percentage register in hexadecimal digits.
+The motion sensor shows its identity and whether its setup held, and the line under it shows its last sample in counts.
+The clock shows whether its oscillator stopped and its free byte from the reading at the start or after the last written host time.
+The bus task passes new answers at most once in each power period, and a frame follows only while the sheet shows.
+A knob step, the `BOOT` key, and a tap change nothing on the sheet, and the `PWR` key returns to the diagnostics list.
+The [bus sheet decision record](../../../../docs/adr/show-the-answers-of-the-bus-chips-on-a-diagnostics-page.md) states why the sheet shows answers instead of verdicts.
 
 ## Battery view
 

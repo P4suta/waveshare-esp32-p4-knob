@@ -1,5 +1,6 @@
 use crate::{
     binding::{Action, Hold, KnobFeel, LayerChange, Page, Profile, Trigger},
+    diagnostics::Sheet,
     hid::{ConsumerReport, Report},
     input::{
         contact::{ContactSample, Expect, Gesture, GestureTiming, Gestures, Panel, Swipe},
@@ -96,6 +97,10 @@ pub enum View {
     Settings { chosen: SettingsRow },
     /// The device list with one row highlighted.
     Device { chosen: DeviceRow },
+    /// The diagnostics list with one page highlighted.
+    Diagnostics { chosen: Sheet },
+    /// One page of answers.
+    Sheet(Sheet),
 }
 
 /// How brightly the panel shows the view.
@@ -187,6 +192,10 @@ enum Screen {
     Settings { chosen: SettingsRow },
     /// The device list with one row highlighted.
     Device { chosen: DeviceRow },
+    /// The diagnostics list with one page highlighted.
+    Diagnostics { chosen: Sheet },
+    /// One page of answers.
+    Sheet(Sheet),
 }
 
 /// Where a change of screen leads.
@@ -337,6 +346,8 @@ impl App {
                         | Screen::Display { .. }
                         | Screen::Settings { .. }
                         | Screen::Device { .. }
+                        | Screen::Diagnostics { .. }
+                        | Screen::Sheet(_)
                         | Screen::Values { .. }
                         | Screen::Tools { .. }
                         | Screen::Tool(_)
@@ -577,6 +588,8 @@ impl App {
             | Screen::Display { .. }
             | Screen::Settings { .. }
             | Screen::Device { .. }
+            | Screen::Diagnostics { .. }
+            | Screen::Sheet(_)
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }
@@ -620,6 +633,11 @@ impl App {
             Screen::Device {
                 chosen: DeviceRow::Battery,
             } => Destination::Screen(Screen::Battery),
+            Screen::Device {
+                chosen: DeviceRow::Diagnostics,
+            } => Destination::Screen(Screen::Diagnostics { chosen: Sheet::Bus }),
+            Screen::Diagnostics { chosen } => Destination::Screen(Screen::Sheet(chosen)),
+            Screen::Sheet(_) => return asked,
             Screen::Battery => return asked,
             Screen::Tools { chosen } => Destination::Screen(Screen::Tool(chosen)),
             Screen::Tool(tool) => {
@@ -678,6 +696,10 @@ impl App {
             Screen::Battery => Screen::Device {
                 chosen: DeviceRow::Battery,
             },
+            Screen::Diagnostics { .. } => Screen::Device {
+                chosen: DeviceRow::Diagnostics,
+            },
+            Screen::Sheet(page) => Screen::Diagnostics { chosen: page },
         };
         self.go(profile, Destination::Screen(to));
     }
@@ -697,62 +719,65 @@ impl App {
     fn scroll(&mut self, profile: &Profile, forward: bool) -> bool {
         self.quiet_us = 0;
         self.last_step = None;
-        let to = match self.screen {
-            Screen::System { chosen } => SystemRows::of(profile)
-                .beside(chosen, forward)
-                .map(|chosen| Screen::System { chosen }),
-            Screen::Display { chosen } => {
-                let place = Setting::DISPLAY
-                    .iter()
-                    .position(|setting| *setting == chosen)
-                    .unwrap_or(0);
-                let next = if forward {
-                    place.checked_add(1)
-                } else {
-                    place.checked_sub(1)
-                };
-                next.and_then(|next| Setting::DISPLAY.get(next))
-                    .map(|chosen| Screen::Display { chosen: *chosen })
-            }
-            Screen::Values {
-                setting, chosen, ..
-            } => {
-                let next = if forward {
-                    chosen
-                        .checked_add(1)
-                        .filter(|next| *next < setting.choices())
-                } else {
-                    chosen.checked_sub(1)
-                };
-                next.map(|chosen| Screen::Values {
-                    setting,
-                    chosen,
-                    moved: true,
-                })
-            }
-            Screen::Tools { chosen } => {
-                let place = Tool::ALL
-                    .iter()
-                    .position(|tool| *tool == chosen)
-                    .unwrap_or(0);
-                let next = if forward {
-                    place.checked_add(1)
-                } else {
-                    place.checked_sub(1)
-                };
-                next.and_then(|next| Tool::ALL.get(next))
-                    .map(|chosen| Screen::Tools { chosen: *chosen })
-            }
-            Screen::Settings { chosen } => {
-                beside(&SettingsRow::ALL, chosen, forward).map(|chosen| Screen::Settings { chosen })
-            }
-            Screen::Device { chosen } => {
-                beside(&DeviceRow::ALL, chosen, forward).map(|chosen| Screen::Device { chosen })
-            }
-            Screen::Tool(tool) => return self.tools.step(tool, forward),
-            Screen::Battery => return false,
-            Screen::Layer | Screen::Menu { .. } | Screen::Keys { .. } => None,
-        };
+        let to =
+            match self.screen {
+                Screen::System { chosen } => SystemRows::of(profile)
+                    .beside(chosen, forward)
+                    .map(|chosen| Screen::System { chosen }),
+                Screen::Display { chosen } => {
+                    let place = Setting::DISPLAY
+                        .iter()
+                        .position(|setting| *setting == chosen)
+                        .unwrap_or(0);
+                    let next = if forward {
+                        place.checked_add(1)
+                    } else {
+                        place.checked_sub(1)
+                    };
+                    next.and_then(|next| Setting::DISPLAY.get(next))
+                        .map(|chosen| Screen::Display { chosen: *chosen })
+                }
+                Screen::Values {
+                    setting, chosen, ..
+                } => {
+                    let next = if forward {
+                        chosen
+                            .checked_add(1)
+                            .filter(|next| *next < setting.choices())
+                    } else {
+                        chosen.checked_sub(1)
+                    };
+                    next.map(|chosen| Screen::Values {
+                        setting,
+                        chosen,
+                        moved: true,
+                    })
+                }
+                Screen::Tools { chosen } => {
+                    let place = Tool::ALL
+                        .iter()
+                        .position(|tool| *tool == chosen)
+                        .unwrap_or(0);
+                    let next = if forward {
+                        place.checked_add(1)
+                    } else {
+                        place.checked_sub(1)
+                    };
+                    next.and_then(|next| Tool::ALL.get(next))
+                        .map(|chosen| Screen::Tools { chosen: *chosen })
+                }
+                Screen::Settings { chosen } => beside(&SettingsRow::ALL, chosen, forward)
+                    .map(|chosen| Screen::Settings { chosen }),
+                Screen::Device { chosen } => {
+                    beside(&DeviceRow::ALL, chosen, forward).map(|chosen| Screen::Device { chosen })
+                }
+                Screen::Diagnostics { chosen } => beside(&Sheet::ALL, chosen, forward)
+                    .map(|chosen| Screen::Diagnostics { chosen }),
+                Screen::Sheet(_) => return false,
+                Screen::Tool(tool) => return self.tools.step(tool, forward),
+                Screen::Battery => return false,
+                Screen::Layer | Screen::Menu { .. } | Screen::Keys { .. } => None,
+            };
         let Some(to) = to else {
             return false;
         };
@@ -854,6 +879,8 @@ impl App {
             | Screen::Display { .. }
             | Screen::Settings { .. }
             | Screen::Device { .. }
+            | Screen::Diagnostics { .. }
+            | Screen::Sheet(_)
             | Screen::Values { .. }
             | Screen::Tools { .. }
             | Screen::Tool(_)
@@ -1012,7 +1039,14 @@ impl App {
                     .unwrap_or(0);
                 self.touch(profile, gesture, DeviceRow::ALL.len(), place)
             }
-            Screen::Tool(_) | Screen::Battery => {
+            Screen::Diagnostics { chosen } => {
+                let place = Sheet::ALL
+                    .iter()
+                    .position(|page| *page == chosen)
+                    .unwrap_or(0);
+                self.touch(profile, gesture, Sheet::ALL.len(), place)
+            }
+            Screen::Tool(_) | Screen::Battery | Screen::Sheet(_) => {
                 self.quiet_us = 0;
                 Asked::default()
             }
@@ -1133,6 +1167,8 @@ impl App {
             Screen::Battery => View::Battery,
             Screen::Settings { chosen } => View::Settings { chosen },
             Screen::Device { chosen } => View::Device { chosen },
+            Screen::Diagnostics { chosen } => View::Diagnostics { chosen },
+            Screen::Sheet(page) => View::Sheet(page),
         }
     }
 
@@ -1151,6 +1187,8 @@ impl App {
             | Screen::Display { .. }
             | Screen::Settings { .. }
             | Screen::Device { .. }
+            | Screen::Diagnostics { .. }
+            | Screen::Sheet(_)
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }

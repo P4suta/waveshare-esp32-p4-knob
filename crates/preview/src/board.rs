@@ -323,6 +323,11 @@ impl MotionSensor {
         }
     }
 
+    /// Holds the sensor at a reading in counts along X, Y, and Z.
+    pub fn hold(&self, sample: [i16; 3]) {
+        self.sample.set(sample);
+    }
+
     /// Turns the sensor a quarter turn about its X axis.
     pub fn tilt(&self) {
         let [x, y, z] = self.sample.get();

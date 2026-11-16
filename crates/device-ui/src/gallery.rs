@@ -5,12 +5,13 @@ use crate::{
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
     screen::{
-        BatteryView, DeviceList, DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu,
-        Row, SystemList, ToolList, ToolView,
+        BatteryView, BusSheet, DeviceList, DisplayList, Entry, KeyGrid, LayerView, Level, ListView,
+        RingMenu, Row, SystemList, ToolList, ToolView,
     },
     text::{Align, TextStyle},
 };
 use device_core::{
+    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters},
     power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
     system::{DeviceRow, SystemRow},
@@ -25,7 +26,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 19] = [
+pub const SAMPLES: [Sample; 20] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -86,6 +87,31 @@ pub const SAMPLES: [Sample; 19] = [
                     level,
                     charge: Charge::Discharging,
                 }),
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "bus-sheet",
+        draw: |canvas| {
+            BusSheet {
+                answers: BusAnswers {
+                    power: Answer::Read(PowerRegisters {
+                        identity: 0x4A,
+                        status_1: 0x08,
+                        status_2: 0x40,
+                        percent: 0x52,
+                    }),
+                    motion: Answer::Read(MotionAnswer {
+                        identity: 0x05,
+                        set_up: true,
+                        sample: Some([-12, 37, 4091]),
+                    }),
+                    clock: Answer::Read(ClockAnswer {
+                        stopped: false,
+                        free_byte: 0xA4,
+                    }),
+                },
             }
             .draw(canvas);
         },

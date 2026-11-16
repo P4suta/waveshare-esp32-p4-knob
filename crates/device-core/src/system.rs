@@ -32,11 +32,13 @@ impl SettingsRow {
 pub enum DeviceRow {
     /// The battery that the power manager states.
     Battery,
+    /// The pages of answers that a device session reads.
+    Diagnostics,
 }
 
 impl DeviceRow {
     /// The rows of the device list in their order.
-    pub const ALL: [Self; 1] = [Self::Battery];
+    pub const ALL: [Self; 2] = [Self::Battery, Self::Diagnostics];
 }
 
 /// The row one place from another in a list, or none past an end of the list.

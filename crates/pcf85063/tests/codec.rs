@@ -1,5 +1,6 @@
 use pcf85063::{
-    FIRST_SECOND, Kept, LAST_SECOND, READ_BYTES, TimeFault, WRITE_BYTES, WRITE_START, read, write,
+    FIRST_SECOND, Kept, LAST_SECOND, READ_BYTES, TimeFault, WRITE_BYTES, WRITE_START, free_byte,
+    oscillator_stopped, read, write,
 };
 
 /// The offset of Japan Standard Time, nine hours ahead.
@@ -190,4 +191,17 @@ fn the_twenty_ninth_of_february_fits_a_leap_year_alone() {
             value: 0x31
         })
     );
+}
+
+#[test]
+fn a_reading_names_the_oscillator_flag_and_the_free_byte_whatever_the_time() {
+    let mut registers = [0; READ_BYTES];
+    registers[3] = 0xA4;
+    registers[4] = 0x80 | 0x56;
+    assert!(oscillator_stopped(&registers));
+    assert_eq!(free_byte(&registers), 0xA4);
+    registers[3] = 0x00;
+    registers[4] = 0x56;
+    assert!(!oscillator_stopped(&registers));
+    assert_eq!(free_byte(&registers), 0x00);
 }

@@ -3,6 +3,7 @@ use device_core::{
     binding::{
         Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger,
     },
+    diagnostics::Sheet,
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
@@ -239,6 +240,10 @@ enum Logged {
     Settings(SettingsRow),
     /// The device list became the view or moved its highlight to this row.
     Device(DeviceRow),
+    /// The diagnostics list became the view or moved its highlight to this sheet.
+    Diagnostics(Sheet),
+    /// A sheet of answers became the view.
+    Sheet(Sheet),
     /// The display list became the view or moved its highlight to this setting.
     Display(Setting),
     /// The values of a setting became the view or moved their highlight to this value.
@@ -375,6 +380,8 @@ impl Bench {
             View::System { chosen } => Logged::System(chosen),
             View::Settings { chosen } => Logged::Settings(chosen),
             View::Device { chosen } => Logged::Device(chosen),
+            View::Diagnostics { chosen } => Logged::Diagnostics(chosen),
+            View::Sheet(sheet) => Logged::Sheet(sheet),
             View::Display { chosen } => Logged::Display(chosen),
             View::Values { setting, chosen } => Logged::Values(setting, chosen),
             View::Keys { page, chosen } => Logged::Keys(page, chosen),
@@ -522,6 +529,8 @@ impl Bench {
                 | Logged::System(_)
                 | Logged::Settings(_)
                 | Logged::Device(_)
+                | Logged::Diagnostics(_)
+                | Logged::Sheet(_)
                 | Logged::Display(_)
                 | Logged::Values(..)
                 | Logged::Keys(..)
@@ -547,6 +556,8 @@ impl Bench {
                 | Logged::System(_)
                 | Logged::Settings(_)
                 | Logged::Device(_)
+                | Logged::Diagnostics(_)
+                | Logged::Sheet(_)
                 | Logged::Display(_)
                 | Logged::Values(..)
                 | Logged::Keys(..)
@@ -3178,7 +3189,9 @@ impl Bench {
             | View::Tools { .. }
             | View::Battery
             | View::Settings { .. }
-            | View::Device { .. } => None,
+            | View::Device { .. }
+            | View::Diagnostics { .. }
+            | View::Sheet(_) => None,
         }
     }
 
@@ -4250,7 +4263,40 @@ fn the_settings_and_device_rows_open_their_lists_which_return_to_their_rows() {
     let haptics = bench.haptics();
     bench.detent(true);
     bench.detent(false);
-    assert_eq!(bench.haptics(), haptics, "a list of one row takes no step");
+    assert_eq!(
+        bench.haptics(),
+        haptics + 2,
+        "the device list moves between its two rows"
+    );
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), device);
+}
+
+#[test]
+fn the_diagnostics_row_opens_the_bus_page_which_takes_no_key_no_step_and_no_tap() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    let row = View::Device {
+        chosen: DeviceRow::Diagnostics,
+    };
+    assert_eq!(bench.app.view(), row);
+    bench.key(BOOT_KEY);
+    let list = View::Diagnostics { chosen: Sheet::Bus };
+    assert_eq!(bench.app.view(), list);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Bus));
+    let haptics = bench.haptics();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tap_at(CENTER);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Bus));
+    assert_eq!(bench.haptics(), haptics, "the page ticks nothing");
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), list);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), row);
 }

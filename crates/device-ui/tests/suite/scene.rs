@@ -1,6 +1,7 @@
 use device_core::{
     app::View,
     binding::{Action, Layer, Name, Page, Profile, ProfileFault, SoftKey},
+    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet},
     icon::Icon,
     layout::GRID_CELLS,
     power::{Battery, Charge, StateOfCharge},
@@ -27,6 +28,7 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
         Status {
             volume,
             battery: Battery::Unread,
+            bus: BusAnswers::UNREAD,
         },
     );
     canvas.panel_pixels().collect()
@@ -99,6 +101,8 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
         views.push((View::Tool(readout), Settings::DEFAULT));
     }
     views.push((View::Battery, Settings::DEFAULT));
+    views.push((View::Diagnostics { chosen: Sheet::Bus }, Settings::DEFAULT));
+    views.push((View::Sheet(Sheet::Bus), Settings::DEFAULT));
     views
 }
 
@@ -131,6 +135,25 @@ const WIDEST_READOUTS: [Readout; 5] = [
     },
 ];
 
+/// The answers with the widest words: three samples at the low end of the range and a setup that failed.
+const WIDEST_BUS: BusAnswers = BusAnswers {
+    power: Answer::Read(PowerRegisters {
+        identity: 0xDB,
+        status_1: 0xDB,
+        status_2: 0xDB,
+        percent: 0xDB,
+    }),
+    motion: Answer::Read(MotionAnswer {
+        identity: 0xDB,
+        set_up: false,
+        sample: Some([i16::MIN; 3]),
+    }),
+    clock: Answer::Read(ClockAnswer {
+        stopped: true,
+        free_byte: 0xDB,
+    }),
+};
+
 /// The battery with the widest words: a full charge and a charger that does nothing.
 const FULL_AND_IDLE: Battery = match StateOfCharge::new(100) {
     Some(level) => Battery::Present {
@@ -152,6 +175,7 @@ fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
         Status {
             volume: None,
             battery: FULL_AND_IDLE,
+            bus: WIDEST_BUS,
         },
     );
     canvas.cut()

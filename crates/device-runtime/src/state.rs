@@ -1,6 +1,7 @@
 use core::cell::Cell;
 use device_core::{
     app::{Event, Light, View},
+    diagnostics::BusAnswers,
     hid::Report,
     power::Battery,
     settings::{Haptics, Settings},
@@ -38,6 +39,15 @@ pub struct Scene {
     pub battery: Battery,
     /// The offset of the frame on the panel.
     pub shift: Shift,
+    /// The answers of the bus chips that the bus task passed last.
+    pub bus: BusAnswers,
+}
+
+/// What the bus task passes to the core task once in each power period when it changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BusReport {
+    pub battery: Battery,
+    pub answers: BusAnswers,
 }
 
 /// What the tasks share.
@@ -51,8 +61,8 @@ pub struct System {
     pub scene: Signal<NoopRawMutex, Scene>,
     /// The strength of a haptic tick that the motor task owes.
     pub haptic: Signal<NoopRawMutex, Haptics>,
-    /// The battery that the bus task read last, for the core task to show.
-    pub batteries: Signal<NoopRawMutex, Battery>,
+    /// The battery and the answers of the bus chips that the bus task passed last, for the core task to show.
+    pub reports: Signal<NoopRawMutex, BusReport>,
     /// The host time that the bus task owes the real-time clock, with the instant of its arrival.
     pub clock_writes: Signal<NoopRawMutex, (Kept, Micros)>,
     /// The end of a countdown or a phase, whose signal the motor task owes.
@@ -80,7 +90,7 @@ impl System {
             haptic: Signal::new(),
             signal: Signal::new(),
             clock_writes: Signal::new(),
-            batteries: Signal::new(),
+            reports: Signal::new(),
             active: Cell::new(0),
             selections: Signal::new(),
             volumes: Signal::new(),

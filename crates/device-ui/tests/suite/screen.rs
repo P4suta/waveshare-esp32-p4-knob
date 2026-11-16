@@ -1,4 +1,5 @@
 use device_core::{
+    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet},
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
     power::{Battery, Charge, StateOfCharge},
@@ -10,8 +11,8 @@ use device_ui::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        BatteryView, DeviceList, DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu,
-        Row, SettingsList, SystemList, ToolList, ToolView, ValueList,
+        BatteryView, BusSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid, LayerView,
+        Level, ListView, RingMenu, Row, SettingsList, SystemList, ToolList, ToolView, ValueList,
     },
 };
 
@@ -837,7 +838,10 @@ fn the_device_list_shows_the_battery_percentage_or_dashes_without_one() {
         (Battery::Absent, "--%"),
         (Battery::Unread, "--%"),
     ] {
-        let rows = [(Icon::BatteryFull, "Battery", value)];
+        let rows = [
+            (Icon::BatteryFull, "Battery", value),
+            (Icon::Check, "Diagnostics", ""),
+        ];
         for (index, chosen) in DeviceRow::ALL.into_iter().enumerate() {
             let list = DeviceList { chosen, battery };
             assert!(
@@ -885,4 +889,91 @@ fn the_battery_view_draws_its_charge_along_the_rim() {
     for unknown in [Battery::Absent, Battery::Unread] {
         assert_eq!(battery(unknown), 0, "{unknown:?} has no charge to draw");
     }
+}
+
+#[test]
+fn the_diagnostics_list_names_the_bus_sheet() {
+    let rows = [(Icon::SwapVert, "Bus", "")];
+    for (index, chosen) in Sheet::ALL.into_iter().enumerate() {
+        let list = DiagnosticsList { chosen };
+        assert!(
+            drawn(|canvas| list.draw(canvas)) == listed("Diagnostics", &rows, index),
+            "{chosen:?}"
+        );
+    }
+}
+
+const POWER: PowerRegisters = PowerRegisters {
+    identity: 0x4A,
+    status_1: 0x08,
+    status_2: 0x40,
+    percent: 0x52,
+};
+
+#[test]
+fn the_bus_sheet_states_each_answer_of_each_chip() {
+    let read = BusAnswers {
+        power: Answer::Read(POWER),
+        motion: Answer::Read(MotionAnswer {
+            identity: 0x05,
+            set_up: true,
+            sample: Some([i16::MIN, 0, 4096]),
+        }),
+        clock: Answer::Read(ClockAnswer {
+            stopped: true,
+            free_byte: 0xA4,
+        }),
+    };
+    assert_eq!(
+        BusSheet { answers: read }
+            .lines()
+            .map(|line| line.as_str().to_owned()),
+        [
+            "Power 4A 08 40 52",
+            "Motion 05 set up",
+            "Sample -32768 0 4096",
+            "Clock stopped A4",
+        ]
+        .map(str::to_owned)
+    );
+    let other = BusAnswers {
+        power: Answer::Silent,
+        motion: Answer::Foreign(0x6A),
+        clock: Answer::Read(ClockAnswer {
+            stopped: false,
+            free_byte: 0x00,
+        }),
+    };
+    assert_eq!(
+        BusSheet { answers: other }
+            .lines()
+            .map(|line| line.as_str().to_owned()),
+        [
+            "Power no answer",
+            "Motion chip 6A",
+            "Sample none",
+            "Clock running 00",
+        ]
+        .map(str::to_owned)
+    );
+    let unset = BusAnswers {
+        motion: Answer::Read(MotionAnswer {
+            identity: 0x05,
+            set_up: false,
+            sample: None,
+        }),
+        ..BusAnswers::UNREAD
+    };
+    assert_eq!(
+        BusSheet { answers: unset }
+            .lines()
+            .map(|line| line.as_str().to_owned()),
+        [
+            "Power not read",
+            "Motion 05 no setup",
+            "Sample none",
+            "Clock not read",
+        ]
+        .map(str::to_owned)
+    );
 }

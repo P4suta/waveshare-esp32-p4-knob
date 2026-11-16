@@ -65,6 +65,20 @@ pub enum TimeFault {
     Offset(i16),
 }
 
+/// Whether the oscillator flag of the seconds register states a stop since the time was last set.
+#[must_use]
+pub const fn oscillator_stopped(registers: &[u8; READ_BYTES]) -> bool {
+    let [_, _, _, _, seconds, ..] = *registers;
+    seconds & OSCILLATOR_STOPPED != 0
+}
+
+/// The free RAM byte at `03h`, which holds the offset of the kept time.
+#[must_use]
+pub const fn free_byte(registers: &[u8; READ_BYTES]) -> u8 {
+    let [_, _, _, ram, ..] = *registers;
+    ram
+}
+
 /// The time of the registers from `Control_1` through the years register.
 ///
 /// # Errors

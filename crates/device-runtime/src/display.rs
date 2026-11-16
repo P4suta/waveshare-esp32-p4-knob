@@ -10,6 +10,7 @@ use co5300::{
 use core::convert::Infallible;
 use device_core::{
     app::{Light, View},
+    diagnostics::BusAnswers,
     power::Battery,
     settings::Settings,
     shift::Shift,
@@ -72,6 +73,7 @@ async fn show(
         Status {
             volume: scene.volume,
             battery: scene.battery,
+            bus: scene.bus,
         },
     );
     let frame = panel.frame();
@@ -155,6 +157,7 @@ pub async fn display_task(
         light: Light::Full,
         battery: Battery::Unread,
         shift: Shift::MIDDLE,
+        bus: BusAnswers::UNREAD,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

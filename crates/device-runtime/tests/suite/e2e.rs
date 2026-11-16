@@ -2,6 +2,7 @@ use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON, RESET, ResetStep, Step, start}
 use device_core::{
     app::Light,
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
+    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters},
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
@@ -24,8 +25,8 @@ use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
     screen::{
-        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu, SettingsList,
-        SystemList, ToolView, ValueList,
+        BatteryView, BusSheet, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu,
+        SettingsList, SystemList, ToolView, ValueList,
     },
 };
 use host_link::{
@@ -2607,6 +2608,160 @@ fn a_dark_panel_takes_nothing_while_the_offset_steps() -> io::Result<()> {
         bench.panel.get(dark..).unwrap_or_default(),
         [],
         "three dark minutes take no command and no frame"
+    );
+    Ok(())
+}
+
+/// Opens the bus sheet from the layer view of the built-in profile.
+fn open_bus_sheet(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Device)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)
+}
+
+/// The frame of the bus sheet as the panel takes it.
+fn bus_frame(answers: BusAnswers) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    BusSheet { answers }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The answers of the chips of the bench, whose clock still holds its reset registers.
+const BENCH_ANSWERS: BusAnswers = BusAnswers {
+    power: Answer::Read(PowerRegisters {
+        identity: 0x4A,
+        status_1: PowerManager::CONNECTED,
+        status_2: PowerManager::DISCHARGING,
+        percent: 82,
+    }),
+    motion: Answer::Read(MotionAnswer {
+        identity: 0x05,
+        set_up: true,
+        sample: Some([0, 0, 4096]),
+    }),
+    clock: Answer::Read(ClockAnswer {
+        stopped: true,
+        free_byte: 0x00,
+    }),
+};
+
+#[test]
+fn the_bus_page_shows_the_answers_of_each_bus_chip() -> io::Result<()> {
+    {
+        bench!(_rig, bench, DESK);
+        bench.link(true)?;
+        bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+        open_bus_sheet(&mut bench)?;
+        assert!(
+            bench.frames.last() == Some(&bus_frame(BENCH_ANSWERS)?),
+            "the sheet shows the registers of each chip"
+        );
+    }
+    bench!(_rig, bench, DESK, |rig| {
+        rig.power.silence(true);
+        rig.motion.set_identity(0x6A);
+        rig.calendar.silence(true);
+    });
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_bus_sheet(&mut bench)?;
+    assert!(
+        bench.frames.last()
+            == Some(&bus_frame(BusAnswers {
+                power: Answer::Silent,
+                motion: Answer::Foreign(0x6A),
+                clock: Answer::Silent,
+            })?),
+        "the sheet shows a chip without an answer and a chip of another identity"
+    );
+    {
+        bench!(_rig, bench, DESK, |rig| {
+            rig.power.set_identity(0x00);
+            rig.motion.silence(true);
+        });
+        bench.link(true)?;
+        bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+        open_bus_sheet(&mut bench)?;
+        assert!(
+            bench.frames.last()
+                == Some(&bus_frame(BusAnswers {
+                    power: Answer::Foreign(0x00),
+                    motion: Answer::Silent,
+                    ..BENCH_ANSWERS
+                })?),
+            "the sheet shows a power manager of another identity and a silent sensor"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_bus_page_shows_the_clock_reading_after_a_written_host_time() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_bus_sheet(&mut bench)?;
+    bench.host(Incoming::Arrive)?;
+    let offset = Offset::new(KEPT.offset_minutes)
+        .ok_or_else(|| io::Error::other("the offset is in range"))?;
+    bench.host_sends(&Message::Time {
+        seconds: KEPT.seconds,
+        offset,
+    })?;
+    bench.advance_us(2_100_000)?;
+    assert!(
+        bench.frames.last()
+            == Some(&bus_frame(BusAnswers {
+                clock: Answer::Read(ClockAnswer {
+                    stopped: false,
+                    free_byte: 0xA4,
+                }),
+                ..BENCH_ANSWERS
+            })?),
+        "a written time clears the oscillator flag and fills the free byte"
+    );
+    Ok(())
+}
+
+/// Moves the reading of the sensor every tenth of a second for ten seconds, so each reading differs from the one before.
+fn shake(bench: &mut Bench<'_>, rig: &Rig) -> io::Result<()> {
+    for step in 0..100_i16 {
+        rig.motion.hold([step, -step, 4096]);
+        bench.advance_us(100_000)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn readings_under_the_layer_view_draw_no_frame() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US + 1_000_000)?;
+    let frames = bench.frames.len();
+    shake(&mut bench, &rig)?;
+    assert_eq!(
+        bench.frames.len(),
+        frames,
+        "readings that change under the layer view draw nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn readings_under_the_bus_page_draw_one_frame_in_each_power_period() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_bus_sheet(&mut bench)?;
+    bench.advance_us(1_000_000)?;
+    let frames = bench.frames.len();
+    shake(&mut bench, &rig)?;
+    assert_eq!(
+        bench.frames.len() - frames,
+        5,
+        "ten seconds of changing readings draw one frame in each period of two seconds"
     );
     Ok(())
 }

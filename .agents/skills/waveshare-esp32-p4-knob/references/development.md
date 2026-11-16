@@ -160,7 +160,10 @@ The bus task reads the real-time clock once in each run, and a kept time reaches
 A host time reaches the core and the clock with the instant of its arrival.
 The bus task writes it between two readings or after a restart pause, moved on by the whole seconds since then, and a refused write leaves without a retry.
 The bus task reads the power manager every two seconds between two readings and after each restart pause, so a dead controller leaves the battery reading alone.
-A refused transfer or a refused reading names no battery, and a battery that differs from the last reading reaches the core task, which puts it in the scene.
+A refused transfer or a refused reading names no battery.
+Once in each power period, the bus task passes the battery and the answers of the three bus chips to the core task when either changed.
+The core task puts the battery in the scene at once and the answers only while the bus sheet shows, so a changing sample draws no frame elsewhere.
+A written host time reads the clock again, so the clock answer follows the write.
 The bus task sets up the motion sensor once in each run and reads it at the same places on a grid of 100 ms.
 The grid keeps the period whatever the length of a contact reading.
 Another identity or a refused setup transfer ends the setup for the run, and a reading that the detector counts reaches the core as a motion.

@@ -2,13 +2,14 @@ use crate::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        BatteryView, DeviceList, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu,
-        SettingsList, SystemList, ToolList, ToolView, ValueList,
+        BatteryView, BusSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid, LayerView,
+        Level, RingMenu, SettingsList, SystemList, ToolList, ToolView, ValueList,
     },
 };
 use device_core::{
     app::View,
     binding::{Page, Profile},
+    diagnostics::{BusAnswers, Sheet},
     power::Battery,
     settings::Settings,
     system::SystemRows,
@@ -21,6 +22,8 @@ pub struct Status {
     pub volume: Option<u8>,
     /// The battery that the power manager states.
     pub battery: Battery,
+    /// The answers of the bus chips.
+    pub bus: BusAnswers,
 }
 
 /// Draws the screen of one view of a profile, with the settings in effect and the status of the device.
@@ -88,6 +91,11 @@ pub fn draw(
         View::Device { chosen } => DeviceList {
             chosen,
             battery: status.battery,
+        }
+        .draw(canvas),
+        View::Diagnostics { chosen } => DiagnosticsList { chosen }.draw(canvas),
+        View::Sheet(Sheet::Bus) => BusSheet {
+            answers: status.bus,
         }
         .draw(canvas),
         View::Display { chosen } => DisplayList { chosen, settings }.draw(canvas),

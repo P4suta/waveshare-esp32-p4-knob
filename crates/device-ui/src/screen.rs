@@ -4,6 +4,7 @@
 
 use device_core::{
     binding::Profile,
+    diagnostics::{Answer, BusAnswers, Sheet},
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     power::{Battery, Charge},
@@ -733,6 +734,7 @@ impl DeviceList {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let words = DeviceRow::ALL.map(|listed| match listed {
             DeviceRow::Battery => Words::battery(self.battery),
+            DeviceRow::Diagnostics => Words::Fixed(""),
         });
         let mut rows = [Row {
             entry: Entry {
@@ -747,6 +749,10 @@ impl DeviceList {
                     DeviceRow::Battery => Entry {
                         icon: Icon::BatteryFull,
                         label: BatteryView::NAME,
+                    },
+                    DeviceRow::Diagnostics => Entry {
+                        icon: Icon::Check,
+                        label: DiagnosticsList::TITLE,
                     },
                 },
                 value: words.as_str(),
@@ -1149,6 +1155,223 @@ impl ToolView {
                     (Phase::LongRest, false) => "Long rest paused",
                 }
             }
+        }
+    }
+}
+
+/// The diagnostics list of the sheets of answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiagnosticsList {
+    pub chosen: Sheet,
+}
+
+impl DiagnosticsList {
+    const TITLE: &'static str = "Diagnostics";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let rows = Sheet::ALL.map(|sheet| Row {
+            entry: match sheet {
+                Sheet::Bus => Entry {
+                    icon: Icon::SwapVert,
+                    label: BusSheet::TITLE,
+                },
+            },
+            value: "",
+        });
+        let chosen = Sheet::ALL
+            .iter()
+            .position(|sheet| *sheet == self.chosen)
+            .unwrap_or(0);
+        ListView {
+            title: Self::TITLE,
+            rows: &rows,
+            chosen,
+        }
+        .draw(canvas);
+    }
+}
+
+/// One line of words that fits a fixed buffer, which drops the bytes past its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Line {
+    bytes: [u8; Self::LONGEST],
+    length: usize,
+}
+
+impl Line {
+    /// The longest line, which three samples at the low end of the range take after their label.
+    const LONGEST: usize = 32;
+    const HEX: &'static [u8; 16] = b"0123456789ABCDEF";
+
+    const fn new() -> Self {
+        Self {
+            bytes: [0; Self::LONGEST],
+            length: 0,
+        }
+    }
+
+    fn push(&mut self, byte: u8) {
+        if let Some(place) = self.bytes.get_mut(self.length) {
+            *place = byte;
+            self.length += 1;
+        }
+    }
+
+    fn text(mut self, text: &str) -> Self {
+        for byte in text.bytes() {
+            self.push(byte);
+        }
+        self
+    }
+
+    /// Adds a byte in two hexadecimal digits.
+    fn hex(mut self, byte: u8) -> Self {
+        for digit in [byte >> 4, byte & 0x0F] {
+            self.push(Self::HEX.get(usize::from(digit)).copied().unwrap_or(b'?'));
+        }
+        self
+    }
+
+    /// Adds a count in decimal digits with its sign.
+    fn count(mut self, count: i16) -> Self {
+        if count < 0 {
+            self.push(b'-');
+        }
+        let mut magnitude = count.unsigned_abs();
+        let mut digits = [0; 5];
+        let mut used = 0;
+        loop {
+            if let Some(place) = digits.get_mut(used) {
+                *place = b'0' + u8::try_from(magnitude % 10).unwrap_or(0);
+                used += 1;
+            }
+            magnitude /= 10;
+            if magnitude == 0 {
+                break;
+            }
+        }
+        for digit in digits.iter().take(used).rev() {
+            self.push(*digit);
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        self.bytes
+            .get(..self.length)
+            .and_then(|bytes| core::str::from_utf8(bytes).ok())
+            .unwrap_or("")
+    }
+}
+
+/// The sheet of the answers of the power manager, the motion sensor, and the real-time clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BusSheet {
+    pub answers: BusAnswers,
+}
+
+impl BusSheet {
+    const TITLE: &'static str = "Bus";
+    const TITLE_PLACE: Position = Position::px(MIDDLE, 98);
+    const TITLE_WIDTH: u16 = 220;
+    /// The baselines of the lines, from the top.
+    const ROWS: [i32; 4] = [176, 234, 292, 350];
+    /// The widths of the lines, with the most for the sample, which sits near the middle where the panel is widest.
+    const WIDTHS: [u16; 4] = [380, 380, 420, 380];
+
+    /// The words of each line: the power manager, the motion sensor, its last sample, and the clock.
+    #[must_use]
+    pub fn lines(&self) -> [Line; 4] {
+        let BusAnswers {
+            power,
+            motion,
+            clock,
+        } = self.answers;
+        let unanswered = |line: Line, answer: Answer<()>| match answer {
+            Answer::Unread => line.text("not read"),
+            Answer::Silent => line.text("no answer"),
+            Answer::Foreign(identity) => line.text("chip ").hex(identity),
+            Answer::Read(()) => line,
+        };
+        let power = match power {
+            Answer::Read(registers) => Line::new()
+                .text("Power ")
+                .hex(registers.identity)
+                .text(" ")
+                .hex(registers.status_1)
+                .text(" ")
+                .hex(registers.status_2)
+                .text(" ")
+                .hex(registers.percent),
+            Answer::Unread | Answer::Silent | Answer::Foreign(_) => {
+                unanswered(Line::new().text("Power "), Self::shape(power))
+            }
+        };
+        let sample = Line::new().text("Sample ");
+        let (motion, sample) = match motion {
+            Answer::Read(answer) => (
+                Line::new()
+                    .text("Motion ")
+                    .hex(answer.identity)
+                    .text(if answer.set_up {
+                        " set up"
+                    } else {
+                        " no setup"
+                    }),
+                match answer.sample {
+                    Some([x, y, z]) => sample.count(x).text(" ").count(y).text(" ").count(z),
+                    None => sample.text("none"),
+                },
+            ),
+            Answer::Unread | Answer::Silent | Answer::Foreign(_) => (
+                unanswered(Line::new().text("Motion "), Self::shape(motion)),
+                sample.text("none"),
+            ),
+        };
+        let clock = match clock {
+            Answer::Read(answer) => Line::new()
+                .text(if answer.stopped {
+                    "Clock stopped "
+                } else {
+                    "Clock running "
+                })
+                .hex(answer.free_byte),
+            Answer::Unread | Answer::Silent | Answer::Foreign(_) => {
+                unanswered(Line::new().text("Clock "), Self::shape(clock))
+            }
+        };
+        [power, motion, sample, clock]
+    }
+
+    /// The kind of an answer without its values.
+    fn shape<T: Copy>(answer: Answer<T>) -> Answer<()> {
+        match answer {
+            Answer::Unread => Answer::Unread,
+            Answer::Silent => Answer::Silent,
+            Answer::Foreign(identity) => Answer::Foreign(identity),
+            Answer::Read(_) => Answer::Read(()),
+        }
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        canvas.text_within(
+            &SMALL_STYLES,
+            Self::TITLE,
+            Self::TITLE_PLACE,
+            Align::Middle,
+            Self::TITLE_WIDTH,
+            Ink::White,
+        );
+        for ((line, row), width) in self.lines().iter().zip(Self::ROWS).zip(Self::WIDTHS) {
+            canvas.text_within(
+                &ROW_STYLES,
+                line.as_str(),
+                Position::px(MIDDLE, row),
+                Align::Middle,
+                width,
+                Ink::White,
+            );
         }
     }
 }

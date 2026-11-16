@@ -106,3 +106,11 @@ Expect the panel to light within a fifth of a second.
 The next knob step changes no volume, because a panel that a motion woke takes the next input as its wake.
 Type on the same desk while the panel is dark, and note whether the panel lights.
 A lift that never lights the panel points at the address of the sensor, because the firmware reads `6Bh` alone and the publisher's example also probes `6Ah`.
+
+## Bus answers
+
+Open `Device`, `Diagnostics`, and `Bus`, and write its four lines into the device record.
+The power line names the identity, both status registers, and the percentage register of the power manager.
+The motion line names the identity of the sensor and whether its setup held, and the sample line follows a turn of the unit within two seconds.
+The clock line names the oscillator flag and the free byte, which the preceding clock check reads after the daemon sends the time.
+A line that states `no answer` or `chip` with another byte answers the questions of the preceding checks directly.

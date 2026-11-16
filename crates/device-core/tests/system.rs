@@ -121,7 +121,7 @@ fn the_settings_list_holds_the_display_group_and_each_setting_off_the_display_li
 }
 
 #[test]
-fn the_device_list_holds_the_battery() {
-    assert_eq!(DeviceRow::ALL, [DeviceRow::Battery]);
+fn the_device_list_holds_the_battery_and_the_diagnostics() {
+    assert_eq!(DeviceRow::ALL, [DeviceRow::Battery, DeviceRow::Diagnostics]);
     assert!(DeviceRow::ALL.len() <= SystemRows::MOST);
 }

@@ -1,4 +1,4 @@
-use device_core::{registry::DESK, settings::Setting};
+use device_core::{diagnostics::Sheet, registry::DESK, settings::Setting};
 use device_preview::{
     image,
     replay::{OUTPUTS, replay},
@@ -763,6 +763,7 @@ fn peripherals() -> Result<(), TaskError> {
                 outputs: &OUTPUTS,
             },
             settings: &Setting::ALL.map(Setting::name),
+            pages: &Sheet::ALL.map(Sheet::name),
             adapters: &adapters,
             placeholders: &placeholders,
         },

@@ -24,6 +24,8 @@ pub struct Sources<'a> {
     pub simulator: Simulator<'a>,
     /// The names of the settings that the core offers.
     pub settings: &'a [&'a str],
+    /// The names of the diagnostics pages that the core offers.
+    pub pages: &'a [&'a str],
     /// The firmware sources that hold the adapters of the ports, without the placeholder module.
     pub adapters: &'a str,
     /// The firmware module whose types stand for adapters that later work adds.
@@ -104,6 +106,13 @@ pub enum RegistryFault {
     },
     /// A setting of the core has no record.
     UnlistedSetting(String),
+    /// A record names a diagnostics page that the core lacks.
+    UnknownPage {
+        peripheral: String,
+        page: String,
+    },
+    /// A diagnostics page of the core has no record.
+    UnlistedPage(String),
     /// A record names a bus device that the board crate lacks.
     UnknownBusDevice {
         peripheral: String,
@@ -215,6 +224,13 @@ impl fmt::Display for RegistryFault {
             Self::UnlistedSetting(setting) => {
                 write!(formatter, "no record names the setting {setting}")
             }
+            Self::UnknownPage { peripheral, page } => write!(
+                formatter,
+                "peripheral {peripheral} names the diagnostics page {page}, which the core lacks"
+            ),
+            Self::UnlistedPage(page) => {
+                write!(formatter, "no record names the diagnostics page {page}")
+            }
             Self::UnknownBusDevice { peripheral, device } => write!(
                 formatter,
                 "peripheral {peripheral} names the bus device {device}, which the board lacks"
@@ -299,6 +315,7 @@ pub fn check(
     let mut named_commands: Vec<&str> = Vec::new();
     let mut named_outputs: Vec<&str> = Vec::new();
     let mut named_settings: Vec<&str> = Vec::new();
+    let mut named_pages: Vec<&str> = Vec::new();
     let mut named_devices: Vec<&str> = Vec::new();
     let mut named_wires: Vec<&str> = Vec::new();
     let mut named_adapters: Vec<&str> = Vec::new();
@@ -388,6 +405,7 @@ pub fn check(
             let keys: &[&str] = match facet {
                 "simulator" => &["commands", "outputs"],
                 "settings" => &["items"],
+                "diagnostics" => &["pages"],
                 _ => &[],
             };
             let names = value.as_table().filter(|table| {
@@ -399,6 +417,7 @@ pub fn check(
                     ("commands", simulator.commands, &mut named_commands),
                     ("outputs", simulator.outputs, &mut named_outputs),
                     ("items", sources.settings, &mut named_settings),
+                    ("pages", sources.pages, &mut named_pages),
                 ] {
                     let items = names
                         .get(key)
@@ -418,6 +437,10 @@ pub fn check(
                                 "outputs" => RegistryFault::UnknownOutput {
                                     peripheral,
                                     output: item,
+                                },
+                                "pages" => RegistryFault::UnknownPage {
+                                    peripheral,
+                                    page: item,
                                 },
                                 _ => RegistryFault::UnknownSetting {
                                     peripheral,
@@ -567,6 +590,13 @@ pub fn check(
         .find(|setting| !named_settings.contains(setting))
     {
         return Err(RegistryFault::UnlistedSetting((*setting).to_owned()));
+    }
+    if let Some(page) = sources
+        .pages
+        .iter()
+        .find(|page| !named_pages.contains(page))
+    {
+        return Err(RegistryFault::UnlistedPage((*page).to_owned()));
     }
     if let Some(device) = bus_devices
         .iter()

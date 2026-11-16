@@ -78,6 +78,7 @@ const SOURCES: Sources<'static> = Sources {
         outputs: &[],
     },
     settings: &[],
+    pages: &[],
     adapters: ADAPTERS,
     placeholders: PLACEHOLDERS,
 };
@@ -477,6 +478,68 @@ fn a_settings_facet_holds_items_and_no_other_key() {
             facet: "diagnostics"
         })
     );
+}
+
+/// The pages of a core that the registry with a filled diagnostics facet covers.
+const PAGES: [&str; 1] = ["bus"];
+
+const PAGED: Sources<'static> = Sources {
+    pages: &PAGES,
+    ..SOURCES
+};
+
+/// The registry with a page on the diagnostics facet of the knob.
+fn paged() -> String {
+    with(
+        "diagnostics = { deferred = \"desk tools\" }",
+        "diagnostics = { pages = [\"bus\"] }",
+    )
+}
+
+#[test]
+fn a_diagnostics_facet_names_the_pages_of_the_core() {
+    assert!(check(&paged(), &PAGED, &BOARD).is_ok());
+}
+
+#[test]
+fn a_diagnostics_facet_names_pages_that_exist() {
+    let registry = paged().replacen("pages = [\"bus\"]", "pages = [\"dials\"]", 1);
+    assert_eq!(
+        check(&registry, &PAGED, &BOARD),
+        Err(RegistryFault::UnknownPage {
+            peripheral: text("knob"),
+            page: text("dials")
+        })
+    );
+}
+
+#[test]
+fn every_page_of_the_core_has_a_record() {
+    assert_eq!(
+        check(REGISTRY, &PAGED, &BOARD),
+        Err(RegistryFault::UnlistedPage(text("bus")))
+    );
+}
+
+#[test]
+fn a_diagnostics_facet_holds_pages_and_no_other_key() {
+    for facet in [
+        "{ pages = [] }",
+        "{ pages = [\"\"] }",
+        "{ pages = \"bus\" }",
+        "{ pages = [\"bus\"], none = \"The knob has one.\" }",
+        "{ items = [\"bus\"] }",
+    ] {
+        let registry = paged().replacen("{ pages = [\"bus\"] }", facet, 1);
+        assert_eq!(
+            check(&registry, &PAGED, &BOARD),
+            Err(RegistryFault::Facet {
+                peripheral: text("knob"),
+                facet: "diagnostics"
+            }),
+            "{facet}"
+        );
+    }
 }
 
 #[test]
