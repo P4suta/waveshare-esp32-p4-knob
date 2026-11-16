@@ -10,8 +10,8 @@ use std::{
 };
 use xtask::{
     firmware::{
-        ComponentInputs, Selection, Variant, components_manifest, forbidden_symbol,
-        manifest_file_name, missing_symbols, pin_settings, unmet_setting,
+        ComponentInputs, Selection, Variant, components_manifest, flash_arguments,
+        forbidden_symbol, manifest_file_name, missing_symbols, pin_settings, unmet_setting,
     },
     image::{self, Expectation},
     probe::{device_settled, device_verdict, emulated_fuses, emulator_arguments, settled, verdict},
@@ -495,6 +495,34 @@ pub fn probe() -> Result<(), TaskError> {
         transcript.display()
     );
     Ok(())
+}
+
+/// Writes the merged image of the knob program of a variant to the device on a serial port.
+///
+/// The image passes the header and size checks of the firmware gate again before the flasher starts.
+pub fn flash(port: &str, variant: &str) -> Result<(), TaskError> {
+    let arguments = flash_arguments(port, variant).map_err(|fault| TaskError(fault.to_string()))?;
+    let variant = Variant::parse(variant)
+        .ok_or_else(|| TaskError(format!("variant {variant:?} names no device image")))?;
+    let image = Path::new(IMAGES).join(format!("{PROGRAM}-{}.bin", variant.name()));
+    let bytes = fs::read(&image).map_err(|error| {
+        at(
+            &image,
+            format!("{error}; run mise x -- just firmware {}", variant.name()),
+        )
+    })?;
+    image::check(
+        &bytes,
+        &Expectation {
+            flash_bytes: DEVICE_FLASH.bytes,
+            partition_table_offset: PARTITION_TABLE_OFFSET,
+            lowest_revision: LOWEST_REVISION,
+            framework: variant.framework(),
+        },
+    )
+    .map_err(|fault| at(&image, fault))?;
+    let borrowed: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    run("espflash", &borrowed)
 }
 
 pub fn lint(selection: Selection) -> Result<(), TaskError> {

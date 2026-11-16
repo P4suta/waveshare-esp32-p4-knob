@@ -250,6 +250,7 @@ Each variant builds in its own directory under `firmware/target`.
 The manifest names `firmware/components` as one directory of components, so the build finds `knob_usb` and `knob_guard` there.
 The manifest name carries a digest of every component file, because the framework build tracks no component source and would otherwise reuse a stale C build.
 `mise x -- just firmware-clippy` runs strict Clippy on the firmware for every variant.
+`mise x -- just flash <port>` writes the merged image of the `knob` program of `radio-a` to the device on a serial port, and a second argument names another variant.
 The firmware keeps `unsafe` inside `firmware/src/ffi`, where each module states why it needs a foreign call.
 `verification/unsafe.toml` records each such module with its reason and the foreign functions that it calls.
 The fast gate rejects `unsafe` outside that directory, a module there without the lint expectation and its reason, and a module without a record.

@@ -40,3 +40,8 @@ firmware-clippy variant="all":
 
 firmware-probe:
     cargo run --locked --target-dir target/xtask -p xtask -- firmware-probe
+
+# Writes the device image of a variant to the device on a serial port, for example `just flash /dev/cu.usbmodem1101`.
+[positional-arguments]
+flash port variant="radio-a":
+    cargo run --locked --target-dir target/xtask -p xtask -- flash "$1" "$2"

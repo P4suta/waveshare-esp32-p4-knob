@@ -1,8 +1,57 @@
 use xtask::firmware::{
-    ComponentInputs, RadioComponent, RegistryComponent, Selection, Variant, components_manifest,
-    forbidden_symbol, manifest_file_name, missing_symbols, pin_settings, swapped_buses,
-    unbound_pins, unhelped_outputs, unmet_setting,
+    ComponentInputs, FlashFault, RadioComponent, RegistryComponent, Selection, Variant,
+    components_manifest, flash_arguments, forbidden_symbol, manifest_file_name, missing_symbols,
+    pin_settings, swapped_buses, unbound_pins, unhelped_outputs, unmet_setting,
 };
+
+#[test]
+fn the_flash_recipe_writes_the_device_image_of_a_built_variant_to_a_named_port() {
+    assert_eq!(
+        flash_arguments("/dev/cu.usbmodem1101", "radio-a"),
+        Ok(Vec::from([
+            "write-bin".to_owned(),
+            "--chip".to_owned(),
+            "esp32p4".to_owned(),
+            "--port".to_owned(),
+            "/dev/cu.usbmodem1101".to_owned(),
+            "--baud".to_owned(),
+            "921600".to_owned(),
+            "--skip-update-check".to_owned(),
+            "--non-interactive".to_owned(),
+            "0x0".to_owned(),
+            "target/firmware/knob-radio-a.bin".to_owned(),
+        ]))
+    );
+    for variant in ["radio-b", "idf61"] {
+        assert!(
+            flash_arguments("/dev/cu.usbmodem1101", variant).is_ok_and(|arguments| {
+                arguments.last() == Some(&format!("target/firmware/knob-{variant}.bin"))
+            }),
+            "{variant}"
+        );
+    }
+    assert_eq!(flash_arguments("", "radio-a"), Err(FlashFault::NoPort));
+    assert_eq!(flash_arguments("  ", "radio-a"), Err(FlashFault::NoPort));
+    assert_eq!(
+        flash_arguments("--erase-all", "radio-a"),
+        Err(FlashFault::NoPort),
+        "a port that reads as an option of the flasher"
+    );
+    for misplaced in ["radio-a", "idf61", "emulator", "all"] {
+        assert_eq!(
+            flash_arguments(misplaced, "radio-a"),
+            Err(FlashFault::VariantAsPort(misplaced.to_owned())),
+            "a variant in the place of the port"
+        );
+    }
+    for variant in ["emulator", "all", "radio-c", ""] {
+        assert_eq!(
+            flash_arguments("/dev/cu.usbmodem1101", variant),
+            Err(FlashFault::UnknownVariant(variant.to_owned())),
+            "{variant}"
+        );
+    }
+}
 
 #[test]
 fn a_bus_driver_takes_the_data_wire_first_and_the_clock_wire_second() {

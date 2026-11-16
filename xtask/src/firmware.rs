@@ -310,6 +310,68 @@ fn top_level_arguments(arguments: &str) -> Vec<&str> {
     parts
 }
 
+/// Why the flash recipe refuses its arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FlashFault {
+    /// The port is empty or reads as an option of the flasher.
+    NoPort,
+    /// The port names a variant, so a recipe dropped an empty port.
+    VariantAsPort(String),
+    /// The variant names no image that the firmware gate builds for a device.
+    UnknownVariant(String),
+}
+
+impl std::fmt::Display for FlashFault {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoPort => formatter.write_str("name the serial port of the device"),
+            Self::VariantAsPort(port) => write!(
+                formatter,
+                "port {port:?} names a variant; name the serial port first"
+            ),
+            Self::UnknownVariant(variant) => write!(
+                formatter,
+                "variant {variant:?} names no device image; use radio-a, radio-b, or idf61"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for FlashFault {}
+
+/// The flasher arguments that write the merged image of the knob program of a variant to a serial port.
+///
+/// # Errors
+///
+/// Returns a fault for an empty port, a port that reads as an option or a variant, and a variant without a device image.
+pub fn flash_arguments(port: &str, variant: &str) -> Result<Vec<String>, FlashFault> {
+    let port = port.trim();
+    if port.is_empty() || port.starts_with('-') {
+        return Err(FlashFault::NoPort);
+    }
+    if Variant::parse(port).is_some() || [Variant::Emulator.name(), "all"].contains(&port) {
+        return Err(FlashFault::VariantAsPort(port.to_owned()));
+    }
+    let variant =
+        Variant::parse(variant).ok_or_else(|| FlashFault::UnknownVariant(variant.to_owned()))?;
+    Ok([
+        "write-bin",
+        "--chip",
+        "esp32p4",
+        "--port",
+        port,
+        "--baud",
+        "921600",
+        "--skip-update-check",
+        "--non-interactive",
+        "0x0",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .chain([format!("target/firmware/knob-{}.bin", variant.name())])
+    .collect())
+}
+
 pub fn unmet_setting<'a>(
     sdkconfig: &str,
     required: &[(&'a str, &'a str)],

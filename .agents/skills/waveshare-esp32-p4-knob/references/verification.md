@@ -4,7 +4,7 @@
 
 Run `mise x -- just check` for formatting, strict Clippy, host tests, the documentation gate, and the coverage table comparison.
 The formatting check covers the root workspace and the firmware workspace.
-The same command runs the driver trace comparison, the component cases, the pin binding check, the peripheral registry gate, the simulator argument check, and workflow linting.
+The same command runs the driver trace comparison, the component cases, the pin binding check, the peripheral registry gate, the simulator argument check, the flash recipe check, and workflow linting.
 Run `mise x -- just dependencies` to check the lockfile, the license and source policy, and secrets.
 The dependency task clones an isolated RustSec snapshot and prints its commit.
 Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and maintenance advisories stay visible as warnings.
@@ -124,6 +124,16 @@ It rejects a program that links a Bluetooth controller symbol or a symbol of the
 Run `mise x -- just firmware-clippy` for strict Clippy on the firmware of every variant.
 A cross-compile and a link don't verify electrical behavior or radio connectivity.
 The [toolchain record](../../../../docs/verification/toolchain-spike.md) states what the spike observed.
+
+## Flash recipe
+
+`mise x -- just flash <port>` checks the header and the size of the image of the `knob` program as the firmware gate does, and then starts the flasher.
+The task runner refuses an empty port, a port that reads as an option, a variant in the place of the port, and a variant without a device image.
+The fast gate hands the recipe an empty port and requires the refusal of an empty port, so a recipe that drops the empty argument fails the gate.
+An unquoted recipe failed that check, because it handed the default variant over as the port.
+The flasher arguments follow the help of the pinned espflash 4.7.0, which names the address before the file.
+The flasher writes all 32 MB at `0x0` and replaces the stored settings, as the saved flashing instructions of the publisher do.
+No device has taken an image from the recipe.
 
 ## Emulator probe
 

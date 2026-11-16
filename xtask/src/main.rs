@@ -19,7 +19,7 @@ use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace, compare};
 use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     components, decisions,
-    firmware::{Selection, swapped_buses, unbound_pins, unhelped_outputs},
+    firmware::{FlashFault, Selection, swapped_buses, unbound_pins, unhelped_outputs},
     foreign,
     registry::{self, Board, Simulator, Sources},
     screens,
@@ -30,7 +30,7 @@ use xtask::{
 mod dependencies;
 mod device;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, flash <port> [radio-a|radio-b|idf61]";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const ASSETS: &str = "crates/device-ui/assets";
 const FONT: &str = "upstream/roboto/Roboto.ttf";
@@ -174,6 +174,11 @@ enum Task {
     Firmware(Selection),
     FirmwareClippy(Selection),
     FirmwareProbe,
+    /// Writes the device image of a variant to the device on a serial port.
+    Flash {
+        port: String,
+        variant: String,
+    },
 }
 
 /// What to do with newly generated coverage tables and driver traces.
@@ -210,6 +215,11 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
             }
         }
         Some("firmware-probe") => Task::FirmwareProbe,
+        Some("flash") => {
+            let port = arguments.next().unwrap_or_default().to_owned();
+            let variant = arguments.next().unwrap_or("radio-a").to_owned();
+            Task::Flash { port, variant }
+        }
         Some("peripherals") => Task::Peripherals,
         Some("screens") => Task::Screens,
         Some("sim") => return Ok(Task::Simulate(arguments.map(str::to_owned).collect())),
@@ -913,6 +923,30 @@ fn through_the_runner(arguments: &[&OsStr]) -> Result<Result<(), String>, TaskEr
     })
 }
 
+/// Checks that the flash recipe hands an empty port to the task runner, which refuses it before the flasher starts.
+///
+/// A recipe that dropped the empty argument would hand the variant over as the port and start the flasher.
+fn flash_recipe_arguments() -> Result<(), TaskError> {
+    let output = Command::new("just")
+        .args(["flash", ""])
+        .output()
+        .map_err(|error| TaskError(format!("just: {error}")))?;
+    let printed = String::from_utf8_lossy(&output.stderr);
+    let refusal = format!("error: {}", FlashFault::NoPort);
+    if output.status.success()
+        || printed.contains("espflash")
+        || !printed.lines().any(|line| line == refusal)
+    {
+        return Err(TaskError(format!(
+            "flash recipe argument check: the recipe dropped an empty port, or the flasher started: {printed}"
+        )));
+    }
+    println!(
+        "The flash recipe hands an empty port over, and the task runner refuses it before the flasher starts"
+    );
+    Ok(())
+}
+
 /// Checks that the simulator refuses a list of arguments and names the reason.
 fn refused(arguments: &[&OsStr], reason: &str) -> Result<(), TaskError> {
     match through_the_runner(arguments)? {
@@ -1036,6 +1070,7 @@ fn check() -> Result<(), TaskError> {
     foreign_calls()?;
     peripherals()?;
     simulator_arguments()?;
+    flash_recipe_arguments()?;
     run("actionlint", &[])?;
     run(
         "zizmor",
@@ -1065,6 +1100,7 @@ fn main() -> ExitCode {
         Task::Firmware(selection) => device::build(selection),
         Task::FirmwareClippy(selection) => device::lint(selection),
         Task::FirmwareProbe => device::probe(),
+        Task::Flash { port, variant } => device::flash(&port, &variant),
         Task::Peripherals => peripherals(),
     });
     match outcome {
