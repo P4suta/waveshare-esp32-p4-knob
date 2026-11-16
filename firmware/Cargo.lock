@@ -1082,8 +1082,11 @@ name = "p4knob-firmware"
 version = "0.1.0"
 dependencies = [
  "co5300",
+ "critical-section",
  "device-core",
  "device-runtime",
+ "device-ui",
+ "embassy-sync",
  "embassy-time",
  "embuild",
  "esp-idf-svc",

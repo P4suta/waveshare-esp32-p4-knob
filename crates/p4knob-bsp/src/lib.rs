@@ -6,4 +6,6 @@ pub mod contact;
 pub mod display;
 pub mod haptics;
 pub mod pins;
+pub mod sampling;
+pub mod stack;
 pub mod timing;

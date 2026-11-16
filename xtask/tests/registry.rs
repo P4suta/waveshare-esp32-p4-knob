@@ -37,6 +37,26 @@ impl Default for FakeKnob {
 }
 ";
 
+const ADAPTERS: &str = "\
+pub struct Knob;
+
+impl KnobIo for Knob {
+    fn next(&mut self) -> impl Future<Output = KnobSample> {}
+}
+
+impl Default for Knob {
+    fn default() -> Self {}
+}
+";
+
+const PLACEHOLDERS: &str = "\
+pub struct NoLink;
+
+impl HidIo for NoLink {
+    fn changed(&mut self) -> impl Future<Output = bool> {}
+}
+";
+
 const CASES: &str = "\
 #[test]
 fn a_detent_sends_one_stroke() {}
@@ -58,6 +78,8 @@ const SOURCES: Sources<'static> = Sources {
         outputs: &[],
     },
     settings: &[],
+    adapters: ADAPTERS,
+    placeholders: PLACEHOLDERS,
 };
 
 /// The names of a simulator that the registry with filled simulator facets covers.
@@ -105,6 +127,10 @@ reason = "The simulator issue adds the host input of each peripheral."
 name = "desk tools"
 reason = "The desk tools issue adds the remaining bus devices and the diagnostics pages."
 
+[[deferral]]
+name = "link adapter"
+reason = "The link issue adds the adapter of the host link."
+
 [[peripheral]]
 name = "knob"
 wires = ["knob clockwise", "knob counterclockwise"]
@@ -114,6 +140,7 @@ cases = ["a_detent_sends_one_stroke"]
 simulator = { deferred = "simulator" }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The layer of a profile holds the knob's feel." }
+firmware = { adapter = "Knob" }
 
 [[peripheral]]
 name = "host link"
@@ -123,6 +150,7 @@ cases = ["a_detent_sends_one_stroke", "a_lost_link_sends_nothing"]
 simulator = { deferred = "simulator" }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The link has no setting." }
+firmware = { placeholder = "NoLink", deferred = "link adapter" }
 
 [[peripheral]]
 name = "power"
@@ -165,8 +193,123 @@ fn a_registry_that_matches_its_sources_passes() {
             cases: 2,
             simulated: 0,
             settings: 0,
+            firmware: 1,
+            placeholders: 1,
         })
     );
+}
+
+#[test]
+fn a_firmware_facet_names_the_adapter_of_its_port_or_a_placeholder_with_its_deferral() {
+    let knob = "firmware = { adapter = \"Knob\" }";
+    let link = "firmware = { placeholder = \"NoLink\", deferred = \"link adapter\" }";
+    assert_eq!(
+        checked(&with(&format!("{knob}\n"), "")),
+        Err(RegistryFault::MissingField {
+            peripheral: text("knob"),
+            field: "firmware"
+        })
+    );
+    for (faulty, adapter) in [
+        ("firmware = { adapter = \"Sampler\" }", "Sampler"),
+        ("firmware = { adapter = \"NoLink\" }", "NoLink"),
+        ("firmware = { adapter = \"FakeKnob\" }", "FakeKnob"),
+    ] {
+        assert_eq!(
+            checked(&with(knob, faulty)),
+            Err(RegistryFault::UnknownAdapter {
+                peripheral: text("knob"),
+                adapter: text(adapter)
+            }),
+            "{faulty}"
+        );
+    }
+    assert_eq!(
+        checked(&with(
+            link,
+            "firmware = { placeholder = \"Knob\", deferred = \"link adapter\" }"
+        )),
+        Err(RegistryFault::UnknownAdapter {
+            peripheral: text("host link"),
+            adapter: text("Knob")
+        }),
+        "a placeholder has to live in the placeholder module and fill the port of its record"
+    );
+    for faulty in [
+        "firmware = { placeholder = \"NoLink\" }",
+        "firmware = { adapter = \"Knob\", deferred = \"link adapter\" }",
+        "firmware = { adapter = \"Knob\", placeholder = \"NoLink\", deferred = \"link adapter\" }",
+        "firmware = { none = \"The link has no adapter.\" }",
+        "firmware = \"NoLink\"",
+    ] {
+        assert_eq!(
+            checked(&with(link, faulty)),
+            Err(RegistryFault::Facet {
+                peripheral: text("host link"),
+                facet: "firmware"
+            }),
+            "{faulty}"
+        );
+    }
+    assert_eq!(
+        checked(&with(
+            link,
+            "firmware = { placeholder = \"NoLink\", deferred = \"later\" }"
+        )),
+        Err(RegistryFault::UnknownDeferral {
+            peripheral: text("host link"),
+            deferral: text("later")
+        })
+    );
+}
+
+#[test]
+fn a_placeholder_keeps_its_deferral_on_the_list() {
+    let deferral = "[[deferral]]\nname = \"link adapter\"\nreason = \"The link issue adds the adapter of the host link.\"\n";
+    let adapted = Sources {
+        adapters: "impl KnobIo for Knob {}\nimpl HidIo for Link {}\n",
+        placeholders: "",
+        ..SOURCES
+    };
+    let registry = with(
+        "firmware = { placeholder = \"NoLink\", deferred = \"link adapter\" }",
+        "firmware = { adapter = \"Link\" }",
+    );
+    assert_eq!(
+        check(&registry, &adapted, &BOARD),
+        Err(RegistryFault::UnusedDeferral(text("link adapter"))),
+        "the deferral of a finished adapter has to leave the list"
+    );
+    assert_eq!(
+        check(&registry.replacen(deferral, "", 1), &adapted, &BOARD)
+            .map(|coverage| { (coverage.firmware, coverage.placeholders) }),
+        Ok((2, 0))
+    );
+}
+
+#[test]
+fn every_firmware_type_that_fills_a_port_has_a_record() {
+    let more = Sources {
+        adapters: "impl KnobIo for Knob {}\nimpl KnobIo for Spare {}\n",
+        ..SOURCES
+    };
+    assert_eq!(
+        check(REGISTRY, &more, &BOARD),
+        Err(RegistryFault::UnlistedAdapter(text("Spare")))
+    );
+    let more = Sources {
+        placeholders: "impl HidIo for NoLink {}\nimpl KnobIo for NoKnob {}\n",
+        ..SOURCES
+    };
+    assert_eq!(
+        check(REGISTRY, &more, &BOARD),
+        Err(RegistryFault::UnlistedAdapter(text("NoKnob")))
+    );
+    let private = Sources {
+        adapters: "impl KnobIo for Knob {}\nimpl Private for Knob {}\nimpl Default for Spare {}\n",
+        ..SOURCES
+    };
+    assert!(check(REGISTRY, &private, &BOARD).is_ok());
 }
 
 #[test]
@@ -180,6 +323,8 @@ fn a_simulator_facet_names_script_commands_and_log_outputs() {
             cases: 2,
             simulated: 3,
             settings: 0,
+            firmware: 1,
+            placeholders: 1,
         })
     );
 }
@@ -266,6 +411,8 @@ fn a_settings_facet_names_the_settings_of_the_core() {
             cases: 2,
             simulated: 0,
             settings: 2,
+            firmware: 1,
+            placeholders: 1,
         })
     );
 }

@@ -2,12 +2,11 @@ use device_core::registry::DESK;
 use device_preview::board::{Rig, canvas, fakes};
 use device_runtime::run;
 use device_ui::canvas::PIXELS;
+use p4knob_bsp::stack::TASKS_FUTURE_BYTES;
 use std::io;
 
-/// The most bytes that the tasks hold between two polls.
-///
-/// The firmware keeps the future on its main stack of 16 KiB, so the tasks borrow every large buffer.
-const RUN_BYTES: usize = 4096;
+/// The most bytes that the tasks hold between two polls, which the board crate sets for the main stack.
+const RUN_BYTES: usize = TASKS_FUTURE_BYTES as usize;
 
 #[test]
 fn the_run_future_stays_within_its_size_bound() -> io::Result<()> {

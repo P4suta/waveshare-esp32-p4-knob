@@ -47,6 +47,10 @@ enum Records {
 }
 
 const FIRMWARE_SOURCES: &str = "firmware/src";
+/// The manifest of the firmware workspace, whose sources the fast gate formats with the host toolchain.
+const FIRMWARE_MANIFEST: &str = "firmware/Cargo.toml";
+/// The firmware module whose types stand for the adapters that later work adds.
+const PLACEHOLDERS: &str = "firmware/src/absent.rs";
 const PERIPHERALS: &str = "verification/peripherals.toml";
 const PORTS: &str = "crates/device-runtime/src/ports.rs";
 const FAKES: &str = "crates/preview/src/board.rs";
@@ -671,6 +675,17 @@ fn peripherals() -> Result<(), TaskError> {
         fs::read_to_string(path).map_err(|error| at(path, error))
     };
     let (ports, fakes, cases) = (read(PORTS)?, read(FAKES)?, read(CASES)?);
+    let mut firmware = Vec::new();
+    rust_sources(Path::new(FIRMWARE_SOURCES), &mut firmware)?;
+    let (mut adapters, mut placeholders) = (String::new(), String::new());
+    for file in &firmware {
+        let source = fs::read_to_string(file).map_err(|error| at(file, error))?;
+        if file == Path::new(PLACEHOLDERS) {
+            placeholders.push_str(&source);
+        } else {
+            adapters.push_str(&source);
+        }
+    }
     let bus_devices = DEVICES.map(|device| device.name);
     let wires = RESERVED.map(|wire| wire.name);
     let coverage = registry::check(
@@ -684,6 +699,8 @@ fn peripherals() -> Result<(), TaskError> {
                 outputs: &OUTPUTS,
             },
             settings: &Setting::ALL.map(Setting::name),
+            adapters: &adapters,
+            placeholders: &placeholders,
         },
         &Board {
             bus_devices: &bus_devices,
@@ -699,6 +716,10 @@ fn peripherals() -> Result<(), TaskError> {
         coverage.settings,
         coverage.adapters,
         coverage.deferred
+    );
+    println!(
+        "Firmware adapters fill {} ports, and placeholders fill {} ports until later work",
+        coverage.firmware, coverage.placeholders
     );
     Ok(())
 }
@@ -876,6 +897,10 @@ fn simulator_arguments() -> Result<(), TaskError> {
 
 fn check() -> Result<(), TaskError> {
     run("cargo", &["fmt", "--all", "--check"])?;
+    run(
+        "cargo",
+        &["fmt", "--manifest-path", FIRMWARE_MANIFEST, "--check"],
+    )?;
     run(
         "cargo",
         &[

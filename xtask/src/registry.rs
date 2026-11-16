@@ -24,6 +24,10 @@ pub struct Sources<'a> {
     pub simulator: Simulator<'a>,
     /// The names of the settings that the core offers.
     pub settings: &'a [&'a str],
+    /// The firmware sources that hold the adapters of the ports, without the placeholder module.
+    pub adapters: &'a str,
+    /// The firmware module whose types stand for adapters that later work adds.
+    pub placeholders: &'a str,
 }
 
 /// The script commands and the log outputs that the simulator knows.
@@ -116,6 +120,13 @@ pub enum RegistryFault {
     RepeatedWire(String),
     /// A wire of the board crate belongs to no record.
     UnlistedWire(String),
+    /// A record names a firmware type that fills no port of the record in its place.
+    UnknownAdapter {
+        peripheral: String,
+        adapter: String,
+    },
+    /// A firmware type fills a port and no record names it.
+    UnlistedAdapter(String),
 }
 
 impl fmt::Display for RegistryFault {
@@ -217,6 +228,17 @@ impl fmt::Display for RegistryFault {
             ),
             Self::RepeatedWire(wire) => write!(formatter, "two records name the wire {wire}"),
             Self::UnlistedWire(wire) => write!(formatter, "no record names the wire {wire}"),
+            Self::UnknownAdapter {
+                peripheral,
+                adapter,
+            } => write!(
+                formatter,
+                "peripheral {peripheral} names the firmware type {adapter}, which fills no port of the record in its place"
+            ),
+            Self::UnlistedAdapter(adapter) => write!(
+                formatter,
+                "the firmware type {adapter} fills a port without a record"
+            ),
         }
     }
 }
@@ -237,6 +259,10 @@ pub struct Coverage {
     pub simulated: usize,
     /// The settings that the records name.
     pub settings: usize,
+    /// The ports that a firmware adapter fills.
+    pub firmware: usize,
+    /// The ports that a placeholder of the firmware fills until later work.
+    pub placeholders: usize,
 }
 
 /// Checks the registry and the sources in both directions.
@@ -275,6 +301,7 @@ pub fn check(
     let mut named_settings: Vec<&str> = Vec::new();
     let mut named_devices: Vec<&str> = Vec::new();
     let mut named_wires: Vec<&str> = Vec::new();
+    let mut named_adapters: Vec<&str> = Vec::new();
     let mut coverage = Coverage {
         implemented: 0,
         deferred: 0,
@@ -282,6 +309,8 @@ pub fn check(
         cases: 0,
         simulated: 0,
         settings: 0,
+        firmware: 0,
+        placeholders: 0,
     };
     for (index, record) in records.iter().enumerate() {
         let name = text(record, "name").ok_or_else(|| RegistryFault::MissingField {
@@ -424,6 +453,35 @@ pub fn check(
                 }
             }
         }
+        let firmware = record.get("firmware").ok_or_else(|| missing("firmware"))?;
+        let faulty = || RegistryFault::Facet {
+            peripheral: name.to_owned(),
+            facet: "firmware",
+        };
+        let entries = firmware.as_table().ok_or_else(faulty)?;
+        let entry = |key: &str| {
+            entries
+                .get(key)
+                .and_then(toml::Value::as_str)
+                .filter(|value| !value.is_empty())
+        };
+        let (adapter, home) = match (
+            entry("adapter"),
+            entry("placeholder"),
+            entry("deferred"),
+            entries.len(),
+        ) {
+            (Some(adapter), None, None, 1) => {
+                coverage.firmware += 1;
+                (adapter, sources.adapters)
+            }
+            (None, Some(placeholder), Some(deferral), 2) => {
+                defer(deferral)?;
+                coverage.placeholders += 1;
+                (placeholder, sources.placeholders)
+            }
+            _ => return Err(faulty()),
+        };
         if !ports.contains(&port) {
             return Err(RegistryFault::UnknownPort {
                 peripheral: name.to_owned(),
@@ -442,6 +500,13 @@ pub fn check(
                 port: port.to_owned(),
             });
         }
+        if !self::implementations(home).contains(&(port, adapter)) {
+            return Err(RegistryFault::UnknownAdapter {
+                peripheral: name.to_owned(),
+                adapter: adapter.to_owned(),
+            });
+        }
+        named_adapters.push(adapter);
         if record_cases.is_empty() {
             return Err(RegistryFault::NoCase(name.to_owned()));
         }
@@ -470,6 +535,14 @@ pub fn check(
         .find(|(port, fake)| ports.contains(port) && !named_fakes.contains(fake))
     {
         return Err(RegistryFault::UnlistedFake((*fake).to_owned()));
+    }
+    let filling = [sources.adapters, sources.placeholders].map(self::implementations);
+    if let Some((_, adapter)) = filling
+        .iter()
+        .flatten()
+        .find(|(port, adapter)| ports.contains(port) && !named_adapters.contains(adapter))
+    {
+        return Err(RegistryFault::UnlistedAdapter((*adapter).to_owned()));
     }
     if let Some(case) = cases.iter().find(|case| !named_cases.contains(case)) {
         return Err(RegistryFault::UnlistedCase((*case).to_owned()));

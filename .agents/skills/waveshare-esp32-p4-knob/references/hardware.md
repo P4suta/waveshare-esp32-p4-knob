@@ -51,6 +51,9 @@ The firmware follows the pin configuration and the documentation, and the board 
 The product documentation also connects the key to the power-on input of the AXP2101.
 A measurement on the delivered unit decides the constant.
 The key decoder takes its first sample as the resting level, so a wrong constant moves the key's action from the press to the release.
+The firmware gives the pin a pull-up, as the saved peripheral definition does.
+The project judges that a pull-up also fits a pin behind the inverter, because an open drain lets go of the pin for its high level.
+The `knob` program prints the raw level of both side key pins at its start, so one look at a device with the keys at rest settles the constant.
 
 ## Side key timing
 

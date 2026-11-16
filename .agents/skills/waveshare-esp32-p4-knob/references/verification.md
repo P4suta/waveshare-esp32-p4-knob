@@ -3,6 +3,7 @@
 ## Fast gate
 
 Run `mise x -- just check` for formatting, strict Clippy, host tests, the documentation gate, and the coverage table comparison.
+The formatting check covers the root workspace and the firmware workspace.
 The same command runs the driver trace comparison, the pin binding check, the peripheral registry gate, the simulator argument check, and workflow linting.
 Run `mise x -- just dependencies` to check the lockfile, the license and source policy, and secrets.
 The dependency task clones an isolated RustSec snapshot and prints its commit.
@@ -97,10 +98,12 @@ No host test opens the window.
 
 ## Firmware gate
 
-Run `mise x -- just firmware` to build the bring-up image for every variant.
+Run `mise x -- just firmware` to build the bring-up image and the image of the `knob` program for every variant.
+The checks of the next four sentences read the bring-up image, and the `knob` program has to pass the image checks and link no forbidden symbol.
 The command checks each merged image for the flash size, the chip, the lowest accepted revision, and the framework release.
 It also requires the bootloader to end before the partition table.
 It checks the generated configuration for the host radio, both Bluetooth input transports, and the coprocessor pins of the board crate.
+It also requires the main stack of the board crate there, because the future of the device tasks lives on that stack.
 It lists every entry point that the program fails to link for the radio, both Bluetooth input transports, USB, the display link, the card, audio, updates, and the message client.
 It rejects a program that links a Bluetooth controller symbol or a symbol of the second I2C driver generation.
 Run `mise x -- just firmware-clippy` for strict Clippy on the firmware of every variant.
@@ -118,6 +121,13 @@ A crash line or a bootloader error fails the run with that line.
 The emulated chip models no radio, USB port, display link, or external RAM.
 The probe covers startup, timers, and code that runs before a peripheral has to answer.
 Read the framework source for every driver default on a new peripheral path, because a rejected value can stop the program before any hardware answers.
+The command then runs the `knob` program on the emulated chip.
+It fails unless the transcript shows the start of the program and a future of `run` within the bound of the board crate.
+It fails unless three status statements show a read count of the sampler that grows from each one to the following one.
+It also fails unless the start count of the placeholder panel grows from the first statement to the third one.
+The read count shows that the timer callback runs, and the start count shows that the thread polls the tasks.
+The emulated pins hold one level, so the run shows no sample of a turning knob and no key press.
+The emulated chip gave 1,848 bytes for the future, about two thousand reads a second, one panel start a second, and no lost sample.
 
 ## Contracts
 
@@ -276,6 +286,14 @@ The canvas records a text that lost its end since then.
 A test draws every view of the built-in profile with each value of each setting and rejects a cut.
 A second test rejects a canvas that reports no cut for a name too wide for the grid.
 A canvas that records no cut failed that test and the cut test of the text module.
+The sampling tests reject a settle rule that drops the first sample, a changed sample, or a settle sample.
+They reject a rule that passes an unchanged sample after the settle samples, and a sample without room that counts as taken.
+They reject an offer that reaches the queue without a due sample.
+They reject a clock rule that gives an earlier instant than it gave.
+The device probe tests reject a transcript without the start of the program or with a future over its bound.
+They reject fewer than three status statements, a read count that stands still, and a panel start count that stands still.
+The registry tests reject a port without a firmware facet and a firmware type that fills no port of its record in its place.
+They reject a placeholder without its deferral, a deferral that outlives its placeholder, and a firmware type that fills a port without a record.
 Seven temporary changes failed the system list tests for their reason.
 Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
 Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
@@ -312,6 +330,12 @@ Three were a hold that no contact end ends, a change of layer that keeps the hol
 Three were a hold that strokes without a link, a hold that ends when its finger moves, and a settled contact that holds the knob after it moved.
 A hold that stays on another screen failed no test, because every change of screen already ends the hold, so that condition left the code.
 A hold that the core never strokes and a lift that ends no hold each failed the runtime case of the hold.
+Four temporary changes failed the sampling tests.
+They were a rule without settle samples, a change that keeps an earlier count, settle samples that never end, and a refused sample that counts as taken.
+The firmware gate failed while the firmware held no `knob` program, and the registry gate failed while its records named no firmware type.
+The firmware sources have to keep the format of the formatter.
+The fast gate formatted the root workspace alone, so one file of the bring-up program kept another import order.
+The gate formats the firmware workspace too since then, and it failed on that file before the repair.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
 They reject a log without the brightness commands of the panel or without a stored record.
@@ -340,6 +364,8 @@ No device has shown a page of soft keys, and no host has taken a report of a sof
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
 No hand has turned the knob with a finger at rest on the panel.
+No device has run the `knob` program, and no host test runs the sampler, the board module, or a placeholder.
+No device has shown the resting level of the `PWR` key, the period of the sampler callback, or a queue under a stalled thread.
 No hand has shown whether a finger comes to rest and turns the knob within the `LongPress` time, before the ring menu opens.
 No session has shown what a host does while a contact that never ends keeps Command down.
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.

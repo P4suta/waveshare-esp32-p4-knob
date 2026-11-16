@@ -86,6 +86,9 @@ The core owns the icon list, and each icon has a code that a stored profile keep
 It also owns the sample periods and the limits that the decoders of the core take on this board.
 It stops the build when two wires share a pin or two devices share a bus address.
 Its `wire!` takes a pin field of the framework crates and stops the build unless the field is the pin of the named wire.
+Its sampling module holds the settle rule and the clock rule that the firmware adapters apply.
+Its stack module holds the main stack of the firmware and the bound of the future of `run`, a quarter of that stack.
+The firmware gate requires the generated configuration to carry that main stack.
 The fast gate rejects firmware source that takes a pin field outside `wire!`.
 `xtask` takes the coprocessor pins of the required configuration from the same wires.
 Its contact module turns a position of the capacitive controller into a point of the panel, as the [hardware reference](hardware.md) describes.
@@ -129,9 +132,20 @@ The core task writes the settings that a key kept when they differ from the reco
 The motor task spins and brakes the motor once per haptic tick with the strength that the tick carries, and ticks inside one pulse share the next pulse.
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
 A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
-The future measures 2,928 bytes on the development host with the fake ports, and no test measures it on the target.
-The firmware build type-checks `run` for the target and instantiates it with no board yet.
-The firmware holds one adapter so far, a clock over the framework's timer, and no guard keeps that timer from stepping back yet.
+The future measures 2,928 bytes on the development host with the fake ports.
+The future measures 1,848 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
+The `knob` program of the firmware takes the peripherals once and runs `run` with the built-in profile on the main task.
+Its board module binds each pin through `wire!` and builds the ports.
+The frame of the screens lives on the heap, so the main stack holds the future of the tasks alone.
+The clock of the firmware reads the framework's timer through the clock rule of the board crate, so it never moves backward.
+No guard restores that timer yet, so a wait lasts longer by a step back until the motor issue adds the guard.
+One timer callback reads both knob switches every 500 µs and both side keys every 10 ms, and it stamps each sample with that clock.
+The settle rule of the board crate offers each sample to the queue of its port, so the firmware decides nothing about a sample.
+A full queue counts its loss, and the present levels enter once the queue has room.
+The knob queue holds 512 samples, which cover a quarter of a second of a turning knob while a task holds the thread.
+The callback reads on its period and uses no pin interrupt, which costs two thousand short reads a second.
+The motor, the panel, the capacitive controller, the settings store, and the host link take placeholder ports of the module `absent.rs`.
+A placeholder faults at each call, stays down, or keeps the motor driver at coast, and its issue replaces it with an adapter.
 The settings store port reads and writes one record, and a write blocks the thread until the store has taken it.
 
 ## Simulator
@@ -186,7 +200,8 @@ Each recipe runs `xtask` from its own build directory so that the checks can reb
 The firmware lives in `firmware/`, a separate Cargo workspace on the Espressif framework.
 It targets `riscv32imafc-esp-espidf` with the dated nightly in `firmware/rust-toolchain.toml` and rebuilds the standard library.
 The first build downloads the framework and its C toolchain into `firmware/.embuild`.
-`mise x -- just firmware` builds the bring-up image for three variants and writes merged 32 MB images under `target/firmware`.
+`mise x -- just firmware` builds the bring-up image and the image of the `knob` program for three variants.
+It writes merged 32 MB images under `target/firmware`, and the image of the `knob` program carries that name before its variant.
 The `radio-a` variant uses framework release `v5.5.6` with the vendored `esp-extconn` component.
 The `radio-b` variant uses the same release with registry release 0.4.0 of the component.
 The `idf61` variant uses framework release `v6.1` with the vendored component and the newlib C library.
@@ -206,6 +221,9 @@ It writes a fuse image with block version 1, because startup otherwise calibrate
 The command needs `qemu-system-riscv32` from Espressif release `esp-develop-9.2.2-20261109` or a later one, which adds the `esp32p4` machine.
 Set `P4KNOB_EMULATOR` to the executable when the search path lacks it.
 The command writes the serial transcript to `target/firmware/probe.log` and stops the emulator after the probe finishes, crashes, or runs for 60 seconds.
+It then runs the `knob` program on the emulated chip and writes its transcript to `target/firmware/knob-probe.log`.
+The program prints its start with both raw side key levels, the size of the future of `run`, and three status statements 1.5 seconds apart.
+A status statement counts the reads of the sampler, the starts of the placeholder panel, and the lost samples.
 
 ## Vendored sources
 

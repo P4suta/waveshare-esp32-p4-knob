@@ -10,6 +10,7 @@ const FUSE_WAFER_MAJOR: u32 = 3;
 const FUSE_WAFER_MINOR: u32 = 1;
 const FUSE_BLOCK_MINOR: u32 = 1;
 const PREFIX: &str = "probe ";
+const DEVICE_PREFIX: &str = "knob ";
 const STARTED: &str = "started";
 const FINISHED: &str = "finished";
 const REJECTED_MAP: &str = "report map rejected";
@@ -206,6 +207,141 @@ pub fn verdict(transcript: &str, lowest_revision: u16) -> Result<Observation, Pr
         revision,
         elapsed_ms,
         reports,
+    })
+}
+
+/// What the device program printed on the emulated chip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceObservation {
+    /// The size of the future of the device tasks.
+    pub future_bytes: u32,
+    /// The sampler reads that the last status statement counts.
+    pub reads: u32,
+    /// The panel starts that the last status statement counts.
+    pub panel_starts: u32,
+    pub boot_key_high: bool,
+    pub power_key_high: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceFault {
+    Crashed(String),
+    NeverStarted,
+    NoFuture,
+    Future { bytes: u32, bound: u32 },
+    FewStatuses { seen: usize },
+    ReadsStandStill { earlier: u32, later: u32 },
+    PanelStartsStandStill { first: u32, last: u32 },
+}
+
+impl fmt::Display for DeviceFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Crashed(line) => write!(formatter, "program stopped with: {line}"),
+            Self::NeverStarted => formatter.write_str("device program never started"),
+            Self::NoFuture => formatter.write_str("device program reported no future size"),
+            Self::Future { bytes, bound } => write!(
+                formatter,
+                "the future of the device tasks takes {bytes} bytes, and its bound is {bound}"
+            ),
+            Self::FewStatuses { seen } => write!(
+                formatter,
+                "device program printed {seen} of {DEVICE_STATUSES} status statements"
+            ),
+            Self::ReadsStandStill { earlier, later } => write!(
+                formatter,
+                "the sampler read count went from {earlier} to {later}"
+            ),
+            Self::PanelStartsStandStill { first, last } => write!(
+                formatter,
+                "the panel start count went from {first} to {last}, so the tasks stand still"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for DeviceFault {}
+
+/// The status statements that the device program prints after its start.
+pub const DEVICE_STATUSES: usize = 3;
+
+/// Reports whether the transcript holds every status statement or a crash, so the emulator can stop.
+pub fn device_settled(transcript: &str) -> bool {
+    transcript.lines().any(crash) || statuses(transcript).count() >= DEVICE_STATUSES
+}
+
+fn device_statements(transcript: &str) -> impl Iterator<Item = &str> {
+    transcript
+        .lines()
+        .filter_map(|line| line.trim_end().strip_prefix(DEVICE_PREFIX))
+}
+
+/// The read count and the panel start count of each status statement.
+fn statuses(transcript: &str) -> impl Iterator<Item = (u32, u32)> {
+    device_statements(transcript)
+        .filter_map(|statement| statement.strip_prefix("status "))
+        .filter_map(|fields| Some((field(fields, "reads")?, field(fields, "panel_starts")?)))
+}
+
+/// Judges one emulator transcript of the device program.
+///
+/// # Errors
+///
+/// Returns the first missing or wrong observation.
+pub fn device_verdict(
+    transcript: &str,
+    future_bound: u32,
+) -> Result<DeviceObservation, DeviceFault> {
+    if let Some(line) = transcript.lines().find(|line| crash(line)) {
+        return Err(DeviceFault::Crashed(line.trim_end().to_owned()));
+    }
+    let (boot_key_high, power_key_high) = device_statements(transcript)
+        .filter_map(|statement| statement.strip_prefix("started "))
+        .find_map(|fields| {
+            Some((
+                field(fields, "boot_key_high")?,
+                field(fields, "power_key_high")?,
+            ))
+        })
+        .ok_or(DeviceFault::NeverStarted)?;
+    let future_bytes = device_statements(transcript)
+        .filter_map(|statement| statement.strip_prefix("future "))
+        .find_map(|fields| field(fields, "bytes"))
+        .ok_or(DeviceFault::NoFuture)?;
+    if future_bytes > future_bound {
+        return Err(DeviceFault::Future {
+            bytes: future_bytes,
+            bound: future_bound,
+        });
+    }
+    let seen: Vec<(u32, u32)> = statuses(transcript).take(DEVICE_STATUSES).collect();
+    let (Some((_, first)), Some((reads, last)), true) =
+        (seen.first(), seen.last(), seen.len() == DEVICE_STATUSES)
+    else {
+        return Err(DeviceFault::FewStatuses { seen: seen.len() });
+    };
+    if let Some(((earlier, _), (later, _))) = seen
+        .iter()
+        .zip(seen.iter().skip(1))
+        .find(|((earlier, _), (later, _))| later <= earlier)
+    {
+        return Err(DeviceFault::ReadsStandStill {
+            earlier: *earlier,
+            later: *later,
+        });
+    }
+    if last <= first {
+        return Err(DeviceFault::PanelStartsStandStill {
+            first: *first,
+            last: *last,
+        });
+    }
+    Ok(DeviceObservation {
+        future_bytes,
+        reads: *reads,
+        panel_starts: *last,
+        boot_key_high,
+        power_key_high,
     })
 }
 

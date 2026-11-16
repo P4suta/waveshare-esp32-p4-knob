@@ -2,6 +2,8 @@
 # A record names the wires and the bus device of the board crate that belong to it.
 # A simulator facet names the script commands and the log outputs that drive and show the peripheral.
 # A settings facet names the settings of the core that change the peripheral.
+# A firmware facet names the firmware adapter that fills the port.
+# A placeholder stands for an adapter that later work adds, and it names that work.
 # A deferral names later work, and the gate rejects one that no record uses.
 
 [[deferral]]
@@ -11,6 +13,26 @@ reason = "The desk tools issue adds the power, clock, motion, audio, and card po
 [[deferral]]
 name = "wireless"
 reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
+
+[[deferral]]
+name = "link adapter"
+reason = "The link issue adds the firmware adapter of the host link over USB."
+
+[[deferral]]
+name = "motor adapter"
+reason = "The motor issue adds the firmware adapter of the motor with the guard of the system timer."
+
+[[deferral]]
+name = "panel adapter"
+reason = "The panel issue adds the firmware adapter of the display link and the panel."
+
+[[deferral]]
+name = "controller adapter"
+reason = "The controller issue adds the firmware adapter of the capacitive controller on the shared bus."
+
+[[deferral]]
+name = "store adapter"
+reason = "The store issue adds the firmware adapter that keeps the settings record."
 
 [[peripheral]]
 name = "system timer"
@@ -23,6 +45,7 @@ cases = [
 simulator = { commands = ["wait"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The timer has no setting." }
+firmware = { adapter = "SystemTime" }
 
 [[peripheral]]
 name = "knob"
@@ -37,6 +60,7 @@ cases = [
 simulator = { commands = ["turn"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The layer of a profile holds the knob's feel." }
+firmware = { adapter = "Knob" }
 
 [[peripheral]]
 name = "side keys"
@@ -51,6 +75,7 @@ cases = [
 simulator = { commands = ["press"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "Both keys belong to navigation and have no setting." }
+firmware = { adapter = "Keys" }
 
 [[peripheral]]
 name = "host link"
@@ -66,6 +91,7 @@ cases = [
 simulator = { commands = ["link"], outputs = ["report"] }
 diagnostics = { deferred = "desk tools" }
 settings = { deferred = "wireless" }
+firmware = { placeholder = "NoLink", deferred = "link adapter" }
 
 [[peripheral]]
 name = "shared bus"
@@ -96,6 +122,7 @@ cases = [
 simulator = { commands = ["touch", "lift", "tap", "swipe"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["rotation"] }
+firmware = { placeholder = "NoController", deferred = "controller adapter" }
 
 [[peripheral]]
 name = "panel"
@@ -128,6 +155,7 @@ cases = [
 simulator = { outputs = ["frame", "brightness"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["brightness", "rotation"] }
+firmware = { placeholder = "NoPanel", deferred = "panel adapter" }
 
 [[peripheral]]
 name = "motor"
@@ -143,6 +171,7 @@ cases = [
 simulator = { outputs = ["motor"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["haptics"] }
+firmware = { placeholder = "NoMotor", deferred = "motor adapter" }
 
 [[peripheral]]
 name = "settings store"
@@ -162,6 +191,7 @@ cases = [
 simulator = { outputs = ["store"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The store keeps the settings and has none of its own." }
+firmware = { placeholder = "NoStore", deferred = "store adapter" }
 
 [[peripheral]]
 name = "power"

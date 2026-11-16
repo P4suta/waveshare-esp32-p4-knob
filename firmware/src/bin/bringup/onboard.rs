@@ -1,3 +1,4 @@
+use co5300::{RESET, ResetStep};
 use esp_idf_svc::{
     fs::fatfs::Fatfs,
     hal::{
@@ -17,7 +18,6 @@ use esp_idf_svc::{
     io::vfs::MountedFatfs,
     sys::EspError,
 };
-use co5300::{RESET, ResetStep};
 use p4knob_bsp::{display::LINK, pins::PANEL_IN_RESET};
 use p4knob_firmware::display::link_config;
 use std::{thread, time::Duration};

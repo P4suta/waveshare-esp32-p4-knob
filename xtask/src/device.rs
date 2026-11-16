@@ -1,5 +1,6 @@
 use crate::{TaskError, at, digest, run};
 use object::{Object, ObjectSymbol};
+use p4knob_bsp::stack::{MAIN_STACK_BYTES, TASKS_FUTURE_BYTES};
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -13,7 +14,7 @@ use xtask::{
         manifest_file_name, missing_symbols, pin_settings, unmet_setting,
     },
     image::{self, Expectation},
-    probe::{emulated_fuses, emulator_arguments, settled, verdict},
+    probe::{device_settled, device_verdict, emulated_fuses, emulator_arguments, settled, verdict},
 };
 
 /// One flash part that a merged image has to fill.
@@ -26,6 +27,10 @@ struct Flash {
 const WORKSPACE: &str = "firmware";
 const TARGET: &str = "riscv32imafc-esp-espidf";
 const BINARY: &str = "bringup";
+/// The program that runs the device tasks.
+const PROGRAM: &str = "knob";
+/// The setting of the generated configuration that has to carry the main stack of the board crate.
+const MAIN_STACK_SETTING: &str = "CONFIG_ESP_MAIN_TASK_STACK_SIZE";
 const IMAGES: &str = "target/firmware";
 const VENDORED_RADIO: &str = "vendor/esp-extconn";
 const COMPONENTS: &str = "components";
@@ -301,10 +306,12 @@ fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
     let output = Path::new(IMAGES).join(format!("{}.bin", variant.name()));
     merged(variant, &release, BINARY, &DEVICE_FLASH, &output)?;
     let pins = pin_settings().map(|(key, pin)| (key, pin.to_string()));
+    let stack = MAIN_STACK_BYTES.to_string();
     let required: Vec<(&str, &str)> = REQUIRED_SETTINGS
         .iter()
         .copied()
         .chain(pins.iter().map(|(key, pin)| (*key, pin.as_str())))
+        .chain([(MAIN_STACK_SETTING, stack.as_str())])
         .collect();
     if let Some((key, value)) = unmet_setting(&generated_settings(&build)?, &required) {
         return Err(at(
@@ -336,6 +343,31 @@ fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
     }
     println!(
         "phase=firmware variant={} image={} verdict=passed",
+        variant.name(),
+        output.display()
+    );
+    device_program(variant, toolchain)
+}
+
+/// Builds the device program of one variant into its image and rejects a forbidden symbol.
+fn device_program(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
+    let release = cargo(variant, toolchain, &["build", "--bin", PROGRAM])?
+        .join(TARGET)
+        .join("release");
+    let executable = release.join(PROGRAM);
+    let output = Path::new(IMAGES).join(format!("{PROGRAM}-{}.bin", variant.name()));
+    merged(variant, &release, PROGRAM, &DEVICE_FLASH, &output)?;
+    let linked = fs::read(&executable).map_err(|error| at(&executable, error))?;
+    let object = object::File::parse(linked.as_slice()).map_err(|error| at(&executable, error))?;
+    let symbols = object.symbols().filter_map(|symbol| symbol.name().ok());
+    if let Some(symbol) = forbidden_symbol(symbols, &FORBIDDEN_SYMBOLS) {
+        return Err(at(
+            &executable,
+            format!("program links the forbidden symbol {symbol}"),
+        ));
+    }
+    println!(
+        "phase=firmware variant={} program={PROGRAM} image={} verdict=passed",
         variant.name(),
         output.display()
     );
@@ -378,6 +410,7 @@ fn emulate(
     image: &Path,
     fuses: &Path,
     transcript: &Path,
+    settled: fn(&str) -> bool,
 ) -> Result<String, TaskError> {
     fs::write(fuses, emulated_fuses()).map_err(|error| at(fuses, error))?;
     match fs::remove_file(transcript) {
@@ -431,7 +464,7 @@ pub fn probe() -> Result<(), TaskError> {
     let transcript = Path::new(IMAGES).join("probe.log");
     merged(variant, &release, PROBE_BINARY, &EMULATED_FLASH, &image)?;
     let fuses = Path::new(IMAGES).join("probe-fuses.bin");
-    let seen = emulate(&emulator, &image, &fuses, &transcript)?;
+    let seen = emulate(&emulator, &image, &fuses, &transcript, settled)?;
     let observation = verdict(&seen, LOWEST_REVISION).map_err(|fault| at(&transcript, fault))?;
     println!(
         "phase=probe cores={} revision={} timer_ms={} reports={} transcript={} verdict=passed",
@@ -439,6 +472,24 @@ pub fn probe() -> Result<(), TaskError> {
         observation.revision,
         observation.elapsed_ms,
         observation.reports.len(),
+        transcript.display()
+    );
+    let release = cargo(variant, &toolchain, &["build", "--bin", PROGRAM])?
+        .join(TARGET)
+        .join("release");
+    let image = Path::new(IMAGES).join(format!("{PROGRAM}-probe.bin"));
+    let transcript = Path::new(IMAGES).join(format!("{PROGRAM}-probe.log"));
+    merged(variant, &release, PROGRAM, &EMULATED_FLASH, &image)?;
+    let seen = emulate(&emulator, &image, &fuses, &transcript, device_settled)?;
+    let device =
+        device_verdict(&seen, TASKS_FUTURE_BYTES).map_err(|fault| at(&transcript, fault))?;
+    println!(
+        "phase=probe program={PROGRAM} future_bytes={} reads={} panel_starts={} boot_key_high={} power_key_high={} transcript={} verdict=passed",
+        device.future_bytes,
+        device.reads,
+        device.panel_starts,
+        device.boot_key_high,
+        device.power_key_high,
         transcript.display()
     );
     Ok(())

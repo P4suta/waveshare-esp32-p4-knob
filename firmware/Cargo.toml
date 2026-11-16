@@ -13,6 +13,11 @@ path = "src/bin/bringup/main.rs"
 harness = false
 
 [[bin]]
+name = "knob"
+path = "src/bin/knob.rs"
+harness = false
+
+[[bin]]
 name = "probe"
 path = "src/bin/probe.rs"
 harness = false
@@ -24,8 +29,11 @@ esp-idf-svc = { version = "=0.53.0", features = [
   "embassy-sync",
 ] }
 co5300 = { path = "../crates/co5300", version = "=0.1.0" }
+critical-section = "=1.2.0"
 device-core = { path = "../crates/device-core", version = "=0.1.0" }
 device-runtime = { path = "../crates/device-runtime", version = "=0.1.0" }
+device-ui = { path = "../crates/device-ui", version = "=0.1.0" }
+embassy-sync = "=0.8.0"
 embassy-time = { version = "=0.5.1", features = ["generic-queue-8"] }
 log = "=0.4.35"
 p4knob-bsp = { path = "../crates/p4knob-bsp", version = "=0.1.0" }
