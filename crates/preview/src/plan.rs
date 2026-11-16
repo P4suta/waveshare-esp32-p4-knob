@@ -9,6 +9,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The options of the simulator, each of which takes a value.
+pub const OPTIONS: [&str; 6] = [
+    "--replay", "--frames", "--png", "--raw", "--log", "--serial",
+];
+
 /// How a person calls the simulator.
 pub const HELP: &str = "\
 Usage: sim [--replay SCRIPT] [--frames COUNT] [--serial SOCKET]

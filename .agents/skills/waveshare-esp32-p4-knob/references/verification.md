@@ -75,8 +75,10 @@ It also rejects a port, a type that fills a port, a case, a wire, or a bus devic
 A record can defer its peripheral or one of its three later facets to work that the registry lists with a reason.
 The gate rejects a deferral that no record uses, so a finished piece of work has to leave the list.
 A record can leave wires to the firmware adapters with a reason under `portless`, as the shared bus does.
-A simulator facet names the script commands and the log outputs of its peripheral.
+A simulator facet names the script commands, the log outputs, and the options of its peripheral.
 The gate rejects a name that the simulator lacks, and a command or an output that no record names.
+The host serial, the profile store, and the clock name the `--serial` option, whose socket takes a host program.
+They deferred that facet to a host tool issue after the socket arrived, because only prose could name a socket then.
 A settings facet names the settings of the core that change its peripheral.
 The gate rejects a setting that the core lacks, and a setting that no record names.
 A firmware facet names the firmware adapter that fills the port of its record.

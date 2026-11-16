@@ -32,11 +32,13 @@ pub struct Sources<'a> {
     pub placeholders: &'a str,
 }
 
-/// The script commands and the log outputs that the simulator knows.
+/// The script commands, the log outputs, and the options that the simulator knows.
 #[derive(Debug, Clone, Copy)]
 pub struct Simulator<'a> {
     pub commands: &'a [&'a str],
     pub outputs: &'a [&'a str],
+    /// The options of the simulator, which a record may name and no record has to cover.
+    pub options: &'a [&'a str],
 }
 
 /// Why the registry doesn't describe the peripherals of the board.
@@ -94,6 +96,11 @@ pub enum RegistryFault {
     UnknownOutput {
         peripheral: String,
         output: String,
+    },
+    /// A record names an option that the simulator lacks.
+    UnknownOption {
+        peripheral: String,
+        option: String,
     },
     /// A script command of the simulator has no record.
     UnlistedCommand(String),
@@ -208,6 +215,10 @@ impl fmt::Display for RegistryFault {
                 formatter,
                 "peripheral {peripheral} names the log output {output}, which the simulator lacks"
             ),
+            Self::UnknownOption { peripheral, option } => write!(
+                formatter,
+                "peripheral {peripheral} names the option {option}, which the simulator lacks"
+            ),
             Self::UnlistedCommand(command) => {
                 write!(formatter, "no record names the script command {command}")
             }
@@ -314,6 +325,8 @@ pub fn check(
     let simulator = sources.simulator;
     let mut named_commands: Vec<&str> = Vec::new();
     let mut named_outputs: Vec<&str> = Vec::new();
+    // The options that the records name, which need no record each.
+    let mut named_options: Vec<&str> = Vec::new();
     let mut named_settings: Vec<&str> = Vec::new();
     let mut named_pages: Vec<&str> = Vec::new();
     let mut named_devices: Vec<&str> = Vec::new();
@@ -403,7 +416,7 @@ pub fn check(
                 facet,
             };
             let keys: &[&str] = match facet {
-                "simulator" => &["commands", "outputs"],
+                "simulator" => &["commands", "outputs", "options"],
                 "settings" => &["items"],
                 "diagnostics" => &["pages"],
                 _ => &[],
@@ -416,6 +429,7 @@ pub fn check(
                 for (key, known, listed) in [
                     ("commands", simulator.commands, &mut named_commands),
                     ("outputs", simulator.outputs, &mut named_outputs),
+                    ("options", simulator.options, &mut named_options),
                     ("items", sources.settings, &mut named_settings),
                     ("pages", sources.pages, &mut named_pages),
                 ] {
@@ -437,6 +451,10 @@ pub fn check(
                                 "outputs" => RegistryFault::UnknownOutput {
                                     peripheral,
                                     output: item,
+                                },
+                                "options" => RegistryFault::UnknownOption {
+                                    peripheral,
+                                    option: item,
                                 },
                                 "pages" => RegistryFault::UnknownPage {
                                     peripheral,

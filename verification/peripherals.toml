@@ -1,6 +1,6 @@
 # Each peripheral of the board with its port, its fake, and its end-to-end cases.
 # A record names the wires and the bus device of the board crate that belong to it.
-# A simulator facet names the script commands and the log outputs that drive and show the peripheral.
+# A simulator facet names the script commands, the log outputs, and the options that drive and show the peripheral.
 # A settings facet names the settings of the core that change the peripheral.
 # A record of wires without a port states under `portless` why the firmware adapters own them.
 # A firmware facet names the firmware adapter that fills the port.
@@ -14,10 +14,6 @@ reason = "Later issues add the audio and card ports and the diagnostics pages of
 [[deferral]]
 name = "wireless"
 reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
-
-[[deferral]]
-name = "host tool"
-reason = "The host tool issue adds the socket of the simulator that stands in for the serial port, with its commands."
 
 
 [[peripheral]]
@@ -124,7 +120,7 @@ cases = [
   "a_greeting_in_the_read_of_a_selection_names_the_selected_slot",
   "a_host_time_sets_the_clock_that_the_panel_shows",
 ]
-simulator = { deferred = "host tool" }
+simulator = { options = ["--serial"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The serial port takes no setting of the core." }
 firmware = { adapter = "SerialLink" }
@@ -139,7 +135,7 @@ cases = [
   "a_written_profile_ends_the_run_when_its_confirmation_finds_no_host",
   "a_profile_that_fails_its_decoder_or_the_store_never_ends_the_run",
 ]
-simulator = { deferred = "host tool" }
+simulator = { options = ["--serial"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The profile store takes no setting of the core." }
 firmware = { adapter = "NvsProfiles" }
@@ -281,7 +277,7 @@ cases = [
   "the_bus_page_shows_the_clock_reading_after_a_written_host_time",
   "an_armed_alarm_plays_the_signal_at_its_minute_and_takes_the_view",
 ]
-simulator = { none = "No script command moves the real-time clock, and a host time reaches it through the serial socket." }
+simulator = { options = ["--serial"] }
 diagnostics = { pages = ["bus"] }
 settings = { none = "The real-time clock takes no setting of the core." }
 firmware = { adapter = "Bus" }

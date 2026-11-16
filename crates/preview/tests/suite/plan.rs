@@ -1,7 +1,7 @@
 use device_core::registry::DESK;
 use device_preview::{
     image::png,
-    plan::{Export, ExportFault, HELP, Plan, PlanFault},
+    plan::{Export, ExportFault, HELP, OPTIONS, Plan, PlanFault},
     replay::{NoFrame, Recording, replay},
     script::parse,
 };
@@ -184,6 +184,14 @@ fn a_request_for_help_wins_over_every_other_argument() {
         "--replay", "--frames", "--png", "--raw", "--log", "--help", "-h",
     ] {
         assert!(HELP.contains(option), "the help text lacks {option}");
+    }
+}
+
+#[test]
+fn each_listed_option_takes_a_value_and_the_help_text_names_it() {
+    for option in OPTIONS {
+        assert!(HELP.contains(option), "the help text lacks {option}");
+        assert_eq!(plan(&[option]), Err(PlanFault::Missing(option)), "{option}");
     }
 }
 

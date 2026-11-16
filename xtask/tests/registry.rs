@@ -76,6 +76,7 @@ const SOURCES: Sources<'static> = Sources {
     simulator: Simulator {
         commands: &[],
         outputs: &[],
+        options: &[],
     },
     settings: &[],
     pages: &[],
@@ -87,6 +88,7 @@ const SOURCES: Sources<'static> = Sources {
 const SIMULATOR: Simulator<'static> = Simulator {
     commands: &["turn", "link"],
     outputs: &["report"],
+    options: &["--serial"],
 };
 
 const SIMULATED: Sources<'static> = Sources {
@@ -346,6 +348,30 @@ fn a_simulator_facet_names_commands_and_outputs_that_exist() {
         Err(RegistryFault::UnknownOutput {
             peripheral: text("host link"),
             output: text("sound")
+        })
+    );
+}
+
+#[test]
+fn a_simulator_facet_names_options_that_exist_and_may_name_options_alone() {
+    let optional = simulated()
+        .replacen(
+            "simulator = { commands = [\"turn\"] }",
+            "simulator = { commands = [\"turn\", \"link\"], outputs = [\"report\"] }",
+            1,
+        )
+        .replacen(
+            "simulator = { commands = [\"link\"], outputs = [\"report\"] }",
+            "simulator = { options = [\"--serial\"] }",
+            1,
+        );
+    assert!(check(&optional, &SIMULATED, &BOARD).is_ok());
+    let registry = optional.replacen("options = [\"--serial\"]", "options = [\"--socket\"]", 1);
+    assert_eq!(
+        check(&registry, &SIMULATED, &BOARD),
+        Err(RegistryFault::UnknownOption {
+            peripheral: text("host link"),
+            option: text("--socket")
         })
     );
 }

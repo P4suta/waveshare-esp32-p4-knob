@@ -1,6 +1,6 @@
 use device_core::{diagnostics::Sheet, registry::DESK, settings::Setting};
 use device_preview::{
-    image,
+    image, plan,
     replay::{OUTPUTS, replay},
     script,
 };
@@ -791,6 +791,7 @@ fn peripherals() -> Result<(), TaskError> {
             simulator: Simulator {
                 commands: &script::COMMANDS,
                 outputs: &OUTPUTS,
+                options: &plan::OPTIONS,
             },
             settings: &Setting::ALL.map(Setting::name),
             pages: &Sheet::ALL.map(Sheet::name),
