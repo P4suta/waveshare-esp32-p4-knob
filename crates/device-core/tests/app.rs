@@ -1,6 +1,8 @@
 use device_core::{
     app::{Acceleration, App, Effects, Event, Tuning, View},
-    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger},
+    binding::{
+        Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger,
+    },
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
@@ -13,6 +15,7 @@ use device_core::{
         target::Target,
     },
     layout::{self, GRID_CELLS, LIST},
+    pump::ReportPump,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     system::SystemRow,
     time::Micros,
@@ -1715,6 +1718,410 @@ fn a_screen_that_the_profile_no_longer_holds_gives_way_to_one_that_it_holds() {
         "a lost layer has to give way to the home layer"
     );
     assert_eq!(bench.app.view(), View::Layer(HOME));
+}
+
+const SWITCH: u8 = 0;
+const LONE: u8 = 1;
+
+/// A hold of Command that opens with Tab and moves with the given key.
+fn command_hold(moves: KeyCode) -> Action {
+    Action::Hold(
+        Hold::new(Modifiers::LEFT_GUI, KeyCode::TAB, moves)
+            .unwrap_or_else(|| unreachable!("the test hold names a modifier")),
+    )
+}
+
+/// A layer that holds Command in both directions, and a layer that holds it clockwise alone.
+///
+/// Both layers turn the volume without a finger.
+fn holding() -> Profile {
+    let switch = Layer::new(name("Switch"))
+        .bind(
+            Trigger::Clockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+        )
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_DECREMENT),
+        )
+        .bind(Trigger::HeldClockwise, command_hold(KeyCode::TAB))
+        .bind(
+            Trigger::HeldCounterclockwise,
+            command_hold(KeyCode::LEFT_ARROW),
+        );
+    let lone = Layer::new(name("Lone"))
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_DECREMENT),
+        )
+        .bind(Trigger::HeldClockwise, command_hold(KeyCode::TAB));
+    Profile::new(name("Holding"), &[switch, lone], &[], SWITCH)
+        .unwrap_or_else(|fault| unreachable!("the holding profile is valid: {fault:?}"))
+}
+
+/// The keyboard report with Command and these keys down.
+fn command(keys: &[KeyCode]) -> Report {
+    Report::Keyboard(
+        KeyboardReport::chord(Modifiers::LEFT_GUI, keys).unwrap_or(KeyboardReport::RELEASED),
+    )
+}
+
+/// The reports of a hold of Command after its opening step.
+fn opened() -> [Report; 3] {
+    [command(&[]), command(&[KeyCode::TAB]), command(&[])]
+}
+
+/// A point that lies farther from the center than a resting contact wanders.
+const AWAY_FROM_CENTER: Point = Point { x: 333, y: 233 };
+
+impl Bench {
+    /// Starts in a layer of the holding profile with a finger at rest and one clockwise step under it.
+    fn in_a_hold(layer: u8) -> Self {
+        let mut bench = Self::linked(Self::offline_under(holding(), layer));
+        bench.press(CENTER, 100_000);
+        bench.detent(true);
+        bench.settle();
+        assert_eq!(bench.sent(), opened());
+        bench
+    }
+}
+
+#[test]
+fn the_first_step_under_a_resting_finger_opens_and_each_further_step_moves() {
+    let mut bench = Bench::linked(Bench::offline_under(holding(), SWITCH));
+    bench.press(CENTER, 100_000);
+    bench.detent(true);
+    bench.detent(true);
+    bench.detent(false);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [
+            command(&[]),
+            command(&[KeyCode::TAB]),
+            command(&[]),
+            command(&[KeyCode::TAB]),
+            command(&[]),
+            command(&[KeyCode::LEFT_ARROW]),
+            command(&[]),
+        ]
+    );
+    bench.press(CENTER, 2_000_000);
+    bench.settle();
+    assert_eq!(bench.sent().len(), 7, "a finger that rests ended the hold");
+    bench.lift();
+    bench.settle();
+    assert_eq!(bench.sent()[7..], [KEYBOARD_RELEASE]);
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(
+        bench.sent().len(),
+        8,
+        "the end of a hold sent more than one release"
+    );
+    assert_eq!(bench.layers(), []);
+    assert_eq!(bench.app.view(), View::Layer(SWITCH));
+}
+
+#[test]
+fn a_second_hold_opens_again_after_the_release_of_the_first_one() {
+    let mut bench = Bench::linked(Bench::offline_under(holding(), SWITCH));
+    bench.press(CENTER, 100_000);
+    bench.detent(false);
+    bench.lift();
+    bench.press(CENTER, 100_000);
+    bench.detent(false);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [
+            command(&[]),
+            command(&[KeyCode::TAB]),
+            KEYBOARD_RELEASE,
+            command(&[]),
+            command(&[KeyCode::TAB]),
+            command(&[]),
+        ],
+        "the second hold has to open after the modifiers of the first one went up"
+    );
+}
+
+#[test]
+fn a_step_that_runs_another_binding_ends_the_hold_first() {
+    let mut bench = Bench::in_a_hold(LONE);
+    bench.detent(false);
+    bench.settle();
+    assert_eq!(
+        bench.sent()[3..],
+        [
+            KEYBOARD_RELEASE,
+            consumer(ConsumerUsage::VOLUME_DECREMENT),
+            CONSUMER_RELEASE,
+        ]
+    );
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent()[6..],
+        opened(),
+        "the step after another binding has to open again"
+    );
+}
+
+#[test]
+fn a_finger_that_moves_after_a_held_step_keeps_holding_the_knob() {
+    let next_track = consumer(ConsumerUsage::SCAN_NEXT_TRACK);
+    let mut bench = Bench::new();
+    bench.press(CENTER, 100_000);
+    bench.detent(true);
+    bench.contact(Some(AWAY_FROM_CENTER));
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [next_track, CONSUMER_RELEASE, next_track, CONSUMER_RELEASE],
+        "a modifier contact that moved selected the plain binding"
+    );
+    bench.lift();
+    bench.settle();
+    assert_eq!(
+        bench.sent().len(),
+        4,
+        "the lift of a modifier contact ran a binding"
+    );
+
+    let mut bench = Bench::new();
+    bench.press(CENTER, 100_000);
+    bench.contact(Some(AWAY_FROM_CENTER));
+    bench.detent(true);
+    bench.settle();
+    assert_eq!(
+        bench.sent(),
+        [consumer(ConsumerUsage::VOLUME_INCREMENT), CONSUMER_RELEASE],
+        "a finger that moved before any step held the knob"
+    );
+
+    let mut bench = Bench::in_a_hold(SWITCH);
+    bench.contact(Some(AWAY_FROM_CENTER));
+    bench.settle();
+    assert_eq!(bench.sent().len(), 3, "a finger that moved ended the hold");
+    bench.detent(false);
+    bench.settle();
+    assert_eq!(
+        bench.sent()[3..],
+        [command(&[KeyCode::LEFT_ARROW]), command(&[])]
+    );
+    bench.lift();
+    bench.settle();
+    assert_eq!(bench.sent()[5..], [KEYBOARD_RELEASE]);
+}
+
+#[test]
+fn a_hold_ends_with_its_screen_its_layer_its_contact_and_its_link() {
+    let mut bench = Bench::in_a_hold(SWITCH);
+    bench.key(BOOT_KEY);
+    bench.settle();
+    assert_eq!(bench.sent()[3..], [KEYBOARD_RELEASE], "the ring menu");
+    bench.lift();
+    bench.settle();
+    assert_eq!(
+        bench.sent().len(),
+        4,
+        "the lift after an ended hold sent a report"
+    );
+
+    let mut bench = Bench::in_a_hold(SWITCH);
+    bench.key(POWER_KEY);
+    bench.settle();
+    assert_eq!(bench.sent()[3..], [KEYBOARD_RELEASE], "the system list");
+
+    let mut bench = Bench::in_a_hold(LONE);
+    assert_eq!(
+        bench.swap(alone()),
+        [Logged::Layer(HOME), Logged::Send(KEYBOARD_RELEASE)],
+        "a profile that drops the layer"
+    );
+
+    let mut bench = Bench::in_a_hold(SWITCH);
+    bench.lose_contact();
+    bench.settle();
+    assert_eq!(bench.sent()[3..], [KEYBOARD_RELEASE], "a lost contact");
+
+    let mut bench = Bench::in_a_hold(SWITCH);
+    bench.dispatch(Event::LinkDown);
+    bench.detent(true);
+    bench.tick(100_000);
+    assert_eq!(bench.sent().len(), 3, "a report left without a link");
+    bench.dispatch(Event::LinkUp);
+    bench.settle();
+    assert_eq!(bench.sent()[3..], LINK_UP_RELEASES, "a lost link");
+    bench.detent(false);
+    bench.settle();
+    assert_eq!(
+        bench.sent()[6..],
+        opened(),
+        "a step under the same finger has to open again after the link came back"
+    );
+}
+
+#[test]
+fn a_step_whose_opening_stroke_finds_no_room_opens_again() {
+    let mut bench = Bench::linked(Bench::offline_under(holding(), SWITCH));
+    for step in 0..2 * ReportPump::SLOTS {
+        bench.detent(step % 2 == 0);
+    }
+    bench.press(CENTER, 100_000);
+    bench.detent(true);
+    bench.settle();
+    assert!(
+        bench
+            .sent()
+            .iter()
+            .all(|report| report.id() == ReportId::Consumer),
+        "a stroke of a hold that found no room sent a report"
+    );
+    bench.detent(false);
+    bench.settle();
+    let sent = bench.sent();
+    assert_eq!(
+        sent[sent.len() - 3..],
+        opened(),
+        "the step after a dropped opening has to open"
+    );
+}
+
+/// The modifiers that a host holds down after the reports of one link.
+#[derive(Default)]
+struct Host {
+    /// The modifiers that the last keyboard report without a key left down.
+    down: Modifiers,
+    /// The press whose key has to go up with the next report.
+    pressed: Option<Report>,
+    /// The reports that put modifiers down alone.
+    holds: u32,
+}
+
+impl Host {
+    /// Takes one report and fails when it breaks the order of a stroke or of a hold.
+    fn take(&mut self, report: Report) {
+        if let Some(press) = self.pressed.take() {
+            assert_eq!(report.id(), press.id(), "a press lost its release");
+            match report {
+                Report::Keyboard(after) => {
+                    assert_eq!(after.keys().count(), 0, "a key stayed down");
+                    self.down = after.modifiers();
+                }
+                Report::Consumer(_) | Report::Pointer(_) => assert!(report.is_released()),
+            }
+            return;
+        }
+        match report {
+            Report::Keyboard(alone) if alone.keys().count() == 0 => {
+                if alone.modifiers() != Modifiers::NONE {
+                    assert_eq!(
+                        self.down,
+                        Modifiers::NONE,
+                        "a hold began without the release of the earlier one"
+                    );
+                    self.holds += 1;
+                }
+                self.down = alone.modifiers();
+            }
+            Report::Keyboard(press) => {
+                if self.down != Modifiers::NONE {
+                    assert_eq!(
+                        press.modifiers(),
+                        self.down,
+                        "another keyboard stroke left under the modifiers of a hold"
+                    );
+                }
+                self.pressed = Some(report);
+            }
+            Report::Consumer(_) | Report::Pointer(_) if report.is_released() => {}
+            Report::Consumer(_) | Report::Pointer(_) => {
+                assert_eq!(
+                    self.down,
+                    Modifiers::NONE,
+                    "a stroke of another kind left under the modifiers of a hold"
+                );
+                self.pressed = Some(report);
+            }
+        }
+    }
+}
+
+#[test]
+fn any_input_order_leaves_no_modifier_down_at_the_host_without_a_finger() {
+    let mut bench = Bench::linked(Bench::offline_under(holding(), SWITCH));
+    let mut host = Host::default();
+    let mut seen = bench.effects.len();
+    let mut state = 0x5EED_1234_u32;
+    let mut online = true;
+    let mut finger = false;
+    let mut checks = 0;
+    for _ in 0..8_000 {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        match (state >> 24) % 17 {
+            0..=2 => bench.detent(true),
+            3 | 4 => bench.detent(false),
+            5 | 6 => {
+                bench.press(CENTER, 60_000);
+                finger = true;
+            }
+            7 => {
+                bench.contact(Some(AWAY_FROM_CENTER));
+                finger = true;
+            }
+            8 | 9 => {
+                bench.lift();
+                finger = false;
+            }
+            10 => {
+                bench.lose_contact();
+                finger = false;
+            }
+            11 => bench.key(BOOT_KEY),
+            12 => bench.key(POWER_KEY),
+            13 if online => {
+                online = false;
+                bench.dispatch(Event::LinkDown);
+            }
+            14 if !online => {
+                online = true;
+                bench.dispatch(Event::LinkUp);
+            }
+            15 => bench.tick(100_000),
+            _ => {
+                bench.dispatch(Event::Sent);
+            }
+        }
+        if online && !finger && (state >> 16).is_multiple_of(4) {
+            bench.settle();
+        }
+        for effect in &bench.effects[seen..] {
+            if let Logged::Send(report) = effect {
+                assert!(online, "a report left without a link");
+                host.take(*report);
+            }
+        }
+        seen = bench.effects.len();
+        if !online {
+            host = Host {
+                holds: host.holds,
+                ..Host::default()
+            };
+        } else if !finger && !bench.in_flight {
+            assert_eq!(host.pressed, None);
+            assert_eq!(
+                host.down,
+                Modifiers::NONE,
+                "a modifier stayed down at the host without a finger"
+            );
+            checks += 1;
+        }
+    }
+    assert!(host.holds > 50, "{}", host.holds);
+    assert!(checks > 300, "{checks}");
 }
 
 /// The middle of the ring place of one layer of the test profile.

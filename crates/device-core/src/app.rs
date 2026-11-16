@@ -1,5 +1,5 @@
 use crate::{
-    binding::{Action, KnobFeel, LayerChange, Page, Profile, Trigger},
+    binding::{Action, Hold, KnobFeel, LayerChange, Page, Profile, Trigger},
     hid::{ConsumerReport, Report},
     input::{
         contact::{ContactSample, Expect, Gesture, GestureTiming, Gestures, Panel, Swipe},
@@ -294,6 +294,9 @@ impl App {
         if self.gestures.engaged() {
             self.quiet_us = 0;
         }
+        if !self.gestures.holds() {
+            self.pump = self.pump.let_go();
+        }
         let temporary = profile
             .layer(self.layer)
             .is_some_and(|layer| layer.is_temporary());
@@ -343,6 +346,7 @@ impl App {
     fn go(&mut self, profile: &Profile, to: Destination) {
         if self.resolve(profile, to) != (self.layer, self.screen) {
             self.settle(profile);
+            self.pump = self.pump.let_go();
             (self.layer, self.screen) = self.resolve(profile, to);
         }
         self.quiet_us = 0;
@@ -586,7 +590,7 @@ impl App {
             (Trigger::Counterclockwise, Trigger::HeldCounterclockwise)
         };
         let mut action = layer.action(plain);
-        if self.gestures.resting() {
+        if self.gestures.holds() {
             self.gestures = self.gestures.consume();
             if layer.action(held) != Action::None {
                 action = layer.action(held);
@@ -736,8 +740,23 @@ impl App {
                 }
             }
             Action::Layer(change) => self.go(profile, Destination::Changed(change)),
-            Action::Hold(_) => {}
+            Action::Hold(hold) => self.hold(hold),
         }
+    }
+
+    /// Strokes the opening key of a hold, or its moving key once the pump holds its modifiers.
+    ///
+    /// The pump keeps the hold, so a stroke that found no room leaves the next step to open again.
+    fn hold(&mut self, hold: Hold) {
+        if self.link == Link::Down || !self.gestures.holds() {
+            return;
+        }
+        let key = if self.pump.held() == hold.modifiers() {
+            hold.moves()
+        } else {
+            hold.opens()
+        };
+        self.pump = self.pump.held_stroke(hold.modifiers(), key).0;
     }
 
     /// Queues one stroke, or drops it while no host can take reports.

@@ -100,6 +100,8 @@ struct Contact {
     moved: bool,
     long_pressed: bool,
     consumed: bool,
+    /// A knob step used the contact as a modifier.
+    modifier: bool,
     second: bool,
 }
 
@@ -112,6 +114,7 @@ impl Contact {
             moved: false,
             long_pressed: false,
             consumed: false,
+            modifier: false,
             second,
         }
     }
@@ -306,6 +309,14 @@ impl Gestures {
         matches!(self.state, State::Down(contact) if !contact.moved)
     }
 
+    /// Reports whether a contact holds the knob.
+    ///
+    /// A contact holds the knob while it rests, and a contact that a knob step used holds it until it ends.
+    #[must_use]
+    pub const fn holds(self) -> bool {
+        matches!(self.state, State::Down(contact) if contact.modifier || !contact.moved)
+    }
+
     /// Reports whether a finger is on the panel or a tap waits for a second tap.
     #[must_use]
     pub const fn engaged(self) -> bool {
@@ -348,6 +359,7 @@ impl Gestures {
     pub const fn consume(mut self) -> Self {
         if let State::Down(mut contact) = self.state {
             contact.consumed = true;
+            contact.modifier = true;
             self.state = State::Down(contact);
         }
         self

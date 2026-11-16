@@ -252,6 +252,20 @@ The random input test runs under a profile with pages, taps three cells of the g
 The built-in profile tests reject a soft key with other bytes than its cited chord or key, and a page with other names or icons.
 The screen tests reject a key row with another icon or with a value.
 The runtime case rejects a grid frame that differs from the page with its highlighted cell, and a press that misses the host.
+The pump tests reject a hold whose first stroke leaves without its modifiers alone, and a further stroke that sends them again.
+They reject modifiers that go up before a stroke of their hold that waits, and two holds without a release between them.
+They reject a press of another stroke that leaves while the modifiers of a hold are down.
+They reject a hold that outlives a reset or the releases of a new link.
+A random test feeds the reports of the pump to a model of the host and fails when a modifier stays down after the end of a hold.
+The hold tests reject a hold without a modifier, a hold on a trigger without a modifier contact, and a hold on a soft key.
+The record tests reject a hold record without a modifier or with an unknown key.
+The contact tests reject a contact that a knob step used and that stops holding the knob when it moves.
+They reject a moving contact that holds the knob without such a step.
+The app tests reject a second step that opens again, and a moving key after a lift, another binding, or a returned link.
+They reject a hold that outlives its contact, a change of screen, a profile that drops its layer, or its link.
+They reject a moving key that follows an opening stroke without room.
+A random input test under a profile with holds fails when the host model keeps a modifier down without a finger.
+The runtime case of the hold rejects other reports than the modifiers, the strokes under them, and one release at the lift.
 Seven temporary changes failed the system list tests for their reason.
 Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
 Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
@@ -274,6 +288,20 @@ A starting view taken after the repair and a lost menu entry that stays each fai
 A page that takes no key, a key record that takes any icon code, and a key whose action skips its check each failed the page tests.
 A sixth key in the cell of the change of page failed the layout test, and a key row with another icon failed the screen test.
 A display task without the grid failed the runtime case at its first grid frame, and a press that runs no action failed its reports.
+Eight temporary changes failed the pump tests of the hold for their reason.
+Two were another stroke that ends no hold and a stroke that joins an ended run.
+Two were an end after the first of equal strokes and a first stroke without its modifiers alone.
+Two were a reset that keeps the modifiers down and a link release that keeps them.
+Two were an end that owes nothing once the strokes left and other modifiers that join the open hold.
+A first random test checked the model at its end alone, and the change that owes nothing passed it.
+The test checks the model after each end since then.
+Three changes failed the tests of the hold action.
+They were a record that takes any key usage, a soft key that counts as a held place, and a hold on any trigger.
+Six changes failed the tests of the hold in the core and of the modifier contact.
+Three were a hold that no contact end ends, a change of layer that keeps the hold, and a hold that opens at every step.
+Three were a hold that strokes without a link, a hold that ends when its finger moves, and a settled contact that holds the knob after it moved.
+A hold that stays on another screen failed no test, because every change of screen already ends the hold, so that condition left the code.
+A hold that the core never strokes and a lift that ends no hold each failed the runtime case of the hold.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
 They reject a log without the brightness commands of the panel or without a stored record.

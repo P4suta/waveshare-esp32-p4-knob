@@ -38,6 +38,19 @@ No primary source gives that distance, so it stays a project judgment until a de
 
 A contact that rests while the knob turns selects the held knob bindings of the layer.
 A layer without a held binding for the direction runs its plain binding.
+A contact that a knob step has used as a modifier keeps that role until it ends, also when it moves afterward.
+A contact that moves before any step selects no held binding.
+A hold binding keeps its modifiers down at the host while its contact holds the knob.
+The first step of a hold strokes its opening key, and each further step strokes its moving key.
+A step in the other direction moves in the same hold when its binding names the same modifiers.
+The hold ends when the contact lifts or leaves the sight of the controller.
+It also ends when the screen or the layer changes and when the link goes down.
+A stroke of another binding ends the hold first, so a layer with a hold in one direction sends its plain stroke after the release.
+A step whose opening stroke finds no room in the pump opens again, so no moving key leaves before its opening key.
+A step under the same finger opens again after a link has come back.
+The hold sets no time limit, because Timing Adjustable covers each time limit and the project adds none here.
+A keyboard firmware [macro page](https://github.com/qmk/qmk_firmware/blob/6facb7a079740f975c41c9ae8d95f0735097933e/docs/feature_macros.md) releases its modifier 1000 ms after the last tap instead.
+The hold needs a finger and the knob at once, so the knob with both keys alone runs no hold.
 The recognizer then treats the contact as consumed, and it completes no gesture when the finger lifts.
 
 ## Side keys

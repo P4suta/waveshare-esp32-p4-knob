@@ -1,7 +1,10 @@
 use co5300::{Brightness, RESET, ResetStep, Step, start};
 use device_core::{
-    binding::{Action, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
-    hid::{Axis, ConsumerReport, ConsumerUsage, PointerReport, Report, ReportId},
+    binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
+    hid::{
+        Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
+        Report, ReportId,
+    },
     input::{contact::Point, target::Target},
     layout,
     registry::DESK,
@@ -734,6 +737,80 @@ fn a_tap_on_the_panel_reaches_the_host_as_its_binding() -> io::Result<()> {
     bench.lift()?;
     assert_eq!(bench.sent, tapped, "a long rest has to send no tap");
     assert_eq!(rig.controller.resets(), 1);
+    Ok(())
+}
+
+/// A stroke of the app switcher under Command, which stays down while a finger holds the knob.
+const fn switcher(moves: KeyCode) -> Action {
+    match Hold::new(Modifiers::LEFT_GUI, KeyCode::TAB, moves) {
+        Some(hold) => Action::Hold(hold),
+        None => unreachable!(),
+    }
+}
+
+/// A layer that turns the volume and that moves through the app switcher under a resting finger.
+const SWITCHER: Profile = match Profile::new(
+    name("Switcher"),
+    &[Layer::new(name("Switch"))
+        .bind(
+            Trigger::Clockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+        )
+        .bind(Trigger::HeldClockwise, switcher(KeyCode::TAB))
+        .bind(Trigger::HeldCounterclockwise, switcher(KeyCode::LEFT_ARROW))],
+    &[],
+    0,
+) {
+    Ok(profile) => profile,
+    Err(_) => unreachable!(),
+};
+
+#[test]
+fn a_resting_finger_holds_a_modifier_while_the_knob_moves_through_the_app_switcher()
+-> io::Result<()> {
+    bench!(_rig, bench, SWITCHER);
+    bench.link(true)?;
+    bench.advance_us(CONTROLLER_START_US)?;
+    let command = |keys: &[KeyCode]| {
+        Report::Keyboard(
+            KeyboardReport::chord(Modifiers::LEFT_GUI, keys).unwrap_or(KeyboardReport::RELEASED),
+        )
+    };
+
+    bench.rest(CENTER, 60_000)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Counterclockwise)?;
+    let held = all(&[
+        &RELEASES,
+        &[
+            command(&[]),
+            command(&[KeyCode::TAB]),
+            command(&[]),
+            command(&[KeyCode::TAB]),
+            command(&[]),
+            command(&[KeyCode::LEFT_ARROW]),
+            command(&[]),
+        ],
+    ]);
+    assert_eq!(
+        bench.sent, held,
+        "the modifier has to stay down under the finger"
+    );
+    bench.lift()?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        bench.sent,
+        all(&[&held, &[Report::released(ReportId::Keyboard)]]),
+        "the lift has to release the modifier once"
+    );
+
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.sent.len(),
+        held.len() + 3,
+        "a step without a finger has to run the plain binding"
+    );
     Ok(())
 }
 

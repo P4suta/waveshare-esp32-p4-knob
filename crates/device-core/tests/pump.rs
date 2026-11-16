@@ -523,6 +523,31 @@ fn owing_every_release_ends_a_hold() {
 }
 
 #[test]
+fn the_pump_names_the_modifiers_of_the_hold_that_a_stroke_can_join() {
+    assert_eq!(pump().held(), Modifiers::NONE);
+    let waiting = held(pump(), GUI, KeyCode::TAB);
+    assert_eq!(waiting.held(), GUI, "a hold whose stroke waits");
+    assert_eq!(waiting.let_go().held(), Modifiers::NONE);
+    assert_eq!(waiting.stroke(VOLUME_UP).held(), Modifiers::NONE);
+    assert_eq!(waiting.reset().held(), Modifiers::NONE);
+    assert_eq!(held(waiting, ALT, KeyCode::TAB).held(), ALT);
+
+    let (pressing, _) = waiting.next();
+    let (pressing, press) = pressing.next();
+    assert_eq!(press, Some(keys(GUI, &[KeyCode::TAB])));
+    assert_eq!(pressing.held(), GUI, "a hold whose press is in flight");
+    assert_eq!(pressing.let_go().held(), Modifiers::NONE);
+    assert_eq!(pressing.release_all().held(), Modifiers::NONE);
+
+    let (idle, _) = drain(waiting);
+    assert_eq!(idle.held(), GUI, "a hold between two strokes");
+    assert_eq!(idle.let_go().held(), Modifiers::NONE);
+    assert_eq!(idle.stroke(VOLUME_UP).held(), Modifiers::NONE);
+    assert_eq!(idle.release_all().held(), Modifiers::NONE);
+    assert_eq!(idle.reset().held(), Modifiers::NONE);
+}
+
+#[test]
 fn no_other_press_leaves_while_the_modifiers_of_a_hold_are_down() {
     let plain = [
         VOLUME_UP,

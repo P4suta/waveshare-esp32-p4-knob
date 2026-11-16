@@ -541,3 +541,55 @@ fn a_backward_timestamp_adds_no_time_to_the_double_tap_window() {
     assert_eq!(bench.wait(80_000), []);
     assert_eq!(bench.tap(CENTER), Some(Gesture::DoubleTap(CENTER)));
 }
+
+#[test]
+fn a_contact_that_a_knob_step_used_holds_the_knob_until_it_ends() {
+    let mut bench = Bench::new(false);
+    assert!(!bench.gestures.holds());
+    bench.press(CENTER, 50_000);
+    assert!(bench.gestures.holds(), "a resting contact holds the knob");
+    bench.gestures = bench.gestures.consume();
+    bench.drag(CENTER, point(300, 233), 50_000);
+    assert!(!bench.gestures.resting());
+    assert!(
+        bench.gestures.holds(),
+        "a contact that a step used stopped holding when it moved"
+    );
+    assert_eq!(bench.release(), None);
+    assert!(!bench.gestures.holds());
+
+    bench.press(CENTER, 50_000);
+    bench.gestures = bench.gestures.consume();
+    bench.drag(CENTER, point(300, 233), 50_000);
+    bench.cancel();
+    assert!(
+        !bench.gestures.holds(),
+        "a lost contact still held the knob"
+    );
+    assert_eq!(bench.seen, []);
+}
+
+#[test]
+fn a_contact_that_no_knob_step_used_holds_the_knob_while_it_rests_alone() {
+    let mut bench = Bench::new(false);
+    bench.drag(CENTER, point(300, 233), 50_000);
+    assert!(!bench.gestures.holds());
+    assert_eq!(bench.settle(), None);
+    assert!(
+        !bench.gestures.holds(),
+        "a moving contact that a settle closed held the knob"
+    );
+    assert_eq!(bench.release(), None);
+
+    bench.press(CENTER, 50_000);
+    assert_eq!(bench.settle(), None);
+    assert!(
+        bench.gestures.holds(),
+        "a settled contact that rests has to hold the knob"
+    );
+    bench.drag(CENTER, point(300, 233), 50_000);
+    assert!(
+        !bench.gestures.holds(),
+        "a settled contact that no step used held the knob after it moved"
+    );
+}

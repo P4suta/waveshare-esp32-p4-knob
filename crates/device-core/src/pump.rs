@@ -113,7 +113,7 @@ impl ReportPump {
     #[must_use]
     pub fn held_stroke(self, modifiers: Modifiers, key: KeyCode) -> (Self, bool) {
         let press = Report::Keyboard(KeyboardReport::stroke(modifiers, key));
-        if self.open() == modifiers {
+        if self.held() == modifiers {
             self.queue(press, modifiers)
         } else {
             self.let_go().queue(press, modifiers)
@@ -227,8 +227,9 @@ impl ReportPump {
             .and_then(Option::as_mut)
     }
 
-    /// The modifiers of the hold that a further stroke can join.
-    fn open(&self) -> Modifiers {
+    /// The modifiers of the hold that a further stroke can join, or none without such a hold.
+    #[must_use]
+    pub fn held(&self) -> Modifiers {
         let last = self
             .last_place()
             .and_then(|index| self.runs.get(index))
