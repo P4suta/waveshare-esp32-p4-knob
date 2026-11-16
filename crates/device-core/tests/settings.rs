@@ -1,8 +1,8 @@
 use device_core::{
     record::{RecordFault, crc32},
     settings::{
-        FORMAT, Haptics, KeyboardLayout, MAGIC, Percent, RECORD_BYTES, Rotation, Settings, decode,
-        encode,
+        FORMAT, Haptics, KeyboardLayout, MAGIC, Percent, RECORD_BYTES, Rotation, Setting, Settings,
+        decode, encode,
     },
 };
 
@@ -50,6 +50,124 @@ fn rejected(changes: &[(usize, u8)]) -> Option<RecordFault> {
         record[*offset] = *value;
     }
     decode(&sealed(record)).err()
+}
+
+#[test]
+fn the_system_list_names_three_settings_in_a_fixed_order() {
+    assert_eq!(
+        Setting::ALL,
+        [Setting::Brightness, Setting::Haptics, Setting::Rotation]
+    );
+    assert_eq!(
+        Setting::ALL.map(Setting::name),
+        ["brightness", "haptics", "rotation"]
+    );
+}
+
+#[test]
+fn each_setting_offers_five_values_or_fewer() {
+    assert_eq!(Setting::ALL.map(Setting::choices), [5, 4, 4]);
+    assert_eq!(Setting::MOST_CHOICES, 5);
+}
+
+#[test]
+fn each_choice_changes_its_own_field_and_reads_back() {
+    let other = settings(40, 90);
+    assert!(other.is_some());
+    for base in [Settings::DEFAULT, other.unwrap_or(Settings::DEFAULT)] {
+        for setting in Setting::ALL {
+            for choice in 0..setting.choices() {
+                let changed = setting.with(base, choice);
+                assert_eq!(setting.chosen(changed), choice, "{setting:?}");
+                for other in Setting::ALL {
+                    if other != setting {
+                        assert_eq!(other.chosen(changed), other.chosen(base), "{setting:?}");
+                    }
+                }
+                assert_eq!(changed.dim_after_s(), base.dim_after_s());
+                assert_eq!(changed.sleep_after_s(), base.sleep_after_s());
+                assert_eq!(changed.layout(), base.layout());
+            }
+        }
+    }
+}
+
+#[test]
+fn the_brightness_values_rise_in_even_steps_to_the_full_one() {
+    let values = [0, 1, 2, 3, 4].map(|choice| Setting::Brightness.with(Settings::DEFAULT, choice));
+    assert_eq!(
+        values.map(|settings| settings.brightness().value()),
+        [20, 40, 60, 80, 100]
+    );
+}
+
+#[test]
+fn the_strengths_and_the_rotations_keep_the_order_of_their_types() {
+    let strengths = [0, 1, 2, 3].map(|choice| Setting::Haptics.with(Settings::DEFAULT, choice));
+    assert_eq!(
+        strengths.map(Settings::haptics),
+        [
+            Haptics::Off,
+            Haptics::Light,
+            Haptics::Medium,
+            Haptics::Strong
+        ]
+    );
+    let rotations = [0, 1, 2, 3].map(|choice| Setting::Rotation.with(Settings::DEFAULT, choice));
+    assert_eq!(
+        rotations.map(Settings::rotation),
+        [
+            Rotation::Upright,
+            Rotation::Quarter,
+            Rotation::Half,
+            Rotation::ThreeQuarter
+        ]
+    );
+}
+
+#[test]
+fn a_brightness_between_two_values_names_the_nearer_one_and_the_brighter_one_at_a_tie() {
+    for (value, choice) in [
+        (1, 0),
+        (10, 0),
+        (20, 0),
+        (29, 0),
+        (30, 1),
+        (31, 1),
+        (49, 1),
+        (50, 2),
+        (60, 2),
+        (89, 3),
+        (90, 4),
+        (100, 4),
+    ] {
+        let kept = Settings::new(
+            percent(value),
+            30,
+            120,
+            Haptics::Medium,
+            KeyboardLayout::Us,
+            Rotation::Upright,
+        )
+        .unwrap_or(Settings::DEFAULT);
+        assert_eq!(Setting::Brightness.chosen(kept), choice, "{value}");
+    }
+}
+
+#[test]
+fn a_choice_past_the_last_value_counts_as_the_last_value() {
+    for setting in Setting::ALL {
+        assert_eq!(
+            setting.with(Settings::DEFAULT, 200),
+            setting.with(Settings::DEFAULT, setting.choices() - 1),
+            "{setting:?}"
+        );
+        assert_ne!(
+            setting.with(Settings::DEFAULT, 200),
+            setting.with(Settings::DEFAULT, 0),
+            "{setting:?}"
+        );
+    }
 }
 
 #[test]

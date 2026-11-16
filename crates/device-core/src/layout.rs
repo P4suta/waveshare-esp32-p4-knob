@@ -56,6 +56,28 @@ const fn row(top: u16, width: u16) -> Target {
     }
 }
 
+/// The places of the rows that a list of `count` rows shows around its chosen row.
+///
+/// The place over the chosen row stays empty at the first row, and the place under it at the last row.
+/// A chosen row past the last one counts as the last one.
+#[must_use]
+pub const fn list(count: usize, chosen: usize) -> [Option<Target>; LIST_ROWS] {
+    if count == 0 {
+        return [None; LIST_ROWS];
+    }
+    let chosen = if chosen < count { chosen } else { count - 1 };
+    let [above, middle, below] = LIST;
+    [
+        if chosen > 0 { Some(above) } else { None },
+        Some(middle),
+        if chosen + 1 < count {
+            Some(below)
+        } else {
+            None
+        },
+    ]
+}
+
 /// The pixel whose middle lies nearest to a place at `offset` from the middle of the panel.
 ///
 /// The offset counts in units of [`Angle::UNIT`] per pixel, and a tie goes to the pixel nearer the middle.

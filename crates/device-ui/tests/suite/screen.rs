@@ -1,6 +1,6 @@
 use device_core::{
     input::{contact::Point, target::Target},
-    layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, grid, hit, ring},
+    layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, grid, hit, list, ring},
 };
 use device_ui::{
     canvas::Canvas,
@@ -232,6 +232,33 @@ fn the_list_draws_the_chosen_row_between_its_neighbors() {
         );
         assert!(inside[0] < 9_000 && inside[2] < 9_000);
         assert!(inside[3] > 300, "the title has {}", inside[3]);
+    }
+}
+
+#[test]
+fn the_list_draws_each_row_in_the_place_that_the_hit_test_reads() {
+    let rows = rows();
+    for count in 0..=rows.len() {
+        for chosen in 0..count.max(1) {
+            let view = ListView {
+                title: "Settings",
+                rows: &rows[..count],
+                chosen,
+            };
+            let frame = drawn(|canvas| view.draw(canvas));
+            let places = list(count, chosen);
+            let mut targets = places.to_vec();
+            targets.extend(list_targets().pop());
+            let (inside, outside) = ink(&frame, &targets);
+            assert_eq!(outside, 0, "{count} rows, chosen {chosen}");
+            for (index, place) in places.iter().enumerate() {
+                assert_eq!(
+                    inside[index] > 600,
+                    place.is_some(),
+                    "{count} rows, chosen {chosen}, place {index}"
+                );
+            }
+        }
     }
 }
 

@@ -5,7 +5,7 @@
 use device_core::{
     binding::Profile,
     input::target::Target,
-    layout::{self, LIST, RING_CENTER, RING_SLOTS},
+    layout::{self, RING_CENTER, RING_SLOTS},
 };
 
 use crate::{
@@ -400,15 +400,16 @@ impl ListView<'_> {
             return;
         };
         let chosen = self.chosen.min(last);
-        let [above, middle, below] = LIST;
-        if let Some(row) = chosen.checked_sub(1).and_then(|index| self.rows.get(index)) {
-            Self::neighbor(canvas, above, row);
+        let [above, middle, below] = layout::list(self.rows.len(), chosen);
+        let row = |index: Option<usize>| index.and_then(|index| self.rows.get(index));
+        if let (Some(place), Some(row)) = (above, row(chosen.checked_sub(1))) {
+            Self::neighbor(canvas, place, row);
         }
-        if let Some(row) = self.rows.get(chosen) {
-            Self::chosen(canvas, middle, row);
+        if let (Some(place), Some(row)) = (middle, row(Some(chosen))) {
+            Self::chosen(canvas, place, row);
         }
-        if let Some(row) = self.rows.get(chosen + 1) {
-            Self::neighbor(canvas, below, row);
+        if let (Some(place), Some(row)) = (below, row(chosen.checked_add(1))) {
+            Self::neighbor(canvas, place, row);
         }
     }
 

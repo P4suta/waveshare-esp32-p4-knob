@@ -14,6 +14,8 @@ pub struct Percent(u8);
 
 impl Percent {
     const FULL: u8 = 100;
+    /// The distance between two brightness values that the system list offers.
+    const STEP: u8 = 20;
 
     #[must_use]
     pub const fn new(value: u8) -> Option<Self> {
@@ -135,6 +137,90 @@ impl Settings {
     #[must_use]
     pub const fn rotation(self) -> Rotation {
         self.rotation
+    }
+}
+
+/// One setting that the system list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    Brightness,
+    Haptics,
+    Rotation,
+}
+
+impl Setting {
+    /// The settings in the order of the system list.
+    pub const ALL: [Self; 3] = [Self::Brightness, Self::Haptics, Self::Rotation];
+    /// The most values that one setting offers.
+    pub const MOST_CHOICES: u8 = 5;
+
+    /// The name that the peripheral registry lists.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Brightness => "brightness",
+            Self::Haptics => "haptics",
+            Self::Rotation => "rotation",
+        }
+    }
+
+    /// How many values the setting offers.
+    #[must_use]
+    pub const fn choices(self) -> u8 {
+        match self {
+            Self::Brightness => Percent::FULL / Percent::STEP,
+            Self::Haptics | Self::Rotation => 4,
+        }
+    }
+
+    /// The offered value nearest to the present one, and the higher one at an equal distance.
+    #[must_use]
+    pub const fn chosen(self, settings: Settings) -> u8 {
+        match self {
+            Self::Brightness => {
+                let steps = (settings.brightness.0 + Percent::STEP / 2) / Percent::STEP;
+                if steps == 0 { 0 } else { steps - 1 }
+            }
+            Self::Haptics => match settings.haptics {
+                Haptics::Off => 0,
+                Haptics::Light => 1,
+                Haptics::Medium => 2,
+                Haptics::Strong => 3,
+            },
+            Self::Rotation => match settings.rotation {
+                Rotation::Upright => 0,
+                Rotation::Quarter => 1,
+                Rotation::Half => 2,
+                Rotation::ThreeQuarter => 3,
+            },
+        }
+    }
+
+    /// The settings with the offered value at `choice`, and with the last value for a choice past it.
+    #[must_use]
+    pub const fn with(self, mut settings: Settings, choice: u8) -> Settings {
+        let last = self.choices() - 1;
+        let choice = if choice > last { last } else { choice };
+        match self {
+            Self::Brightness => settings.brightness = Percent((choice + 1) * Percent::STEP),
+            Self::Haptics => {
+                settings.haptics = match choice {
+                    0 => Haptics::Off,
+                    1 => Haptics::Light,
+                    2 => Haptics::Medium,
+                    _ => Haptics::Strong,
+                };
+            }
+            Self::Rotation => {
+                settings.rotation = match choice {
+                    0 => Rotation::Upright,
+                    1 => Rotation::Quarter,
+                    2 => Rotation::Half,
+                    _ => Rotation::ThreeQuarter,
+                };
+            }
+        }
+        settings
     }
 }
 

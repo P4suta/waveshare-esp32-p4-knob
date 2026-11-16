@@ -1,6 +1,6 @@
 use device_core::{
     input::{contact::Point, target::Target},
-    layout::{GRID_CELLS, LIST, LIST_ROWS, PANEL, RING_CENTER, RING_SLOTS, grid, hit, ring},
+    layout::{GRID_CELLS, LIST, LIST_ROWS, PANEL, RING_CENTER, RING_SLOTS, grid, hit, list, ring},
 };
 
 const SIDE: u16 = 466;
@@ -320,6 +320,22 @@ fn list_rows_stack_around_the_middle_row() {
         Target::Disc { .. } => 0,
     });
     assert!(widths[1] > widths[0] && widths[0] == widths[2]);
+}
+
+#[test]
+fn the_row_places_of_a_list_surround_the_chosen_row() {
+    let [above, middle, below] = LIST.map(Some);
+    assert_eq!(list(3, 0), [None, middle, below]);
+    assert_eq!(list(3, 1), [above, middle, below]);
+    assert_eq!(list(3, 2), [above, middle, None]);
+    assert_eq!(list(5, 2), [above, middle, below]);
+    assert_eq!(list(1, 0), [None, middle, None]);
+    assert_eq!(list(0, 0), [None; LIST_ROWS]);
+    assert_eq!(
+        list(3, 9),
+        list(3, 2),
+        "a chosen row past the last one counts as the last one"
+    );
 }
 
 #[test]
