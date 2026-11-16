@@ -221,6 +221,8 @@ pub struct DeviceObservation {
     pub panel_starts: u32,
     pub boot_key_high: bool,
     pub power_key_high: bool,
+    /// Whether the USB port started, which the emulated chip lacks.
+    pub usb_started: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -295,12 +297,13 @@ pub fn device_verdict(
     if let Some(line) = transcript.lines().find(|line| crash(line)) {
         return Err(DeviceFault::Crashed(line.trim_end().to_owned()));
     }
-    let (boot_key_high, power_key_high) = device_statements(transcript)
+    let (boot_key_high, power_key_high, usb_started) = device_statements(transcript)
         .filter_map(|statement| statement.strip_prefix("started "))
         .find_map(|fields| {
             Some((
                 field(fields, "boot_key_high")?,
                 field(fields, "power_key_high")?,
+                field(fields, "usb")?,
             ))
         })
         .ok_or(DeviceFault::NeverStarted)?;
@@ -342,6 +345,7 @@ pub fn device_verdict(
         panel_starts: *last,
         boot_key_high,
         power_key_high,
+        usb_started,
     })
 }
 

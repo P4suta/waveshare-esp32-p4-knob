@@ -25,6 +25,7 @@ Take pins, active levels, bus addresses, and timings from `crates/p4knob-bsp`, a
 Take panel and controller sequences from `crates/co5300` and `crates/cst9217`, and write the driver traces again after changing a preserved driver, a stub, or a harness.
 Run device behavior through the ports of `crates/device-runtime`, and give each new peripheral a port, a fake, an end-to-end case, and a registry record.
 Name the firmware adapter of each port in that record, or its placeholder with the issue that replaces it.
+Record each foreign call in `verification/unsafe.toml` under its module in `firmware/src/ffi`.
 Give each new input a script command and each new output a log line in `crates/preview`, and name both in the registry.
 Give each new setting a short list of values in the core, its words in `crates/device-ui`, and a place in a settings facet of the registry.
 Show a setting on the system list once it has an effect on the device.

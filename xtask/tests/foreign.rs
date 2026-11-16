@@ -1,0 +1,238 @@
+use xtask::foreign::{Coverage, ForeignFault, check};
+
+const CHIP: &str = "\
+#![expect(
+    unsafe_code,
+    reason = \"the framework reports chip identity through C alone\"
+)]
+use esp_idf_svc::sys;
+
+pub fn read() -> u32 {
+    let mut info = sys::esp_chip_info_t::default();
+    // SAFETY: `info` stays valid for the call, which never says unsafe in this comment.
+    unsafe { sys::esp_chip_info(&mut info) };
+    // SAFETY: the function takes no arguments.
+    unsafe { sys::esp_get_free_heap_size() }
+}
+";
+
+const USB: &str = "\
+#![expect(unsafe_code, reason = \"the USB component exposes its port through C alone\")]
+use esp_idf_svc::sys::{self, esp};
+
+pub fn start() -> Result<(), sys::EspError> {
+    // SAFETY: the component copies nothing and takes no pointer.
+    esp!(unsafe {
+        sys::knob_usb_start()
+    })
+}
+";
+
+const MODULES: &str = "pub mod chip;\npub mod usb;\n";
+
+const PROGRAM: &str = "\
+fn main() {
+    // The program holds no unsafe code, as this comment says.
+    esp_idf_svc::sys::link_patches();
+    let unsafe_code_is_a_word_inside_a_name = 1;
+    println!(\"no unsafe here\");
+}
+";
+
+const RECORD: &str = r#"
+[[module]]
+path = "firmware/src/ffi/chip.rs"
+reason = "The framework reports chip identity and memory through C alone."
+functions = ["esp_chip_info", "esp_get_free_heap_size"]
+
+[[module]]
+path = "firmware/src/ffi/usb.rs"
+reason = "The USB component exposes its device port through C alone."
+functions = ["knob_usb_start"]
+"#;
+
+fn sources<'a>(changed: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    let mut sources = Vec::from([
+        ("firmware/src/ffi/chip.rs", CHIP),
+        ("firmware/src/ffi/usb.rs", USB),
+        ("firmware/src/ffi/mod.rs", MODULES),
+        ("firmware/src/bin/knob.rs", PROGRAM),
+    ]);
+    for (path, text) in changed {
+        match sources.iter_mut().find(|(known, _)| known == path) {
+            Some(source) => source.1 = text,
+            None => sources.push((path, text)),
+        }
+    }
+    sources
+}
+
+fn text(value: &str) -> String {
+    value.to_owned()
+}
+
+#[test]
+fn sources_that_match_their_record_pass() {
+    assert_eq!(
+        check(&sources(&[]), RECORD),
+        Ok(Coverage {
+            modules: 2,
+            functions: 3
+        })
+    );
+}
+
+#[test]
+fn unsafe_outside_the_foreign_directory_fails_with_its_line() {
+    let program = format!(
+        "{PROGRAM}\nfn peek() -> u8 {{\n    unsafe {{ core::ptr::read(0x10 as *const u8) }}\n}}\n"
+    );
+    assert_eq!(
+        check(&sources(&[("firmware/src/bin/knob.rs", &program)]), RECORD),
+        Err(ForeignFault::Outside {
+            file: text("firmware/src/bin/knob.rs"),
+            line: 9
+        })
+    );
+    let declared = "pub unsafe fn raw() {}\n";
+    assert_eq!(
+        check(&sources(&[("firmware/src/board.rs", declared)]), RECORD),
+        Err(ForeignFault::Outside {
+            file: text("firmware/src/board.rs"),
+            line: 1
+        })
+    );
+}
+
+#[test]
+fn a_foreign_module_without_its_expectation_fails() {
+    let bare = USB.replacen(
+        "#![expect(unsafe_code, reason = \"the USB component exposes its port through C alone\")]\n",
+        "",
+        1,
+    );
+    assert_eq!(
+        check(&sources(&[("firmware/src/ffi/usb.rs", &bare)]), RECORD),
+        Err(ForeignFault::NoExpectation(text("firmware/src/ffi/usb.rs")))
+    );
+    let reasonless = USB.replacen(
+        "#![expect(unsafe_code, reason = \"the USB component exposes its port through C alone\")]",
+        "#![expect(unsafe_code)]",
+        1,
+    );
+    assert_eq!(
+        check(
+            &sources(&[("firmware/src/ffi/usb.rs", &reasonless)]),
+            RECORD
+        ),
+        Err(ForeignFault::NoExpectation(text("firmware/src/ffi/usb.rs")))
+    );
+}
+
+#[test]
+fn a_foreign_module_without_a_record_fails() {
+    let radio = "#![expect(unsafe_code, reason = \"the radio starts through C alone\")]\nfn start() {\n    unsafe { sys::esp_extconn_init() };\n}\n";
+    assert_eq!(
+        check(&sources(&[("firmware/src/ffi/radio.rs", radio)]), RECORD),
+        Err(ForeignFault::UnrecordedModule(text(
+            "firmware/src/ffi/radio.rs"
+        )))
+    );
+}
+
+#[test]
+fn a_record_of_a_module_without_unsafe_fails() {
+    let record = format!(
+        "{RECORD}\n[[module]]\npath = \"firmware/src/ffi/mod.rs\"\nreason = \"None.\"\nfunctions = [\"none\"]\n"
+    );
+    assert_eq!(
+        check(&sources(&[]), &record),
+        Err(ForeignFault::StaleModule(text("firmware/src/ffi/mod.rs")))
+    );
+    let record = format!(
+        "{RECORD}\n[[module]]\npath = \"firmware/src/ffi/gone.rs\"\nreason = \"Gone.\"\nfunctions = [\"gone\"]\n"
+    );
+    assert_eq!(
+        check(&sources(&[]), &record),
+        Err(ForeignFault::StaleModule(text("firmware/src/ffi/gone.rs")))
+    );
+}
+
+#[test]
+fn every_call_has_a_record_and_every_recorded_call_happens() {
+    let more = USB.replacen(
+        "sys::knob_usb_start()",
+        "sys::knob_usb_start(); sys::knob_usb_mounted()",
+        1,
+    );
+    assert_eq!(
+        check(&sources(&[("firmware/src/ffi/usb.rs", &more)]), RECORD),
+        Err(ForeignFault::UnrecordedCall {
+            module: text("firmware/src/ffi/usb.rs"),
+            function: text("knob_usb_mounted")
+        })
+    );
+    let record = RECORD.replacen(
+        "functions = [\"knob_usb_start\"]",
+        "functions = [\"knob_usb_start\", \"knob_usb_stop\"]",
+        1,
+    );
+    assert_eq!(
+        check(&sources(&[]), &record),
+        Err(ForeignFault::StaleCall {
+            module: text("firmware/src/ffi/usb.rs"),
+            function: text("knob_usb_stop")
+        })
+    );
+}
+
+#[test]
+fn a_record_names_its_path_its_reason_and_its_functions() {
+    for (field, faulty) in [
+        (
+            "reason",
+            RECORD.replacen(
+                "reason = \"The USB component exposes its device port through C alone.\"\n",
+                "",
+                1,
+            ),
+        ),
+        (
+            "reason",
+            RECORD.replacen(
+                "reason = \"The USB component exposes its device port through C alone.\"",
+                "reason = \"\"",
+                1,
+            ),
+        ),
+        (
+            "functions",
+            RECORD.replacen("functions = [\"knob_usb_start\"]\n", "", 1),
+        ),
+        (
+            "functions",
+            RECORD.replacen("functions = [\"knob_usb_start\"]", "functions = []", 1),
+        ),
+    ] {
+        assert_eq!(
+            check(&sources(&[]), &faulty),
+            Err(ForeignFault::MissingField {
+                module: text("firmware/src/ffi/usb.rs"),
+                field
+            }),
+            "{faulty}"
+        );
+    }
+    let pathless = RECORD.replacen("path = \"firmware/src/ffi/usb.rs\"\n", "", 1);
+    assert_eq!(
+        check(&sources(&[]), &pathless),
+        Err(ForeignFault::MissingField {
+            module: text("record 2"),
+            field: "path"
+        })
+    );
+    assert!(matches!(
+        check(&sources(&[]), "[[module]\n"),
+        Err(ForeignFault::Syntax(_))
+    ));
+}

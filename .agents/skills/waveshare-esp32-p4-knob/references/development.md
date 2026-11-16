@@ -133,7 +133,7 @@ The motor task spins and brakes the motor once per haptic tick with the strength
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
 A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
 The future measures 2,928 bytes on the development host with the fake ports.
-The future measures 1,848 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
+The future measures 1,912 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
 The `knob` program of the firmware takes the peripherals once and runs `run` with the built-in profile on the main task.
 Its board module binds each pin through `wire!` and builds the ports.
 The module keeps the enable lines of the amplifier and of the coprocessor at their inactive level until their adapters exist.
@@ -147,8 +147,16 @@ The settle rule of the board crate offers each sample to the queue of its port, 
 A full queue counts its loss, and the present levels enter once the queue has room.
 The knob queue holds 512 samples, which cover a quarter of a second of a turning knob while a task holds the thread.
 The callback reads on its period and uses no pin interrupt, which costs two thousand short reads a second.
-The motor, the panel, the capacitive controller, the settings store, and the host link take placeholder ports of the module `absent.rs`.
-A placeholder faults at each call, stays down, or keeps the motor driver at coast, and its issue replaces it with an adapter.
+The motor, the panel, the capacitive controller, and the settings store take placeholder ports of the module `absent.rs`.
+A placeholder faults at each call or keeps the motor driver at coast, and its issue replaces it with an adapter.
+The host link port takes the USB adapter of `link.rs`, which reads the USB component every 500 µs.
+The link counts as up while a host has configured the device and the bus runs without a suspend.
+The link rule of the board crate turns the readiness and the count of downs into changes one by one.
+A departure and a return between two reads show as a down and an up.
+A send queues one report and completes when the count of taken reports grows, and the delivery rule of the board crate decides that outcome.
+A down or a failed report before the host took the report ends the send as lost, and the link then reports a down.
+The USB component empties its report queue on the device task when the host leaves or suspends the bus.
+A port that fails to start leaves a link that stays down, and the tasks keep running.
 The settings store port reads and writes one record, and a write blocks the thread until the store has taken it.
 
 ## Simulator
@@ -214,6 +222,9 @@ Each variant builds in its own directory under `firmware/target`.
 The manifest name carries a digest of every component file, because the framework build tracks no component source and would otherwise reuse a stale C build.
 `mise x -- just firmware-clippy` runs strict Clippy on the firmware for every variant.
 The firmware keeps `unsafe` inside `firmware/src/ffi`, where each module states why it needs a foreign call.
+`verification/unsafe.toml` records each such module with its reason and the foreign functions that it calls.
+The fast gate rejects `unsafe` outside that directory, a module there without the lint expectation and its reason, and a module without a record.
+It also rejects a call that the record of its module lacks and a recorded function that the module no longer calls.
 
 ## Emulator probe
 

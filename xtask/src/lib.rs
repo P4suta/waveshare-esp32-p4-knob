@@ -1,6 +1,7 @@
 pub mod assets;
 pub mod decisions;
 pub mod firmware;
+pub mod foreign;
 pub mod image;
 pub mod probe;
 pub mod registry;

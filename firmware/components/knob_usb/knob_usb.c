@@ -1,3 +1,4 @@
+#include <stdatomic.h>
 #include <string.h>
 
 #include "esp_check.h"
@@ -26,6 +27,47 @@ static const char *TAG = "knob_usb";
 
 static QueueHandle_t s_reports;
 static TaskHandle_t s_task;
+static atomic_uint s_taken;
+static atomic_uint s_downs;
+static atomic_uint s_failed;
+
+/* Runs on the device task, which also takes reports from the queue, so no report of the earlier link leaves after the reset. */
+static void link_down(void)
+{
+    atomic_fetch_add(&s_downs, 1);
+    if (s_reports != NULL) {
+        xQueueReset(s_reports);
+    }
+}
+
+void tud_umount_cb(void)
+{
+    link_down();
+}
+
+void tud_suspend_cb(bool remote_wakeup_en)
+{
+    (void)remote_wakeup_en;
+    link_down();
+}
+
+void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report, uint16_t length)
+{
+    (void)instance;
+    (void)report;
+    (void)length;
+    atomic_fetch_add(&s_taken, 1);
+}
+
+void tud_hid_report_failed_cb(uint8_t instance, hid_report_type_t report_type, uint8_t const *report,
+                              uint16_t transferred)
+{
+    (void)instance;
+    (void)report_type;
+    (void)report;
+    (void)transferred;
+    atomic_fetch_add(&s_failed, 1);
+}
 
 static void device_task(void *argument)
 {
@@ -33,8 +75,9 @@ static void device_task(void *argument)
     report_t report;
     while (true) {
         tud_task_ext(TASK_WAIT_MILLISECONDS, false);
-        if (tud_mounted() && tud_hid_ready() && xQueueReceive(s_reports, &report, 0) == pdTRUE) {
-            tud_hid_report(report.id, report.bytes, report.length);
+        if (tud_mounted() && tud_hid_ready() && xQueueReceive(s_reports, &report, 0) == pdTRUE &&
+            !tud_hid_report(report.id, report.bytes, report.length)) {
+            atomic_fetch_add(&s_failed, 1);
         }
     }
 }
@@ -74,6 +117,26 @@ esp_err_t knob_usb_start(const uint8_t *report_descriptor, size_t length)
 bool knob_usb_mounted(void)
 {
     return s_task != NULL && tud_mounted();
+}
+
+bool knob_usb_ready(void)
+{
+    return s_task != NULL && tud_ready();
+}
+
+uint32_t knob_usb_taken(void)
+{
+    return atomic_load(&s_taken);
+}
+
+uint32_t knob_usb_downs(void)
+{
+    return atomic_load(&s_downs);
+}
+
+uint32_t knob_usb_failed(void)
+{
+    return atomic_load(&s_failed);
 }
 
 bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t length)

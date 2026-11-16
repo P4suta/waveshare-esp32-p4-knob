@@ -48,8 +48,11 @@ fn start(frame: &mut [u8; PIXELS]) -> Result<Infallible, EspError> {
         sampler: _sampler,
         boot_key_high,
         power_key_high,
+        usb_started,
     } = board::start(Peripherals::take()?)?;
-    println!("knob started boot_key_high={boot_key_high} power_key_high={power_key_high}");
+    println!(
+        "knob started boot_key_high={boot_key_high} power_key_high={power_key_high} usb={usb_started}"
+    );
     let tasks = run(board, &DESK, frame);
     println!("knob future bytes={}", size_of_val(&tasks));
     report_status();

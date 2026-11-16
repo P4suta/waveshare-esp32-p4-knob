@@ -132,7 +132,8 @@ It fails unless three status statements show a read count of the sampler that gr
 It also fails unless the start count of the placeholder panel grows from the first statement to the third one.
 The read count shows that the timer callback runs, and the start count shows that the thread polls the tasks.
 The emulated pins hold one level, so the run shows no sample of a turning knob and no key press.
-The emulated chip gave 1,848 bytes for the future, about two thousand reads a second, one panel start a second, and no lost sample.
+The emulated chip gave 1,912 bytes for the future, about two thousand reads a second, one panel start a second, and no lost sample.
+The emulator models no USB controller, so the stack failed to start there, and the program kept its tasks running with the link down.
 
 ## Contracts
 
@@ -306,6 +307,13 @@ The device probe tests reject a transcript without the start of the program or w
 They reject fewer than three status statements, a read count that stands still, and a panel start count that stands still.
 The registry tests reject a port without a firmware facet and a firmware type that fills no port of its record in its place.
 They reject a placeholder without its deferral, a deferral that outlives its placeholder, and a firmware type that fills a port without a record.
+The link tests reject a rule that merges a down and an up into no change or reports a change twice.
+They reject a lost report that leaves the link up, and one that shows a change on a link that stays down.
+They reject a delivery that completes without a taken report, or that ends as lost after the host took the report.
+The foreign call tests reject `unsafe` outside `firmware/src/ffi` with its line, and a word in a comment or a string that counts as the keyword.
+They reject a foreign module without its expectation or its reason, a module without a record, and a record of a module without `unsafe`.
+They reject a call without a record, a recorded function that no module calls, and a record without its path, its reason, or its functions.
+The device probe tests reject a start statement that states nothing about the USB port.
 Seven temporary changes failed the system list tests for their reason.
 Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
 Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
@@ -342,6 +350,11 @@ Three were a hold that no contact end ends, a change of layer that keeps the hol
 Three were a hold that strokes without a link, a hold that ends when its finger moves, and a settled contact that holds the knob after it moved.
 A hold that stays on another screen failed no test, because every change of screen already ends the hold, so that condition left the code.
 A hold that the core never strokes and a lift that ends no hold each failed the runtime case of the hold.
+Four temporary changes failed the link tests.
+They were a watch that ignores the count of downs or a lost report, and a delivery that ignores a failed report or prefers a down.
+Three temporary changes failed the foreign call tests.
+They were a scan that counts the keyword inside a string, a scan that reads comments, and a gate without the check of stale calls.
+The first gate test held no comment that names the keyword outside the directory, so the change that reads comments passed it.
 Four temporary changes failed the sampling tests.
 They were a rule without settle samples, a change that keeps an earlier count, settle samples that never end, and a refused sample that counts as taken.
 The firmware gate failed while the firmware held no `knob` program, and the registry gate failed while its records named no firmware type.
@@ -379,7 +392,9 @@ No hand has turned the knob with a finger at rest on the panel.
 No device has run the `knob` program, and no host test runs the sampler, the board module, or a placeholder.
 No device has shown the resting level of the `PWR` key, the period of the sampler callback, or a queue under a stalled thread.
 The `knob` program drives neither reset line, so the panel and the capacitive controller keep the level of an undriven pin until their issues.
-No device has shown a frame, a link, or a contact from that program, because the placeholders stand for the panel, the link, and the controller.
+No device has shown a frame or a contact from that program, because the placeholders stand for the panel and the controller.
+No host has configured the device under that program, so no host has taken a report from the link adapter.
+No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
 No hand has shown whether a finger comes to rest and turns the knob within the `LongPress` time, before the ring menu opens.
 No session has shown what a host does while a contact that never ends keeps Command down.
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.

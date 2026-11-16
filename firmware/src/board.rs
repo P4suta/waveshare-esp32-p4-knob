@@ -1,5 +1,7 @@
 use crate::{
-    absent::{NoController, NoLink, NoMotor, NoPanel, NoStore},
+    absent::{NoController, NoMotor, NoPanel, NoStore},
+    ffi::usb::UsbDevice,
+    link::UsbLink,
     sampler::{Keys, Knob, Sampler, Switches},
     time::SystemTime,
 };
@@ -31,7 +33,7 @@ impl Ports for Onboard {
     type Panel = NoPanel;
     type Motor = NoMotor;
     type Store = NoStore;
-    type Hid = NoLink;
+    type Hid = UsbLink;
 }
 
 /// The lines that stay at their inactive level until their adapters exist.
@@ -62,6 +64,8 @@ pub struct Started {
     pub boot_key_high: bool,
     /// Whether the pin of the power key read high at the start.
     pub power_key_high: bool,
+    /// Whether the USB port started, so that the host link can come up.
+    pub usb_started: bool,
 }
 
 /// Binds the pins of the board to their wires and starts the sampler.
@@ -87,6 +91,10 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             resting(wire!(pins.gpio54, RADIO_ENABLE), RADIO_ENABLED)?,
         ],
     };
+    let usb = UsbDevice::start()
+        .inspect_err(|error| log::warn!("usb failed to start: {error}"))
+        .ok();
+    let usb_started = usb.is_some();
     let sampler = Sampler::start(Switches {
         clockwise: PinDriver::input(wire!(pins.gpio20, KNOB_CLOCKWISE), Pull::Up)?,
         counterclockwise: PinDriver::input(wire!(pins.gpio21, KNOB_COUNTERCLOCKWISE), Pull::Up)?,
@@ -102,11 +110,12 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             panel: NoPanel,
             motor,
             store: NoStore,
-            hid: NoLink,
+            hid: UsbLink::new(usb),
         },
         resting,
         sampler,
         boot_key_high,
         power_key_high,
+        usb_started,
     })
 }

@@ -1,11 +1,10 @@
 use core::{
-    future::{Future, pending, ready},
+    future::{Future, ready},
     sync::atomic::{AtomicU32, Ordering},
 };
-use device_core::{hid::Report, settings::RECORD_BYTES};
+use device_core::settings::RECORD_BYTES;
 use device_runtime::ports::{
-    ControllerFault, ControllerIo, Drive, HidIo, LinkLost, MotorIo, PanelFault, PanelIo,
-    SettingsStore, StoreFault,
+    ControllerFault, ControllerIo, Drive, MotorIo, PanelFault, PanelIo, SettingsStore, StoreFault,
 };
 use esp_idf_svc::{
     hal::gpio::{Output, PinDriver},
@@ -84,20 +83,6 @@ impl SettingsStore for NoStore {
 
     fn save(&mut self, _record: &[u8; RECORD_BYTES]) -> Result<(), StoreFault> {
         Err(StoreFault)
-    }
-}
-
-/// Stands for the host link until its adapter exists, and never finds a host.
-#[derive(Debug, Clone, Copy)]
-pub struct NoLink;
-
-impl HidIo for NoLink {
-    fn changed(&mut self) -> impl Future<Output = bool> {
-        pending()
-    }
-
-    fn send(&mut self, _report: Report) -> impl Future<Output = Result<(), LinkLost>> {
-        ready(Err(LinkLost))
     }
 }
 

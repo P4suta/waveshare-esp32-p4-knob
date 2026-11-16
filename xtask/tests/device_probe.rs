@@ -7,7 +7,7 @@ const FUTURE_BOUND: u32 = 4096;
 const COMPLETE: &str = "\
 ESP-ROM:esp32p4-eco5-20250219
 I (391) main_task: Calling app_main()
-knob started boot_key_high=true power_key_high=false
+knob started boot_key_high=true power_key_high=false usb=false
 knob future bytes=2104
 knob status reads=2950 panel_starts=2 lost=0
 knob status reads=4950 panel_starts=3 lost=0
@@ -34,6 +34,7 @@ fn a_complete_transcript_yields_the_observation() {
             panel_starts: 4,
             boot_key_high: true,
             power_key_high: false,
+            usb_started: false,
         })
     );
 }
@@ -46,7 +47,7 @@ fn a_transcript_settles_with_its_last_status_or_a_crash() {
     )));
     assert!(!device_settled(""));
     assert!(device_settled(
-        "knob started boot_key_high=true power_key_high=false\nGuru Meditation Error: Core 0 panic'ed\n"
+        "knob started boot_key_high=true power_key_high=false usb=false\nGuru Meditation Error: Core 0 panic'ed\n"
     ));
 }
 
@@ -65,7 +66,7 @@ fn a_crash_fails_before_any_other_fault() {
 fn a_program_that_never_started_fails() {
     assert_eq!(
         device_verdict(
-            &without("knob started boot_key_high=true power_key_high=false"),
+            &without("knob started boot_key_high=true power_key_high=false usb=false"),
             FUTURE_BOUND
         ),
         Err(DeviceFault::NeverStarted)
@@ -76,6 +77,16 @@ fn a_program_that_never_started_fails() {
             FUTURE_BOUND
         ),
         Err(DeviceFault::NeverStarted)
+    );
+    assert_eq!(
+        device_verdict(&replacing(" usb=false", ""), FUTURE_BOUND),
+        Err(DeviceFault::NeverStarted),
+        "the start has to state whether the USB port started"
+    );
+    assert_eq!(
+        device_verdict(&replacing("usb=false", "usb=true"), FUTURE_BOUND)
+            .map(|observation| observation.usb_started),
+        Ok(true)
     );
 }
 

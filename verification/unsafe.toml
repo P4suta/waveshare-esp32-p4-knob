@@ -1,0 +1,41 @@
+# Each firmware module that calls a foreign function, with its reason and the functions that it calls.
+# The fast gate rejects `unsafe` outside firmware/src/ffi, an unrecorded call, and a recorded function that no module calls.
+
+[[module]]
+path = "firmware/src/ffi/chip.rs"
+reason = "The framework reports chip identity and free memory through C alone."
+functions = ["esp_chip_info", "esp_get_free_heap_size"]
+
+[[module]]
+path = "firmware/src/ffi/extconn.rs"
+reason = "The coprocessor component starts the radio link through C alone."
+functions = ["esp_extconn_init"]
+
+[[module]]
+path = "firmware/src/ffi/hid.rs"
+reason = "The framework exposes its report map parser and its Bluetooth input device profile through C alone."
+functions = [
+  "esp_hid_parse_report_map",
+  "esp_hid_free_report_map",
+  "esp_ble_gatts_register_callback",
+  "esp_hidd_dev_init",
+  "esp_bt_gap_set_security_param",
+  "esp_bt_gap_set_device_name",
+  "esp_bt_gap_set_cod",
+  "esp_hidd_dev_connected",
+  "esp_bt_gap_set_scan_mode",
+  "esp_hidd_dev_input_set",
+]
+
+[[module]]
+path = "firmware/src/ffi/usb.rs"
+reason = "The USB component exposes its device port through C alone."
+functions = [
+  "knob_usb_start",
+  "knob_usb_mounted",
+  "knob_usb_ready",
+  "knob_usb_taken",
+  "knob_usb_downs",
+  "knob_usb_failed",
+  "knob_usb_hid_report",
+]

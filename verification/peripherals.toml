@@ -16,10 +16,6 @@ name = "wireless"
 reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
 
 [[deferral]]
-name = "link adapter"
-reason = "The link issue adds the firmware adapter of the host link over USB."
-
-[[deferral]]
 name = "motor adapter"
 reason = "The motor issue adds the firmware adapter of the motor with the guard of the system timer."
 
@@ -92,7 +88,7 @@ cases = [
 simulator = { commands = ["link"], outputs = ["report"] }
 diagnostics = { deferred = "desk tools" }
 settings = { deferred = "wireless" }
-firmware = { placeholder = "NoLink", deferred = "link adapter" }
+firmware = { adapter = "UsbLink" }
 
 [[peripheral]]
 name = "shared bus"

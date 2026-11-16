@@ -20,6 +20,7 @@ use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     decisions,
     firmware::{Selection, unbound_pins},
+    foreign,
     registry::{self, Board, Simulator, Sources},
     screens,
     sources::{Inventory, ObservedFile, PRESERVED_DIRECTORY},
@@ -49,6 +50,8 @@ enum Records {
 const FIRMWARE_SOURCES: &str = "firmware/src";
 /// The manifest of the firmware workspace, whose sources the fast gate formats with the host toolchain.
 const FIRMWARE_MANIFEST: &str = "firmware/Cargo.toml";
+/// The record of the foreign modules of the firmware with the functions that each one calls.
+const FOREIGN_RECORD: &str = "verification/unsafe.toml";
 /// The firmware module whose types stand for the adapters that later work adds.
 const PLACEHOLDERS: &str = "firmware/src/absent.rs";
 const PERIPHERALS: &str = "verification/peripherals.toml";
@@ -724,6 +727,38 @@ fn peripherals() -> Result<(), TaskError> {
     Ok(())
 }
 
+/// Rejects `unsafe` outside the foreign directory and a foreign call that the record of its module lacks.
+fn foreign_calls() -> Result<(), TaskError> {
+    let mut files = Vec::new();
+    rust_sources(Path::new(FIRMWARE_SOURCES), &mut files)?;
+    let mut sources = Vec::new();
+    for file in &files {
+        let source = fs::read_to_string(file).map_err(|error| at(file, error))?;
+        sources.push((text_path(file)?.to_owned(), source));
+    }
+    let borrowed: Vec<(&str, &str)> = sources
+        .iter()
+        .map(|(path, source)| (path.as_str(), source.as_str()))
+        .collect();
+    let record = Path::new(FOREIGN_RECORD);
+    let coverage = foreign::check(
+        &borrowed,
+        &fs::read_to_string(record).map_err(|error| at(record, error))?,
+    )
+    .map_err(|fault| at(record, fault))?;
+    println!(
+        "Foreign calls stay in {} recorded modules, which call {} functions",
+        coverage.modules, coverage.functions
+    );
+    Ok(())
+}
+
+/// The path as text, which the gates compare with recorded paths.
+fn text_path(path: &Path) -> Result<&str, TaskError> {
+    path.to_str()
+        .ok_or_else(|| at(path, "the path isn't UTF-8 text"))
+}
+
 /// Rejects firmware source that takes a pin without binding it to a wire of the board crate.
 fn bindings() -> Result<(), TaskError> {
     let mut files = Vec::new();
@@ -922,6 +957,7 @@ fn check() -> Result<(), TaskError> {
     tables(Generated::Compare)?;
     traces(Generated::Compare)?;
     bindings()?;
+    foreign_calls()?;
     peripherals()?;
     simulator_arguments()?;
     run("actionlint", &[])?;
