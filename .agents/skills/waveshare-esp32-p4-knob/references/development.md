@@ -61,6 +61,7 @@ A shape compares squared distances and takes a square root in its faded edges al
 No frame time from the device exists, so the panel adapter work has to measure a whole frame before it sets a refresh rate.
 The panel takes each frame through a table of 16-bit pixels whose red, green, and blue stay equal.
 The screens draw plain values, and the layouts of their targets come from the core.
+`scene.rs` draws the screen of one view of a profile, so the display task and the tests share one mapping from a view to its screen.
 `gallery.rs` lists the sample frames that `mise x -- just screens` exports to `target/screens` as images.
 The command prints the digest of each frame, and the frame test records those digests.
 Whoever changes a frame views its exported image before recording the new digest.

@@ -53,6 +53,8 @@ icons! {
     ContentPaste = 7,
     Info = 8,
     Keyboard = 9,
+    KeyboardDoubleArrowLeft = 30,
+    KeyboardDoubleArrowRight = 31,
     LightMode = 10,
     Lock = 11,
     MicOff = 12,

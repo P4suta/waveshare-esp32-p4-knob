@@ -29,6 +29,7 @@ Give each new setting a short list of values in the core, its words in `crates/d
 Show a setting on the system list once it has an effect on the device.
 Give each new built-in soft key a place on a page of the built-in profile and its bytes in the test of that profile.
 Cite its chord or usage in the interaction reference.
+Keep each built-in name within the width of its place, because the interface tests reject a view that cuts a text.
 Replay an event script with `mise x -- just sim` to see a change, and keep a fixture log after viewing its exported image.
 Keep one owner of the shared bus, of regulator channel 4, and of the card and coprocessor host.
 Guard the system timer while the vibration motor runs.

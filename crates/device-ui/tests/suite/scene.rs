@@ -1,0 +1,73 @@
+use device_core::{
+    app::View,
+    binding::{Action, Layer, Name, Page, Profile, ProfileFault, SoftKey},
+    icon::Icon,
+    layout::GRID_CELLS,
+    registry::DESK,
+    settings::{Setting, Settings},
+    system::SystemRows,
+};
+use device_ui::scene;
+
+use crate::support::Frame;
+
+/// Every view that a profile shows, with each value of each setting on the system list.
+fn views(profile: &Profile) -> Vec<(View, Settings)> {
+    let mut views = Vec::new();
+    for layer in 0..profile.layer_count() {
+        views.push((View::Layer(layer), Settings::DEFAULT));
+        views.push((View::Menu { chosen: layer }, Settings::DEFAULT));
+    }
+    for setting in Setting::ALL {
+        for chosen in 0..setting.choices() {
+            let settings = setting.with(Settings::DEFAULT, chosen);
+            for row in SystemRows::of(profile).as_slice() {
+                views.push((View::System { chosen: *row }, settings));
+            }
+            views.push((View::Values { setting, chosen }, Settings::DEFAULT));
+        }
+    }
+    for page in 0..profile.page_count() {
+        for chosen in (0..GRID_CELLS).filter_map(|cell| u8::try_from(cell).ok()) {
+            views.push((View::Keys { page, chosen }, Settings::DEFAULT));
+        }
+    }
+    views
+}
+
+/// Whether the screen of a view loses the end of a text.
+fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    scene::draw(&mut canvas, profile, view, settings);
+    canvas.cut()
+}
+
+#[test]
+fn no_view_of_the_built_in_profile_cuts_a_text() {
+    let views = views(&DESK);
+    assert!(views.len() > 80, "{}", views.len());
+    for (view, settings) in views {
+        assert!(!cuts(&DESK, view, settings), "{view:?} under {settings:?}");
+    }
+}
+
+#[test]
+fn a_view_with_a_name_too_wide_for_its_place_reports_the_cut() -> Result<(), ProfileFault> {
+    let wide = Name::new("WWWWWWWWWWWW");
+    assert!(wide.is_some());
+    let Some(wide) = wide else { return Ok(()) };
+    let page = Page::new(wide, &[SoftKey::new(wide, Icon::Info, Action::None)]);
+    assert!(page.is_some());
+    let Some(page) = page else { return Ok(()) };
+    let profile = Profile::new(wide, &[Layer::new(wide)], &[], 0)?.with_pages(&[page])?;
+    let grid = View::Keys { page: 0, chosen: 0 };
+    assert!(cuts(&profile, grid, Settings::DEFAULT));
+    assert!(
+        !cuts(&DESK, grid, Settings::DEFAULT),
+        "the first page of the built-in profile"
+    );
+    let lost = View::Keys { page: 3, chosen: 0 };
+    assert!(!cuts(&profile, lost, Settings::DEFAULT));
+    Ok(())
+}

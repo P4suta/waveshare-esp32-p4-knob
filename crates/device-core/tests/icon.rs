@@ -3,7 +3,7 @@ use device_core::icon::Icon;
 /// The code of each icon as stored profiles hold it.
 ///
 /// A new icon adds a row with a new code, and no row ever changes.
-const RECORDED: [(Icon, u8); 29] = [
+const RECORDED: [(Icon, u8); 31] = [
     (Icon::ArrowBack, 1),
     (Icon::BatteryFull, 2),
     (Icon::Bedtime, 3),
@@ -33,6 +33,8 @@ const RECORDED: [(Icon, u8); 29] = [
     (Icon::Apps, 27),
     (Icon::ContentCut, 28),
     (Icon::ArrowForward, 29),
+    (Icon::KeyboardDoubleArrowLeft, 30),
+    (Icon::KeyboardDoubleArrowRight, 31),
 ];
 
 #[test]

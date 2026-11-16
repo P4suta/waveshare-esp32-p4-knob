@@ -5,11 +5,13 @@ wait 600
 press boot
 turn ccw
 press boot
-# The knob moves between tabs, and a resting finger moves between desktops.
+# The knob moves between tabs.
 turn cw
 turn ccw
+# A resting finger holds Command, one step opens the app switcher, one step back moves, and the lift chooses.
 touch 233 233
 wait 100
 turn cw
+turn ccw
 lift
 wait 100

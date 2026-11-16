@@ -210,6 +210,47 @@ fn plain(style: TextStyle, text: &str, align: Align) -> Vec<u8> {
 }
 
 #[test]
+fn a_canvas_reports_a_text_that_lost_its_end() {
+    let text = "Diagnostics";
+    let narrowest = TextStyle::Caption.width(text);
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    let write = |canvas: &mut device_ui::canvas::Canvas<'_>, width: u16| {
+        canvas.text_within(
+            &LARGEST_FIRST,
+            text,
+            Position::px(233, BASELINE),
+            Align::Middle,
+            width,
+            Ink::White,
+        );
+    };
+    assert!(!canvas.cut());
+    write(&mut canvas, TextStyle::Title.width(text));
+    write(&mut canvas, narrowest);
+    canvas.text(
+        TextStyle::Value,
+        text,
+        Position::px(233, BASELINE),
+        Align::Middle,
+        Ink::White,
+    );
+    assert!(!canvas.cut(), "a text that fits a style counted as cut");
+    write(&mut canvas, narrowest - 1);
+    assert!(canvas.cut(), "a text without its end has to count as cut");
+    write(&mut canvas, narrowest);
+    assert!(canvas.cut(), "a later text that fits forgot the cut");
+
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    write(&mut canvas, 0);
+    assert!(
+        canvas.cut(),
+        "a text that shows nothing has to count as cut"
+    );
+}
+
+#[test]
 fn a_text_takes_the_first_style_that_holds_all_of_it() {
     let text = "Diagnostics";
     let widths = LARGEST_FIRST.map(|style| style.width(text));

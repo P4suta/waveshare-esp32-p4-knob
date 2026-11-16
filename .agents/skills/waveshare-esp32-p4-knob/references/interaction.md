@@ -115,12 +115,15 @@ No Apple page that the project read states those two keys, so the pair stays a g
 A device session has to choose between both encodings.
 Its `Jog` layer sends the right and the left arrow key, and a held contact turns it to the down and the up arrow key.
 Its `Switch` layer sends Control-Tab and Control-Shift-Tab, which the Safari page gives for the next and the previous tab.
-A held contact turns that layer to Control with the right or the left arrow key.
-Apple's [spaces page](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac) gives those chords for the move between spaces.
-The Mac keyboard shortcuts page gives Command-Tab for the next most recently used app.
-One stroke of that chord for each step would alternate between two apps.
-App switching needs a modifier that stays down across steps, which waits for its own issue.
-The profile also holds two pages of soft keys, `Edit` and `Function`.
+A held contact holds Command on that layer for the app switcher.
+The first step of a hold strokes Tab, a further clockwise step strokes Tab again, and a further counterclockwise step strokes the Left arrow key.
+Apple's [shortcut overview](https://support.apple.com/guide/mac-help/keyboard-shortcuts-mchlgtd_kbd01/mac) says to keep holding Command and press Tab to cycle through the open apps.
+Apple's [window page](https://support.apple.com/guide/mac-help/work-with-app-windows-mchlp2469/mac) moves with the Left or the Right arrow key and chooses with the release of the Command key.
+The first step opens the switcher in either direction, so a first counterclockwise step also highlights the previous app.
+One stroke of Command-Tab for each step would alternate between two apps, so the layer holds the modifier.
+Command with the Left arrow key reaches the front app when the host shows no switcher, and a device session has to observe that case.
+The window page cancels with Escape or the Period key before the release, and the knob binds no cancel.
+The profile also holds three pages of soft keys, `Edit`, `Function`, and `Spaces`.
 `Edit` holds the keys `Undo`, `Redo`, `Cut`, `Copy`, and `Paste`.
 They send Command-Z, Shift-Command-Z, Command-X, Command-C, and Command-V.
 The Mac keyboard shortcuts page gives those chords for the five commands.
@@ -130,6 +133,13 @@ No layer of the profile sends those five keys, so each one stays free for a shor
 The page leaves out F14 and F15, which the `Brightness` layer sends.
 The keyboard page marks F13, F14, and F15 for a Mac and marks no function key after them.
 A device session has to confirm that a Mac takes F16 to F19.
+`Spaces` holds the keys `Left`, `Right`, and `Last app`.
+`Left` and `Right` send Control with the Left or the Right arrow key.
+Apple's [spaces page](https://support.apple.com/guide/mac-help/work-in-multiple-spaces-mh14112/mac) gives those chords for the move between spaces.
+Both chords left the knob for those keys, because the `Switch` layer has one pair of steps under a contact.
+`Last app` sends one stroke of Command-Tab, which the window page gives for the previous app.
+That key reaches the previous app with the knob and both keys, without a finger on the panel.
+The two space keys show double arrows, and `Last app` shows the keyboard icon.
 A chord names key positions, so its character follows the keyboard layout that the host applies to the device.
 `Swipe` to the left selects the next layer, and `Swipe` to the right selects the previous one.
 The ring menu reaches every layer without a path and serves as the second route of both.
@@ -315,6 +325,8 @@ Apple's [typography guidance](https://developer.apple.com/design/human-interface
 The project converts those sizes at 163 points per inch, which gives 2.5 mm and 1.9 mm, and the smallest style here measures 2.7 mm.
 The reading distance is a project judgment until a device session checks it.
 A text that exceeds its place takes the next smaller style, and a text too wide for the smallest style ends in three periods.
+The canvas records such a cut, and no view of the built-in profile cuts a text.
+A page of the built-in profile was first named `Switch` with the keys `Space left` and `Space right`, and the grid cut the second label.
 The tables hold the printable characters from the space to the tilde, and any other character shows as a question mark.
 
 ## Screens

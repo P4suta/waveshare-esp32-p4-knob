@@ -171,6 +171,28 @@ local_file = "upstream/material-symbols/keyboard.svg"
 sha256 = "a763955e387802e08f1e944c5a64061d3db1fd65dbcbfc85e51df6f7ebe46299"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/keyboard_double_arrow_left/materialsymbolsrounded/keyboard_double_arrow_left_fill1_48px.svg"
+title = "Material Symbols Rounded: keyboard_double_arrow_left"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the key that moves to the space on the left"
+local_file = "upstream/material-symbols/keyboard_double_arrow_left.svg"
+sha256 = "086878155218a0c59613d4e13df13312f9687593be2d6895763d385e13e77b2d"
+
+[[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/keyboard_double_arrow_right/materialsymbolsrounded/keyboard_double_arrow_right_fill1_48px.svg"
+title = "Material Symbols Rounded: keyboard_double_arrow_right"
+publisher = "Google"
+retrieved = "2026-11-16"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the key that moves to the space on the right"
+local_file = "upstream/material-symbols/keyboard_double_arrow_right.svg"
+sha256 = "a586e3bd6538f54ef9cfdaf185185ff122fa8858eb71a8d8aef1ae2c37270f2f"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/light_mode/materialsymbolsrounded/light_mode_fill1_48px.svg"
 title = "Material Symbols Rounded: light_mode"
 publisher = "Google"

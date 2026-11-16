@@ -76,7 +76,9 @@ The scripts reach their layers through the ring menu, by the boot key and knob s
 `volume-layer` turns the volume and mutes with a tap, and `media-layer` skips a track after a finger path and a tap on its ring entry.
 `scroll-layer` takes three quick steps, so its log shows one line and then four lines for each step.
 `zoom-layer`, `history-layer`, `brightness-layer`, `jog-layer`, and `switch-layer` send their chords and usages in both directions.
-The last three also turn one step under a resting finger.
+`brightness-layer` and `jog-layer` also turn one step under a resting finger.
+`switch-layer` holds Command under a resting finger through an opening step, a step back, and the lift.
+Its log shows Command alone, both strokes under Command, and one release at the lift.
 `system-list` ends on the system list with the vibration row highlighted.
 `brightness-values` previews and keeps a brightness, so its log shows the command of the preview and the stored record.
 `vibration-values` highlights the strong vibration, so its log shows the longer pulse of that strength.
@@ -85,7 +87,8 @@ The four settings scripts pass the key row on their way to their rows.
 `edit-keys` opens the page `Edit` of the built-in profile and taps its copy key.
 Its log shows that chord, and its last frame shows the key highlighted.
 `function-keys` changes to the page `Function` by a tap on the key `More`, highlights the key F16 with the knob, and sends it with the `BOOT` key.
-The fixture test passed in a Linux container with the pinned toolchain, so each of the fifteen scripts gave the log of the development host there.
+`space-keys` changes to the page `Spaces` and taps its key `Right`, so its log shows Control with the Right arrow key.
+The fixture test passed in a Linux container with the pinned toolchain, so each of the sixteen scripts gave the log of the development host there.
 The container ran on the processor architecture of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
@@ -266,6 +269,12 @@ They reject a hold that outlives its contact, a change of screen, a profile that
 They reject a moving key that follows an opening stroke without room.
 A random input test under a profile with holds fails when the host model keeps a modifier down without a finger.
 The runtime case of the hold rejects other reports than the modifiers, the strokes under them, and one release at the lift.
+The built-in profile tests reject a hold of the `Switch` layer with other usages than Command, Tab, and the Left arrow key.
+A built-in label has to show in full.
+The key grid cut the label `Space right` of a first page, and no check compared a built-in name with the width of its place.
+The canvas records a text that lost its end since then.
+A test draws every view of the built-in profile with each value of each setting and rejects a cut.
+The same test rejects a canvas that reports no cut for a name too wide for the grid.
 Seven temporary changes failed the system list tests for their reason.
 Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
 Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
@@ -328,5 +337,7 @@ Its window found no display there, so the window stays untried on Linux.
 No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
+No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
+No hand has turned the knob with a finger at rest on the panel.
 The firmware has no store adapter yet, so a kept setting lasts until the restart of a device.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.

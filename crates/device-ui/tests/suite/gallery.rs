@@ -17,7 +17,7 @@ const RECORDED: [(&str, &str); 9] = [
     ),
     (
         "icons",
-        "b56f8411794e4f102b1b0b6677e5c337895c154639b6455d789dcd5bcb181f48",
+        "bdd16c68bae7ec0b2d310e272ca696fe2ba8b9f1b726dfc9be145532f903ff9f",
     ),
     (
         "layer-with-level",

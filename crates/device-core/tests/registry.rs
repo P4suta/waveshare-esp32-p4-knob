@@ -1,5 +1,5 @@
 use device_core::{
-    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Page, Profile, Trigger},
+    binding::{Action, Hold, KnobFeel, Layer, LayerChange, Macro, Page, Profile, Trigger},
     hid::{Axis, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport, Report},
     icon::Icon,
     profile::{RECORD_CAPACITY, decode, encode},
@@ -276,8 +276,11 @@ fn the_jog_layer_sends_the_arrow_keys() {
 }
 
 #[test]
-fn the_switch_layer_moves_between_tabs_and_holds_the_desktops() {
+fn the_switch_layer_moves_between_tabs_and_holds_command_for_the_app_switcher() {
     let control = Modifiers::LEFT_CONTROL;
+    let command = |moves| {
+        Hold::new(Modifiers::LEFT_GUI, KeyCode::TAB, moves).map_or(Action::None, Action::Hold)
+    };
     assert_eq!(
         DESK.layer(7).map(bound),
         turning(&[
@@ -286,12 +289,34 @@ fn the_switch_layer_moves_between_tabs_and_holds_the_desktops() {
                 Trigger::Counterclockwise,
                 chord(control.with(Modifiers::LEFT_SHIFT), KeyCode::TAB)
             ),
-            (Trigger::HeldClockwise, chord(control, KeyCode::RIGHT_ARROW)),
-            (
-                Trigger::HeldCounterclockwise,
-                chord(control, KeyCode::LEFT_ARROW)
-            ),
+            (Trigger::HeldClockwise, command(KeyCode::TAB)),
+            (Trigger::HeldCounterclockwise, command(KeyCode::LEFT_ARROW)),
         ])
+    );
+}
+
+#[test]
+fn the_holds_of_the_switch_layer_name_the_usages_of_their_cited_keys() {
+    let held = |trigger| match DESK.layer(7).map(|layer| layer.action(trigger)) {
+        Some(Action::Hold(hold)) => Some((
+            hold.modifiers().bits(),
+            hold.opens().usage(),
+            hold.moves().usage(),
+        )),
+        Some(
+            Action::None
+            | Action::Consumer(_)
+            | Action::Keys(_)
+            | Action::Pointer(_)
+            | Action::Macro(_)
+            | Action::Layer(_),
+        )
+        | None => None,
+    };
+    assert_eq!(held(Trigger::HeldClockwise), Some((0x08, 0x2B, 0x2B)));
+    assert_eq!(
+        held(Trigger::HeldCounterclockwise),
+        Some((0x08, 0x2B, 0x50))
     );
 }
 
@@ -318,13 +343,21 @@ fn keys_of(page: u8) -> Vec<(String, Icon)> {
 }
 
 #[test]
-fn the_desk_profile_holds_the_edit_page_and_the_function_page() {
-    assert_eq!(DESK.page_count(), 2);
+fn the_desk_profile_holds_the_edit_page_the_function_page_and_the_space_page() {
+    assert_eq!(DESK.page_count(), 3);
     let names: Vec<String> = (0..DESK.page_count())
         .filter_map(|index| DESK.page(index))
         .map(|page| page.name().as_str().to_owned())
         .collect();
-    assert_eq!(names, ["Edit", "Function"]);
+    assert_eq!(names, ["Edit", "Function", "Spaces"]);
+    assert_eq!(
+        keys_of(2),
+        [
+            ("Left".to_owned(), Icon::KeyboardDoubleArrowLeft),
+            ("Right".to_owned(), Icon::KeyboardDoubleArrowRight),
+            ("Last app".to_owned(), Icon::Keyboard),
+        ]
+    );
     let named = |keys: &[(&str, Icon)]| -> Vec<(String, Icon)> {
         keys.iter()
             .map(|(name, icon)| ((*name).to_owned(), *icon))
@@ -365,6 +398,9 @@ fn each_soft_key_sends_the_bytes_of_its_cited_chord_or_key() {
         (1, 2, &[0x00, 0, 0x6C, 0, 0, 0, 0, 0]),
         (1, 3, &[0x00, 0, 0x6D, 0, 0, 0, 0, 0]),
         (1, 4, &[0x00, 0, 0x6E, 0, 0, 0, 0, 0]),
+        (2, 0, &[0x01, 0, 0x50, 0, 0, 0, 0, 0]),
+        (2, 1, &[0x01, 0, 0x4F, 0, 0, 0, 0, 0]),
+        (2, 2, &[0x08, 0, 0x2B, 0, 0, 0, 0, 0]),
     ];
     for (page, key, bytes) in cases {
         assert_eq!(
@@ -421,12 +457,6 @@ fn each_preset_sends_the_bytes_of_its_cited_usage_or_chord() {
             7,
             Trigger::Counterclockwise,
             &[0x03, 0, 0x2B, 0, 0, 0, 0, 0],
-        ),
-        (7, Trigger::HeldClockwise, &[0x01, 0, 0x4F, 0, 0, 0, 0, 0]),
-        (
-            7,
-            Trigger::HeldCounterclockwise,
-            &[0x01, 0, 0x50, 0, 0, 0, 0, 0],
         ),
     ];
     for (layer, trigger, bytes) in cases {

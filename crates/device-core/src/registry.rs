@@ -1,5 +1,5 @@
 use crate::{
-    binding::{Action, KnobFeel, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
+    binding::{Action, Hold, KnobFeel, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     hid::{Axis, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport},
     icon::Icon,
 };
@@ -15,6 +15,16 @@ const fn name(text: &str) -> Name {
 const fn chord(modifiers: Modifiers, key: KeyCode) -> Action {
     match KeyboardReport::chord(modifiers, &[key]) {
         Some(report) => Action::Keys(report),
+        None => unreachable!(),
+    }
+}
+
+/// A step through the app switcher under Command, which stays down while a contact holds the knob.
+///
+/// The first step of a hold strokes Tab, and each further step strokes `moves`.
+const fn switcher(moves: KeyCode) -> Action {
+    match Hold::new(Modifiers::LEFT_GUI, KeyCode::TAB, moves) {
+        Some(hold) => Action::Hold(hold),
         None => unreachable!(),
     }
 }
@@ -179,14 +189,8 @@ const SWITCH: Layer = switching(
                 KeyCode::TAB,
             ),
         )
-        .bind(
-            Trigger::HeldClockwise,
-            chord(Modifiers::LEFT_CONTROL, KeyCode::RIGHT_ARROW),
-        )
-        .bind(
-            Trigger::HeldCounterclockwise,
-            chord(Modifiers::LEFT_CONTROL, KeyCode::LEFT_ARROW),
-        ),
+        .bind(Trigger::HeldClockwise, switcher(KeyCode::TAB))
+        .bind(Trigger::HeldCounterclockwise, switcher(KeyCode::LEFT_ARROW)),
 );
 
 /// The profile that the device runs before a host or a card supplies one.
@@ -248,6 +252,28 @@ const FUNCTION: Page = page(
     ],
 );
 
+/// The chords that move between spaces and to the previous app.
+const SPACES: Page = page(
+    "Spaces",
+    &[
+        soft(
+            "Left",
+            Icon::KeyboardDoubleArrowLeft,
+            chord(Modifiers::LEFT_CONTROL, KeyCode::LEFT_ARROW),
+        ),
+        soft(
+            "Right",
+            Icon::KeyboardDoubleArrowRight,
+            chord(Modifiers::LEFT_CONTROL, KeyCode::RIGHT_ARROW),
+        ),
+        soft(
+            "Last app",
+            Icon::Keyboard,
+            chord(Modifiers::LEFT_GUI, KeyCode::TAB),
+        ),
+    ],
+);
+
 pub const DESK: Profile = match Profile::new(
     name("Desk"),
     &[
@@ -256,7 +282,7 @@ pub const DESK: Profile = match Profile::new(
     &[],
     0,
 ) {
-    Ok(profile) => match profile.with_pages(&[EDIT, FUNCTION]) {
+    Ok(profile) => match profile.with_pages(&[EDIT, FUNCTION, SPACES]) {
         Ok(paged) => paged,
         Err(_) => unreachable!(),
     },

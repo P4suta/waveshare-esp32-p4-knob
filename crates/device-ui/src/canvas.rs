@@ -95,18 +95,31 @@ pub const fn span(row: u16) -> Range<u16> {
 #[derive(Debug)]
 pub struct Canvas<'a> {
     pixels: &'a mut [u8; PIXELS],
+    /// A text lost its end to its width.
+    cut: bool,
 }
 
 impl<'a> Canvas<'a> {
     /// Takes a frame and paints it black.
     pub fn new(pixels: &'a mut [u8; PIXELS]) -> Self {
         pixels.fill(0);
-        Self { pixels }
+        Self { pixels, cut: false }
     }
 
     #[must_use]
     pub const fn pixels(&self) -> &[u8; PIXELS] {
         self.pixels
+    }
+
+    /// Reports whether a text lost its end, because no style held the whole text within its width.
+    #[must_use]
+    pub const fn cut(&self) -> bool {
+        self.cut
+    }
+
+    /// Records that a text lost its end to its width.
+    pub(crate) const fn mark_cut(&mut self) {
+        self.cut = true;
     }
 
     /// The frame as the panel takes it, one 16-bit pixel per luminance byte in row order.

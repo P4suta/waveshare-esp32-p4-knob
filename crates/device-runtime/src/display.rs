@@ -5,16 +5,10 @@ use crate::{
 };
 use co5300::{Brightness, PARAMETER_CAPACITY, RESET, ResetStep, Step, start};
 use core::convert::Infallible;
-use device_core::{
-    app::View,
-    binding::{Page, Profile},
-    settings::Settings,
-    system::SystemRows,
-};
+use device_core::{app::View, binding::Profile, settings::Settings};
 use device_ui::{
     canvas::{Canvas, PIXELS},
-    icon::Icon,
-    screen::{Entry, KeyGrid, LayerView, RingMenu, SystemList, ValueList},
+    scene,
 };
 
 /// The bytes of one frame as the panel takes it, two per pixel.
@@ -61,89 +55,7 @@ async fn show(
     scene: Scene,
 ) -> Result<(), PanelFault> {
     let mut canvas = Canvas::new(pixels);
-    match scene.view {
-        View::Layer(layer) => {
-            if let Some(shown) = profile.layer(layer) {
-                let name = shown.name();
-                LayerView {
-                    layer: Entry {
-                        icon: shown.icon(),
-                        label: name.as_str(),
-                    },
-                    index: layer,
-                    count: profile.layer_count(),
-                    level: None,
-                }
-                .draw(&mut canvas);
-            }
-        }
-        View::Menu { chosen } => {
-            let layers = || (0..profile.layer_count()).filter_map(|index| profile.layer(index));
-            let mut names = [None; Profile::LAYERS];
-            for (name, layer) in names.iter_mut().zip(layers()) {
-                *name = Some(layer.name());
-            }
-            let mut entries = [Entry {
-                icon: Icon::Info,
-                label: "",
-            }; Profile::LAYERS];
-            let mut count = 0;
-            for ((entry, name), layer) in
-                entries.iter_mut().zip(names.iter().flatten()).zip(layers())
-            {
-                *entry = Entry {
-                    icon: layer.icon(),
-                    label: name.as_str(),
-                };
-                count += 1;
-            }
-            RingMenu {
-                entries: entries.get(..count).unwrap_or(&[]),
-                chosen: usize::from(chosen),
-            }
-            .draw(&mut canvas);
-        }
-        View::System { chosen } => {
-            SystemList {
-                rows: SystemRows::of(profile).as_slice(),
-                chosen,
-                settings: scene.settings,
-            }
-            .draw(&mut canvas);
-        }
-        View::Values { setting, chosen } => ValueList { setting, chosen }.draw(&mut canvas),
-        View::Keys { page, chosen } => {
-            if let Some(held) = profile.page(page) {
-                let title = held.name();
-                let keys = || (0..held.key_count()).filter_map(|index| held.key(index));
-                let mut names = [None; Page::KEYS];
-                for (name, key) in names.iter_mut().zip(keys()) {
-                    *name = Some(key.name());
-                }
-                let mut entries = [Entry {
-                    icon: Icon::Info,
-                    label: "",
-                }; Page::KEYS];
-                let mut count = 0;
-                for ((entry, name), key) in
-                    entries.iter_mut().zip(names.iter().flatten()).zip(keys())
-                {
-                    *entry = Entry {
-                        icon: key.icon(),
-                        label: name.as_str(),
-                    };
-                    count += 1;
-                }
-                KeyGrid {
-                    title: title.as_str(),
-                    keys: entries.get(..count).unwrap_or(&[]),
-                    more: profile.page_count() > 1,
-                    chosen: usize::from(chosen),
-                }
-                .draw(&mut canvas);
-            }
-        }
-    }
+    scene::draw(&mut canvas, profile, scene.view, scene.settings);
     let frame = panel.frame();
     if frame.len() != FRAME_BYTES {
         return Err(PanelFault);

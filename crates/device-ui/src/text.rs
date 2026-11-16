@@ -42,7 +42,7 @@ impl TextStyle {
         self.face().em_px
     }
 
-    /// The rows that a line needs above its baseline.
+    /// The rows that a line needs over its baseline.
     #[must_use]
     pub const fn ascent(self) -> u16 {
         self.face().ascent
@@ -71,7 +71,7 @@ impl TextStyle {
 /// The mark that follows the start of a text too wide for its place.
 const CUT: &str = "...";
 
-/// Which part of a text sits on the position that it is written at.
+/// Which part of a text sits on its position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
     Start,
@@ -140,6 +140,7 @@ impl Canvas<'_> {
             self.text(*style, text, at, align, ink);
             return;
         }
+        self.mark_cut();
         let Some(style) = styles.last().copied() else {
             return;
         };
