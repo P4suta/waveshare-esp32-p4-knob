@@ -2,6 +2,7 @@
 
 #include "esp_chip_info.h"
 #include "esp_extconn.h"
+#include "knob_guard.h"
 #include "knob_usb.h"
 
 #if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BT_BLUEDROID_ENABLED)

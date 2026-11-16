@@ -222,6 +222,25 @@ fn opens_wire(text: &str) -> bool {
     .is_some_and(|before| !before.ends_with(is_name))
 }
 
+/// Finds the lines where firmware source builds an output pin without the helper that gives it its first level.
+#[must_use]
+pub fn unhelped_outputs(source: &str) -> Vec<usize> {
+    const BUILDERS: [&str; 3] = [
+        "PinDriver::output(",
+        "PinDriver::output_od(",
+        "PinDriver::input_output",
+    ];
+    source
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            let code = line.find("//").map_or(*line, |comment| &line[..comment]);
+            BUILDERS.iter().any(|builder| code.contains(builder))
+        })
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
 pub fn unmet_setting<'a>(
     sdkconfig: &str,
     required: &[(&'a str, &'a str)],

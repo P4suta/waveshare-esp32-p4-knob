@@ -12,6 +12,11 @@ reason = "The coprocessor component starts the radio link through C alone."
 functions = ["esp_extconn_init"]
 
 [[module]]
+path = "firmware/src/ffi/guard.rs"
+reason = "The guard component writes the system timer counters from an interrupt handler through C alone."
+functions = ["knob_guard_init", "knob_guard_hold", "knob_guard_release", "knob_guard_repairs"]
+
+[[module]]
 path = "firmware/src/ffi/hid.rs"
 reason = "The framework exposes its report map parser and its Bluetooth input device profile through C alone."
 functions = [

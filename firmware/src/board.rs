@@ -1,22 +1,24 @@
 use crate::{
-    absent::{NoController, NoMotor, NoPanel, NoStore},
-    ffi::usb::UsbDevice,
+    absent::{NoController, NoPanel, NoStore},
+    ffi::{guard::Guard, usb::UsbDevice},
     link::UsbLink,
+    motor::Motor,
+    output::output,
     sampler::{Keys, Knob, Sampler, Switches},
     time::SystemTime,
 };
 use device_runtime::board::{Board, Ports};
 use esp_idf_svc::{
     hal::{
-        gpio::{Output, OutputPin, PinDriver, Pull},
+        gpio::{Output, PinDriver, Pull},
         peripherals::Peripherals,
     },
     sys::EspError,
 };
 use p4knob_bsp::{
     pins::{
-        AMPLIFIER_ENABLE, AMPLIFIER_ENABLED, BOOT_KEY, KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE,
-        Level, MOTOR_INPUTS, POWER_KEY, RADIO_ENABLE, RADIO_ENABLED,
+        AMPLIFIER_ENABLE, BOOT_KEY, KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, POWER_KEY,
+        RADIO_ENABLE,
     },
     wire,
 };
@@ -31,7 +33,7 @@ impl Ports for Onboard {
     type Keys = Keys;
     type Controller = NoController;
     type Panel = NoPanel;
-    type Motor = NoMotor;
+    type Motor = Motor;
     type Store = NoStore;
     type Hid = UsbLink;
 }
@@ -41,16 +43,6 @@ impl Ports for Onboard {
 /// The amplifier and the coprocessor stay off, and the lines return to their reset state when this value drops.
 pub struct Resting {
     _lines: [PinDriver<'static, Output>; 2],
-}
-
-/// Drives one enable line to its inactive level.
-fn resting(
-    pin: impl OutputPin + 'static,
-    enabled: Level,
-) -> Result<PinDriver<'static, Output>, EspError> {
-    let mut line = PinDriver::output(pin)?;
-    line.set_level(enabled.when(false).is_high().into())?;
-    Ok(line)
 }
 
 /// The board with its ports, its running sampler, and the key levels at its start.
@@ -66,6 +58,8 @@ pub struct Started {
     pub power_key_high: bool,
     /// Whether the USB port started, so that the host link can come up.
     pub usb_started: bool,
+    /// Whether the guard of the system timer started, so that the motor can spin.
+    pub guard_started: bool,
 }
 
 /// Binds the pins of the board to their wires and starts the sampler.
@@ -81,14 +75,23 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
     let power_key = PinDriver::input(wire!(pins.gpio2, POWER_KEY), Pull::Up)?;
     let boot_key_high = boot_key.is_high();
     let power_key_high = power_key.is_high();
-    let motor = NoMotor::new([
-        PinDriver::output(wire!(pins.gpio22, MOTOR_INPUTS[0]))?,
-        PinDriver::output(wire!(pins.gpio23, MOTOR_INPUTS[1]))?,
-    ])?;
+    let guard = Guard::start()
+        .inspect_err(|error| {
+            log::warn!("timer guard failed to start, so the motor stays silent: {error}")
+        })
+        .ok();
+    let guard_started = guard.is_some();
+    let motor = Motor::new(
+        [
+            output(wire!(pins.gpio22, MOTOR_INPUTS[0]), MOTOR_INPUTS[0])?,
+            output(wire!(pins.gpio23, MOTOR_INPUTS[1]), MOTOR_INPUTS[1])?,
+        ],
+        guard,
+    );
     let resting = Resting {
         _lines: [
-            resting(wire!(pins.gpio53, AMPLIFIER_ENABLE), AMPLIFIER_ENABLED)?,
-            resting(wire!(pins.gpio54, RADIO_ENABLE), RADIO_ENABLED)?,
+            output(wire!(pins.gpio53, AMPLIFIER_ENABLE), AMPLIFIER_ENABLE)?,
+            output(wire!(pins.gpio54, RADIO_ENABLE), RADIO_ENABLE)?,
         ],
     };
     let usb = UsbDevice::start()
@@ -117,5 +120,6 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         boot_key_high,
         power_key_high,
         usb_started,
+        guard_started,
     })
 }

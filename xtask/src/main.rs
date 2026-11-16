@@ -19,7 +19,7 @@ use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace, compare};
 use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     decisions,
-    firmware::{Selection, unbound_pins},
+    firmware::{Selection, unbound_pins, unhelped_outputs},
     foreign,
     registry::{self, Board, Simulator, Sources},
     screens,
@@ -50,6 +50,8 @@ enum Records {
 const FIRMWARE_SOURCES: &str = "firmware/src";
 /// The manifest of the firmware workspace, whose sources the fast gate formats with the host toolchain.
 const FIRMWARE_MANIFEST: &str = "firmware/Cargo.toml";
+/// The firmware module that builds every output pin with the first level of its wire.
+const OUTPUT_HELPER: &str = "firmware/src/output.rs";
 /// The record of the foreign modules of the firmware with the functions that each one calls.
 const FOREIGN_RECORD: &str = "verification/unsafe.toml";
 /// The firmware module whose types stand for the adapters that later work adds.
@@ -767,6 +769,7 @@ fn bindings() -> Result<(), TaskError> {
         return Err(at(Path::new(FIRMWARE_SOURCES), "no firmware source"));
     }
     let mut unbound = Vec::new();
+    let mut unhelped = Vec::new();
     for file in &files {
         let source = fs::read_to_string(file).map_err(|error| at(file, error))?;
         unbound.extend(
@@ -774,19 +777,31 @@ fn bindings() -> Result<(), TaskError> {
                 .into_iter()
                 .map(|line| format!("{}:{line}", file.display())),
         );
+        if file != Path::new(OUTPUT_HELPER) {
+            unhelped.extend(
+                unhelped_outputs(&source)
+                    .into_iter()
+                    .map(|line| format!("{}:{line}", file.display())),
+            );
+        }
     }
-    if unbound.is_empty() {
-        println!(
-            "Pin fields in {} firmware sources are bound to board wires",
-            files.len()
-        );
-        Ok(())
-    } else {
-        Err(TaskError(format!(
+    if !unbound.is_empty() {
+        return Err(TaskError(format!(
             "firmware takes a pin outside the board crate's wire macro at {}",
             unbound.join(", ")
-        )))
+        )));
     }
+    if !unhelped.is_empty() {
+        return Err(TaskError(format!(
+            "firmware builds an output pin outside {OUTPUT_HELPER}, which gives each output its first level, at {}",
+            unhelped.join(", ")
+        )));
+    }
+    println!(
+        "Pin fields in {} firmware sources are bound to board wires, and every output takes its first level",
+        files.len()
+    );
+    Ok(())
 }
 
 /// Writes one image per sample frame and prints the digest that the frame tests record.

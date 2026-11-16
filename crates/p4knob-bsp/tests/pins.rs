@@ -1,8 +1,33 @@
 use p4knob_bsp::pins::{
-    AMPLIFIER_ENABLED, BOOT_KEY_PRESSED, BUS_CLOCK, BUS_DATA, CARD_DATA, CONTROLLER_HAS_REPORT,
-    CONTROLLER_IN_RESET, KNOB_SWITCH_CLOSED, Level, PANEL_IN_RESET, POWER_KEY_PRESSED,
-    RADIO_ENABLED, RESERVED, Wire, field_number, shared,
+    AMPLIFIER_ENABLE, AMPLIFIER_ENABLED, BOOT_KEY, BOOT_KEY_PRESSED, BUS_CLOCK, BUS_DATA,
+    CARD_DATA, CONTROLLER_HAS_REPORT, CONTROLLER_IN_RESET, CONTROLLER_RESET, FIRST_LEVELS,
+    KNOB_CLOCKWISE, KNOB_SWITCH_CLOSED, Level, MOTOR_INPUTS, PANEL_IN_RESET, PANEL_RESET,
+    POWER_KEY, POWER_KEY_PRESSED, RADIO_ENABLE, RADIO_ENABLED, RESERVED, Wire, field_number,
+    first_level, shared,
 };
+
+#[test]
+fn each_output_wire_starts_inactive_or_in_reset() {
+    let starts = [
+        (MOTOR_INPUTS[0], Level::Low),
+        (MOTOR_INPUTS[1], Level::Low),
+        (CONTROLLER_RESET, CONTROLLER_IN_RESET),
+        (PANEL_RESET, PANEL_IN_RESET),
+        (AMPLIFIER_ENABLE, AMPLIFIER_ENABLED.when(false)),
+        (RADIO_ENABLE, RADIO_ENABLED.when(false)),
+    ];
+    assert_eq!(FIRST_LEVELS.len(), starts.len());
+    for (wire, level) in starts {
+        assert_eq!(first_level(wire), Some(level), "{}", wire.name);
+    }
+    for (wire, level) in FIRST_LEVELS {
+        assert_eq!(first_level(wire), Some(level), "{}", wire.name);
+        assert!(RESERVED.contains(&wire), "{}", wire.name);
+    }
+    for input in [BOOT_KEY, POWER_KEY, KNOB_CLOCKWISE, BUS_DATA] {
+        assert_eq!(first_level(input), None, "{}", input.name);
+    }
+}
 
 fn number(wire: &Wire) -> u8 {
     wire.pin.number()

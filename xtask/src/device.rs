@@ -34,7 +34,6 @@ const MAIN_STACK_SETTING: &str = "CONFIG_ESP_MAIN_TASK_STACK_SIZE";
 const IMAGES: &str = "target/firmware";
 const VENDORED_RADIO: &str = "vendor/esp-extconn";
 const COMPONENTS: &str = "components";
-const LOCAL_COMPONENT: &str = "knob_usb";
 const BINDINGS_HEADER: &str = "bindings.h";
 const MANIFEST_INPUT: &str = "manifest";
 const PROBE_BINARY: &str = "probe";
@@ -199,7 +198,7 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
         variant.registry_components(),
         &ComponentInputs {
             vendored_radio: text(&vendored_radio)?,
-            local: text(&components.join(LOCAL_COMPONENT))?,
+            local: text(&components)?,
             bindings: text(&components.join(BINDINGS_HEADER))?,
         },
     );
@@ -484,13 +483,14 @@ pub fn probe() -> Result<(), TaskError> {
     let device =
         device_verdict(&seen, TASKS_FUTURE_BYTES).map_err(|fault| at(&transcript, fault))?;
     println!(
-        "phase=probe program={PROGRAM} future_bytes={} reads={} panel_starts={} boot_key_high={} power_key_high={} usb_started={} transcript={} verdict=passed",
+        "phase=probe program={PROGRAM} future_bytes={} reads={} panel_starts={} boot_key_high={} power_key_high={} usb_started={} guard_started={} transcript={} verdict=passed",
         device.future_bytes,
         device.reads,
         device.panel_starts,
         device.boot_key_high,
         device.power_key_high,
         device.usb_started,
+        device.guard_started,
         transcript.display()
     );
     Ok(())

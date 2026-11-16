@@ -3,5 +3,7 @@ pub mod board;
 pub mod display;
 pub mod ffi;
 pub mod link;
+pub mod motor;
+pub mod output;
 pub mod sampler;
 pub mod time;

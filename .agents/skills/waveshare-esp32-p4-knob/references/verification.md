@@ -313,7 +313,10 @@ They reject a delivery that completes without a taken report, or that ends as lo
 The foreign call tests reject `unsafe` outside `firmware/src/ffi` with its line, and a word in a comment or a string that counts as the keyword.
 They reject a foreign module without its expectation or its reason, a module without a record, and a record of a module without `unsafe`.
 They reject a call without a record, a recorded function that no module calls, and a record without its path, its reason, or its functions.
-The device probe tests reject a start statement that states nothing about the USB port.
+The device probe tests reject a start statement that states nothing about the USB port or the timer guard.
+The haptics tests reject a drive with other input levels than the hardware reference states.
+The pin tests reject an output wire without a first level, a first level other than the inactive or reset level, and a first level for an input.
+The binding gate rejects an output pin that the firmware builds outside the output helper.
 Seven temporary changes failed the system list tests for their reason.
 Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
 Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
@@ -395,6 +398,8 @@ The `knob` program drives neither reset line, so the panel and the capacitive co
 No device has shown a frame or a contact from that program, because the placeholders stand for the panel and the controller.
 No host has configured the device under that program, so no host has taken a report from the link adapter.
 No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
+No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.
+The emulator models no motor, so its run shows the guard start and no repair.
 No hand has shown whether a finger comes to rest and turns the knob within the `LongPress` time, before the ring menu opens.
 No session has shown what a host does while a contact that never ends keeps Command down.
 No Mac has shown that it takes the modifiers of a hold in a report of their own before the first key.

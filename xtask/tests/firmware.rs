@@ -1,8 +1,25 @@
 use xtask::firmware::{
     ComponentInputs, RadioComponent, RegistryComponent, Selection, Variant, components_manifest,
     forbidden_symbol, manifest_file_name, missing_symbols, pin_settings, unbound_pins,
-    unmet_setting,
+    unhelped_outputs, unmet_setting,
 };
+
+#[test]
+fn an_output_pin_outside_the_helper_is_reported_by_its_line() {
+    let source = "\
+let input = PinDriver::input(wire!(pins.gpio2, POWER_KEY), Pull::Up)?;
+let motor = output(wire!(pins.gpio22, MOTOR_INPUTS[0]), MOTOR_INPUTS[0])?;
+let reset = PinDriver::output(parts.reset)?;
+let bus = PinDriver::input_output(wire!(pins.gpio7, BUS_DATA))?;
+let drain = PinDriver::output_od(wire!(pins.gpio8, BUS_CLOCK))?;
+// PinDriver::output(pin) in a comment builds nothing.
+";
+    assert_eq!(unhelped_outputs(source), [3, 4, 5]);
+    assert_eq!(
+        unhelped_outputs("let line = esp_idf_svc::hal::gpio::PinDriver::output(pin)?;\n"),
+        [1]
+    );
+}
 
 #[test]
 fn the_required_pin_settings_follow_the_board_wires() {

@@ -29,7 +29,10 @@ use p4knob_bsp::{
     },
     wire,
 };
-use p4knob_firmware::ffi::{chip::ChipReport, usb::UsbDevice};
+use p4knob_firmware::{
+    ffi::{chip::ChipReport, usb::UsbDevice},
+    output::output,
+};
 use services::Services;
 use std::{
     io::{Read, Write},
@@ -86,7 +89,7 @@ impl Bench {
                 DisplayParts {
                     regulator: peripherals.ldo3,
                     link: peripherals.dsi,
-                    reset: wire!(pins.gpio29, PANEL_RESET).into(),
+                    reset: output(wire!(pins.gpio29, PANEL_RESET), PANEL_RESET)?,
                 },
                 CardParts {
                     regulator: peripherals.ldo4,

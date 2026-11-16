@@ -115,6 +115,31 @@ pub const CARD_COMMAND: Wire = Wire::new("card command", 44);
 pub const AMPLIFIER_ENABLE: Wire = Wire::new("amplifier enable", 53);
 pub const RADIO_ENABLE: Wire = Wire::new("radio enable", 54);
 
+/// The first level of each output wire, which the firmware drives as it builds the pin.
+///
+/// Each line starts inactive or in reset, and its adapter changes it.
+pub const FIRST_LEVELS: [(Wire, Level); 6] = [
+    (MOTOR_INPUTS[0], Level::Low),
+    (MOTOR_INPUTS[1], Level::Low),
+    (CONTROLLER_RESET, CONTROLLER_IN_RESET),
+    (PANEL_RESET, PANEL_IN_RESET),
+    (AMPLIFIER_ENABLE, AMPLIFIER_ENABLED.when(false)),
+    (RADIO_ENABLE, RADIO_ENABLED.when(false)),
+];
+
+/// The first level of an output wire, or `None` for a wire that the firmware doesn't drive.
+#[must_use]
+pub const fn first_level(wire: Wire) -> Option<Level> {
+    let mut index = 0;
+    while index < FIRST_LEVELS.len() {
+        if FIRST_LEVELS[index].0.pin.number() == wire.pin.number() {
+            return Some(FIRST_LEVELS[index].1);
+        }
+        index += 1;
+    }
+    None
+}
+
 /// Every wire that the board assigns, in the order of the pin numbers.
 pub const RESERVED: [Wire; 36] = [
     POWER_KEY,

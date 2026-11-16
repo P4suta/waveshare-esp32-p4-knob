@@ -89,6 +89,8 @@ Its `wire!` takes a pin field of the framework crates and stops the build unless
 Its sampling module holds the settle rule and the clock rule that the firmware adapters apply.
 Its stack module holds the main stack of the firmware and the bound of the future of `run`, a quarter of that stack.
 The firmware gate requires the generated configuration to carry that main stack.
+Its haptics module holds the levels of the two motor driver inputs for spin, brake, and coast.
+Its pin module holds the first level of each output wire.
 The fast gate rejects firmware source that takes a pin field outside `wire!`.
 `xtask` takes the coprocessor pins of the required configuration from the same wires.
 Its contact module turns a position of the capacitive controller into a point of the panel, as the [hardware reference](hardware.md) describes.
@@ -147,8 +149,16 @@ The settle rule of the board crate offers each sample to the queue of its port, 
 A full queue counts its loss, and the present levels enter once the queue has room.
 The knob queue holds 512 samples, which cover a quarter of a second of a turning knob while a task holds the thread.
 The callback reads on its period and uses no pin interrupt, which costs two thousand short reads a second.
-The motor, the panel, the capacitive controller, and the settings store take placeholder ports of the module `absent.rs`.
-A placeholder faults at each call or keeps the motor driver at coast, and its issue replaces it with an adapter.
+The panel, the capacitive controller, and the settings store take placeholder ports of the module `absent.rs`.
+A placeholder faults at each call, and its issue replaces it with an adapter.
+The motor port takes the adapter of `motor.rs`, which drives both inputs of the motor driver with the drive levels of the board crate.
+It drives the second input first, so a change from brake to coast passes no reverse drive.
+The adapter spins the motor only after the timer guard confirms that it runs, so a guard that failed to start leaves the motor silent.
+The guard lives in the C component `knob_guard`, which derives from the guard of the publisher's vibration service.
+A spin holds the guard, and a coast releases it after a tail of 200 ms, so a tick within that tail keeps the guard running.
+The guard checks the system timer counters every 500 µs and restores one that moved back by the elapsed cycles of the processor.
+It logs how often it restored a counter when its tail ends.
+Every output pin takes its first level from the board crate through the helper of `output.rs`, and each line starts inactive or in reset.
 The host link port takes the USB adapter of `link.rs`, which reads the USB component every 500 µs.
 The link counts as up while a host has configured the device and the bus runs without a suspend.
 The link rule of the board crate turns the readiness and the count of downs into changes one by one.
@@ -219,6 +229,7 @@ The `idf61` variant uses framework release `v6.1` with the vendored component an
 `xtask` passes the toolchain name to Cargo and sets `RUSTUP_TOOLCHAIN`, because a child process otherwise inherits the host toolchain.
 Each variant builds in its own directory under `firmware/target`.
 `xtask` writes the component manifest of each variant with absolute paths, because the framework build resolves relative paths from its own crate.
+The manifest names `firmware/components` as one directory of components, so the build finds `knob_usb` and `knob_guard` there.
 The manifest name carries a digest of every component file, because the framework build tracks no component source and would otherwise reuse a stale C build.
 `mise x -- just firmware-clippy` runs strict Clippy on the firmware for every variant.
 The firmware keeps `unsafe` inside `firmware/src/ffi`, where each module states why it needs a foreign call.

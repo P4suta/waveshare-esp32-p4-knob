@@ -1,3 +1,4 @@
+use crate::pins::Level;
 use device_core::settings::Haptics;
 
 /// How long the motor spins and then brakes for one tick.
@@ -6,6 +7,13 @@ pub struct Pulse {
     pub spin_ms: u16,
     pub brake_ms: u16,
 }
+
+/// The levels of the two inputs of the motor driver for spin, with the first input first.
+pub const SPIN: [Level; 2] = [Level::High, Level::Low];
+/// The levels of the two inputs of the motor driver for brake.
+pub const BRAKE: [Level; 2] = [Level::High, Level::High];
+/// The levels of the two inputs of the motor driver for coast.
+pub const COAST: [Level; 2] = [Level::Low, Level::Low];
 
 /// The longest time that the publisher lets the motor spin in one pulse.
 pub const LONGEST_SPIN_MS: u16 = 500;

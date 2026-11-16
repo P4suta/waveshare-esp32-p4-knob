@@ -1,5 +1,15 @@
 use device_core::settings::Haptics;
-use p4knob_bsp::haptics::{LONGEST_SPIN_MS, Pulse, pulse};
+use p4knob_bsp::{
+    haptics::{BRAKE, COAST, LONGEST_SPIN_MS, Pulse, SPIN, pulse},
+    pins::Level,
+};
+
+#[test]
+fn the_drives_take_the_levels_of_the_hardware_reference() {
+    assert_eq!(SPIN, [Level::High, Level::Low]);
+    assert_eq!(BRAKE, [Level::High, Level::High]);
+    assert_eq!(COAST, [Level::Low, Level::Low]);
+}
 
 #[test]
 fn the_motor_pulses_follow_the_hardware_reference() {

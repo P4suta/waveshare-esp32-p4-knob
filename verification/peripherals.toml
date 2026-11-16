@@ -16,10 +16,6 @@ name = "wireless"
 reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
 
 [[deferral]]
-name = "motor adapter"
-reason = "The motor issue adds the firmware adapter of the motor with the guard of the system timer."
-
-[[deferral]]
 name = "panel adapter"
 reason = "The panel issue adds the firmware adapter of the display link and the panel."
 
@@ -168,7 +164,7 @@ cases = [
 simulator = { outputs = ["motor"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["haptics"] }
-firmware = { placeholder = "NoMotor", deferred = "motor adapter" }
+firmware = { adapter = "Motor" }
 
 [[peripheral]]
 name = "settings store"

@@ -4,11 +4,7 @@ use core::{
 };
 use device_core::settings::RECORD_BYTES;
 use device_runtime::ports::{
-    ControllerFault, ControllerIo, Drive, MotorIo, PanelFault, PanelIo, SettingsStore, StoreFault,
-};
-use esp_idf_svc::{
-    hal::gpio::{Output, PinDriver},
-    sys::EspError,
+    ControllerFault, ControllerIo, PanelFault, PanelIo, SettingsStore, StoreFault,
 };
 
 static PANEL_STARTS: AtomicU32 = AtomicU32::new(0);
@@ -84,29 +80,4 @@ impl SettingsStore for NoStore {
     fn save(&mut self, _record: &[u8; RECORD_BYTES]) -> Result<(), StoreFault> {
         Err(StoreFault)
     }
-}
-
-/// Stands for the motor until its adapter exists.
-///
-/// Both inputs of the motor driver stay low, so the motor coasts and disturbs no timer.
-pub struct NoMotor {
-    _inputs: [PinDriver<'static, Output>; 2],
-}
-
-impl NoMotor {
-    /// Takes both inputs of the motor driver and drives them low.
-    ///
-    /// # Errors
-    ///
-    /// Returns the framework's error when a pin takes no level.
-    pub fn new(mut inputs: [PinDriver<'static, Output>; 2]) -> Result<Self, EspError> {
-        for input in &mut inputs {
-            input.set_low()?;
-        }
-        Ok(Self { _inputs: inputs })
-    }
-}
-
-impl MotorIo for NoMotor {
-    fn drive(&mut self, _drive: Drive) {}
 }

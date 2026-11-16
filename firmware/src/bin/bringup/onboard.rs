@@ -3,7 +3,7 @@ use esp_idf_svc::{
     fs::fatfs::Fatfs,
     hal::{
         delay::BLOCK,
-        gpio::{AnyIOPin, PinDriver},
+        gpio::{AnyIOPin, Output, PinDriver},
         i2s::{
             I2S0, I2sDriver,
             config::{DataBitWidth, StdConfig},
@@ -37,7 +37,8 @@ const SILENCE_BLOCKS: usize = 100;
 pub struct DisplayParts {
     pub regulator: LDO3<'static, Adjustable>,
     pub link: DSI<'static>,
-    pub reset: AnyIOPin<'static>,
+    /// The reset line of the panel, which the output helper built in reset.
+    pub reset: PinDriver<'static, Output>,
 }
 
 pub struct CardParts {
@@ -82,7 +83,7 @@ impl Onboard {
             parts.regulator,
             &LdoChannelConfig::new(i32::from(LINK.regulator_millivolts)),
         )?;
-        let mut reset = PinDriver::output(parts.reset)?;
+        let mut reset = parts.reset;
         for step in RESET {
             match step {
                 ResetStep::Line { asserted } => {
