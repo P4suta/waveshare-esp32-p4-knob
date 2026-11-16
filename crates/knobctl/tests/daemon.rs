@@ -1,6 +1,9 @@
+use host_link::message::Offset;
 use knobctl::{
     client::Welcome,
-    daemon::{ConfigFault, Daemon, Deed, Look, config, front_app, front_asn, volume_settings},
+    daemon::{
+        ConfigFault, Daemon, Deed, Look, config, front_app, front_asn, utc_offset, volume_settings,
+    },
 };
 
 fn welcome(active: u8, filled: [bool; 4]) -> Welcome {
@@ -56,7 +59,82 @@ fn look(app: Option<&str>, volume: Option<(u8, bool)>) -> Look {
     Look {
         app: app.map(str::to_owned),
         volume,
+        time: None,
     }
+}
+
+/// A look that names the seconds since the Unix epoch and the local offset in minutes.
+fn timed(seconds: u64, minutes: i16) -> Look {
+    Look {
+        app: None,
+        volume: None,
+        time: Offset::new(minutes).map(|offset| (seconds, offset)),
+    }
+}
+
+/// The seconds and the offsets in minutes of the times among the deeds.
+fn times(deeds: &[Deed]) -> Vec<(u64, i16)> {
+    deeds
+        .iter()
+        .filter_map(|deed| {
+            if let Deed::Time { seconds, offset } = deed {
+                Some((*seconds, offset.minutes()))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn the_offset_reader_takes_a_sign_with_hours_and_minutes_and_refuses_anything_else() {
+    assert_eq!(utc_offset("+0900\n").map(Offset::minutes), Some(540));
+    assert_eq!(utc_offset("-0330").map(Offset::minutes), Some(-210));
+    assert_eq!(utc_offset("+0000").map(Offset::minutes), Some(0));
+    for printed in [
+        "0900", "+09:00", "+900", "+0960", "+1500", "-1300", "", "+09001", "++900", "+0a00",
+    ] {
+        assert_eq!(utc_offset(printed), None, "{printed:?}");
+    }
+}
+
+#[test]
+fn the_daemon_sends_the_time_after_a_greeting_an_hour_and_a_change_of_the_offset() {
+    let mut daemon = daemon();
+    daemon.connected(&welcome(0, [true; 4]));
+    assert_eq!(
+        times(&daemon.look(&timed(1_000, 540))),
+        [(1_000, 540)],
+        "after a greeting"
+    );
+    assert_eq!(
+        times(&daemon.look(&timed(4_599, 540))),
+        [],
+        "within an hour"
+    );
+    assert_eq!(
+        times(&daemon.look(&timed(4_600, 540))),
+        [(4_600, 540)],
+        "after an hour"
+    );
+    assert_eq!(
+        times(&daemon.look(&timed(4_601, 600))),
+        [(4_601, 600)],
+        "after a change of the offset"
+    );
+    assert_eq!(
+        times(&daemon.look(&timed(4_000, 600))),
+        [(4_000, 600)],
+        "after the Mac set its clock back"
+    );
+    daemon.forget();
+    daemon.connected(&welcome(0, [true; 4]));
+    assert_eq!(
+        times(&daemon.look(&timed(4_001, 600))),
+        [(4_001, 600)],
+        "after a restart of the device"
+    );
+    assert_eq!(times(&daemon.look(&look(None, None))), [], "without a time");
 }
 
 fn daemon() -> Daemon {

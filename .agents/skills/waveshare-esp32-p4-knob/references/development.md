@@ -250,6 +250,9 @@ It keeps the host actions that arrive while a request waits.
 Every 500 ms it reads the frontmost app with `lsappinfo` and the output volume with `osascript`, and it selects the slot of that app once for each change.
 It sends the volume once for each change, and it runs the command words of a host action without a shell and never runs text from the device.
 It opens the channel again after the device leaves it, takes the active and filled slots of the welcome, and sends the volume again.
+It sends the system time with the local offset that `date +%z` prints, such as `+0900`, after each welcome.
+It sends the time again after an hour, after a change of the offset, and after the Mac sets its clock back.
+An offset that it can't read sends no time.
 An app whose slot the device holds empty or refuses takes the default slot.
 The text form is TOML with one `[[layer]]` table for each layer, a `[layer.bindings]` table of triggers, and optional `[[macro]]` and `[[page]]` tables.
 It names keys, modifiers, consumer controls, icons, and triggers by name, and it takes a number such as `0x238` for a usage without a name.

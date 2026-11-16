@@ -428,6 +428,9 @@ Three temporary changes failed those tests: a shifted letter usage, a socket tha
 The daemon tests select once for each change of app, fall back to the default slot, send each change of volume once, and run only mapped commands.
 They fall back to the default slot for a slot that the welcome names as empty or that the device refuses.
 A reconnected daemon selects nothing that the welcome names as active.
+The time tests read a positive, a negative, and ten unreadable offsets.
+They send a time after a greeting, an hour, a change of the offset, a clock set back, and a restart.
+Five temporary changes failed them, among them a restart that keeps the last time and an offset with sixty minutes.
 The apply tests read the slot back after a write without a confirmation, refuse another record in the slot, and wait for no restart after a refused write.
 The reader tests hold the outputs of `lsappinfo` and `osascript` that this Mac printed on macOS 27.2.
 The first reader expected a `CFBundleIdentifier` line, and the tool printed `bundleID` instead, so the test holds the printed output.

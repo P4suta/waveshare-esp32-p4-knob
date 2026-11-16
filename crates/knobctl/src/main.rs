@@ -3,7 +3,9 @@ use host_link::message::{Level, Message};
 use knobctl::{
     apply::{ApplyFault, apply},
     client::{Answer, Client, ClientFault, Transport, Welcome},
-    daemon::{ConfigFault, Daemon, Deed, Look, config, front_app, front_asn, volume_settings},
+    daemon::{
+        ConfigFault, Daemon, Deed, Look, config, front_app, front_asn, utc_offset, volume_settings,
+    },
     text::{TextFault, from_text, to_text},
     transport::{Serial, Socket},
 };
@@ -12,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, ExitCode},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const HELP: &str = "\
@@ -140,7 +142,7 @@ fn printed(program: &str, arguments: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Reads the frontmost app and the output volume from the tools of macOS.
+/// Reads the frontmost app, the output volume, and the local offset from the tools of macOS, with the system clock.
 fn look() -> Look {
     let app = printed("lsappinfo", &["front"]).and_then(|front| {
         let asn = front_asn(&front)?.to_owned();
@@ -148,7 +150,16 @@ fn look() -> Look {
     });
     let volume = printed("osascript", &["-e", "get volume settings"])
         .and_then(|settings| volume_settings(&settings));
-    Look { app, volume }
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|since| since.as_secs());
+    let offset = printed("date", &["+%z"]).and_then(|printed| utc_offset(&printed));
+    Look {
+        app,
+        volume,
+        time: seconds.zip(offset),
+    }
 }
 
 /// Whether a fault shows a channel that the device left, so the daemon has to open it again.
@@ -170,7 +181,7 @@ fn run_action(deed: Option<Deed>, children: &mut Vec<Child>) {
 
 /// Follows the frontmost app, shows the volume, and runs host actions until the program ends.
 ///
-/// A device that leaves the channel comes back through a new greeting, and the daemon sends the slot and the volume again.
+/// A device that leaves the channel comes back through a new greeting, and the daemon sends the slot, the volume, and the time again.
 fn daemon(channel: &Channel, path: &Path) -> Result<(), Fault> {
     let text = fs::read_to_string(path).map_err(|error| Fault::File(path.to_owned(), error))?;
     let mut daemon =
@@ -198,6 +209,9 @@ fn daemon(channel: &Channel, path: &Path) -> Result<(), Fault> {
                         level: Level::new(percent).unwrap_or(Level::FULL),
                         muted,
                     }),
+                    Deed::Time { seconds, offset } => {
+                        client.send(&Message::Time { seconds, offset })
+                    }
                     Deed::Run(_) => Ok(()),
                 };
                 if let Err(fault) = sent {

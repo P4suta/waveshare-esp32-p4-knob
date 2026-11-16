@@ -1,6 +1,6 @@
 //! The decisions of `knobctl daemon`: which slot the frontmost app takes, when the volume goes out, and which command a host action runs.
 
-use host_link::message::Slot;
+use host_link::message::{Offset, Slot};
 use serde::Deserialize;
 use std::{collections::BTreeMap, fmt};
 
@@ -74,6 +74,8 @@ pub struct Look {
     pub app: Option<String>,
     /// The output volume from 0 to 100 and whether the Mac silences its output, or none without a volume.
     pub volume: Option<(u8, bool)>,
+    /// The seconds since the Unix epoch and the local offset, or none without a readable offset.
+    pub time: Option<(u64, Offset)>,
 }
 
 /// What the daemon does after a look or a host action.
@@ -86,6 +88,11 @@ pub enum Deed {
     },
     /// Runs the words of a command line without a shell.
     Run(Vec<String>),
+    /// Sets the clock of the device.
+    Time {
+        seconds: u64,
+        offset: Offset,
+    },
 }
 
 /// The state of the daemon between two looks.
@@ -96,6 +103,8 @@ pub struct Daemon {
     volume: Option<(u8, bool)>,
     /// The slots that hold a profile, as the last welcome named them and the refusals since then left them.
     filled: [bool; Slot::COUNT as usize],
+    /// The time that the daemon sent last since the device greeted.
+    clock: Option<(u64, Offset)>,
 }
 
 impl Daemon {
@@ -106,8 +115,12 @@ impl Daemon {
             slot: None,
             volume: None,
             filled: [true; Slot::COUNT as usize],
+            clock: None,
         }
     }
+
+    /// How long the clock of the device runs on one time before the daemon sends another.
+    const CLOCK_PERIOD_S: u64 = 60 * 60;
 
     /// Decides the deeds of one look.
     ///
@@ -136,6 +149,16 @@ impl Daemon {
         {
             self.volume = look.volume;
             deeds.push(Deed::Volume { percent, muted });
+        }
+        if let Some((seconds, offset)) = look.time
+            && self.clock.is_none_or(|(sent, sent_offset)| {
+                sent_offset != offset
+                    || seconds < sent
+                    || seconds.saturating_sub(sent) >= Self::CLOCK_PERIOD_S
+            })
+        {
+            self.clock = look.time;
+            deeds.push(Deed::Time { seconds, offset });
         }
         deeds
     }
@@ -167,7 +190,27 @@ impl Daemon {
     pub const fn forget(&mut self) {
         self.slot = None;
         self.volume = None;
+        self.clock = None;
     }
+}
+
+/// The local offset that `date +%z` prints as a sign, two digits of hours, and two digits of minutes.
+#[must_use]
+pub fn utc_offset(printed: &str) -> Option<Offset> {
+    let text = printed.trim();
+    let (sign, digits) = match text.strip_prefix('+') {
+        Some(rest) => (1, rest),
+        None => (-1, text.strip_prefix('-')?),
+    };
+    if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let hours: i16 = digits.get(..2)?.parse().ok()?;
+    let minutes: i16 = digits.get(2..)?.parse().ok()?;
+    if minutes >= 60 {
+        return None;
+    }
+    Offset::new(sign * (hours * 60 + minutes))
 }
 
 /// The serial number of the frontmost app that `lsappinfo front` prints.
