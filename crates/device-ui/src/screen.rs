@@ -6,6 +6,7 @@ use device_core::{
     binding::Profile,
     input::target::Target,
     layout::{self, RING_CENTER, RING_SLOTS},
+    settings::{Haptics, Rotation, Setting, Settings},
 };
 
 use crate::{
@@ -475,5 +476,137 @@ impl ListView<'_> {
             - i32::from(value_width)
             - Self::SPACE;
         Self::label(canvas, sides, row.entry.label, width, Ink::Black);
+    }
+}
+
+/// The system list, whose chosen row shows the present value of its setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SystemList {
+    pub chosen: Setting,
+    /// The settings in effect.
+    pub settings: Settings,
+}
+
+/// The words that state one value of a setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Words {
+    Fixed(&'static str),
+    /// A percentage as its digits and the `%` character.
+    Percent {
+        bytes: [u8; 4],
+        length: usize,
+    },
+}
+
+impl Words {
+    fn percent(value: u8) -> Self {
+        let characters = [
+            (value >= 100).then_some(b'1'),
+            (value >= 10).then_some(b'0' + value / 10 % 10),
+            Some(b'0' + value % 10),
+            Some(b'%'),
+        ];
+        let mut bytes = [0; 4];
+        let mut length = 0;
+        for (place, character) in bytes.iter_mut().zip(characters.into_iter().flatten()) {
+            *place = character;
+            length += 1;
+        }
+        Self::Percent { bytes, length }
+    }
+
+    /// The words for the value that the settings hold for one setting.
+    fn of(setting: Setting, settings: Settings) -> Self {
+        match setting {
+            Setting::Brightness => Self::percent(settings.brightness().value()),
+            Setting::Haptics => Self::Fixed(match settings.haptics() {
+                Haptics::Off => "Off",
+                Haptics::Light => "Light",
+                Haptics::Medium => "Medium",
+                Haptics::Strong => "Strong",
+            }),
+            Setting::Rotation => Self::Fixed(match settings.rotation() {
+                Rotation::Upright => "0 deg",
+                Rotation::Quarter => "90 deg",
+                Rotation::Half => "180 deg",
+                Rotation::ThreeQuarter => "270 deg",
+            }),
+        }
+    }
+
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Fixed(text) => text,
+            Self::Percent { bytes, length } => bytes
+                .get(..*length)
+                .and_then(|bytes| core::str::from_utf8(bytes).ok())
+                .unwrap_or(""),
+        }
+    }
+}
+
+/// The icon and the words that name a setting.
+const fn named(setting: Setting) -> Entry<'static> {
+    let (icon, label) = match setting {
+        Setting::Brightness => (Icon::LightMode, "Brightness"),
+        Setting::Haptics => (Icon::Vibration, "Vibration"),
+        Setting::Rotation => (Icon::ScreenRotation, "Rotation"),
+    };
+    Entry { icon, label }
+}
+
+impl SystemList {
+    const TITLE: &'static str = "System";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let words = Setting::ALL.map(|setting| Words::of(setting, self.settings));
+        let mut rows = Setting::ALL.map(|setting| Row {
+            entry: named(setting),
+            value: "",
+        });
+        for (row, words) in rows.iter_mut().zip(&words) {
+            row.value = words.as_str();
+        }
+        let chosen = Setting::ALL
+            .iter()
+            .position(|setting| *setting == self.chosen)
+            .unwrap_or(0);
+        ListView {
+            title: Self::TITLE,
+            rows: &rows,
+            chosen,
+        }
+        .draw(canvas);
+    }
+}
+
+/// The values that one setting offers, with one of them highlighted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ValueList {
+    pub setting: Setting,
+    pub chosen: u8,
+}
+
+impl ValueList {
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let named = named(self.setting);
+        let words: [Words; Setting::MOST_CHOICES as usize] = core::array::from_fn(|choice| {
+            let choice = u8::try_from(choice).unwrap_or(u8::MAX);
+            Words::of(self.setting, self.setting.with(Settings::DEFAULT, choice))
+        });
+        let mut rows = words.map(|_| Row {
+            entry: named,
+            value: "",
+        });
+        for (row, words) in rows.iter_mut().zip(&words) {
+            row.entry.label = words.as_str();
+        }
+        let count = usize::from(self.setting.choices());
+        ListView {
+            title: named.label,
+            rows: rows.get(..count).unwrap_or(&rows),
+            chosen: usize::from(self.chosen),
+        }
+        .draw(canvas);
     }
 }

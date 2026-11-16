@@ -1,11 +1,12 @@
 use device_core::{
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, grid, hit, list, ring},
+    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
 };
 use device_ui::{
     canvas::Canvas,
     icon::Icon,
-    screen::{Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row},
+    screen::{Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row, SystemList, ValueList},
 };
 
 use crate::support::{Frame, at, every_pixel};
@@ -258,6 +259,99 @@ fn the_list_draws_each_row_in_the_place_that_the_hit_test_reads() {
                     "{count} rows, chosen {chosen}, place {index}"
                 );
             }
+        }
+    }
+}
+
+/// The frame of a list with the given title and rows of an icon, a label, and a value.
+fn listed(title: &str, rows: &[(Icon, &str, &str)], chosen: usize) -> Vec<u8> {
+    let rows: Vec<Row<'_>> = rows
+        .iter()
+        .map(|(icon, label, value)| Row {
+            entry: Entry { icon: *icon, label },
+            value,
+        })
+        .collect();
+    let view = ListView {
+        title,
+        rows: &rows,
+        chosen,
+    };
+    drawn(|canvas| view.draw(canvas))
+}
+
+fn settings(brightness: u8, haptics: Haptics, rotation: Rotation) -> Settings {
+    Percent::new(brightness)
+        .and_then(|brightness| {
+            Settings::new(brightness, 30, 120, haptics, KeyboardLayout::Us, rotation)
+        })
+        .unwrap_or_else(|| unreachable!("the test settings are valid"))
+}
+
+#[test]
+fn the_system_list_names_each_setting_with_its_present_value() {
+    for (settings, values) in [
+        (Settings::DEFAULT, ["60%", "Medium", "0 deg"]),
+        (
+            settings(30, Haptics::Strong, Rotation::Quarter),
+            ["30%", "Strong", "90 deg"],
+        ),
+        (
+            settings(1, Haptics::Off, Rotation::Half),
+            ["1%", "Off", "180 deg"],
+        ),
+        (
+            settings(100, Haptics::Light, Rotation::ThreeQuarter),
+            ["100%", "Light", "270 deg"],
+        ),
+    ] {
+        let rows = [
+            (Icon::LightMode, "Brightness", values[0]),
+            (Icon::Vibration, "Vibration", values[1]),
+            (Icon::ScreenRotation, "Rotation", values[2]),
+        ];
+        for (index, chosen) in Setting::ALL.into_iter().enumerate() {
+            let list = SystemList { chosen, settings };
+            assert!(
+                drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
+                "{chosen:?} with {values:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_values_of_a_setting_show_in_their_order_under_its_name() {
+    let brightness = ["20%", "40%", "60%", "80%", "100%"];
+    let strengths = ["Off", "Light", "Medium", "Strong"];
+    let rotations = ["0 deg", "90 deg", "180 deg", "270 deg"];
+    for (setting, icon, title, labels) in [
+        (
+            Setting::Brightness,
+            Icon::LightMode,
+            "Brightness",
+            &brightness[..],
+        ),
+        (
+            Setting::Haptics,
+            Icon::Vibration,
+            "Vibration",
+            &strengths[..],
+        ),
+        (
+            Setting::Rotation,
+            Icon::ScreenRotation,
+            "Rotation",
+            &rotations[..],
+        ),
+    ] {
+        let rows: Vec<(Icon, &str, &str)> = labels.iter().map(|label| (icon, *label, "")).collect();
+        for (index, chosen) in (0..setting.choices()).enumerate() {
+            let list = ValueList { setting, chosen };
+            assert!(
+                drawn(|canvas| list.draw(canvas)) == listed(title, &rows, index),
+                "{setting:?} at {chosen}"
+            );
         }
     }
 }

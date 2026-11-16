@@ -171,6 +171,11 @@ fn a_choice_past_the_last_value_counts_as_the_last_value() {
 }
 
 #[test]
+fn a_brightness_and_a_strength_preview_and_a_rotation_waits_for_its_key() {
+    assert_eq!(Setting::ALL.map(Setting::previews), [true, true, false]);
+}
+
+#[test]
 fn a_percentage_lies_between_one_and_one_hundred() {
     assert_eq!(Percent::new(0), None);
     assert_eq!(Percent::new(101), None);

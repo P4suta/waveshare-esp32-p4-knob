@@ -4,13 +4,13 @@ use crate::{
     display::display_task,
     motor::{motor_task, stored},
     ports::{HidIo, KeysIo, KnobIo, Timebase},
-    state::{Outgoing, System},
+    state::{Outgoing, Scene, System},
 };
-use co5300::Brightness;
 use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition},
     binding::Profile,
+    settings::Settings,
     time::Micros,
 };
 use device_ui::canvas::PIXELS;
@@ -41,7 +41,6 @@ pub async fn run<P: Ports>(
     } = board;
     let system = System::new();
     let settings = stored(&mut store);
-    let brightness = Brightness::percent(settings.brightness().value()).unwrap_or(Brightness::FULL);
     let inputs = join4(
         knob_task(&system, knob),
         keys_task(&system, keys),
@@ -50,10 +49,10 @@ pub async fn run<P: Ports>(
     );
     let outputs = join3(
         hid_task(&system, hid),
-        display_task(&system, &time, panel, pixels, profile, brightness),
+        display_task(&system, &time, panel, pixels, profile, settings),
         motor_task(&system, &time, motor, settings.haptics()),
     );
-    let ((never, ..), ..) = join3(inputs, app_task(&system, profile), outputs).await;
+    let ((never, ..), ..) = join3(inputs, app_task(&system, profile, settings), outputs).await;
     never
 }
 
@@ -89,8 +88,8 @@ async fn tick_task(system: &System, time: &impl Timebase) -> Infallible {
 }
 
 /// Runs the core and hands each report that it asks for to the link task.
-async fn app_task(system: &System, profile: &Profile) -> Infallible {
-    let mut app = App::new(TUNING, profile.home());
+async fn app_task(system: &System, profile: &Profile, settings: Settings) -> Infallible {
+    let mut app = App::new(TUNING, profile.home(), settings);
     let mut link_changes = 0_u32;
     loop {
         let event = system.events.receive().await;
@@ -99,11 +98,14 @@ async fn app_task(system: &System, profile: &Profile) -> Infallible {
         }
         let Transition { state, effects } = app.transition(profile, event);
         app = state;
-        if effects.haptic {
+        if effects.haptic.is_some() {
             system.haptic.signal(());
         }
-        if let Some(view) = effects.view {
-            system.view.signal(view);
+        if effects.view.is_some() || effects.settings.is_some() {
+            system.scene.signal(Scene {
+                view: app.view(),
+                settings: app.settings(),
+            });
         }
         if let Some(report) = effects.send {
             system

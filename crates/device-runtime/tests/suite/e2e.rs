@@ -5,7 +5,7 @@ use device_core::{
     input::{contact::Point, target::Target},
     layout,
     registry::DESK,
-    settings::{Haptics, KeyboardLayout, Percent, Rotation, Settings},
+    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
 };
 use device_preview::{
     bench,
@@ -15,7 +15,7 @@ use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
-    screen::{Entry, LayerView, RingMenu},
+    screen::{Entry, LayerView, RingMenu, SystemList, ValueList},
 };
 use p4knob_bsp::timing::TUNING;
 use std::io;
@@ -61,6 +61,22 @@ fn menu_frame(profile: &Profile, chosen: u8) -> io::Result<Vec<u8>> {
         chosen: usize::from(chosen),
     }
     .draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The frame of the system list as the panel takes it, with one setting highlighted.
+fn system_frame(chosen: Setting, settings: Settings) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    SystemList { chosen, settings }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The frame of the values of one setting as the panel takes it, with one value highlighted.
+fn values_frame(setting: Setting, chosen: u8) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    ValueList { setting, chosen }.draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
 }
 
@@ -392,6 +408,59 @@ fn each_step_in_the_ring_menu_presents_the_ring_with_the_next_highlight() -> io:
     }
     assert_eq!(bench.frames.len(), usize::from(count) + 3);
     assert_eq!(bench.sent, RELEASES, "a step in the menu sent a report");
+    Ok(())
+}
+
+#[test]
+fn the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Counterclockwise)?;
+    bench.detent(Turn::Counterclockwise)?;
+    bench.press(Key::Power)?;
+    let frames = [
+        layer_frame(&DESK, 0, Icon::VolumeUp)?,
+        system_frame(Setting::Brightness, Settings::DEFAULT)?,
+        system_frame(Setting::Haptics, Settings::DEFAULT)?,
+        system_frame(Setting::Brightness, Settings::DEFAULT)?,
+        layer_frame(&DESK, 0, Icon::VolumeUp)?,
+    ];
+    assert_eq!(bench.frames.len(), frames.len());
+    for (index, (shown, expected)) in bench.frames.iter().zip(&frames).enumerate() {
+        assert!(shown == expected, "frame {index} differs");
+    }
+    assert_eq!(
+        bench.sent, RELEASES,
+        "a step on the system list sent a report"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_values_of_a_setting_show_and_the_kept_one_returns_to_the_system_list() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.press(Key::Power)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.press(Key::Boot)?;
+    let brighter = Setting::Brightness.with(Settings::DEFAULT, 3);
+    let frames = [
+        layer_frame(&DESK, 0, Icon::VolumeUp)?,
+        system_frame(Setting::Brightness, Settings::DEFAULT)?,
+        values_frame(Setting::Brightness, 2)?,
+        values_frame(Setting::Brightness, 3)?,
+        system_frame(Setting::Brightness, brighter)?,
+    ];
+    assert_eq!(bench.frames.len(), frames.len());
+    for (index, (shown, expected)) in bench.frames.iter().zip(&frames).enumerate() {
+        assert!(shown == expected, "frame {index} differs");
+    }
+    assert_eq!(bench.sent, RELEASES);
     Ok(())
 }
 

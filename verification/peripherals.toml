@@ -46,7 +46,10 @@ name = "side keys"
 wires = ["boot key", "power key"]
 port = "KeysIo"
 fake = "FakeKeys"
-cases = ["the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back"]
+cases = [
+  "the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back",
+  "the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight",
+]
 simulator = { commands = ["press"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "Both keys belong to navigation and have no setting." }
@@ -102,6 +105,8 @@ cases = [
   "a_layer_change_presents_the_frame_of_the_new_layer",
   "the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back",
   "each_step_in_the_ring_menu_presents_the_ring_with_the_next_highlight",
+  "the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight",
+  "the_values_of_a_setting_show_and_the_kept_one_returns_to_the_system_list",
   "a_layer_shows_the_icon_that_it_holds",
   "a_detent_inside_a_stalled_frame_steps_once",
   "a_failed_identity_read_still_starts_the_panel",

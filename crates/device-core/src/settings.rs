@@ -196,6 +196,17 @@ impl Setting {
         }
     }
 
+    /// Reports whether the highlight of its values applies before a key keeps it.
+    ///
+    /// A rotation waits for the key, so the screen never turns under the knob.
+    #[must_use]
+    pub const fn previews(self) -> bool {
+        match self {
+            Self::Brightness | Self::Haptics => true,
+            Self::Rotation => false,
+        }
+    }
+
     /// The settings with the offered value at `choice`, and with the last value for a choice past it.
     #[must_use]
     pub const fn with(self, mut settings: Settings, choice: u8) -> Settings {

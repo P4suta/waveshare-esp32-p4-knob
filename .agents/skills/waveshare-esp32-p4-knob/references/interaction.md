@@ -123,7 +123,7 @@ A tap between the entries and a finger path change nothing.
 The finger that opened the menu chooses nothing when it lifts, because the recognizer completes one gesture for one contact.
 The layer view alone expects `LongPress`, so a finger that rests on an entry of the menu and lifts chooses like a tap.
 A change of view closes the gestures of the earlier view.
-The rule covers a menu that opens or closes and a layer that a binding or another profile changes.
+The rule covers a screen that opens or closes, a highlight that moves, and a layer that a binding or another profile changes.
 A tap that waits for a second tap then runs its binding at once on the layer where it began.
 The tap runs nothing when the profile no longer holds that layer.
 A finger that rests through the change completes no gesture when it lifts, also as the second contact of a double tap.
@@ -133,14 +133,43 @@ A layer change resolves where it leads after the settle, so it starts from the l
 The menu sets no time limit, so it stays until a person chooses or goes back.
 A temporary layer stays while the menu shows, and its quiet period starts again when the menu closes.
 A link that drops or comes up changes nothing in the menu.
-The `PWR` key does nothing on the layer view until the system list arrives.
+The `PWR` key opens the system list on the layer view.
 The project adopts five criteria of the [Web Content Accessibility Guidelines 2.2](https://www.w3.org/TR/WCAG22/) for those rules.
 [Keyboard](https://www.w3.org/TR/WCAG22/#keyboard) asks that a keyboard operates every function, and the knob with both keys stands for the keyboard here.
 [No Keyboard Trap](https://www.w3.org/TR/WCAG22/#no-keyboard-trap) asks for a way back with the same means, which the `PWR` key gives.
 [Timing Adjustable](https://www.w3.org/TR/WCAG22/#timing-adjustable) covers each time limit, so the menu has none.
 [Consistent Navigation](https://www.w3.org/TR/WCAG22/#consistent-navigation) asks for the same relative order each time, so the ring keeps the order of the profile.
 [Consistent Identification](https://www.w3.org/TR/WCAG22/#consistent-identification) asks that one function keeps one identity, so each key keeps its role on every screen.
-The return of a temporary layer after its quiet period is a time limit too, and the settings issue has to let a person change it.
+The return of a temporary layer after its quiet period is a time limit too.
+The built-in profile holds no temporary layer, so the host link issue has to add the setting that turns that limit off.
+
+## System list
+
+The `PWR` key opens the system list on the layer view, with its first row highlighted.
+The list holds the settings `Brightness`, `Vibration`, and `Rotation` in that order, and the chosen row shows its present value.
+A setting stays out of the list until it has an effect on the device.
+A knob step moves the highlight by one row and stops at both ends.
+The motor ticks when the highlight moves, so a step at an end ticks nothing.
+The `BOOT` key or a tap on the chosen row opens the values of that setting, with the kept value highlighted.
+A tap on a row beside the chosen one moves the highlight there, and a tap on an empty row place does nothing.
+The brightness offers five values from 20 to 100 percent, and the vibration and the rotation offer four values each.
+A kept brightness between two values highlights the nearer one, and the brighter one at an equal distance.
+The highlight of the values previews a brightness and a strength once it has moved.
+A rotation waits for the key, so the screen never turns under the knob.
+The `BOOT` key or a tap on the chosen value keeps that value and returns to the system list.
+The `PWR` key restores the kept value and returns to the system list, and from the system list it returns to the layer view.
+Both screens expect neither `LongPress` nor a second tap, so a finger that rests on a row and lifts counts as a tap.
+Both screens set no time limit, a link change changes nothing on them, and a temporary layer stays under them.
+The project adopts four more criteria of the accessibility guidelines and two W3C patterns for those rules.
+[On Focus](https://www.w3.org/TR/WCAG22/#on-focus) asks that focus starts no change of context, so a highlight on the system list changes no setting.
+[On Input](https://www.w3.org/TR/WCAG22/#on-input) asks that a changed setting causes no change of context without advice, so a rotation waits for its key.
+[Focus Visible](https://www.w3.org/TR/WCAG22/#focus-visible) asks for a visible focus indicator, which the filled row gives.
+Success criterion [2.4.11](https://www.w3.org/TR/WCAG22/#focus-not-obscured-minimum) asks that the focused component stays in view, so the chosen row holds the middle place.
+The [grid pattern](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) starts an edit on Enter and lets Escape undo it, which the `BOOT` key and the `PWR` key do here.
+The [listbox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/listbox/) sets the focus on the selected option, so the values open on the kept one.
+The listbox pattern recommends keys for the first and the last option of a list with more than five options.
+Each setting offers five values or fewer for that reason, and a system list past five rows has to add a way to both ends.
+Three Apple pages on the crown, the settings, and sliders returned a title alone on 2026-11-16, so no Apple source supports these rules.
 
 ## Settings
 

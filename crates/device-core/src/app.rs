@@ -8,6 +8,7 @@ use crate::{
     },
     layout::{self, RING_CENTER},
     pump::ReportPump,
+    settings::{Haptics, Setting, Settings},
     time::Micros,
 };
 
@@ -61,6 +62,10 @@ pub enum View {
     Layer(u8),
     /// The ring menu of the layers with one entry highlighted.
     Menu { chosen: u8 },
+    /// The system list with one setting highlighted.
+    System { chosen: Setting },
+    /// The values that one setting offers, with one of them highlighted.
+    Values { setting: Setting, chosen: u8 },
 }
 
 /// What the adapters have to do after one transition.
@@ -68,12 +73,16 @@ pub enum View {
 /// Each kind arises once at most, so no transition can exceed the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Effects {
-    /// Tick the vibration motor once.
-    pub haptic: bool,
+    /// Tick the vibration motor once with this strength.
+    pub haptic: Option<Haptics>,
     /// The transition ended in this view and began in another.
     pub view: Option<View>,
     /// Send this report and answer with [`Event::Sent`].
     pub send: Option<Report>,
+    /// The transition ended with these settings in effect and began with others.
+    pub settings: Option<Settings>,
+    /// A key kept these settings, so the store has to hold them.
+    pub kept: Option<Settings>,
 }
 
 /// The next state with the effects of one event.
@@ -90,6 +99,16 @@ enum Screen {
     Layer,
     /// The ring menu with one layer highlighted.
     Menu { chosen: u8 },
+    /// The system list with one setting highlighted.
+    System { chosen: Setting },
+    /// The values of one setting with one value highlighted.
+    ///
+    /// A highlight that has moved previews its value.
+    Values {
+        setting: Setting,
+        chosen: u8,
+        moved: bool,
+    },
 }
 
 /// Where a change of screen leads.
@@ -103,8 +122,34 @@ enum Destination {
     Home,
     /// The ring menu with the active layer highlighted.
     Menu,
-    /// The view of the active layer.
-    Back,
+    /// One screen over the active layer.
+    Screen(Screen),
+}
+
+/// What an input asks of the adapters beside its view and its report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Asked {
+    /// The motor has to tick.
+    tick: bool,
+    /// A key kept the highlighted value.
+    keep: bool,
+}
+
+impl Asked {
+    const fn tick(tick: bool) -> Self {
+        Self { tick, keep: false }
+    }
+}
+
+/// The setting one row from another on the system list, or none past an end.
+fn beside(setting: Setting, forward: bool) -> Option<Setting> {
+    let index = Setting::ALL.iter().position(|other| *other == setting)?;
+    let next = if forward {
+        index.checked_add(1)?
+    } else {
+        index.checked_sub(1)?
+    };
+    Setting::ALL.get(next).copied()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,12 +181,14 @@ pub struct App {
     /// A timestamp moved backward since the last step, so the time since that step is unknown.
     disturbed: bool,
     screen: Screen,
+    /// The settings that apply outside a preview.
+    kept: Settings,
 }
 
 impl App {
-    /// Starts in the given layer without a link.
+    /// Starts in the given layer with the given settings and without a link.
     #[must_use]
-    pub const fn new(tuning: Tuning, layer: u8) -> Self {
+    pub const fn new(tuning: Tuning, layer: u8, settings: Settings) -> Self {
         Self {
             tuning,
             layer,
@@ -156,6 +203,7 @@ impl App {
             last_step: None,
             disturbed: false,
             screen: Screen::Layer,
+            kept: settings,
         }
     }
 
@@ -163,7 +211,8 @@ impl App {
     #[must_use]
     pub fn transition(mut self, profile: &Profile, event: Event) -> Transition {
         let began_in = self.view();
-        let mut haptic = false;
+        let began_with = self.settings();
+        let mut asked = Asked::default();
         if profile.layer(self.layer).is_none() {
             self.go(profile, Destination::Home);
         }
@@ -178,20 +227,23 @@ impl App {
                 let (knob, step) = self.knob.sample(sample);
                 self.knob = knob;
                 if let Some(step) = step {
-                    haptic = match self.screen {
+                    asked = Asked::tick(match self.screen {
+                        Screen::Layer => self.turn(profile, step),
                         Screen::Menu { chosen } => {
                             self.browse(profile, chosen, step);
                             true
                         }
-                        Screen::Layer => self.turn(profile, step),
-                    };
+                        Screen::System { .. } | Screen::Values { .. } => {
+                            self.scroll(profile, step == KnobStep::Clockwise)
+                        }
+                    });
                 }
             }
             Event::Contact(sample) => {
                 self.pass(sample.at);
                 let (gestures, gesture) = self.gestures.sample(sample, self.expect(profile));
                 self.gestures = gestures;
-                self.complete(profile, gesture);
+                asked = self.complete(profile, gesture);
             }
             Event::ContactLost(at) => {
                 self.pass(at);
@@ -201,21 +253,17 @@ impl App {
                 self.pass(at);
                 let (gestures, gesture) = self.gestures.advance(at, self.expect(profile));
                 self.gestures = gestures;
-                self.complete(profile, gesture);
+                asked = self.complete(profile, gesture);
             }
             Event::Keys(sample) => {
                 self.pass(sample.at);
                 let (keys, presses) = self.keys.sample(sample);
                 self.keys = keys;
                 if presses.boot {
-                    let to = match self.screen {
-                        Screen::Menu { chosen } => Destination::Layer(chosen),
-                        Screen::Layer => Destination::Menu,
-                    };
-                    self.go(profile, to);
+                    asked = self.confirm(profile);
                 }
-                if presses.power && self.screen != Screen::Layer {
-                    self.go(profile, Destination::Back);
+                if presses.power {
+                    self.back(profile);
                 }
             }
             Event::LinkUp => {
@@ -253,12 +301,16 @@ impl App {
             }
             send = report;
         }
+        let settings = self.settings();
+        let strength = settings.haptics();
         Transition {
             state: self,
             effects: Effects {
-                haptic,
+                haptic: (asked.tick && strength != Haptics::Off).then_some(strength),
                 view: (self.view() != began_in).then_some(self.view()),
                 send,
+                settings: (settings != began_with).then_some(settings),
+                kept: asked.keep.then_some(self.kept),
             },
         }
     }
@@ -293,7 +345,7 @@ impl App {
             Destination::Layer(layer) => (layer, Screen::Layer),
             Destination::Home => (profile.home(), self.screen),
             Destination::Menu => (self.layer, Screen::Menu { chosen: self.layer }),
-            Destination::Back => (self.layer, Screen::Layer),
+            Destination::Screen(screen) => (self.layer, screen),
         }
     }
 
@@ -304,10 +356,93 @@ impl App {
                 double_tap: self.binding(profile, Trigger::DoubleTap) != Action::None,
                 long_press: true,
             },
-            Screen::Menu { .. } => Expect {
+            Screen::Menu { .. } | Screen::System { .. } | Screen::Values { .. } => Expect {
                 double_tap: false,
                 long_press: false,
             },
+        }
+    }
+
+    /// Chooses what the present screen highlights, as the `BOOT` key does.
+    fn confirm(&mut self, profile: &Profile) -> Asked {
+        let mut asked = Asked::default();
+        let to = match self.screen {
+            Screen::Layer => Destination::Menu,
+            Screen::Menu { chosen } => Destination::Layer(chosen),
+            Screen::System { chosen } => Destination::Screen(Screen::Values {
+                setting: chosen,
+                chosen: chosen.chosen(self.kept),
+                moved: false,
+            }),
+            Screen::Values {
+                setting, chosen, ..
+            } => {
+                self.kept = setting.with(self.kept, chosen);
+                asked.keep = true;
+                Destination::Screen(Screen::System { chosen: setting })
+            }
+        };
+        self.go(profile, to);
+        asked
+    }
+
+    /// Leaves the present screen without a choice, as the `PWR` key does.
+    ///
+    /// The layer view leads to the system list, whose first row the list highlights each time.
+    fn back(&mut self, profile: &Profile) {
+        let [first, ..] = Setting::ALL;
+        let to = match self.screen {
+            Screen::Layer => Screen::System { chosen: first },
+            Screen::Menu { .. } | Screen::System { .. } => Screen::Layer,
+            Screen::Values { setting, .. } => Screen::System { chosen: setting },
+        };
+        self.go(profile, Destination::Screen(to));
+    }
+
+    /// Moves the highlight of a list by one row and reports whether it moved.
+    fn scroll(&mut self, profile: &Profile, forward: bool) -> bool {
+        self.quiet_us = 0;
+        self.last_step = None;
+        let to = match self.screen {
+            Screen::System { chosen } => {
+                beside(chosen, forward).map(|chosen| Screen::System { chosen })
+            }
+            Screen::Values {
+                setting, chosen, ..
+            } => {
+                let next = if forward {
+                    chosen
+                        .checked_add(1)
+                        .filter(|next| *next < setting.choices())
+                } else {
+                    chosen.checked_sub(1)
+                };
+                next.map(|chosen| Screen::Values {
+                    setting,
+                    chosen,
+                    moved: true,
+                })
+            }
+            Screen::Layer | Screen::Menu { .. } => None,
+        };
+        let Some(to) = to else {
+            return false;
+        };
+        self.go(profile, Destination::Screen(to));
+        true
+    }
+
+    /// Takes a tap on a list of `count` rows around the row at `chosen`.
+    fn touch(&mut self, profile: &Profile, gesture: Gesture, count: usize, chosen: usize) -> Asked {
+        self.quiet_us = 0;
+        let Gesture::Tap(point) = gesture else {
+            return Asked::default();
+        };
+        match layout::hit(&layout::list(count, chosen), point) {
+            Some(0) => Asked::tick(self.scroll(profile, false)),
+            Some(1) => self.confirm(profile),
+            Some(2) => Asked::tick(self.scroll(profile, true)),
+            Some(_) | None => Asked::default(),
         }
     }
 
@@ -365,23 +500,50 @@ impl App {
         feel.haptic()
     }
 
-    fn complete(&mut self, profile: &Profile, gesture: Option<Gesture>) {
+    /// Takes a completed gesture on the present screen.
+    fn complete(&mut self, profile: &Profile, gesture: Option<Gesture>) -> Asked {
         let Some(gesture) = gesture else {
-            return;
+            return Asked::default();
         };
-        if let Screen::Menu { chosen } = self.screen {
-            self.quiet_us = 0;
-            if let Gesture::Tap(point) = gesture {
-                let places = layout::ring(usize::from(profile.layer_count()));
-                let entry = layout::hit(&places, point).and_then(|index| u8::try_from(index).ok());
-                if let Some(layer) = entry {
-                    self.go(profile, Destination::Layer(layer));
-                } else if RING_CENTER.contains(point) {
-                    self.go(profile, Destination::Layer(chosen));
-                }
+        match self.screen {
+            Screen::Layer => {
+                self.act(profile, gesture);
+                Asked::default()
             }
-            return;
+            Screen::Menu { chosen } => {
+                self.quiet_us = 0;
+                if let Gesture::Tap(point) = gesture {
+                    let places = layout::ring(usize::from(profile.layer_count()));
+                    let entry =
+                        layout::hit(&places, point).and_then(|index| u8::try_from(index).ok());
+                    if let Some(layer) = entry {
+                        self.go(profile, Destination::Layer(layer));
+                    } else if RING_CENTER.contains(point) {
+                        self.go(profile, Destination::Layer(chosen));
+                    }
+                }
+                Asked::default()
+            }
+            Screen::System { chosen } => {
+                let row = Setting::ALL
+                    .iter()
+                    .position(|setting| *setting == chosen)
+                    .unwrap_or(0);
+                self.touch(profile, gesture, Setting::ALL.len(), row)
+            }
+            Screen::Values {
+                setting, chosen, ..
+            } => self.touch(
+                profile,
+                gesture,
+                usize::from(setting.choices()),
+                usize::from(chosen),
+            ),
         }
+    }
+
+    /// Runs what a gesture on the layer view stands for.
+    fn act(&mut self, profile: &Profile, gesture: Gesture) {
         let trigger = match gesture {
             Gesture::LongPress(_) => {
                 self.go(profile, Destination::Menu);
@@ -401,10 +563,11 @@ impl App {
     ///
     /// A tap that waited for a second tap runs its binding on the screen where it began.
     /// A finger that still rests completes nothing on the next screen.
+    /// The layer view alone lets a tap wait, so a settled tap asks for no tick and keeps no value.
     fn settle(&mut self, profile: &Profile) {
         let (gestures, gesture) = self.gestures.settle();
         self.gestures = gestures;
-        self.complete(profile, gesture);
+        let _layer_tap = self.complete(profile, gesture);
     }
 
     /// Moves the highlight of the ring menu by one entry and wraps at both ends.
@@ -414,8 +577,7 @@ impl App {
             KnobStep::Clockwise => chosen.saturating_add(1) % count,
             KnobStep::Counterclockwise => chosen.checked_sub(1).unwrap_or(count - 1),
         };
-        self.screen = Screen::Menu { chosen };
-        self.quiet_us = 0;
+        self.go(profile, Destination::Screen(Screen::Menu { chosen }));
         self.last_step = None;
     }
 
@@ -461,8 +623,27 @@ impl App {
     #[must_use]
     pub const fn view(self) -> View {
         match self.screen {
-            Screen::Menu { chosen } => View::Menu { chosen },
             Screen::Layer => View::Layer(self.layer),
+            Screen::Menu { chosen } => View::Menu { chosen },
+            Screen::System { chosen } => View::System { chosen },
+            Screen::Values {
+                setting, chosen, ..
+            } => View::Values { setting, chosen },
+        }
+    }
+
+    /// The settings in effect, with the value that a highlight previews.
+    #[must_use]
+    pub const fn settings(self) -> Settings {
+        match self.screen {
+            Screen::Values {
+                setting,
+                chosen,
+                moved: true,
+            } if setting.previews() => setting.with(self.kept, chosen),
+            Screen::Layer | Screen::Menu { .. } | Screen::System { .. } | Screen::Values { .. } => {
+                self.kept
+            }
         }
     }
 

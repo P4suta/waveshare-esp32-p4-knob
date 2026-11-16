@@ -11,7 +11,8 @@ use device_core::{
         knob::{KnobSample, KnobTiming},
         target::Target,
     },
-    layout,
+    layout::{self, LIST},
+    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     time::Micros,
 };
 
@@ -225,6 +226,10 @@ enum Logged {
     Layer(u8),
     /// The menu became the view or moved its highlight to this layer.
     Menu(u8),
+    /// The system list became the view or moved its highlight to this setting.
+    System(Setting),
+    /// The values of a setting became the view or moved their highlight to this value.
+    Values(Setting, u8),
     Send(Report),
 }
 
@@ -234,6 +239,12 @@ struct Bench {
     profile: Profile,
     at: u64,
     effects: Vec<Logged>,
+    /// The strength of each tick.
+    ticks: Vec<Haptics>,
+    /// The settings that each change put in effect.
+    applied: Vec<Settings>,
+    /// The settings that each keep named for the store.
+    kept: Vec<Settings>,
     in_flight: bool,
 }
 
@@ -247,11 +258,18 @@ impl Bench {
     }
 
     fn offline_with(tuning: Tuning, profile: Profile, layer: u8) -> Self {
+        Self::offline_set(tuning, profile, layer, Settings::DEFAULT)
+    }
+
+    fn offline_set(tuning: Tuning, profile: Profile, layer: u8, settings: Settings) -> Self {
         let mut bench = Self {
-            app: App::new(tuning, layer),
+            app: App::new(tuning, layer, settings),
             profile,
             at: START,
             effects: Vec::new(),
+            ticks: Vec::new(),
+            applied: Vec::new(),
+            kept: Vec::new(),
             in_flight: false,
         };
         bench.knob(false, false, KNOB_PERIOD);
@@ -277,6 +295,11 @@ impl Bench {
         Self::in_layer(VOLUME)
     }
 
+    /// Starts in the volume layer with the given settings and a link whose first releases already left.
+    fn keeping(settings: Settings) -> Self {
+        Self::linked(Self::offline_set(TUNING, profile(), VOLUME, settings))
+    }
+
     /// Starts in a layer of the rapid profile with a link whose first releases already left.
     fn rapid(layer: u8) -> Self {
         Self::linked(Self::offline_under(rapid(), layer))
@@ -299,14 +322,25 @@ impl Bench {
         }
         let transition = self.app.transition(&self.profile, event);
         self.app = transition.state;
-        let Effects { haptic, view, send } = transition.effects;
+        let Effects {
+            haptic,
+            view,
+            send,
+            settings,
+            kept,
+        } = transition.effects;
         let mut effects = Vec::new();
-        if haptic {
+        if let Some(strength) = haptic {
             effects.push(Logged::Haptic);
+            self.ticks.push(strength);
         }
+        self.applied.extend(settings);
+        self.kept.extend(kept);
         effects.extend(view.map(|view| match view {
             View::Layer(layer) => Logged::Layer(layer),
             View::Menu { chosen } => Logged::Menu(chosen),
+            View::System { chosen } => Logged::System(chosen),
+            View::Values { setting, chosen } => Logged::Values(setting, chosen),
         }));
         if let Some(report) = send {
             assert!(!self.in_flight, "a report left while another was in flight");
@@ -421,7 +455,11 @@ impl Bench {
             .iter()
             .filter_map(|effect| match effect {
                 Logged::Send(report) => Some(*report),
-                Logged::Haptic | Logged::Layer(_) | Logged::Menu(_) => None,
+                Logged::Haptic
+                | Logged::Layer(_)
+                | Logged::Menu(_)
+                | Logged::System(_)
+                | Logged::Values(..) => None,
             })
             .collect()
     }
@@ -431,7 +469,11 @@ impl Bench {
             .iter()
             .filter_map(|effect| match effect {
                 Logged::Layer(layer) => Some(*layer),
-                Logged::Haptic | Logged::Send(_) | Logged::Menu(_) => None,
+                Logged::Haptic
+                | Logged::Send(_)
+                | Logged::Menu(_)
+                | Logged::System(_)
+                | Logged::Values(..) => None,
             })
             .collect()
     }
@@ -747,6 +789,431 @@ fn a_lost_contact_passes_the_time_that_returns_a_temporary_layer() {
     assert_eq!(bench.layers(), [VOLUME]);
 }
 
+/// The middle of one of the three row places of a list, from the top.
+fn row(index: usize) -> Point {
+    match LIST.get(index) {
+        Some(Target::Box {
+            left,
+            top,
+            width,
+            height,
+        }) => Point {
+            x: left + width / 2,
+            y: top + height / 2,
+        },
+        Some(Target::Disc { .. }) | None => unreachable!("a list holds three boxes"),
+    }
+}
+
+/// The default settings with one offered value of one setting.
+fn with(setting: Setting, choice: u8) -> Settings {
+    setting.with(Settings::DEFAULT, choice)
+}
+
+/// The default settings with a brightness halfway between two offered values.
+fn dim() -> Settings {
+    Percent::new(30)
+        .and_then(|brightness| {
+            Settings::new(
+                brightness,
+                30,
+                120,
+                Haptics::Medium,
+                KeyboardLayout::Us,
+                Rotation::Upright,
+            )
+        })
+        .unwrap_or_else(|| unreachable!("the dim settings are valid"))
+}
+
+const fn system(chosen: Setting) -> View {
+    View::System { chosen }
+}
+
+const fn values(setting: Setting, chosen: u8) -> View {
+    View::Values { setting, chosen }
+}
+
+#[test]
+fn the_power_key_opens_the_system_list_at_its_first_row_and_closes_it() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), system(Setting::Brightness));
+    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
+    assert_eq!(bench.app.layer(), SCROLL);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Layer(SCROLL));
+
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.key(POWER_KEY);
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        system(Setting::Brightness),
+        "the list has to open at its first row each time"
+    );
+}
+
+#[test]
+fn a_knob_step_on_the_system_list_moves_the_highlight_and_stops_at_both_ends() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    let mut seen = Vec::new();
+    for clockwise in [true, true, true, false, false, false] {
+        bench.detent(clockwise);
+        seen.push(bench.app.view());
+    }
+    assert_eq!(
+        seen,
+        [
+            system(Setting::Haptics),
+            system(Setting::Rotation),
+            system(Setting::Rotation),
+            system(Setting::Haptics),
+            system(Setting::Brightness),
+            system(Setting::Brightness)
+        ]
+    );
+    assert_eq!(bench.haptics(), 4, "a step at an end ticked");
+    assert_eq!(bench.effects.len(), 9, "a step at an end named a view");
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn the_highlight_of_the_system_list_changes_no_setting() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    for clockwise in [true, true, false, false] {
+        bench.detent(clockwise);
+    }
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.settings(), Settings::DEFAULT);
+    assert_eq!(bench.applied, []);
+    assert_eq!(bench.kept, []);
+}
+
+#[test]
+fn the_boot_key_opens_the_values_of_the_highlighted_setting_at_the_kept_value() {
+    for (steps, setting, chosen) in [
+        (0, Setting::Brightness, 2),
+        (1, Setting::Haptics, 2),
+        (2, Setting::Rotation, 0),
+    ] {
+        let mut bench = Bench::new();
+        bench.key(POWER_KEY);
+        for _ in 0..steps {
+            bench.detent(true);
+        }
+        bench.key(BOOT_KEY);
+        assert_eq!(bench.app.view(), values(setting, chosen));
+        assert_eq!(bench.applied, [], "{setting:?}");
+        assert_eq!(bench.kept, [], "{setting:?}");
+    }
+}
+
+#[test]
+fn a_knob_step_on_the_brightness_values_previews_the_highlighted_one() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 3));
+    bench.detent(true);
+    bench.detent(true);
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 4));
+    assert_eq!(
+        bench.applied,
+        [with(Setting::Brightness, 3), with(Setting::Brightness, 4)]
+    );
+    assert_eq!(bench.app.settings(), with(Setting::Brightness, 4));
+    assert_eq!(bench.haptics(), 2, "a step at the end ticked");
+    assert_eq!(bench.kept, []);
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+}
+
+#[test]
+fn the_power_key_restores_the_kept_value_and_returns_to_the_system_list() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.key(BOOT_KEY);
+    bench.detent(false);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), system(Setting::Brightness));
+    assert_eq!(
+        bench.applied,
+        [with(Setting::Brightness, 1), Settings::DEFAULT]
+    );
+    assert_eq!(bench.app.settings(), Settings::DEFAULT);
+    assert_eq!(bench.kept, []);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 2));
+}
+
+#[test]
+fn the_boot_key_keeps_the_highlighted_value_and_returns_to_the_system_list() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    let strong = with(Setting::Haptics, 3);
+    assert_eq!(bench.app.view(), system(Setting::Haptics));
+    assert_eq!(bench.kept, [strong]);
+    assert_eq!(bench.applied, [strong]);
+    assert_eq!(bench.app.settings(), strong);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), values(Setting::Haptics, 3));
+    bench.key(POWER_KEY);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    assert_eq!(
+        bench.app.settings(),
+        strong,
+        "the kept value has to outlive the system list"
+    );
+    assert_eq!(bench.kept, [strong]);
+}
+
+#[test]
+fn a_keep_without_a_move_names_the_kept_settings_and_changes_none() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.key(BOOT_KEY);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.kept, [Settings::DEFAULT]);
+    assert_eq!(bench.applied, []);
+}
+
+#[test]
+fn a_brightness_between_two_values_opens_on_the_nearer_one_and_stays_until_a_move() {
+    let mut bench = Bench::keeping(dim());
+    bench.key(POWER_KEY);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 1));
+    assert_eq!(
+        bench.applied,
+        [],
+        "the values changed the panel as they opened"
+    );
+    assert_eq!(bench.app.settings(), dim());
+    bench.detent(true);
+    bench.detent(false);
+    let nearer = Setting::Brightness.with(dim(), 1);
+    assert_eq!(bench.applied, [Setting::Brightness.with(dim(), 2), nearer]);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.applied.last(), Some(&dim()));
+    assert_eq!(bench.kept, []);
+
+    bench.key(BOOT_KEY);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.kept, [nearer]);
+    assert_eq!(bench.applied.last(), Some(&nearer));
+}
+
+#[test]
+fn the_tick_on_the_vibration_values_has_the_highlighted_strength() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    for clockwise in [true, false, false, false] {
+        bench.detent(clockwise);
+    }
+    assert_eq!(bench.app.view(), values(Setting::Haptics, 0));
+    assert_eq!(
+        bench.ticks,
+        [
+            Haptics::Medium,
+            Haptics::Strong,
+            Haptics::Medium,
+            Haptics::Light
+        ],
+        "the highlight of no vibration has to stay silent"
+    );
+    bench.detent(true);
+    bench.key(POWER_KEY);
+    bench.detent(false);
+    assert_eq!(bench.ticks[4..], [Haptics::Light, Haptics::Medium]);
+}
+
+#[test]
+fn a_step_on_a_layer_ticks_with_the_kept_strength_and_never_without_one() {
+    let mut bench = Bench::keeping(with(Setting::Haptics, 3));
+    bench.detent(true);
+    assert_eq!(bench.ticks, [Haptics::Strong]);
+
+    let mut bench = Bench::keeping(with(Setting::Haptics, 0));
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+    assert_eq!(bench.ticks, []);
+    assert_eq!(bench.haptics(), 0);
+}
+
+#[test]
+fn a_rotation_applies_when_a_key_keeps_it_and_never_before() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    assert_eq!(bench.app.view(), values(Setting::Rotation, 2));
+    assert_eq!(bench.applied, [], "a rotation showed before a key kept it");
+    assert_eq!(bench.app.settings(), Settings::DEFAULT);
+    bench.key(BOOT_KEY);
+    let half = with(Setting::Rotation, 2);
+    assert_eq!(bench.applied, [half]);
+    assert_eq!(bench.kept, [half]);
+    assert_eq!(bench.app.view(), system(Setting::Rotation));
+}
+
+#[test]
+fn a_tap_on_the_chosen_row_opens_its_values_and_a_tap_on_the_chosen_value_keeps_it() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.tap_at(row(1));
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 2));
+    bench.tap_at(row(2));
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 3));
+    assert_eq!(bench.applied, [with(Setting::Brightness, 3)]);
+    bench.tap_at(row(1));
+    assert_eq!(bench.app.view(), system(Setting::Brightness));
+    assert_eq!(bench.kept, [with(Setting::Brightness, 3)]);
+}
+
+#[test]
+fn a_tap_beside_the_chosen_row_moves_the_highlight_there_with_a_tick() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.tap_at(row(2));
+    assert_eq!(bench.app.view(), system(Setting::Haptics));
+    bench.tap_at(row(2));
+    assert_eq!(bench.app.view(), system(Setting::Rotation));
+    bench.tap_at(row(0));
+    assert_eq!(bench.app.view(), system(Setting::Haptics));
+    assert_eq!(bench.haptics(), 3);
+    assert_eq!(bench.applied, []);
+}
+
+#[test]
+fn a_tap_on_an_empty_row_place_and_a_tap_off_the_rows_do_nothing() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.tap_at(row(0));
+    bench.tap_at(Point { x: 233, y: 40 });
+    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
+    bench.detent(true);
+    bench.detent(true);
+    bench.tap_at(row(2));
+    assert_eq!(bench.app.view(), system(Setting::Rotation));
+    assert_eq!(bench.haptics(), 2);
+}
+
+#[test]
+fn a_finger_that_rests_on_a_row_counts_as_a_tap() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.press(row(1), 700_000);
+    assert_eq!(bench.app.view(), system(Setting::Brightness));
+    bench.lift();
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 2));
+    bench.press(row(0), 100_000);
+    bench.tick(700_000);
+    bench.lift();
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 1));
+}
+
+#[test]
+fn a_finger_that_rests_while_the_highlight_moves_does_nothing_when_it_lifts() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.press(row(1), 100_000);
+    bench.detent(true);
+    bench.lift();
+    bench.tick(400_000);
+    assert_eq!(bench.app.view(), system(Setting::Haptics));
+
+    let mut bench = Bench::new();
+    bench.key(BOOT_KEY);
+    bench.press(CENTER, 100_000);
+    bench.detent(true);
+    bench.lift();
+    bench.tick(400_000);
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+}
+
+#[test]
+fn a_path_on_a_system_screen_runs_nothing_and_two_taps_count_one_by_one() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.swipe(-150);
+    bench.swipe(150);
+    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
+    bench.tap_at(row(2));
+    bench.tick(100_000);
+    bench.tap_at(row(2));
+    assert_eq!(bench.app.view(), system(Setting::Rotation));
+    bench.settle();
+    assert_eq!(bench.sent(), []);
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn the_system_screens_stay_without_input_and_through_a_link_change() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.tick(60_000_000);
+    bench.dispatch(Event::LinkDown);
+    bench.dispatch(Event::LinkUp);
+    bench.settle();
+    assert_eq!(bench.app.view(), system(Setting::Brightness));
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tick(60_000_000);
+    bench.dispatch(Event::LinkDown);
+    bench.dispatch(Event::LinkUp);
+    bench.settle();
+    assert_eq!(bench.app.view(), values(Setting::Brightness, 3));
+    assert_eq!(
+        bench.app.settings(),
+        with(Setting::Brightness, 3),
+        "the preview has to stay with its values"
+    );
+}
+
+#[test]
+fn a_temporary_layer_stays_under_the_system_screens() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.key(POWER_KEY);
+    bench.tick(u64::from(TUNING.layer_return_us) + 1_000_000);
+    bench.key(BOOT_KEY);
+    bench.tick(u64::from(TUNING.layer_return_us) + 1_000_000);
+    assert_eq!(bench.app.layer(), QUICK);
+    bench.key(POWER_KEY);
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Layer(QUICK));
+    bench.tick(u64::from(TUNING.layer_return_us) + 200_000);
+    assert_eq!(bench.app.layer(), VOLUME);
+}
+
+#[test]
+fn both_side_keys_of_one_sample_on_the_system_list_open_the_values_and_go_back() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.key(BOTH_KEYS);
+    assert_eq!(bench.app.view(), system(Setting::Brightness));
+    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
+    assert_eq!(bench.kept, []);
+}
+
 /// The middle of the ring place of one layer of the test profile.
 fn place(layer: u8) -> Point {
     match layout::ring(3).get(usize::from(layer)).copied().flatten() {
@@ -816,8 +1283,6 @@ fn the_power_key_closes_the_menu_and_keeps_the_layer() {
         Some(&Logged::Layer(VOLUME)),
         "the view has to return to the layer"
     );
-    bench.key(POWER_KEY);
-    assert_eq!(bench.app.view(), View::Layer(VOLUME));
 }
 
 #[test]
@@ -1401,7 +1866,7 @@ fn one_transition_names_the_view_that_it_ends_in_once() {
     bench.effects.clear();
     bench.key(BOTH_KEYS);
     assert_eq!(bench.app.layer(), SCROLL);
-    assert_eq!(bench.effects, [Logged::Layer(SCROLL)]);
+    assert_eq!(bench.effects, [Logged::System(Setting::Brightness)]);
 }
 
 #[test]
@@ -1435,7 +1900,7 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
     let mut online = true;
     let mut session = bench.sent();
     let mut sessions = Vec::new();
-    for _ in 0..3_000 {
+    for _ in 0..6_000 {
         state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let seen = bench.effects.len();
         match (state >> 24) % 14 {

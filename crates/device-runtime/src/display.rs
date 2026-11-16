@@ -1,15 +1,15 @@
 use crate::{
     pace::{RESTART_PAUSE_US, pause, pause_ms},
     ports::{PanelFault, PanelIo, Timebase},
-    state::System,
+    state::{Scene, System},
 };
 use co5300::{Brightness, PARAMETER_CAPACITY, RESET, ResetStep, Step, start};
 use core::convert::Infallible;
-use device_core::{app::View, binding::Profile};
+use device_core::{app::View, binding::Profile, settings::Settings};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
-    screen::{Entry, LayerView, RingMenu},
+    screen::{Entry, LayerView, RingMenu, SystemList, ValueList},
 };
 
 /// The bytes of one frame as the panel takes it, two per pixel.
@@ -46,15 +46,15 @@ async fn begin(
     Ok(())
 }
 
-/// Draws the view into the frame of the panel and shows it.
+/// Draws the scene into the frame of the panel and shows it.
 async fn show(
     panel: &mut impl PanelIo,
     pixels: &mut [u8; PIXELS],
     profile: &Profile,
-    view: View,
+    scene: Scene,
 ) -> Result<(), PanelFault> {
     let mut canvas = Canvas::new(pixels);
-    match view {
+    match scene.view {
         View::Layer(layer) => {
             if let Some(shown) = profile.layer(layer) {
                 let name = shown.name();
@@ -96,6 +96,14 @@ async fn show(
             }
             .draw(&mut canvas);
         }
+        View::System { chosen } => {
+            SystemList {
+                chosen,
+                settings: scene.settings,
+            }
+            .draw(&mut canvas);
+        }
+        View::Values { setting, chosen } => ValueList { setting, chosen }.draw(&mut canvas),
     }
     let frame = panel.frame();
     if frame.len() != FRAME_BYTES {
@@ -108,28 +116,32 @@ async fn show(
     panel.present().await
 }
 
-/// Starts the panel and shows the view that the core is in.
+/// Starts the panel and shows the scene that the core is in.
 ///
-/// A panel that takes no start or no frame starts again after a pause, with the view of that time.
+/// A panel that takes no start or no frame starts again after a pause, with the scene of that time.
 pub async fn display_task(
     system: &System,
     time: &impl Timebase,
     mut panel: impl PanelIo,
     pixels: &mut [u8; PIXELS],
     profile: &Profile,
-    brightness: Brightness,
+    settings: Settings,
 ) -> Infallible {
-    let mut view = View::Layer(profile.home());
+    let brightness = Brightness::percent(settings.brightness().value()).unwrap_or(Brightness::FULL);
+    let mut scene = Scene {
+        view: View::Layer(profile.home()),
+        settings,
+    };
     loop {
         if begin(&mut panel, time, brightness).await.is_ok() {
             loop {
-                if let Some(entered) = system.view.try_take() {
-                    view = entered;
+                if let Some(entered) = system.scene.try_take() {
+                    scene = entered;
                 }
-                if show(&mut panel, pixels, profile, view).await.is_err() {
+                if show(&mut panel, pixels, profile, scene).await.is_err() {
                     break;
                 }
-                view = system.view.wait().await;
+                scene = system.scene.wait().await;
             }
         }
         pause(time, RESTART_PAUSE_US).await;
