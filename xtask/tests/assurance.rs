@@ -1,8 +1,13 @@
-use xtask::assurance::{Inventory, InventoryFault, Sources, Suite, commands, harnesses, inventory};
+use xtask::assurance::{
+    Inventory, InventoryFault, Sources, Suite, build_arguments, commands, harnesses, inventory,
+};
 
 const INVENTORY: &str = r#"
 version = 1
 nightly = "nightly-2026-08-21"
+kani = "0.68.0"
+cargo_mutants = "27.1.0"
+cargo_fuzz = "0.13.2"
 fuzz_runs = 10000
 fuzz_seed = 104
 core_harnesses = ["first_proof", "second_proof"]
@@ -25,6 +30,10 @@ fn words(command: &[String]) -> Vec<&str> {
 fn an_inventory_names_its_toolchain_its_bounds_and_its_selections() {
     let parsed = parsed();
     assert_eq!(parsed.nightly, "nightly-2026-08-21");
+    assert_eq!(
+        [&parsed.kani, &parsed.cargo_mutants, &parsed.cargo_fuzz],
+        ["0.68.0", "27.1.0", "0.13.2"]
+    );
     assert_eq!((parsed.fuzz_runs, parsed.fuzz_seed), (10_000, 104));
     assert_eq!(parsed.core_harnesses, ["first_proof", "second_proof"]);
     assert_eq!(parsed.mutation_files, ["crates/device-core/src/midi.rs"]);
@@ -37,6 +46,9 @@ fn an_inventory_names_its_toolchain_its_bounds_and_its_selections() {
 fn an_inventory_without_a_field_with_an_empty_selection_or_of_another_version_is_refused() {
     for field in [
         "nightly",
+        "kani",
+        "cargo_mutants",
+        "cargo_fuzz",
         "fuzz_runs",
         "fuzz_seed",
         "core_harnesses",
@@ -61,6 +73,11 @@ fn an_inventory_without_a_field_with_an_empty_selection_or_of_another_version_is
         inventory(&empty).err(),
         Some(InventoryFault::Empty("miri_tests"))
     );
+    let unnamed = INVENTORY.replace(r#"kani = "0.68.0""#, r#"kani = """#);
+    assert_eq!(
+        inventory(&unnamed).err(),
+        Some(InventoryFault::Value("kani"))
+    );
     let unsharded = INVENTORY.replace("mutation_shards = 2", "mutation_shards = 0");
     assert_eq!(
         inventory(&unsharded).err(),
@@ -72,6 +89,23 @@ fn an_inventory_without_a_field_with_an_empty_selection_or_of_another_version_is
         inventory("version = ").err(),
         Some(InventoryFault::Syntax(_))
     ));
+}
+
+#[test]
+fn the_image_build_takes_the_nightly_and_each_tool_version_of_the_inventory() {
+    assert_eq!(
+        words(&build_arguments(&parsed())),
+        [
+            "--build-arg",
+            "NIGHTLY=nightly-2026-08-21",
+            "--build-arg",
+            "KANI_VERSION=0.68.0",
+            "--build-arg",
+            "CARGO_MUTANTS_VERSION=27.1.0",
+            "--build-arg",
+            "CARGO_FUZZ_VERSION=0.13.2",
+        ]
+    );
 }
 
 #[test]

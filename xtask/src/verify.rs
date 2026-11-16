@@ -5,7 +5,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
 };
-use xtask::assurance::{self, Inventory, Sources, Suite, commands, harnesses};
+use xtask::assurance::{self, Inventory, Sources, Suite, build_arguments, commands, harnesses};
 
 const INVENTORY: &str = "verification/inventory.toml";
 const DOCKERFILE: &str = "verification/Dockerfile";
@@ -80,18 +80,12 @@ pub fn check() -> Result<(), TaskError> {
 
 /// Builds the verification image and records its identity.
 pub fn image() -> Result<(), TaskError> {
+    let arguments = build_arguments(&inventory()?);
     fs::create_dir_all("target").map_err(|error| at(Path::new("target"), error))?;
-    run(
-        "docker",
-        &[
-            "build",
-            "--iidfile",
-            IMAGE_IDENTITY,
-            "--file",
-            DOCKERFILE,
-            "verification",
-        ],
-    )?;
+    let mut words = Vec::from(["build", "--iidfile", IMAGE_IDENTITY, "--file", DOCKERFILE]);
+    words.extend(arguments.iter().map(String::as_str));
+    words.push("verification");
+    run("docker", &words)?;
     let identity =
         fs::read_to_string(IMAGE_IDENTITY).map_err(|error| at(Path::new(IMAGE_IDENTITY), error))?;
     println!("Verification image: {}", identity.trim());

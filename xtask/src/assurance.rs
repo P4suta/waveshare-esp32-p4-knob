@@ -33,6 +33,10 @@ impl Suite {
 pub struct Inventory {
     /// The dated nightly toolchain of the fuzzer and of the interpreter.
     pub nightly: String,
+    /// The version of `kani-verifier` that the image installs.
+    pub kani: String,
+    pub cargo_mutants: String,
+    pub cargo_fuzz: String,
     pub fuzz_runs: u32,
     pub fuzz_seed: u32,
     pub core_harnesses: Vec<String>,
@@ -86,6 +90,7 @@ pub fn inventory(text: &str) -> Result<Inventory, InventoryFault> {
             .get(field)
             .ok_or(InventoryFault::Missing(field))?
             .as_str()
+            .filter(|text| !text.is_empty())
             .map(str::to_owned)
             .ok_or(InventoryFault::Value(field))
     };
@@ -117,6 +122,9 @@ pub fn inventory(text: &str) -> Result<Inventory, InventoryFault> {
     };
     Ok(Inventory {
         nightly: text_of("nightly")?,
+        kani: text_of("kani")?,
+        cargo_mutants: text_of("cargo_mutants")?,
+        cargo_fuzz: text_of("cargo_fuzz")?,
         fuzz_runs: count_of("fuzz_runs")?,
         fuzz_seed: count_of("fuzz_seed")?,
         core_harnesses: list_of("core_harnesses")?,
@@ -129,6 +137,20 @@ pub fn inventory(text: &str) -> Result<Inventory, InventoryFault> {
         fuzz_targets: list_of("fuzz_targets")?,
         miri_tests: list_of("miri_tests")?,
     })
+}
+
+/// The build arguments that give the image the nightly toolchain and the version of each tool.
+#[must_use]
+pub fn build_arguments(inventory: &Inventory) -> Vec<String> {
+    [
+        ("NIGHTLY", &inventory.nightly),
+        ("KANI_VERSION", &inventory.kani),
+        ("CARGO_MUTANTS_VERSION", &inventory.cargo_mutants),
+        ("CARGO_FUZZ_VERSION", &inventory.cargo_fuzz),
+    ]
+    .into_iter()
+    .flat_map(|(name, value)| ["--build-arg".to_owned(), format!("{name}={value}")])
+    .collect()
 }
 
 /// The layout of the inventory that this code reads.

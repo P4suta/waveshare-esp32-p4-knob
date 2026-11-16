@@ -411,6 +411,8 @@ It rejects a changed file that `modified_files` omits, a listed file that equals
 ## Bounded verification
 
 `verification/Dockerfile` pins the Debian 13 Rust image by its index digest and installs Kani, cargo-mutants, cargo-fuzz, and a dated nightly toolchain with Miri.
+`verification/inventory.toml` names the nightly toolchain and the version of each tool, and the image build takes them as build arguments.
+A build without those arguments fails, so the inventory holds the one copy of each version.
 The Kani bundle for 64-bit Arm Linux needs version 2.39 of the C library, which the Debian 12 image lacks, so the image follows Debian 13.
 The image build starts each tool once, so an image with a tool that can't run on its base fails to build.
 Each interpreter run prepares its own sysroot, because a sysroot prepared during the build carries other settings than the runs in the project.

@@ -558,7 +558,7 @@ They were also a drifted trace and a harness without a required section.
 ## Bounded verification
 
 The [development reference](development.md#bounded-verification) describes the image, the inventory, and the four suites.
-The recorded pass ran on 2026-11-17 in the image `sha256:4b5593ebd716029de6565f453f054899fe01001c4b890c37a8e285266b6680f2`.
+The recorded pass ran on 2026-11-17 in the image `sha256:f6956a73834e81b0561186d11a1bfaf937aa9a3bce610cd5f646d640f99db66d`.
 That image holds Kani 0.68.0, cargo-mutants 27.1.0, cargo-fuzz 0.13.2, and Miri on `nightly-2026-08-21`.
 The pass ran on the 64-bit Arm architecture of the development host, and no other architecture has run the suites.
 
@@ -569,7 +569,8 @@ cargo-mutants tested 42 mutants of `crates/device-core/src/midi.rs` in four shar
 The build rejected the other five, because `Data` and `Packets` have no default value and the core has no allocator, so cargo-mutants counts them as unviable.
 The mutation pass covers that one file, and the campaign over every crate follows the last feature change.
 Each fuzz target ran 100,000 times with seed 104 from an empty corpus, and none crashed.
-The settings target reached 190 coverage points, the profile target 853, and the frame target 295.
+The settings target reached 190 coverage points, the profile target 872, and the frame target 294.
+An earlier pass with the same seed gave 853 and 295, so a coverage count describes one pass and not the seed.
 Miri passed 46 tests in the `midi`, `record`, `settings`, and `tools` targets.
 Under the interpreter, the rotation walk visits every seventh coordinate and the last one, and the native test visits every pixel.
 

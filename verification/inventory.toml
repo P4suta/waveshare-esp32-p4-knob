@@ -3,6 +3,9 @@
 
 version = 1
 nightly = "nightly-2026-08-21"
+kani = "0.68.0"
+cargo_mutants = "27.1.0"
+cargo_fuzz = "0.13.2"
 fuzz_runs = 100000
 fuzz_seed = 104
 
