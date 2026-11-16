@@ -97,27 +97,25 @@ impl Encoding {
     pub const ALL: [Self; 3] = [Self::TwosComplement, Self::BinaryOffset, Self::SignedBit];
     /// The largest count that all three encodings carry.
     pub const MOST: u8 = 63;
+    /// The largest count as the magnitude of a signed count.
+    const CARRIED: u16 = Self::MOST as u16;
 
     /// The value of a signed count, clamped to [`Self::MOST`], or none for a count of zero.
     #[must_use]
     pub const fn value(self, count: i16) -> Option<Data> {
-        if count == 0 {
-            return None;
-        }
-        let most = Self::MOST as u16;
-        let magnitude = if count.unsigned_abs() > most {
-            Self::MOST
-        } else {
-            count.unsigned_abs() as u8
+        let magnitude = match count.unsigned_abs() {
+            0 => return None,
+            carried @ 1..=Self::CARRIED => carried as u8,
+            _ => Self::MOST,
         };
-        let up = count > 0;
+        let up = count.is_positive();
         Some(Data(match self {
             Self::TwosComplement if up => magnitude,
             Self::TwosComplement => 128 - magnitude,
             Self::BinaryOffset if up => 64 + magnitude,
             Self::BinaryOffset => 64 - magnitude,
             Self::SignedBit if up => magnitude,
-            Self::SignedBit => 0x40 | magnitude,
+            Self::SignedBit => 0x40 + magnitude,
         }))
     }
 }
@@ -160,14 +158,14 @@ impl Message {
                 channel,
                 note,
                 velocity,
-            } => [0x09, 0x90 | channel.0, note.0, velocity.0],
-            Self::NoteOff { channel, note } => [0x08, 0x80 | channel.0, note.0, Self::RELEASE],
+            } => [0x09, 0x90 + channel.0, note.0, velocity.0],
+            Self::NoteOff { channel, note } => [0x08, 0x80 + channel.0, note.0, Self::RELEASE],
             Self::ControlChange {
                 channel,
                 controller,
                 value,
-            } => [0x0B, 0xB0 | channel.0, controller.0, value.0],
-            Self::ProgramChange { channel, program } => [0x0C, 0xC0 | channel.0, program.0, 0],
+            } => [0x0B, 0xB0 + channel.0, controller.0, value.0],
+            Self::ProgramChange { channel, program } => [0x0C, 0xC0 + channel.0, program.0, 0],
         }
     }
 }

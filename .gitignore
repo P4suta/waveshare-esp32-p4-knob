@@ -5,5 +5,5 @@
 /fuzz/target/
 /fuzz/artifacts/
 /verification/results/
-/mutants.out/
+/mutants.out*/
 /.mise.local.toml

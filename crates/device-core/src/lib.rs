@@ -11,6 +11,8 @@ pub mod layout;
 pub mod midi;
 pub mod power;
 pub mod profile;
+#[cfg(kani)]
+mod proofs;
 pub mod pump;
 pub mod record;
 pub mod registry;

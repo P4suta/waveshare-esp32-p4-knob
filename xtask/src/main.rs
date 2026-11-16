@@ -18,6 +18,7 @@ use std::{
 use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace, compare};
 use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
+    assurance::Suite,
     components, decisions,
     firmware::{FlashFault, Selection, swapped_buses, unbound_pins, unhelped_outputs},
     foreign,
@@ -29,8 +30,9 @@ use xtask::{
 
 mod dependencies;
 mod device;
+mod verify;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, flash <port> [radio-a|radio-b|idf61]";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, verify-container <proofs|mutations|fuzz|miri> <index>";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const ASSETS: &str = "crates/device-ui/assets";
 const FONT: &str = "upstream/roboto/Roboto.ttf";
@@ -175,6 +177,9 @@ enum Task {
     Firmware(Selection),
     FirmwareClippy(Selection),
     FirmwareProbe,
+    VerificationImage,
+    Bounded(Suite),
+    VerifyContainer(Suite, usize),
     /// Writes the device image of a variant to the device on a serial port.
     Flash {
         port: String,
@@ -216,6 +221,31 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
             }
         }
         Some("firmware-probe") => Task::FirmwareProbe,
+        Some("verification-image") => Task::VerificationImage,
+        Some("verify-container") => {
+            let name = arguments.next().unwrap_or_default();
+            let suite = Suite::parse(name).ok_or_else(|| {
+                TaskError(format!(
+                    "unknown suite: {name}; expected one of: {COMMANDS}"
+                ))
+            })?;
+            let index = arguments
+                .next()
+                .and_then(|index| index.parse().ok())
+                .ok_or_else(|| {
+                    TaskError(format!(
+                        "missing command index; expected one of: {COMMANDS}"
+                    ))
+                })?;
+            Task::VerifyContainer(suite, index)
+        }
+        Some(name @ ("proofs" | "mutations" | "fuzz" | "miri")) => {
+            Task::Bounded(Suite::parse(name).ok_or_else(|| {
+                TaskError(format!(
+                    "unknown suite: {name}; expected one of: {COMMANDS}"
+                ))
+            })?)
+        }
         Some("flash") => {
             let port = arguments.next().unwrap_or_default().to_owned();
             let variant = arguments.next().unwrap_or("radio-a").to_owned();
@@ -1071,6 +1101,7 @@ fn check() -> Result<(), TaskError> {
     bindings()?;
     foreign_calls()?;
     peripherals()?;
+    verify::check()?;
     simulator_arguments()?;
     flash_recipe_arguments()?;
     run("actionlint", &[])?;
@@ -1104,6 +1135,9 @@ fn main() -> ExitCode {
         Task::FirmwareProbe => device::probe(),
         Task::Flash { port, variant } => device::flash(&port, &variant),
         Task::Peripherals => peripherals(),
+        Task::VerificationImage => verify::image(),
+        Task::Bounded(suite) => verify::bounded(suite),
+        Task::VerifyContainer(suite, index) => verify::inside(suite, index),
     });
     match outcome {
         Ok(()) => ExitCode::SUCCESS,

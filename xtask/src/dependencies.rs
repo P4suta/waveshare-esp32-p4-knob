@@ -4,7 +4,7 @@ use std::{env, fs, process::Command};
 const ADVISORIES: &str = "https://github.com/RustSec/advisory-db";
 const DATABASE_DIRECTORY: &str = "advisory-db-3157b0e258782691";
 const GIT_SHA1_HEX_DIGITS: usize = 40;
-const MANIFESTS: [&str; 2] = ["Cargo.toml", "firmware/Cargo.toml"];
+const MANIFESTS: [&str; 3] = ["Cargo.toml", "firmware/Cargo.toml", "fuzz/Cargo.toml"];
 
 pub fn check() -> Result<(), TaskError> {
     let reference = Command::new("git")

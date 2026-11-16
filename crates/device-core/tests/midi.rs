@@ -91,6 +91,14 @@ fn each_message_takes_its_event_packet_on_cable_zero() {
             [0x09, 0x90, 60, 100],
         ),
         (
+            Message::NoteOn {
+                channel: channel(12),
+                note: data(61),
+                velocity,
+            },
+            [0x09, 0x9B, 61, 100],
+        ),
+        (
             Message::NoteOff {
                 channel: channel(16),
                 note: data(60),

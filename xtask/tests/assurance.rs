@@ -1,0 +1,271 @@
+use xtask::assurance::{Inventory, InventoryFault, Sources, Suite, commands, harnesses, inventory};
+
+const INVENTORY: &str = r#"
+version = 1
+nightly = "nightly-2026-08-21"
+fuzz_runs = 10000
+fuzz_seed = 104
+core_harnesses = ["first_proof", "second_proof"]
+mutation_files = ["crates/device-core/src/midi.rs"]
+mutation_shards = 2
+fuzz_targets = ["settings_record", "host_frames"]
+miri_tests = ["midi", "record"]
+"#;
+
+fn parsed() -> Inventory {
+    inventory(INVENTORY)
+        .unwrap_or_else(|fault| unreachable!("the test inventory is valid: {fault:?}"))
+}
+
+fn words(command: &[String]) -> Vec<&str> {
+    command.iter().map(String::as_str).collect()
+}
+
+#[test]
+fn an_inventory_names_its_toolchain_its_bounds_and_its_selections() {
+    let parsed = parsed();
+    assert_eq!(parsed.nightly, "nightly-2026-08-21");
+    assert_eq!((parsed.fuzz_runs, parsed.fuzz_seed), (10_000, 104));
+    assert_eq!(parsed.core_harnesses, ["first_proof", "second_proof"]);
+    assert_eq!(parsed.mutation_files, ["crates/device-core/src/midi.rs"]);
+    assert_eq!(parsed.mutation_shards, 2);
+    assert_eq!(parsed.fuzz_targets, ["settings_record", "host_frames"]);
+    assert_eq!(parsed.miri_tests, ["midi", "record"]);
+}
+
+#[test]
+fn an_inventory_without_a_field_with_an_empty_selection_or_of_another_version_is_refused() {
+    for field in [
+        "nightly",
+        "fuzz_runs",
+        "fuzz_seed",
+        "core_harnesses",
+        "mutation_files",
+        "mutation_shards",
+        "fuzz_targets",
+        "miri_tests",
+    ] {
+        let without: String = INVENTORY
+            .lines()
+            .filter(|line| !line.starts_with(field))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_eq!(
+            inventory(&without).err(),
+            Some(InventoryFault::Missing(field)),
+            "{field}"
+        );
+    }
+    let empty = INVENTORY.replace(r#"["midi", "record"]"#, "[]");
+    assert_eq!(
+        inventory(&empty).err(),
+        Some(InventoryFault::Empty("miri_tests"))
+    );
+    let unsharded = INVENTORY.replace("mutation_shards = 2", "mutation_shards = 0");
+    assert_eq!(
+        inventory(&unsharded).err(),
+        Some(InventoryFault::Value("mutation_shards"))
+    );
+    let later = INVENTORY.replace("version = 1", "version = 2");
+    assert_eq!(inventory(&later).err(), Some(InventoryFault::Version(2)));
+    assert!(matches!(
+        inventory("version = ").err(),
+        Some(InventoryFault::Syntax(_))
+    ));
+}
+
+#[test]
+fn each_suite_runs_its_tool_over_each_selection_with_the_pinned_bounds() {
+    let parsed = parsed();
+    let proofs = commands(Suite::Proofs, &parsed);
+    assert_eq!(
+        proofs
+            .iter()
+            .map(|command| words(command))
+            .collect::<Vec<_>>(),
+        [
+            [
+                "cargo",
+                "kani",
+                "--package",
+                "device-core",
+                "--harness",
+                "proofs::first_proof",
+                "--exact"
+            ],
+            [
+                "cargo",
+                "kani",
+                "--package",
+                "device-core",
+                "--harness",
+                "proofs::second_proof",
+                "--exact"
+            ],
+        ]
+    );
+    let mutations = commands(Suite::Mutations, &parsed);
+    assert_eq!(
+        mutations
+            .iter()
+            .map(|command| words(command))
+            .collect::<Vec<_>>(),
+        [
+            [
+                "cargo",
+                "mutants",
+                "--package",
+                "device-core",
+                "--no-shuffle",
+                "--gitignore",
+                "true",
+                "--shard",
+                "0/2",
+                "--output",
+                "target/mutants/shard-0",
+                "--file",
+                "crates/device-core/src/midi.rs",
+            ],
+            [
+                "cargo",
+                "mutants",
+                "--package",
+                "device-core",
+                "--no-shuffle",
+                "--gitignore",
+                "true",
+                "--shard",
+                "1/2",
+                "--output",
+                "target/mutants/shard-1",
+                "--file",
+                "crates/device-core/src/midi.rs",
+            ]
+        ]
+    );
+    let fuzz = commands(Suite::Fuzz, &parsed);
+    assert_eq!(
+        fuzz.first().map(|command| words(command)),
+        Some(Vec::from([
+            "cargo",
+            "+nightly-2026-08-21",
+            "fuzz",
+            "run",
+            "--fuzz-dir",
+            "fuzz",
+            "settings_record",
+            "/tmp/p4knob-corpus/settings_record",
+            "--",
+            "-runs=10000",
+            "-seed=104",
+            "-create_missing_dirs=1",
+        ]))
+    );
+    assert_eq!(fuzz.len(), 2);
+    let miri = commands(Suite::Miri, &parsed);
+    assert_eq!(
+        miri.iter()
+            .map(|command| words(command))
+            .collect::<Vec<_>>(),
+        [
+            [
+                "cargo",
+                "+nightly-2026-08-21",
+                "miri",
+                "test",
+                "--package",
+                "device-core",
+                "--test",
+                "midi"
+            ],
+            [
+                "cargo",
+                "+nightly-2026-08-21",
+                "miri",
+                "test",
+                "--package",
+                "device-core",
+                "--test",
+                "record"
+            ],
+        ]
+    );
+    for name in ["proofs", "mutations", "fuzz", "miri"] {
+        assert_eq!(Suite::parse(name).map(Suite::name), Some(name));
+    }
+    assert_eq!(Suite::parse("lint"), None);
+}
+
+#[test]
+fn the_inventory_and_the_sources_name_the_same_harnesses_targets_files_and_tests() {
+    let parsed = parsed();
+    let sources = Sources {
+        harnesses: &["first_proof", "second_proof"],
+        targets: &["settings_record", "host_frames"],
+        files: &["crates/device-core/src/midi.rs"],
+        tests: &["midi", "record", "tools"],
+    };
+    assert_eq!(sources.check(&parsed), Ok(()));
+    let unproved = Sources {
+        harnesses: &["first_proof"],
+        ..sources
+    };
+    assert_eq!(
+        unproved.check(&parsed),
+        Err(InventoryFault::Unknown {
+            kind: "harness",
+            name: "second_proof".to_owned()
+        })
+    );
+    let unlisted = Sources {
+        harnesses: &["first_proof", "second_proof", "third_proof"],
+        ..sources
+    };
+    assert_eq!(
+        unlisted.check(&parsed),
+        Err(InventoryFault::Unlisted {
+            kind: "harness",
+            name: "third_proof".to_owned()
+        })
+    );
+    let untargeted = Sources {
+        targets: &["settings_record"],
+        ..sources
+    };
+    assert_eq!(
+        untargeted.check(&parsed),
+        Err(InventoryFault::Unknown {
+            kind: "fuzz target",
+            name: "host_frames".to_owned()
+        })
+    );
+    let missing_file = Sources {
+        files: &[],
+        ..sources
+    };
+    assert_eq!(
+        missing_file.check(&parsed),
+        Err(InventoryFault::Unknown {
+            kind: "mutation file",
+            name: "crates/device-core/src/midi.rs".to_owned()
+        })
+    );
+    let missing_test = Sources {
+        tests: &["midi"],
+        ..sources
+    };
+    assert_eq!(
+        missing_test.check(&parsed),
+        Err(InventoryFault::Unknown {
+            kind: "core test",
+            name: "record".to_owned()
+        })
+    );
+}
+
+#[test]
+fn the_harnesses_of_a_proof_file_are_the_functions_after_each_proof_attribute() {
+    let text = "use crate::midi;\n\nfn helper() {}\n\n#[kani::proof]\nfn first_proof() {\n}\n\n#[kani::proof]\n#[kani::unwind(24)]\nfn second_proof() {}\n\n// #[kani::proof]\nfn not_a_proof() {}\n";
+    assert_eq!(harnesses(text), ["first_proof", "second_proof"]);
+    assert_eq!(harnesses(""), Vec::<String>::new());
+}

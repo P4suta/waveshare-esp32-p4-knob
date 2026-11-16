@@ -555,6 +555,43 @@ Temporary changes showed each build gate fail once.
 The changes were two wires on one pin, a pin field with another wire, and a coprocessor wire that the generated configuration lacks.
 They were also a drifted trace and a harness without a required section.
 
+## Bounded verification
+
+The [development reference](development.md#bounded-verification) describes the image, the inventory, and the four suites.
+The recorded pass ran on 2026-11-17 in the image `sha256:4b5593ebd716029de6565f453f054899fe01001c4b890c37a8e285266b6680f2`.
+That image holds Kani 0.68.0, cargo-mutants 27.1.0, cargo-fuzz 0.13.2, and Miri on `nightly-2026-08-21`.
+The pass ran on the 64-bit Arm architecture of the development host, and no other architecture has run the suites.
+
+Kani verified each harness: 17 checks for the encodings, 12 for the minute of the day, and 919 with four unreachable for the settings record.
+The encodings harness covers every `i16` count in each encoding, and the minute harness covers every valid minute with every `i16` move.
+The settings harness covers every valid settings value under an unwinding bound of 24.
+cargo-mutants tested 42 mutants of `crates/device-core/src/midi.rs` in four shards and caught 37 of them.
+The build rejected the other five, because `Data` and `Packets` have no default value and the core has no allocator, so cargo-mutants counts them as unviable.
+The mutation pass covers that one file, and the campaign over every crate follows the last feature change.
+Each fuzz target ran 100,000 times with seed 104 from an empty corpus, and none crashed.
+The settings target reached 190 coverage points, the profile target 853, and the frame target 295.
+Miri passed 46 tests in the `midi`, `record`, `settings`, and `tools` targets.
+Under the interpreter, the rotation walk visits every seventh coordinate and the last one, and the native test visits every pixel.
+
+Before the pass, each harness and each fuzz target ran once under a deliberate defect and failed.
+The defects shifted the binary offset, dropped the Euclidean wrap of a minute, and inverted the armed byte of the settings record.
+They also flipped the home byte of a profile and the format byte of a host message.
+The profile target first stayed green under the flipped home byte for 100,000 runs, because no input reached an accepted record.
+Its coverage count still grew, and no target had run under a defect before.
+It now also edits the body of the built-in desk profile, and it then caught a channel write that changes only channels from 3 upward.
+
+Earlier runs found six more faults in the suites themselves.
+The Debian 12 image built but couldn't start the Kani bundle, which needs version 2.39 of the C library, because the build never started the tool.
+The build now starts each tool once, and the same start fails on the Debian 12 image.
+Kani resolves an exact harness name with the path of its module, and the command test had checked the words alone.
+A fuzz run kept its corpus in the checkout, so a later run started from untracked inputs, and the command test named no corpus.
+Each mutation shard wrote its outcomes into the root of the checkout, where the next shard replaced them, and nothing checked the checkout after a run.
+Each shard also copied 21.9 GB of build trees in nine minutes, and the shards stayed within the time limit, so only the shard log showed the size.
+A sysroot that the image build prepared outside the project failed the interpreter runs, because no interpreter run followed that image change.
+The earlier passes over the encoder left mutants that kept the behavior: `>=` for `>` at the clamp and the sign, and `^` for `|` in a status byte and the sign bit.
+The encoder now takes a range match and the packets take addition, and the encodings proof covers the rewrite.
+The plan's `check-assurance` gate and its host image don't exist yet, so nothing rejects a stale result of these suites.
+
 ## Completion before device delivery
 
 Separate published requirements, executed software checks, and measurements from the delivered unit.

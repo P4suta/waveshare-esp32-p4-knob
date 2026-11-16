@@ -408,6 +408,33 @@ The documentation gate compares every vendored tree with its archive or its reco
 It rejects a changed file that `modified_files` omits, a listed file that equals upstream, a missing file, and an extra file.
 `.ocomment.toml` excludes vendored and preserved trees from comment rewriting.
 
+## Bounded verification
+
+`verification/Dockerfile` pins the Debian 13 Rust image by its index digest and installs Kani, cargo-mutants, cargo-fuzz, and a dated nightly toolchain with Miri.
+The Kani bundle for 64-bit Arm Linux needs version 2.39 of the C library, which the Debian 12 image lacks, so the image follows Debian 13.
+The image build starts each tool once, so an image with a tool that can't run on its base fails to build.
+Each interpreter run prepares its own sysroot, because a sysroot prepared during the build carries other settings than the runs in the project.
+`mise x -- just verification-image` builds it for the processor of the host and writes its identity to `target/verification-image.id`.
+`mise x -- just proofs`, `mutations`, `fuzz`, and `miri` refuse to start without that identity.
+Each suite reads the identity once, so each of its containers runs the same image.
+On a machine with `~/.config/dotfiles/bounded-tools.toml`, they run through `dotfiles bounded run`, and elsewhere through `docker run` with 2,048 MiB of memory, two processors, and 256 processes.
+Each tool command of a suite runs in a container of its own, because the policy stops a container after 900 seconds.
+Inside the image, the task runner reads `verification/inventory.toml` and runs the command of its index, and the first failing command stops the suite.
+The mutation run splits into the shards that the inventory names, and each shard keeps its outcomes under `target/mutants`.
+Each shard copies the checkout without its ignored files, because a copy with the build trees took nine minutes of each shard.
+An exact harness name takes the path of the proof module.
+Each fuzz run starts from an empty corpus under `/tmp` in its container, so its run count and seed bound it.
+A crash leaves its input under `fuzz/artifacts`.
+The profile target also applies its input as edits to the body of the built-in desk profile.
+Raw bytes reached no accepted profile within the run count, so its round trip check never ran without those edits.
+Under the interpreter, the rotation walk of the settings tests visits every seventh coordinate and the last one.
+The whole walk takes the interpreter more than twelve minutes, and the native test still visits every pixel.
+The proofs live in `crates/device-core/src/proofs.rs` under the `kani` configuration, so the normal build never compiles them.
+The fuzz targets live in the `fuzz` workspace, whose lockfile the dependency check covers.
+The fast gate rejects a harness or a fuzz target that the inventory and the checkout don't both name, a missing mutation file, and a missing core test.
+A temporary mutation outside cargo-mutants restores its file afterward.
+A comparison with the index or with a hash taken before the change confirms the restore.
+
 ## Source inventory
 
 Each `[[source]]` record names its `url`, `retrieved`, `model`, `revision`, `license`, and `unverified` fields.

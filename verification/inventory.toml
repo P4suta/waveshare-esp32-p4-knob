@@ -1,0 +1,20 @@
+# The selections and bounds of the bounded verification, which `mise x -- just proofs`, `mutations`, `fuzz`, and `miri` run in the image of verification/Dockerfile.
+# The fast gate rejects a harness or a fuzz target that one side names and the other lacks, a missing mutation file, and a missing core test.
+
+version = 1
+nightly = "nightly-2026-08-21"
+fuzz_runs = 100000
+fuzz_seed = 104
+
+core_harnesses = [
+  "every_count_of_every_encoding_reads_back_clamped",
+  "a_moved_minute_stays_in_the_day_and_adds_modulo_the_day",
+  "the_settings_record_round_trips_every_valid_settings",
+]
+
+mutation_files = ["crates/device-core/src/midi.rs"]
+mutation_shards = 4
+
+fuzz_targets = ["settings_record", "profile_record", "host_frames"]
+
+miri_tests = ["midi", "record", "settings", "tools"]

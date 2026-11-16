@@ -1,4 +1,5 @@
 pub mod assets;
+pub mod assurance;
 pub mod components;
 pub mod decisions;
 pub mod firmware;

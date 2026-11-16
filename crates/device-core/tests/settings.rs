@@ -98,11 +98,20 @@ fn each_rotation_turns_the_top_of_the_content_to_its_own_side_of_the_panel() {
     );
 }
 
+/// The coordinates of the walk: every one, or under the interpreter every seventh one and the last one.
+///
+/// The whole walk takes the interpreter more than twelve minutes, and the stride keeps both edges and pixels inside and outside the circle.
+fn walked() -> impl Iterator<Item = u16> {
+    (0..ROUND.diameter).filter(|coordinate| {
+        cfg!(not(miri)) || coordinate % 7 == 0 || *coordinate == ROUND.diameter - 1
+    })
+}
+
 #[test]
 fn a_rotation_and_its_reverse_return_every_pixel_and_quarter_turns_add_up() {
     let quarter = |pixel| Rotation::Quarter.to_panel(pixel, ROUND);
-    for y in 0..ROUND.diameter {
-        for x in 0..ROUND.diameter {
+    for y in walked() {
+        for x in walked() {
             let pixel = point(x, y);
             for rotation in ROTATIONS {
                 let shown = rotation.to_panel(pixel, ROUND);
