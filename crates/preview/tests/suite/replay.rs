@@ -1,6 +1,7 @@
 use device_core::{
     registry::DESK,
     settings::{RECORD_BYTES, Setting, Settings, encode},
+    system::{SystemRow, SystemRows},
 };
 use device_preview::{
     board::FRAME_BYTES,
@@ -57,6 +58,19 @@ fn the_log_holds_each_drive_of_the_motor_with_its_time() -> io::Result<()> {
     Ok(())
 }
 
+/// The script lines that open the values of a setting of the built-in profile from the layer view.
+fn open_values(setting: Setting) -> io::Result<String> {
+    let place = SystemRows::of(&DESK)
+        .position(SystemRow::Setting(setting))
+        .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
+    let steps = if place == 0 {
+        String::new()
+    } else {
+        format!("turn cw {place}\n")
+    };
+    Ok(format!("press power\n{steps}press boot\n"))
+}
+
 /// The lines of a kind without their times.
 fn untimed<'a>(log: &'a str, kind: &str) -> Vec<&'a str> {
     lines(log, kind)
@@ -67,7 +81,8 @@ fn untimed<'a>(log: &'a str, kind: &str) -> Vec<&'a str> {
 
 #[test]
 fn the_log_holds_each_brightness_that_the_panel_takes_from_its_start_on() -> io::Result<()> {
-    let recording = record("wait 600\npress power\npress boot\nturn cw\npress power\n")?;
+    let opened = open_values(Setting::Brightness)?;
+    let recording = record(&format!("wait 600\n{opened}turn cw\npress power\n"))?;
     let log = recording.log();
     assert_eq!(
         untimed(&log, "brightness"),
@@ -90,7 +105,8 @@ fn the_log_holds_each_brightness_that_the_panel_takes_from_its_start_on() -> io:
 
 #[test]
 fn the_log_holds_each_record_that_the_store_takes() -> io::Result<()> {
-    let recording = record("wait 600\npress power\npress boot\nturn cw\npress boot\n")?;
+    let opened = open_values(Setting::Brightness)?;
+    let recording = record(&format!("wait 600\n{opened}turn cw\npress boot\n"))?;
     let mut bytes = [0; RECORD_BYTES];
     encode(&Setting::Brightness.with(Settings::DEFAULT, 3), &mut bytes)
         .map_err(|fault| io::Error::other(format!("{fault:?}")))?;
@@ -100,7 +116,7 @@ fn the_log_holds_each_record_that_the_store_takes() -> io::Result<()> {
         [format!("store {record}")]
     );
 
-    let unkept = record_of("wait 600\npress power\npress boot\nturn cw\npress power\n")?;
+    let unkept = record_of(&format!("wait 600\n{opened}turn cw\npress power\n"))?;
     assert_eq!(untimed(&unkept, "store"), [""; 0]);
     Ok(())
 }
@@ -123,9 +139,10 @@ fn the_log_names_each_frame_by_its_digest() -> io::Result<()> {
 
 #[test]
 fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()> {
-    let recording = record(
-        "link up\nwait 600\nturn cw\ntap 233 233\npress power\npress boot\nturn cw\npress boot\nwait 100\n",
-    )?;
+    let recording = record(&format!(
+        "link up\nwait 600\nturn cw\ntap 233 233\n{}turn cw\npress boot\nwait 100\n",
+        open_values(Setting::Brightness)?
+    ))?;
     let log = recording.log();
     assert!(log.ends_with('\n'));
     let mut kinds: Vec<&str> = Vec::new();

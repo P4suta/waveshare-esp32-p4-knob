@@ -107,6 +107,16 @@ Apple's [spaces page](https://support.apple.com/guide/mac-help/work-in-multiple-
 The Mac keyboard shortcuts page gives Command-Tab for the next most recently used app.
 One stroke of that chord for each step would alternate between two apps.
 App switching needs a modifier that stays down across steps, which waits for its own issue.
+The profile also holds two pages of soft keys, `Edit` and `Function`.
+`Edit` holds the keys `Undo`, `Redo`, `Cut`, `Copy`, and `Paste`.
+They send Command-Z, Shift-Command-Z, Command-X, Command-C, and Command-V.
+The Mac keyboard shortcuts page gives those chords for the five commands.
+The keyboard page of the usage tables holds the keys `c` at `0x06`, `v` at `0x19`, `x` at `0x1B`, and `z` at `0x1D`.
+`Function` holds the keys F13, F16, F17, F18, and F19, at the usages `0x68` and `0x6B` to `0x6E`.
+No layer of the profile sends those five keys, so each one stays free for a shortcut that a person sets on the host.
+The page leaves out F14 and F15, which the `Brightness` layer sends.
+The keyboard page marks F13, F14, and F15 for a Mac and marks no function key after them.
+A device session has to confirm that a Mac takes F16 to F19.
 A chord names key positions, so its character follows the keyboard layout that the host applies to the device.
 `Swipe` to the left selects the next layer, and `Swipe` to the right selects the previous one.
 The ring menu reaches every layer without a path and serves as the second route of both.
@@ -148,6 +158,7 @@ The built-in profile holds no temporary layer, so the host link issue has to add
 
 The `PWR` key opens the system list on the layer view, with its first row highlighted.
 The list holds the settings `Brightness`, `Vibration`, and `Rotation` in that order, and the chosen row shows its present value.
+The row `Keys` comes before the settings when the profile holds a page of soft keys, and it shows no value.
 A setting stays out of the list until it has an effect on the device.
 A knob step moves the highlight by one row and stops at both ends.
 The motor ticks when the highlight moves, so a step at an end ticks nothing.

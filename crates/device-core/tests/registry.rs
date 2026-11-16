@@ -1,5 +1,5 @@
 use device_core::{
-    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Profile, Trigger},
+    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Page, Profile, Trigger},
     hid::{Axis, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport, Report},
     icon::Icon,
     profile::{RECORD_CAPACITY, decode, encode},
@@ -70,8 +70,12 @@ fn the_desk_profile_passes_the_checks_of_any_profile() {
     let macros: Vec<Macro> = (0..DESK.macro_count())
         .filter_map(|index| DESK.macro_at(index).copied())
         .collect();
+    let pages: Vec<Page> = (0..DESK.page_count())
+        .filter_map(|index| DESK.page(index).copied())
+        .collect();
     assert_eq!(
-        Profile::new(DESK.name(), &layers(&DESK), &macros, DESK.home()),
+        Profile::new(DESK.name(), &layers(&DESK), &macros, DESK.home())
+            .and_then(|profile| profile.with_pages(&pages)),
         Ok(DESK)
     );
     assert_eq!(DESK.name().as_str(), "Desk");
@@ -289,6 +293,86 @@ fn the_switch_layer_moves_between_tabs_and_holds_the_desktops() {
             ),
         ])
     );
+}
+
+/// The payload bytes that one soft key of a built-in page sends.
+fn key_sent(page: u8, key: u8) -> Option<Vec<u8>> {
+    let report = match DESK.page(page)?.key(key)?.action() {
+        Action::Keys(report) => Report::Keyboard(report),
+        Action::Consumer(usage) => {
+            Report::Consumer(device_core::hid::ConsumerReport::pressed(usage))
+        }
+        Action::Pointer(report) => Report::Pointer(report),
+        Action::None | Action::Macro(_) | Action::Layer(_) => return None,
+    };
+    Some(report.payload().as_bytes().to_vec())
+}
+
+/// The names and the icons of the keys of one built-in page.
+fn keys_of(page: u8) -> Vec<(String, Icon)> {
+    DESK.page(page)
+        .into_iter()
+        .flat_map(|held| (0..held.key_count()).filter_map(|index| held.key(index)))
+        .map(|key| (key.name().as_str().to_owned(), key.icon()))
+        .collect()
+}
+
+#[test]
+fn the_desk_profile_holds_the_edit_page_and_the_function_page() {
+    assert_eq!(DESK.page_count(), 2);
+    let names: Vec<String> = (0..DESK.page_count())
+        .filter_map(|index| DESK.page(index))
+        .map(|page| page.name().as_str().to_owned())
+        .collect();
+    assert_eq!(names, ["Edit", "Function"]);
+    let named = |keys: &[(&str, Icon)]| -> Vec<(String, Icon)> {
+        keys.iter()
+            .map(|(name, icon)| ((*name).to_owned(), *icon))
+            .collect()
+    };
+    assert_eq!(
+        keys_of(0),
+        named(&[
+            ("Undo", Icon::Undo),
+            ("Redo", Icon::Redo),
+            ("Cut", Icon::ContentCut),
+            ("Copy", Icon::ContentCopy),
+            ("Paste", Icon::ContentPaste),
+        ])
+    );
+    assert_eq!(
+        keys_of(1),
+        named(&[
+            ("F13", Icon::Keyboard),
+            ("F16", Icon::Keyboard),
+            ("F17", Icon::Keyboard),
+            ("F18", Icon::Keyboard),
+            ("F19", Icon::Keyboard),
+        ])
+    );
+}
+
+#[test]
+fn each_soft_key_sends_the_bytes_of_its_cited_chord_or_key() {
+    let cases: &[(u8, u8, &[u8])] = &[
+        (0, 0, &[0x08, 0, 0x1D, 0, 0, 0, 0, 0]),
+        (0, 1, &[0x0A, 0, 0x1D, 0, 0, 0, 0, 0]),
+        (0, 2, &[0x08, 0, 0x1B, 0, 0, 0, 0, 0]),
+        (0, 3, &[0x08, 0, 0x06, 0, 0, 0, 0, 0]),
+        (0, 4, &[0x08, 0, 0x19, 0, 0, 0, 0, 0]),
+        (1, 0, &[0x00, 0, 0x68, 0, 0, 0, 0, 0]),
+        (1, 1, &[0x00, 0, 0x6B, 0, 0, 0, 0, 0]),
+        (1, 2, &[0x00, 0, 0x6C, 0, 0, 0, 0, 0]),
+        (1, 3, &[0x00, 0, 0x6D, 0, 0, 0, 0, 0]),
+        (1, 4, &[0x00, 0, 0x6E, 0, 0, 0, 0, 0]),
+    ];
+    for (page, key, bytes) in cases {
+        assert_eq!(
+            key_sent(*page, *key).as_deref(),
+            Some(*bytes),
+            "page {page}, key {key}"
+        );
+    }
 }
 
 #[test]

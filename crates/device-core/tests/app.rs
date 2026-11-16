@@ -1637,10 +1637,13 @@ fn the_grid_stays_without_input_and_through_a_link_change() {
 }
 
 #[test]
-fn a_path_or_a_long_rest_on_the_grid_runs_nothing_but_the_tap_of_the_rest() {
+fn a_finger_path_on_the_grid_runs_no_key() {
     let mut bench = Bench::on_the_grid(paged());
     bench.swipe(-150);
     bench.swipe(150);
+    bench.path(cell(0), cell(1));
+    bench.path(cell(1), CENTER);
+    bench.path(CENTER, cell(2));
     bench.settle();
     assert_eq!(bench.effects, []);
 }
@@ -2453,4 +2456,10 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
         }
     }
     assert!(pairs > 100, "{pairs}");
+    let grids = bench
+        .effects
+        .iter()
+        .filter(|effect| matches!(effect, Logged::Keys(_, _)))
+        .count();
+    assert!(grids > 100, "the inputs showed the grid {grids} times");
 }

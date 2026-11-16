@@ -196,6 +196,19 @@ fn open_row(bench: &mut Bench<'_>, row: SystemRow) -> io::Result<()> {
     Ok(())
 }
 
+/// The frames of the system list that the way to a row of the built-in profile shows.
+fn way_to(row: SystemRow, settings: Settings) -> io::Result<Vec<Vec<u8>>> {
+    let rows = SystemRows::of(&DESK);
+    let place = rows
+        .position(row)
+        .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
+    rows.as_slice()
+        .iter()
+        .take(place + 1)
+        .map(|passed| system_frame(*passed, settings))
+        .collect()
+}
+
 /// Opens the values of a setting from the layer view.
 fn open_values(bench: &mut Bench<'_>, setting: Setting) -> io::Result<()> {
     open_row(bench, row(setting))?;
@@ -620,13 +633,13 @@ fn the_values_of_a_setting_show_and_the_kept_one_returns_to_the_system_list() ->
     bench.detent(Turn::Clockwise)?;
     bench.press(Key::Boot)?;
     let brighter = Setting::Brightness.with(Settings::DEFAULT, 3);
-    let frames = [
-        layer_frame(&DESK, 0, Icon::VolumeUp)?,
-        system_frame(row(Setting::Brightness), Settings::DEFAULT)?,
+    let mut frames = Vec::from([layer_frame(&DESK, 0, Icon::VolumeUp)?]);
+    frames.extend(way_to(row(Setting::Brightness), Settings::DEFAULT)?);
+    frames.extend([
         values_frame(Setting::Brightness, 2)?,
         values_frame(Setting::Brightness, 3)?,
         system_frame(row(Setting::Brightness), brighter)?,
-    ];
+    ]);
     assert_eq!(bench.frames.len(), frames.len());
     for (index, (shown, expected)) in bench.frames.iter().zip(&frames).enumerate() {
         assert!(shown == expected, "frame {index} differs");

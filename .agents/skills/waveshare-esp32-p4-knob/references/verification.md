@@ -81,7 +81,10 @@ The last three also turn one step under a resting finger.
 `brightness-values` previews and keeps a brightness, so its log shows the command of the preview and the stored record.
 `vibration-values` highlights the strong vibration, so its log shows the longer pulse of that strength.
 `rotation` keeps a quarter turn, so its last frame shows the turned system list.
-The fixture test passed in a Linux container with the pinned toolchain, so each of the thirteen scripts gave the log of the development host there.
+The four settings scripts pass the key row on their way to their rows.
+`edit-keys` opens the page `Edit` of the built-in profile and taps its copy key.
+Its log shows that chord, and its last frame shows the key highlighted.
+The fixture test passed in a Linux container with the pinned toolchain, so each of the fourteen scripts gave the log of the development host there.
 The container ran on the processor architecture of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
@@ -230,6 +233,23 @@ They reject a panel start with another brightness than the present one, and a re
 They reject a tick with another strength than the highlighted one.
 They reject a write without a keep, a write of the record that the store holds, and a keep that a failed write stops.
 They reject a frame, a tap, and a finger path that a kept rotation leaves upright.
+The page tests reject a page without a key, a page with a sixth key, and a profile with a fifth page.
+They reject a key whose action fits no layer, no macro, or no report of the profile.
+The record tests reject a page record with an unknown icon, a faulty action, no key, or more keys than a page holds.
+The layout tests reject a key outside the cell of its order and a change of page elsewhere than the sixth cell.
+The row tests reject a key row for a profile without a page and a list without that row for a profile with one.
+The grid tests reject a report or a layer change from a knob step on the grid, and a highlight on an empty cell or past an end.
+They reject a press of a key that sends other reports than its action, and a press that closes the grid.
+They reject a press or a move of the highlight without a tick, and a tick from a step at an end.
+They reject a tap between the keys or on an empty cell that sends a report or moves the highlight.
+They reject a view that changes under a finger on a key, and a finger path that runs a key.
+They reject the key `More` on a profile with one page, and a change of page that opens another page than the next one.
+They reject a grid that closes on a link change or after a quiet time, and a temporary layer that returns under it.
+They reject a screen that stays on a page, a cell, or a row that the profile no longer holds.
+The random input test runs under a profile with pages, taps three cells of the grid among its inputs, and rejects a run that seldom shows the grid.
+The built-in profile tests reject a soft key with other bytes than its cited chord or key, and a page with other names or icons.
+The screen tests reject a key row with another icon or with a value.
+The runtime case rejects a grid frame that differs from the page with its highlighted cell, and a press that misses the host.
 Seven temporary changes failed the system list tests for their reason.
 Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
 Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
@@ -241,6 +261,15 @@ A row place at the first row failed the list test of the interface crate, and tw
 The end stop of a list and its empty row place both stop a tap past an end, and a change of both failed the test of that tap.
 A first store that writes at each keep failed the test of an unchanged value.
 A first mapping without its guard failed the test of a point off the square.
+Fourteen temporary changes failed the grid tests for their reason.
+Two changed a knob step, which also turned the layer or ticked at an end.
+Three changed a press, which ticked no motor, closed the grid, or came from a tap off the cells.
+Three changed a finger, whose path pressed a key, whose first contact moved the highlight, or whose long rest counted as `LongPress`.
+Three changed the key `More`, which opened a page past the last one, showed for a single page, or sat after the last key.
+Three more were a lost page that stays, a temporary layer that returns under the grid, and a key row for a profile without a page.
+A page that takes no key, a key record that takes any icon code, and a key whose action skips its check each failed the page tests.
+A sixth key in the cell of the change of page failed the layout test, and a key row with another icon failed the screen test.
+A display task without the grid failed the runtime case at its first grid frame, and a press that runs no action failed its reports.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
 They reject a log without the brightness commands of the panel or without a stored record.
@@ -265,5 +294,7 @@ The trace gate ran on the development host alone, so its compiler and sanitizer 
 The simulator program built and linked in a Linux container without window system packages.
 Its window found no display there, so the window stays untried on Linux.
 No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.
+No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
+No Mac has shown what it does with the keys F16 to F19.
 The firmware has no store adapter yet, so a kept setting lasts until the restart of a device.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.

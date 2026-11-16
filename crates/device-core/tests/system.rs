@@ -10,11 +10,27 @@ const BRIGHTNESS: SystemRow = SystemRow::Setting(Setting::Brightness);
 const HAPTICS: SystemRow = SystemRow::Setting(Setting::Haptics);
 const ROTATION: SystemRow = SystemRow::Setting(Setting::Rotation);
 
+/// A profile of one layer without a page of soft keys.
+fn plain() -> Option<Profile> {
+    Profile::new(name("Plain"), &[Layer::new(name("Layer"))], &[], 0).ok()
+}
+
 #[test]
 fn the_system_list_holds_each_setting_in_the_order_of_the_settings() {
-    let rows = SystemRows::of(&DESK);
+    let plain = plain();
+    assert!(plain.is_some());
+    let Some(plain) = plain else { return };
+    let rows = SystemRows::of(&plain);
     assert_eq!(rows.as_slice(), [BRIGHTNESS, HAPTICS, ROTATION]);
     assert!(rows.as_slice().len() <= SystemRows::MOST);
+}
+
+#[test]
+fn the_system_list_of_the_built_in_profile_starts_with_the_key_row() {
+    assert_eq!(
+        SystemRows::of(&DESK).as_slice(),
+        [SystemRow::Keys, BRIGHTNESS, HAPTICS, ROTATION]
+    );
 }
 
 fn name(text: &str) -> Name {
@@ -47,9 +63,9 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
     assert_eq!(rows.beside(BRIGHTNESS, false), Some(SystemRow::Keys));
     assert_eq!(rows.beside(SystemRow::Keys, false), None);
 
-    let plain = Profile::new(name("Plain"), &[Layer::new(name("Layer"))], &[], 0);
-    assert!(plain.is_ok());
-    let Ok(plain) = plain else { return };
+    let plain = plain();
+    assert!(plain.is_some());
+    let Some(plain) = plain else { return };
     let rows = SystemRows::of(&plain);
     assert_eq!(rows.as_slice(), [BRIGHTNESS, HAPTICS, ROTATION]);
     assert_eq!(rows.position(SystemRow::Keys), None);
@@ -58,7 +74,10 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
 
 #[test]
 fn a_row_names_its_place_and_its_neighbors_up_to_both_ends() {
-    let rows = SystemRows::of(&DESK);
+    let plain = plain();
+    assert!(plain.is_some());
+    let Some(plain) = plain else { return };
+    let rows = SystemRows::of(&plain);
     assert_eq!(
         [BRIGHTNESS, HAPTICS, ROTATION].map(|row| rows.position(row)),
         [Some(0), Some(1), Some(2)]

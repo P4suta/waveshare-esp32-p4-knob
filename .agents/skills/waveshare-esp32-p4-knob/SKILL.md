@@ -27,6 +27,8 @@ Run device behavior through the ports of `crates/device-runtime`, and give each 
 Give each new input a script command and each new output a log line in `crates/preview`, and name both in the registry.
 Give each new setting a short list of values in the core, its words in `crates/device-ui`, and a place in a settings facet of the registry.
 Show a setting on the system list once it has an effect on the device.
+Give each new built-in soft key a place on a page of the built-in profile and its bytes in the test of that profile.
+Cite its chord or usage in the interaction reference.
 Replay an event script with `mise x -- just sim` to see a change, and keep a fixture log after viewing its exported image.
 Keep one owner of the shared bus, of regulator channel 4, and of the card and coprocessor host.
 Guard the system timer while the vibration motor runs.

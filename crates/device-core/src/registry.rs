@@ -1,5 +1,5 @@
 use crate::{
-    binding::{Action, KnobFeel, Layer, LayerChange, Name, Profile, Trigger},
+    binding::{Action, KnobFeel, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     hid::{Axis, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport},
     icon::Icon,
 };
@@ -192,6 +192,62 @@ const SWITCH: Layer = switching(
 /// The profile that the device runs before a host or a card supplies one.
 ///
 /// The compiler checks its names and references, because an invalid entry fails the constant evaluation.
+const fn soft(text: &str, icon: Icon, action: Action) -> SoftKey {
+    SoftKey::new(name(text), icon, action)
+}
+
+const fn page(text: &str, keys: &[SoftKey]) -> Page {
+    match Page::new(name(text), keys) {
+        Some(page) => page,
+        None => unreachable!(),
+    }
+}
+
+/// One stroke of a function key that stays free for a shortcut of the host.
+const fn function(text: &str, key: KeyCode) -> SoftKey {
+    soft(text, Icon::Keyboard, chord(Modifiers::NONE, key))
+}
+
+/// The chords for undo, redo, cut, copy, and paste.
+const EDIT: Page = page(
+    "Edit",
+    &[
+        soft("Undo", Icon::Undo, chord(Modifiers::LEFT_GUI, KeyCode::Z)),
+        soft(
+            "Redo",
+            Icon::Redo,
+            chord(Modifiers::LEFT_GUI.with(Modifiers::LEFT_SHIFT), KeyCode::Z),
+        ),
+        soft(
+            "Cut",
+            Icon::ContentCut,
+            chord(Modifiers::LEFT_GUI, KeyCode::X),
+        ),
+        soft(
+            "Copy",
+            Icon::ContentCopy,
+            chord(Modifiers::LEFT_GUI, KeyCode::C),
+        ),
+        soft(
+            "Paste",
+            Icon::ContentPaste,
+            chord(Modifiers::LEFT_GUI, KeyCode::V),
+        ),
+    ],
+);
+
+/// The function keys that no layer of the profile sends.
+const FUNCTION: Page = page(
+    "Function",
+    &[
+        function("F13", KeyCode::F13),
+        function("F16", KeyCode::F16),
+        function("F17", KeyCode::F17),
+        function("F18", KeyCode::F18),
+        function("F19", KeyCode::F19),
+    ],
+);
+
 pub const DESK: Profile = match Profile::new(
     name("Desk"),
     &[
@@ -200,6 +256,9 @@ pub const DESK: Profile = match Profile::new(
     &[],
     0,
 ) {
-    Ok(profile) => profile,
+    Ok(profile) => match profile.with_pages(&[EDIT, FUNCTION]) {
+        Ok(paged) => paged,
+        Err(_) => unreachable!(),
+    },
     Err(_) => unreachable!(),
 };

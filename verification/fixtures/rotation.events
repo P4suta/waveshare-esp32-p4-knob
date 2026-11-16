@@ -1,9 +1,9 @@
 # The link comes up and the panel starts.
 link up
 wait 600
-# The power key opens the system list, and two steps highlight the rotation row.
+# The power key opens the system list, and three steps highlight the rotation row.
 press power
-turn cw 2
+turn cw 3
 # The boot key opens the rotations, one step highlights a quarter turn, and the boot key keeps it.
 press boot
 turn cw 1

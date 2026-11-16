@@ -1,9 +1,9 @@
 # The link comes up and the panel starts.
 link up
 wait 600
-# The power key opens the system list, one step highlights the vibration row, and a tap opens its values.
+# The power key opens the system list, two steps highlight the vibration row, and a tap opens its values.
 press power
-turn cw 1
+turn cw 2
 wait 200
 tap 233 233
 # One step highlights the strong vibration, whose pulse ticks.
