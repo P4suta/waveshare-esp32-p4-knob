@@ -23,9 +23,6 @@ reason = "The panel issue adds the firmware adapter of the display link and the 
 name = "controller adapter"
 reason = "The controller issue adds the firmware adapter of the capacitive controller on the shared bus."
 
-[[deferral]]
-name = "store adapter"
-reason = "The store issue adds the firmware adapter that keeps the settings record."
 
 [[peripheral]]
 name = "system timer"
@@ -184,7 +181,7 @@ cases = [
 simulator = { outputs = ["store"] }
 diagnostics = { deferred = "desk tools" }
 settings = { none = "The store keeps the settings and has none of its own." }
-firmware = { placeholder = "NoStore", deferred = "store adapter" }
+firmware = { adapter = "NvsStore" }
 
 [[peripheral]]
 name = "power"

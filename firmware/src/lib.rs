@@ -6,4 +6,5 @@ pub mod link;
 pub mod motor;
 pub mod output;
 pub mod sampler;
+pub mod store;
 pub mod time;

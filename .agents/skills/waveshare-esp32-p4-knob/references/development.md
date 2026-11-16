@@ -135,7 +135,7 @@ The motor task spins and brakes the motor once per haptic tick with the strength
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
 A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
 The future measures 2,928 bytes on the development host with the fake ports.
-The future measures 1,912 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
+The future measures 1,944 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
 The `knob` program of the firmware takes the peripherals once and runs `run` with the built-in profile on the main task.
 Its board module binds each pin through `wire!` and builds the ports.
 The module keeps the enable lines of the amplifier and of the coprocessor at their inactive level until their adapters exist.
@@ -149,7 +149,10 @@ The settle rule of the board crate offers each sample to the queue of its port, 
 A full queue counts its loss, and the present levels enter once the queue has room.
 The knob queue holds 512 samples, which cover a quarter of a second of a turning knob while a task holds the thread.
 The callback reads on its period and uses no pin interrupt, which costs two thousand short reads a second.
-The panel, the capacitive controller, and the settings store take placeholder ports of the module `absent.rs`.
+The panel and the capacitive controller take placeholder ports of the module `absent.rs`.
+The settings store port takes the adapter of `store.rs`, which keeps one settings record in the non-volatile storage partition of the framework.
+The record lives under the namespace `knob` and the key `settings`, and a write commits before it returns.
+A missing entry or one of another length fails the load, so the runtime takes the defaults.
 A placeholder faults at each call, and its issue replaces it with an adapter.
 The motor port takes the adapter of `motor.rs`, which drives both inputs of the motor driver with the drive levels of the board crate.
 It drives the second input first, so a change from brake to coast passes no reverse drive.

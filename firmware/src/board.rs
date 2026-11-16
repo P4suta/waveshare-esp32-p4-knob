@@ -1,10 +1,11 @@
 use crate::{
-    absent::{NoController, NoPanel, NoStore},
+    absent::{NoController, NoPanel},
     ffi::{guard::Guard, usb::UsbDevice},
     link::UsbLink,
     motor::Motor,
     output::output,
     sampler::{Keys, Knob, Sampler, Switches},
+    store::NvsStore,
     time::SystemTime,
 };
 use device_runtime::board::{Board, Ports};
@@ -13,6 +14,7 @@ use esp_idf_svc::{
         gpio::{Output, PinDriver, Pull},
         peripherals::Peripherals,
     },
+    nvs::EspDefaultNvsPartition,
     sys::EspError,
 };
 use p4knob_bsp::{
@@ -34,7 +36,7 @@ impl Ports for Onboard {
     type Controller = NoController;
     type Panel = NoPanel;
     type Motor = Motor;
-    type Store = NoStore;
+    type Store = NvsStore;
     type Hid = UsbLink;
 }
 
@@ -60,6 +62,8 @@ pub struct Started {
     pub usb_started: bool,
     /// Whether the guard of the system timer started, so that the motor can spin.
     pub guard_started: bool,
+    /// Whether the settings store opened its partition, so that a kept setting outlives a restart.
+    pub store_opened: bool,
 }
 
 /// Binds the pins of the board to their wires and starts the sampler.
@@ -98,6 +102,12 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         .inspect_err(|error| log::warn!("usb failed to start: {error}"))
         .ok();
     let usb_started = usb.is_some();
+    let store = NvsStore::open(
+        EspDefaultNvsPartition::take()
+            .inspect_err(|error| log::warn!("storage partition failed to open: {error}"))
+            .ok(),
+    );
+    let store_opened = store.opened();
     let sampler = Sampler::start(Switches {
         clockwise: PinDriver::input(wire!(pins.gpio20, KNOB_CLOCKWISE), Pull::Up)?,
         counterclockwise: PinDriver::input(wire!(pins.gpio21, KNOB_COUNTERCLOCKWISE), Pull::Up)?,
@@ -112,7 +122,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             controller: NoController,
             panel: NoPanel,
             motor,
-            store: NoStore,
+            store,
             hid: UsbLink::new(usb),
         },
         resting,
@@ -121,5 +131,6 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         power_key_high,
         usb_started,
         guard_started,
+        store_opened,
     })
 }

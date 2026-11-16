@@ -7,7 +7,7 @@ const FUTURE_BOUND: u32 = 4096;
 const COMPLETE: &str = "\
 ESP-ROM:esp32p4-eco5-20250219
 I (391) main_task: Calling app_main()
-knob started boot_key_high=true power_key_high=false usb=false guard=true
+knob started boot_key_high=true power_key_high=false usb=false guard=true store=true
 knob future bytes=2104
 knob status reads=2950 panel_starts=2 lost=0
 knob status reads=4950 panel_starts=3 lost=0
@@ -36,6 +36,7 @@ fn a_complete_transcript_yields_the_observation() {
             power_key_high: false,
             usb_started: false,
             guard_started: true,
+            store_opened: true,
         })
     );
 }
@@ -48,7 +49,7 @@ fn a_transcript_settles_with_its_last_status_or_a_crash() {
     )));
     assert!(!device_settled(""));
     assert!(device_settled(
-        "knob started boot_key_high=true power_key_high=false usb=false guard=true\nGuru Meditation Error: Core 0 panic'ed\n"
+        "knob started boot_key_high=true power_key_high=false usb=false guard=true store=true\nGuru Meditation Error: Core 0 panic'ed\n"
     ));
 }
 
@@ -67,7 +68,9 @@ fn a_crash_fails_before_any_other_fault() {
 fn a_program_that_never_started_fails() {
     assert_eq!(
         device_verdict(
-            &without("knob started boot_key_high=true power_key_high=false usb=false guard=true"),
+            &without(
+                "knob started boot_key_high=true power_key_high=false usb=false guard=true store=true"
+            ),
             FUTURE_BOUND
         ),
         Err(DeviceFault::NeverStarted)
@@ -88,6 +91,11 @@ fn a_program_that_never_started_fails() {
         device_verdict(&replacing(" guard=true", ""), FUTURE_BOUND),
         Err(DeviceFault::NeverStarted),
         "the start has to state whether the guard of the system timer started"
+    );
+    assert_eq!(
+        device_verdict(&replacing(" store=true", ""), FUTURE_BOUND),
+        Err(DeviceFault::NeverStarted),
+        "the start has to state whether the settings store opened"
     );
     assert_eq!(
         device_verdict(&replacing("usb=false", "usb=true"), FUTURE_BOUND)

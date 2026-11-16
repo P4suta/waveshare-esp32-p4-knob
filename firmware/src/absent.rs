@@ -2,10 +2,7 @@ use core::{
     future::{Future, ready},
     sync::atomic::{AtomicU32, Ordering},
 };
-use device_core::settings::RECORD_BYTES;
-use device_runtime::ports::{
-    ControllerFault, ControllerIo, PanelFault, PanelIo, SettingsStore, StoreFault,
-};
+use device_runtime::ports::{ControllerFault, ControllerIo, PanelFault, PanelIo};
 
 static PANEL_STARTS: AtomicU32 = AtomicU32::new(0);
 
@@ -65,19 +62,5 @@ impl ControllerIo for NoController {
 
     fn read(&mut self, _bytes: &mut [u8]) -> Result<(), ControllerFault> {
         Err(ControllerFault)
-    }
-}
-
-/// Stands for the settings store until its adapter exists, so the settings last until the restart.
-#[derive(Debug, Clone, Copy)]
-pub struct NoStore;
-
-impl SettingsStore for NoStore {
-    fn load(&mut self, _record: &mut [u8; RECORD_BYTES]) -> Result<(), StoreFault> {
-        Err(StoreFault)
-    }
-
-    fn save(&mut self, _record: &[u8; RECORD_BYTES]) -> Result<(), StoreFault> {
-        Err(StoreFault)
     }
 }
