@@ -46,6 +46,7 @@ const ACTION_POINTER: u8 = 3;
 const ACTION_MACRO: u8 = 4;
 const ACTION_LAYER: u8 = 5;
 const ACTION_HOLD: u8 = 6;
+const ACTION_HOST: u8 = 7;
 const CHANGE_NEXT: u8 = 0;
 const CHANGE_PREVIOUS: u8 = 1;
 const CHANGE_TO: u8 = 2;
@@ -141,6 +142,10 @@ fn write_action(writer: &mut Writer<'_>, action: Action) {
             hold.opens().usage(),
             hold.moves().usage(),
         ]),
+        Action::Host(id) => {
+            writer.byte(ACTION_HOST);
+            writer.bytes(&id.to_le_bytes());
+        }
     }
 }
 
@@ -269,6 +274,10 @@ fn read_action(reader: &mut Reader<'_>) -> Result<Action, RecordFault> {
                 .map(Action::Hold)
                 .ok_or(RecordFault::Usage)
         }
+        ACTION_HOST => Ok(Action::Host(u16::from_le_bytes([
+            reader.byte()?,
+            reader.byte()?,
+        ]))),
         tag => Err(RecordFault::Tag(tag)),
     }
 }

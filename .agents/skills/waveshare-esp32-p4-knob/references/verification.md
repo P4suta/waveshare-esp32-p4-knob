@@ -386,6 +386,10 @@ Three were a hold that no contact end ends, a change of layer that keeps the hol
 Three were a hold that strokes without a link, a hold that ends when its finger moves, and a settled contact that holds the knob after it moved.
 A hold that stays on another screen failed no test, because every change of screen already ends the hold, so that condition left the code.
 A hold that the core never strokes and a lift that ends no hold each failed the runtime case of the hold.
+The selection tests reject a selection that keeps a key down, keeps the layer or the screen, or fires a tap of the earlier profile.
+Three temporary changes failed them: a selection without the release, one that keeps the layer, and one that keeps the screen.
+A selection that only cancels the contact failed the tap test, because a cancel keeps a tap that waits for a second tap.
+The host action tests reject a host action that leaves twice, sends a report, or loses its number in a record.
 Four temporary changes failed the link tests.
 They were a watch that ignores the count of downs or a lost report, and a delivery that ignores a failed report or prefers a down.
 A send read the counts of the port and then queued its report.

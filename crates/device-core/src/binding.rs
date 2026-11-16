@@ -112,6 +112,8 @@ pub enum Action {
     Layer(LayerChange),
     /// Strokes under modifiers that stay down while a contact holds the knob.
     Hold(Hold),
+    /// Asks the host over the host link to run the command that the host maps to this number.
+    Host(u16),
 }
 
 /// A label of printable ASCII.
@@ -512,7 +514,8 @@ impl Profile {
             | Action::Pointer(_)
             | Action::Macro(_)
             | Action::Layer(_)
-            | Action::Hold(_) => None,
+            | Action::Hold(_)
+            | Action::Host(_) => None,
         }
     }
 

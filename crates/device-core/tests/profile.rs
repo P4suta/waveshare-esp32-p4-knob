@@ -77,6 +77,14 @@ fn tiny(action: Action, macros: &[Macro]) -> Profile {
     )
 }
 
+#[test]
+fn a_host_action_keeps_its_number_through_a_record() {
+    let profile = tiny(Action::Host(0xBEEF), &[]);
+    let record = encoded(&profile);
+    assert_eq!(record.get(ACTION..ACTION + 3), Some(&[7, 0xEF, 0xBE][..]));
+    assert_eq!(decode(&record), Ok(profile));
+}
+
 fn rich() -> Profile {
     let undo = chord(Modifiers::LEFT_GUI, &[KeyCode::Z]);
     let volume = Layer::new(name("Volume"))
@@ -593,7 +601,7 @@ fn an_icon_code_without_an_icon_is_rejected_with_its_value() {
 #[test]
 fn an_unknown_tag_is_rejected_with_its_value() {
     let plain = tiny(Action::None, &[]);
-    for tag in [7, 8, 0x80, 0xFF] {
+    for tag in [8, 9, 0x80, 0xFF] {
         assert_eq!(
             rejected(&plain, &[(ACTION, tag)]),
             Some(RecordFault::Tag(tag))

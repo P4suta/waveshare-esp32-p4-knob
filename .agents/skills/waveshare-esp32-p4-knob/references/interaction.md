@@ -89,6 +89,9 @@ A finger on the panel and a tap that waits for a second tap count as input, so t
 A contact off the panel counts as none.
 The board crate sets that period to five seconds, which is a project judgment until a device session tunes it.
 A layer that the profile lacks gives way to the home layer at the next event.
+A binding can ask the host to run a command by a number, and the host maps that number to its own command, so the binding sends no report.
+A host can select one of the four stored profiles, and the selection takes the home layer of that profile on the layer view.
+A selection lets go of every key, modifier, control, and button, and it drops a tap that waits for a second tap.
 The core names the view of the panel, which is the view of the active layer or the ring menu.
 A transition names the view where it ends once, and it names none when it ends where it began.
 

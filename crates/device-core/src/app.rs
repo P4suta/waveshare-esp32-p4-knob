@@ -57,6 +57,8 @@ pub enum Event {
     ///
     /// The adapter answers each report once, and it answers none after `LinkDown`.
     Sent,
+    /// A host selected the profile that this transition and the later ones take.
+    Selected,
 }
 
 /// What the panel shows.
@@ -89,6 +91,8 @@ pub struct Effects {
     pub settings: Option<Settings>,
     /// A key kept these settings, so the store has to hold them.
     pub kept: Option<Settings>,
+    /// Ask the host over the host link to run the command of this number.
+    pub host: Option<u16>,
 }
 
 /// The next state with the effects of one event.
@@ -183,6 +187,8 @@ pub struct App {
     screen: Screen,
     /// The settings that apply outside a preview.
     kept: Settings,
+    /// The host action that the current transition asked for.
+    host: Option<u16>,
 }
 
 impl App {
@@ -204,6 +210,7 @@ impl App {
             disturbed: false,
             screen: Screen::Layer,
             kept: settings,
+            host: None,
         }
     }
 
@@ -290,6 +297,12 @@ impl App {
                     self.link = Link::Idle;
                 }
             }
+            Event::Selected => {
+                self.gestures = Gestures::new(self.tuning.gestures, self.tuning.panel);
+                self.pump = self.pump.release_all();
+                (self.layer, self.screen) = (profile.home(), Screen::Layer);
+                self.quiet_us = 0;
+            }
         }
         if self.gestures.engaged() {
             self.quiet_us = 0;
@@ -315,6 +328,7 @@ impl App {
         }
         let settings = self.settings();
         let strength = settings.haptics();
+        let host = self.host.take();
         Transition {
             state: self,
             effects: Effects {
@@ -323,6 +337,7 @@ impl App {
                 send,
                 settings: (settings != began_with).then_some(settings),
                 kept: asked.keep.then_some(self.kept),
+                host,
             },
         }
     }
@@ -616,7 +631,7 @@ impl App {
                 feel.strokes_per_step().saturating_mul(factor).min(most)
             }
             Action::Macro(_) => feel.strokes_per_step(),
-            Action::None | Action::Layer(_) | Action::Hold(_) => 1,
+            Action::None | Action::Layer(_) | Action::Hold(_) | Action::Host(_) => 1,
         };
         for _ in 0..repeats {
             self.run(profile, action);
@@ -741,6 +756,7 @@ impl App {
             }
             Action::Layer(change) => self.go(profile, Destination::Changed(change)),
             Action::Hold(hold) => self.hold(hold),
+            Action::Host(id) => self.host = Some(id),
         }
     }
 

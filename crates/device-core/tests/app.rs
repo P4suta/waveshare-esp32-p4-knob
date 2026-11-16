@@ -238,6 +238,8 @@ enum Logged {
     /// A page of soft keys became the view or moved its highlight to this cell.
     Keys(u8, u8),
     Send(Report),
+    /// A binding asked the host to run the command of this number.
+    Host(u16),
 }
 
 /// Drives the app the way the adapters do and keeps every effect in order.
@@ -335,6 +337,7 @@ impl Bench {
             send,
             settings,
             kept,
+            host,
         } = transition.effects;
         let mut effects = Vec::new();
         if let Some(strength) = haptic {
@@ -355,6 +358,7 @@ impl Bench {
             self.in_flight = true;
             effects.push(Logged::Send(report));
         }
+        effects.extend(host.map(Logged::Host));
         self.effects.extend(&effects);
         effects
     }
@@ -483,7 +487,8 @@ impl Bench {
                 | Logged::Menu(_)
                 | Logged::System(_)
                 | Logged::Values(..)
-                | Logged::Keys(..) => None,
+                | Logged::Keys(..)
+                | Logged::Host(_) => None,
             })
             .collect()
     }
@@ -498,7 +503,8 @@ impl Bench {
                 | Logged::Menu(_)
                 | Logged::System(_)
                 | Logged::Values(..)
-                | Logged::Keys(..) => None,
+                | Logged::Keys(..)
+                | Logged::Host(_) => None,
             })
             .collect()
     }
@@ -2892,4 +2898,89 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
         .filter(|effect| matches!(effect, Logged::Keys(_, _)))
         .count();
     assert!(grids > 100, "the inputs showed the grid {grids} times");
+}
+
+impl Bench {
+    /// Selects a profile the way the runtime does when a host picks its slot.
+    fn select(&mut self, profile: Profile) -> Vec<Logged> {
+        self.profile = profile;
+        let seen = self.effects.len();
+        self.dispatch(Event::Selected);
+        self.settle();
+        self.effects.get(seen..).unwrap_or(&[]).to_vec()
+    }
+}
+
+const SELECTION_RELEASES: [Logged; 3] = [
+    Logged::Send(KEYBOARD_RELEASE),
+    Logged::Send(CONSUMER_RELEASE),
+    Logged::Send(POINTER_RELEASE),
+];
+
+#[test]
+fn a_selection_lets_go_of_every_key_and_takes_the_home_of_the_new_profile() {
+    let mut bench = Bench::in_a_hold(LONE);
+    assert_eq!(
+        bench.select(profile()),
+        [[Logged::Layer(VOLUME)].as_slice(), &SELECTION_RELEASES].concat(),
+        "a hold under a finger"
+    );
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Menu { chosen: SCROLL });
+    assert_eq!(
+        bench.select(profile()),
+        [[Logged::Layer(VOLUME)].as_slice(), &SELECTION_RELEASES].concat(),
+        "the ring menu"
+    );
+
+    let mut bench = Bench::in_layer(VOLUME);
+    assert_eq!(
+        bench.select(profile()),
+        SELECTION_RELEASES,
+        "a selection of the shown profile at its home"
+    );
+}
+
+#[test]
+fn a_tap_that_waits_for_a_second_tap_fires_nothing_after_a_selection() {
+    let mut bench = Bench::in_layer(VOLUME);
+    bench.tap();
+    bench.select(profile());
+    let sent = bench.sent().len();
+    bench.tick(2_000_000);
+    bench.settle();
+    assert_eq!(
+        bench.sent().len(),
+        sent,
+        "a tap of the earlier profile fired"
+    );
+}
+
+fn hosting() -> Profile {
+    let layer = Layer::new(name("Host")).bind(Trigger::Tap, Action::Host(7));
+    Profile::new(name("Hosting"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the hosting profile is valid: {fault:?}"))
+}
+
+#[test]
+fn a_host_action_asks_the_host_once_without_a_report() {
+    for mut bench in [
+        Bench::linked(Bench::offline_under(hosting(), 0)),
+        Bench::offline_under(hosting(), 0),
+    ] {
+        bench.tap();
+        bench.tick(1_000_000);
+        bench.settle();
+        let asked: Vec<Logged> = bench
+            .effects
+            .iter()
+            .copied()
+            .filter(|effect| matches!(effect, Logged::Host(_)))
+            .collect();
+        assert_eq!(asked, [Logged::Host(7)]);
+        assert_eq!(bench.sent(), []);
+    }
 }
