@@ -44,6 +44,12 @@ They also reject a write that the bus takes in part.
 A one-shot hook inside a queue send lets a departure happen between the check of a write and its send, as the device task can.
 Four temporary changes failed them, starting with a departure that keeps the incoming chunks and a bus without the check of the count.
 The others were a write without the check of its room and a write for any program.
+The program of the card component includes its source and scripts the supply, the slot, and the file system of the framework.
+Its cases cover the mount with the board wiring on slot 0 at high speed without formatting, a card without a file system, and a slot without an answer.
+They also cover a card that stays, a card that stopped answering, a refused supply, and a volume without its information.
+Six temporary changes failed them, starting with a kept card that stopped answering and a failure of the file system taken as no card.
+The others were slot 1, a claim at every mount, a kept volume without its information, and a mount that formats.
+The cases show nothing about the card host of the device or how long a card takes to answer.
 A bus down without its own departure failed no case, because the line state check of the same round already counts it, so that call left the component.
 The timer guard has no case program, because its repair reads and writes the counters of the chip.
 
@@ -610,7 +616,7 @@ No device has signaled a firing of `Alarm`, and no session has measured how far 
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
-No device has shown the card page, and its port takes a placeholder that answers no card until the card adapter issue adds the bus driver.
+No device has shown the card page or mounted a card through the card component, and no session has shared regulator channel 4 with the radio.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
@@ -660,5 +666,6 @@ The main stack then grew to 64 KiB, so the bound of an eighth became 8 KiB, as t
 Two emulated runs kept 49,736 and 49,752 of the 65,536 bytes of the main stack free during the start and the first seconds of the tasks.
 No console shows the stack after a profile write, because the host link takes the other plug orientation.
 The card page brought the host size to 4,848 bytes and the emulated size to 3,872 bytes.
+The card adapter, which holds the wires of the slot, brought the emulated size to 3,976 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

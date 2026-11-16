@@ -1,6 +1,6 @@
 use crate::{
-    absent::NoCard,
     bus::Bus,
+    card::SdCard,
     ffi::{guard::Guard, usb::UsbDevice},
     link::{UsbLink, UsbMidi, UsbWatcher},
     motor::Motor,
@@ -25,8 +25,9 @@ use esp_idf_svc::{
 use p4knob_bsp::{
     bus,
     pins::{
-        AMPLIFIER_ENABLE, BOOT_KEY, BUS_CLOCK, BUS_DATA, CONTROLLER_RESET, KNOB_CLOCKWISE,
-        KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, PANEL_RESET, POWER_KEY, RADIO_ENABLE,
+        AMPLIFIER_ENABLE, BOOT_KEY, BUS_CLOCK, BUS_DATA, CARD_CLOCK, CARD_COMMAND, CARD_DATA,
+        CONTROLLER_RESET, KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, PANEL_RESET,
+        POWER_KEY, RADIO_ENABLE,
     },
     wire,
 };
@@ -46,7 +47,7 @@ impl Ports for Onboard {
     type Hid = UsbLink;
     type Midi = UsbMidi;
     type Usb = UsbWatcher;
-    type Card = NoCard;
+    type Card = SdCard;
     type Profiles = NvsProfiles;
     type Serial = SerialLink;
 }
@@ -152,7 +153,16 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             hid: UsbLink::new(usb),
             midi: UsbMidi::new(usb),
             usb: UsbWatcher::new(usb),
-            card: NoCard,
+            card: SdCard::new(
+                wire!(pins.gpio43, CARD_CLOCK).into(),
+                wire!(pins.gpio44, CARD_COMMAND).into(),
+                [
+                    wire!(pins.gpio39, CARD_DATA[0]).into(),
+                    wire!(pins.gpio40, CARD_DATA[1]).into(),
+                    wire!(pins.gpio41, CARD_DATA[2]).into(),
+                    wire!(pins.gpio42, CARD_DATA[3]).into(),
+                ],
+            ),
             profiles,
             serial: SerialLink::new(usb),
         },

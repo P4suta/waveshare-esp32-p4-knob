@@ -12,10 +12,6 @@ name = "desk tools"
 reason = "Later issues add the audio ports and the diagnostics pages of the records that defer them."
 
 [[deferral]]
-name = "card adapter"
-reason = "The card adapter issue adds the bus driver of the card slot behind the owner of the shared regulator channel and bus host."
-
-[[deferral]]
 name = "wireless"
 reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
 
@@ -342,7 +338,7 @@ cases = [
 simulator = { options = ["--card"] }
 diagnostics = { pages = ["card"] }
 settings = { none = "No setting of the core changes the card slot." }
-firmware = { placeholder = "NoCard", deferred = "card adapter" }
+firmware = { adapter = "SdCard" }
 
 [[peripheral]]
 name = "coprocessor"

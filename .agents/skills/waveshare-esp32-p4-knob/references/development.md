@@ -282,6 +282,11 @@ It signals a scene for changed counters only while the sheet `USB` shows, so the
 The USB component queues each set of packets with the count of downs at its arrival and discards a set of an earlier link.
 Its device task drops a set without a host on the interface or without room for its first packet.
 A set whose first packet left keeps its remaining packets for the next round, so a note-off follows its note-on.
+The card port takes the adapter of `card.rs`, which holds the six card wires and passes their numbers and regulator channel 4 to the C component `knob_card`.
+The component claims the channel once and mounts a card on slot 0 with a 4-bit bus at high speed, without formatting, as the saved board device definition states.
+A mounted card that still answers stays, a mounted card that stopped answering leaves before the next mount, and a volume without its information leaves.
+The framework answers a failure of its own when a card answered without a file system that mounts, and any other failure counts as no card.
+The component owns the channel and the card host until the wireless work, which starts the coprocessor link on slot 1 of the same host, gives both one owner.
 A departure of the program resets the frame decoder, and a reply or a host action that finds no program goes nowhere.
 
 ## Host program

@@ -70,7 +70,7 @@ const SIMULATOR_SCRIPT: &str = "link up\nwait 600\nturn cw\npress boot\nwait 100
 const COMPONENT_CASES: &str = "verification/component-cases";
 const COMPONENT_PROGRAMS: &str = "target/component-cases";
 /// Each C component with a case program, which includes the source of the component.
-const CASED_COMPONENTS: [&str; 1] = ["knob_usb"];
+const CASED_COMPONENTS: [&str; 2] = ["knob_usb", "knob_card"];
 const TRACES: &str = "verification/vendor-trace";
 const TRACE_PROGRAMS: &str = "target/vendor-trace";
 const COMPILER: &str = "cc";

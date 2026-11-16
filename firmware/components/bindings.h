@@ -2,6 +2,7 @@
 
 #include "esp_chip_info.h"
 #include "esp_extconn.h"
+#include "knob_card.h"
 #include "knob_guard.h"
 #include "knob_usb.h"
 

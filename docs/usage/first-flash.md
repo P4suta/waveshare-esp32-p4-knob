@@ -125,3 +125,10 @@ Open an app on the Mac that lists incoming Musical Instrument Digital Interface 
 Write which relative mode of the host reads one step as one step, and whether each note-off follows its note-on.
 Quit that app, turn the knob a few steps, and open it again, then write whether the packets of the closed time arrive late.
 Open `Device`, `Diagnostics`, and `USB`, and write its five lines, where `MIDI dropped` counts the sets that found no host or no room.
+
+## Card
+
+Insert a card with a File Allocation Table (FAT) file system, open `Device`, `Diagnostics`, and `Card`, and write the size and the free space that the page shows.
+Compare both with what a Mac states for the same card, where the page drops the rest below its last digit.
+Take the card out, press `BOOT` on the page, and check that the page shows `No card`.
+Insert a card without a FAT file system, press `BOOT`, and check that the page shows `No file system`.

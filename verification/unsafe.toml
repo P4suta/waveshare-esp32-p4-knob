@@ -2,6 +2,11 @@
 # The fast gate rejects `unsafe` outside firmware/src/ffi, an unrecorded call, and a recorded function that no module calls.
 
 [[module]]
+path = "firmware/src/ffi/card.rs"
+reason = "The card component reads the card slot through C alone."
+functions = ["knob_card_check"]
+
+[[module]]
 path = "firmware/src/ffi/chip.rs"
 reason = "The framework reports chip identity, free memory, and the free stack of a task through C alone."
 functions = [
