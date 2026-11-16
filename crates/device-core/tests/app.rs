@@ -268,6 +268,8 @@ enum Logged {
     Shift(Shift),
     /// The transition sent these MIDI messages.
     Midi(Midi),
+    /// The card slot had to answer.
+    Card,
 }
 
 /// Drives the app the way the adapters do and keeps every effect in order.
@@ -370,6 +372,7 @@ impl Bench {
             signal,
             light,
             shift,
+            card,
         } = transition.effects;
         let mut effects = Vec::new();
         if let Some(strength) = haptic {
@@ -405,6 +408,9 @@ impl Bench {
         }
         effects.extend(host.map(Logged::Host));
         effects.extend(midi.map(Logged::Midi));
+        if card {
+            effects.push(Logged::Card);
+        }
         self.effects.extend(&effects);
         effects
     }
@@ -546,6 +552,7 @@ impl Bench {
                 | Logged::Light(_)
                 | Logged::Shift(_)
                 | Logged::Midi(_)
+                | Logged::Card
                 | Logged::Battery => None,
             })
             .collect()
@@ -574,6 +581,7 @@ impl Bench {
                 | Logged::Light(_)
                 | Logged::Shift(_)
                 | Logged::Midi(_)
+                | Logged::Card
                 | Logged::Battery => None,
             })
             .collect()
@@ -583,6 +591,13 @@ impl Bench {
         self.effects
             .iter()
             .filter(|effect| **effect == Logged::Haptic)
+            .count()
+    }
+
+    fn card_checks(&self) -> usize {
+        self.effects
+            .iter()
+            .filter(|effect| **effect == Logged::Card)
             .count()
     }
 }
@@ -4325,8 +4340,6 @@ fn a_step_on_the_diagnostics_list_reaches_the_usb_page_which_takes_no_key_no_ste
         list,
         "the second page follows the bus page"
     );
-    bench.detent(true);
-    assert_eq!(bench.app.view(), list, "the list ends at its last page");
     bench.key(BOOT_KEY);
     assert_eq!(bench.app.view(), View::Sheet(Sheet::Usb));
     let haptics = bench.haptics();
@@ -4337,7 +4350,43 @@ fn a_step_on_the_diagnostics_list_reaches_the_usb_page_which_takes_no_key_no_ste
     assert_eq!(bench.haptics(), haptics, "the page ticks nothing");
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), list);
-    assert_eq!(Sheet::ALL.map(Sheet::name)[..], ["bus", "usb"]);
+    assert_eq!(bench.card_checks(), 0, "the other pages check no card");
+}
+
+#[test]
+fn opening_the_card_page_checks_the_slot_and_the_boot_key_on_it_checks_again() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    let list = View::Diagnostics {
+        chosen: Sheet::Card,
+    };
+    assert_eq!(bench.app.view(), list, "the card page follows the USB page");
+    bench.detent(true);
+    assert_eq!(bench.app.view(), list, "the list ends at its last page");
+    assert_eq!(bench.card_checks(), 0, "the list checks no card");
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Card));
+    assert_eq!(bench.card_checks(), 1, "opening the page checks once");
+    let haptics = bench.haptics();
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Card));
+    assert_eq!(bench.card_checks(), 2, "the BOOT key checks again");
+    bench.detent(false);
+    bench.tap_at(CENTER);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Card));
+    assert_eq!(bench.card_checks(), 2, "a step and a tap check nothing");
+    assert_eq!(bench.haptics(), haptics, "the page ticks nothing");
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), list);
+    assert_eq!(bench.card_checks(), 2, "leaving the page checks nothing");
+    assert_eq!(Sheet::ALL.map(Sheet::name)[..], ["bus", "usb", "card"]);
 }
 
 /// What the alarm view shows for a set time, an armed flag, and a wall time that a host gave or not.

@@ -1,6 +1,6 @@
 use core::future::Future;
 use device_core::{
-    diagnostics::UsbCounters,
+    diagnostics::{CardAnswer, UsbCounters},
     hid::Report,
     input::{keys::KeySample, knob::KnobSample},
     settings::RECORD_BYTES,
@@ -282,6 +282,14 @@ pub trait HidIo {
 pub trait UsbWatch {
     /// Reads the counters of the port without waiting.
     fn counters(&mut self) -> UsbCounters;
+}
+
+/// The card slot, which the card sheet shows.
+pub trait CardIo {
+    /// Checks the slot and answers what it holds.
+    ///
+    /// A check can take as long as the card needs to answer, so the core asks for one only when the card sheet opens or a key on it asks again.
+    fn check(&mut self) -> CardAnswer;
 }
 
 /// The instrument interface refused the packets of one transition, which drop whole.

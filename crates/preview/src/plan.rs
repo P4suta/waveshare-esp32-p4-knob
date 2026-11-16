@@ -10,19 +10,20 @@ use std::{
 };
 
 /// The options of the simulator, each of which takes a value.
-pub const OPTIONS: [&str; 6] = [
-    "--replay", "--frames", "--png", "--raw", "--log", "--serial",
+pub const OPTIONS: [&str; 7] = [
+    "--replay", "--frames", "--png", "--raw", "--log", "--serial", "--card",
 ];
 
 /// How a person calls the simulator.
 pub const HELP: &str = "\
-Usage: sim [--replay SCRIPT] [--frames COUNT] [--serial SOCKET]
+Usage: sim [--replay SCRIPT] [--frames COUNT] [--serial SOCKET] [--card DIRECTORY]
        sim --replay SCRIPT [--png FILE] [--raw FILE] [--log FILE]
 
 Without a file to write, a window shows the panel.
   --replay SCRIPT  play an event script first
   --frames COUNT   close the window after this many frames
   --serial SOCKET  listen on a local socket that stands in for the serial port of the device
+  --card DIRECTORY let a directory stand for a card in the card slot
 With a file to write, no window opens.
   --png FILE       write the last frame as an image
   --raw FILE       write the last frame as the panel took it
@@ -92,6 +93,8 @@ pub enum Plan {
         frames: Option<NonZeroU32>,
         /// The local socket that stands in for the serial port of the device.
         serial: Option<PathBuf>,
+        /// The directory that stands for a card in the card slot.
+        card: Option<PathBuf>,
     },
 }
 
@@ -164,6 +167,7 @@ impl Plan {
             .transpose()?;
         let script = values.replay.map(PathBuf::from);
         let serial = values.serial.map(PathBuf::from);
+        let card = values.card.map(PathBuf::from);
         let written = [
             ("--png", values.png.is_some()),
             ("--raw", values.raw.is_some()),
@@ -174,6 +178,7 @@ impl Plan {
                 script,
                 frames,
                 serial,
+                card,
             });
         };
         let script = script.ok_or(PlanFault::NeedsScript(option))?;
@@ -182,6 +187,9 @@ impl Plan {
         }
         if serial.is_some() {
             return Err(PlanFault::NeedsWindow("--serial"));
+        }
+        if card.is_some() {
+            return Err(PlanFault::NeedsWindow("--card"));
         }
         Ok(Self::Export(Export {
             script,
@@ -201,6 +209,7 @@ struct Values {
     raw: Option<OsString>,
     log: Option<OsString>,
     serial: Option<OsString>,
+    card: Option<OsString>,
 }
 
 impl Values {
@@ -213,6 +222,7 @@ impl Values {
             "--raw" => Some(("--raw", &mut self.raw)),
             "--log" => Some(("--log", &mut self.log)),
             "--serial" => Some(("--serial", &mut self.serial)),
+            "--card" => Some(("--card", &mut self.card)),
             _ => None,
         }
     }

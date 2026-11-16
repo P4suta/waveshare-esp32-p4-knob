@@ -2,7 +2,9 @@ use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON, RESET, ResetStep, Step, start}
 use device_core::{
     app::Light,
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
-    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, UsbCounters},
+    diagnostics::{
+        Answer, BusAnswers, CardAnswer, ClockAnswer, MotionAnswer, PowerRegisters, UsbCounters,
+    },
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
@@ -26,7 +28,7 @@ use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
     screen::{
-        BatteryView, BusSheet, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu,
+        BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu,
         SettingsList, SystemList, ToolView, UsbSheet, ValueList,
     },
 };
@@ -3000,6 +3002,86 @@ fn counters_under_the_layer_view_draw_no_frame() -> io::Result<()> {
         bench.frames.len(),
         frames,
         "counters that change under the layer view draw nothing"
+    );
+    Ok(())
+}
+
+/// Opens the card sheet, the third page of the diagnostics list, from the layer view of the built-in profile.
+fn open_card_sheet(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Device)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..2 {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    bench.press(Key::Boot)
+}
+
+/// The frame of the card sheet as the panel takes it.
+fn card_frame(answer: Option<CardAnswer>) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    CardSheet { answer }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// A ready card with a size and a free space that the sheet shows in tenths of a gigabyte.
+const READY_CARD: CardAnswer = CardAnswer::Ready {
+    size: 31_914_983_424,
+    free: 27_442_315_264,
+};
+
+#[test]
+fn the_card_page_checks_the_slot_once_when_it_opens_and_shows_the_answer() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    rig.card.set(READY_CARD);
+    open_card_sheet(&mut bench)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(rig.card.checks(), 1, "opening the page checks once");
+    assert!(
+        bench.frames.last() == Some(&card_frame(Some(READY_CARD))?),
+        "the sheet shows the answer of the check"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_boot_key_on_the_card_page_checks_again_and_shows_the_new_answer() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_card_sheet(&mut bench)?;
+    bench.advance_us(200_000)?;
+    assert!(
+        bench.frames.last() == Some(&card_frame(Some(CardAnswer::Silent))?),
+        "an empty slot shows no card"
+    );
+    rig.card.set(READY_CARD);
+    bench.press(Key::Boot)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(rig.card.checks(), 2, "the key checks again");
+    assert!(
+        bench.frames.last() == Some(&card_frame(Some(READY_CARD))?),
+        "the new answer draws a frame"
+    );
+    Ok(())
+}
+
+#[test]
+fn no_check_runs_while_the_card_page_stays_closed() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_usb_sheet(&mut bench)?;
+    bench.advance_us(2_000_000)?;
+    bench.press(Key::Power)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(
+        rig.card.checks(),
+        0,
+        "the other pages and the lists check no card"
     );
     Ok(())
 }

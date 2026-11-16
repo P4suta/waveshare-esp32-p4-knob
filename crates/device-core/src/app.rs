@@ -155,6 +155,8 @@ pub struct Effects {
     pub light: Option<Light>,
     /// The offset that the frame takes from this transition.
     pub shift: Option<Shift>,
+    /// The card slot has to answer, because its page opened or a key on the page asked again.
+    pub card: bool,
 }
 
 /// The next state with the effects of one event.
@@ -227,11 +229,17 @@ struct Asked {
     tick: bool,
     /// A key kept the highlighted value.
     keep: bool,
+    /// A key on the card page asked the slot again.
+    card: bool,
 }
 
 impl Asked {
     const fn tick(tick: bool) -> Self {
-        Self { tick, keep: false }
+        Self {
+            tick,
+            keep: false,
+            card: false,
+        }
     }
 }
 
@@ -465,6 +473,8 @@ impl App {
         }
         // Steps on the alarm view keep nothing, so leaving the view by any path keeps the set time once.
         asked.keep |= began_on == Screen::Tool(Tool::Alarm) && self.screen != began_on;
+        // The card page asks the slot when it opens by any path, so its first frame shows a fresh answer.
+        asked.card |= self.screen == Screen::Sheet(Sheet::Card) && began_on != self.screen;
         let settings = self.settings();
         let strength = settings.haptics();
         let host = self.host.take();
@@ -485,6 +495,7 @@ impl App {
                 signal,
                 light: (self.light != began_light).then_some(self.light),
                 shift: (self.shift() != began_shift).then_some(self.shift()),
+                card: asked.card,
             },
         }
     }
@@ -648,6 +659,10 @@ impl App {
                 chosen: DeviceRow::Diagnostics,
             } => Destination::Screen(Screen::Diagnostics { chosen: Sheet::Bus }),
             Screen::Diagnostics { chosen } => Destination::Screen(Screen::Sheet(chosen)),
+            Screen::Sheet(Sheet::Card) => {
+                asked.card = true;
+                return asked;
+            }
             Screen::Sheet(_) => return asked,
             Screen::Battery => return asked,
             Screen::Tools { chosen } => Destination::Screen(Screen::Tool(chosen)),

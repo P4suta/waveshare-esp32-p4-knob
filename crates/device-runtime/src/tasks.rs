@@ -3,7 +3,7 @@ use crate::{
     bus::bus_task,
     display::display_task,
     motor::motor_task,
-    ports::{HidIo, KeysIo, KnobIo, MidiIo, SettingsStore, Timebase, UsbWatch},
+    ports::{CardIo, HidIo, KeysIo, KnobIo, MidiIo, SettingsStore, Timebase, UsbWatch},
     serial::serial_task,
     slots::{LinkMemory, Restart, Slots},
     state::{BusReport, Outgoing, Scene, System},
@@ -12,7 +12,7 @@ use crate::{
 use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition, View},
-    diagnostics::{BusAnswers, Sheet, UsbCounters},
+    diagnostics::{BusAnswers, CardAnswer, Sheet, UsbCounters},
     power::Battery,
     settings::Settings,
     time::Micros,
@@ -48,6 +48,7 @@ pub async fn run<P: Ports>(
         hid,
         midi,
         usb,
+        card,
         profiles,
         serial,
     } = board;
@@ -65,7 +66,13 @@ pub async fn run<P: Ports>(
         display_task(&system, &time, panel, pixels, slots, settings),
         motor_task(&system, &time, motor),
     );
-    let core = app_task(&system, slots, settings, store, midi, usb, written);
+    let ports = CorePorts {
+        store,
+        midi,
+        usb,
+        card,
+    };
+    let core = app_task(&system, slots, settings, ports, written);
     let host = serial_task(&system, &time, serial, profiles, slots, memory);
     match select(join3(inputs, core, outputs), host).await {
         Either::First(((never, ..), ..)) => match never {},
@@ -104,18 +111,55 @@ async fn tick_task(system: &System, time: &impl Timebase) -> Infallible {
     }
 }
 
+/// The ports that the core task owns.
+struct CorePorts<S, M, U, C> {
+    store: S,
+    midi: M,
+    usb: U,
+    card: C,
+}
+
+/// What the panel has to show for the state of the core and the last status of each source.
+fn scene(
+    app: &App,
+    slot: u8,
+    volume: Option<u8>,
+    report: BusReport,
+    usb: UsbCounters,
+    card: Option<CardAnswer>,
+) -> Scene {
+    Scene {
+        view: app.view(),
+        settings: app.settings(),
+        slot,
+        volume,
+        light: app.light(),
+        battery: report.battery,
+        bus: report.answers,
+        usb,
+        card,
+        shift: app.shift(),
+    }
+}
+
 /// Runs the core, hands each report that it asks for to the link task, and writes the settings that a key kept.
 ///
 /// The store takes the kept settings when they differ from the record that it last gave or took.
+/// The card slot answers when the core asks for a check, and the scene keeps the last answer.
 async fn app_task(
     system: &System,
     slots: Slots<'_>,
     settings: Settings,
-    mut store: impl SettingsStore,
-    mut midi: impl MidiIo,
-    mut usb: impl UsbWatch,
+    ports: CorePorts<impl SettingsStore, impl MidiIo, impl UsbWatch, impl CardIo>,
     mut written: Option<Settings>,
 ) -> Infallible {
+    let CorePorts {
+        mut store,
+        mut midi,
+        mut usb,
+        mut card,
+    } = ports;
+    let mut card_answer = None;
     let mut app = App::new(TUNING, slots.first().home(), settings);
     let mut link_changes = 0_u32;
     let mut active = 0;
@@ -145,17 +189,14 @@ async fn app_task(
                     if read != counters {
                         counters = read;
                         if app.view() == View::Sheet(Sheet::Usb) {
-                            system.scene.signal(Scene {
-                                view: app.view(),
-                                settings: app.settings(),
-                                slot: active,
+                            system.scene.signal(scene(
+                                &app,
+                                active,
                                 volume,
-                                light: app.light(),
-                                battery: report.battery,
-                                bus: report.answers,
-                                usb: counters,
-                                shift: app.shift(),
-                            });
+                                report,
+                                counters,
+                                card_answer,
+                            ));
                         }
                     }
                 }
@@ -171,17 +212,9 @@ async fn app_task(
             }
             Either4::Third(percent) => {
                 volume = Some(percent);
-                system.scene.signal(Scene {
-                    view: app.view(),
-                    settings: app.settings(),
-                    slot: active,
-                    volume,
-                    light: app.light(),
-                    battery: report.battery,
-                    bus: report.answers,
-                    usb: counters,
-                    shift: app.shift(),
-                });
+                system
+                    .scene
+                    .signal(scene(&app, active, volume, report, counters, card_answer));
                 continue;
             }
             Either4::Fourth(read) => {
@@ -192,17 +225,9 @@ async fn app_task(
                 if !shown {
                     continue;
                 }
-                system.scene.signal(Scene {
-                    view: app.view(),
-                    settings: app.settings(),
-                    slot: active,
-                    volume,
-                    light: app.light(),
-                    battery: report.battery,
-                    bus: report.answers,
-                    usb: counters,
-                    shift: app.shift(),
-                });
+                system
+                    .scene
+                    .signal(scene(&app, active, volume, report, counters, card_answer));
                 continue;
             }
         };
@@ -232,23 +257,20 @@ async fn app_task(
             // The kept value applies without its record, so a failed write leaves the next keep to write.
             written = save(&mut store, &kept).ok().map(|()| kept);
         }
+        if effects.card {
+            // A check waits for the card, so the core asks for one only when the card sheet opens or a key on it asks again.
+            card_answer = Some(card.check());
+        }
         if selected
             || effects.view.is_some()
             || effects.settings.is_some()
             || effects.light.is_some()
             || effects.shift.is_some()
+            || effects.card
         {
-            system.scene.signal(Scene {
-                view: app.view(),
-                settings: app.settings(),
-                slot: active,
-                volume,
-                light: app.light(),
-                battery: report.battery,
-                bus: report.answers,
-                usb: counters,
-                shift: app.shift(),
-            });
+            system
+                .scene
+                .signal(scene(&app, active, volume, report, counters, card_answer));
         }
         if let Some(report) = effects.send {
             system

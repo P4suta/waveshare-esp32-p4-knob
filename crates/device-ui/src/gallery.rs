@@ -5,14 +5,15 @@ use crate::{
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
     screen::{
-        BatteryView, BusSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid, LayerView,
-        Level, ListView, RingMenu, Row, SystemList, ToolList, ToolView, UsbSheet,
+        BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid,
+        LayerView, Level, ListView, RingMenu, Row, SystemList, ToolList, ToolView, UsbSheet,
     },
     text::{Align, TextStyle},
 };
 use device_core::{
     diagnostics::{
-        Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
+        Answer, BusAnswers, CardAnswer, ClockAnswer, MotionAnswer, PowerRegisters, Sheet,
+        UsbCounters,
     },
     power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
@@ -28,7 +29,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 22] = [
+pub const SAMPLES: [Sample; 23] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -129,6 +130,18 @@ pub const SAMPLES: [Sample; 22] = [
                     downs: 2,
                     midi_dropped: 5,
                 },
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "card-sheet",
+        draw: |canvas| {
+            CardSheet {
+                answer: Some(CardAnswer::Ready {
+                    size: 31_914_983_424,
+                    free: 27_442_315_264,
+                }),
             }
             .draw(canvas);
         },
@@ -395,7 +408,7 @@ fn text(canvas: &mut Canvas<'_>) {
 /// The column and the row of the middle of the panel.
 const MIDDLE: i32 = 233;
 /// The icons of each row of the icon sheet, fewer near the top and the bottom of the round panel.
-const SHEET_ROWS: [usize; 6] = [5, 7, 7, 7, 7, 4];
+const SHEET_ROWS: [usize; 6] = [5, 7, 7, 7, 7, 5];
 
 const _: () = {
     let mut places = 0;

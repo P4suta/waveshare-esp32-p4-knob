@@ -319,6 +319,8 @@ The [simulator decision record](../../../../docs/adr/simulate-the-device-with-th
 `--serial SOCKET` makes the window listen on a local socket that stands in for the serial port of the device.
 A program that connects arrives on the serial fake, its bytes reach the serial task, and the bytes of the device reach the program.
 A new program hears no byte from before its arrival, and a profile write starts the tasks again with the stored profiles and drops the program.
+`--card DIRECTORY` lets a directory stand for a card of 8,000,000,000 bytes in the card slot of the window.
+Each check takes the bytes of the files under the directory from that size, and the slot answers that no card answered without the option.
 An event script holds one command on each line, and a line that starts with `#` is a comment.
 `wait` lets milliseconds pass, `turn` turns the knob by detents, and `press` presses the `boot` or the `power` key.
 `link` raises or drops the host link, and `touch`, `lift`, `tap`, and `swipe` move a finger over panel pixels.

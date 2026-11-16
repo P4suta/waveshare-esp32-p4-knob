@@ -7,11 +7,13 @@ pub enum Sheet {
     Bus,
     /// The counters of the USB port.
     Usb,
+    /// The answer of the card slot, which the page asks for when it opens.
+    Card,
 }
 
 impl Sheet {
     /// The pages in the order of the diagnostics list.
-    pub const ALL: [Self; 2] = [Self::Bus, Self::Usb];
+    pub const ALL: [Self; 3] = [Self::Bus, Self::Usb, Self::Card];
 
     /// The name that the peripheral registry gives the page.
     #[must_use]
@@ -19,8 +21,20 @@ impl Sheet {
         match self {
             Self::Bus => "bus",
             Self::Usb => "usb",
+            Self::Card => "card",
         }
     }
+}
+
+/// What the card slot answered to a check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardAnswer {
+    /// No card answered the bus.
+    Silent,
+    /// A card answered, and it holds no file system that the device reads.
+    Unformatted,
+    /// A card with a file system, with its size and its free space in bytes.
+    Ready { size: u64, free: u64 },
 }
 
 /// The counters of the USB port since the start, and whether a host holds the link.

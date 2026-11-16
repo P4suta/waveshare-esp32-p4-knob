@@ -1,7 +1,7 @@
 use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON};
 use device_core::{
     binding::Profile,
-    diagnostics::UsbCounters,
+    diagnostics::{CardAnswer, UsbCounters},
     hid::Report,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
@@ -14,8 +14,8 @@ use device_core::{
 use device_runtime::{
     board::{Board, Ports},
     ports::{
-        ByteLink, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo,
-        LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo,
+        ByteLink, CardIo, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive, HidIo, KeysIo,
+        KnobIo, LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo,
         PowerFault, PowerIo, ProfileStore, SettingsStore, StoreFault, Timebase, UsbWatch,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
@@ -32,9 +32,11 @@ use p4knob_bsp::timing::{
 };
 use std::{
     cell::Cell,
+    fs,
     future::{Future, poll_fn},
     io,
     marker::PhantomData,
+    path::{Path, PathBuf},
     pin::Pin,
     sync::mpsc::{Receiver, Sender, channel},
     task::{Context, Poll, Waker},
@@ -974,6 +976,91 @@ impl UsbWatch for FakeUsbWatch<'_> {
     }
 }
 
+/// The size of the card that a directory stands for in the simulator.
+pub const SIMULATED_CARD_BYTES: u64 = 8_000_000_000;
+
+/// The card slot of a bench, which counts its checks.
+///
+/// A case sets the answer, or the simulator names a directory that stands for a card with a file system.
+pub struct CardSlot {
+    answer: Cell<CardAnswer>,
+    directory: Cell<Option<PathBuf>>,
+    checks: Cell<u32>,
+}
+
+impl CardSlot {
+    const fn new() -> Self {
+        Self {
+            answer: Cell::new(CardAnswer::Silent),
+            directory: Cell::new(None),
+            checks: Cell::new(0),
+        }
+    }
+
+    /// Gives each later check this answer.
+    pub fn set(&self, answer: CardAnswer) {
+        self.answer.set(answer);
+    }
+
+    /// Lets a directory stand for the card, whose free space each check measures again.
+    pub fn insert(&self, directory: PathBuf) {
+        self.directory.set(Some(directory));
+    }
+
+    /// How many checks the slot answered.
+    pub fn checks(&self) -> u32 {
+        self.checks.get()
+    }
+
+    fn check(&self) -> CardAnswer {
+        self.checks.set(self.checks.get().saturating_add(1));
+        let directory = self.directory.take();
+        let answer = directory
+            .as_deref()
+            .map_or(self.answer.get(), standing_card);
+        self.directory.set(directory);
+        answer
+    }
+}
+
+/// The answer of a card that a directory stands for: a card of the simulated size with the bytes of its files taken.
+///
+/// A path that names no directory stands for an empty slot.
+fn standing_card(directory: &Path) -> CardAnswer {
+    if !directory.is_dir() {
+        return CardAnswer::Silent;
+    }
+    CardAnswer::Ready {
+        size: SIMULATED_CARD_BYTES,
+        free: SIMULATED_CARD_BYTES.saturating_sub(stored_bytes(directory)),
+    }
+}
+
+/// The bytes of every file under a directory, and nothing for a part that the walk can't read.
+fn stored_bytes(directory: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => stored_bytes(&entry.path()),
+            Ok(kind) if kind.is_file() => entry.metadata().map_or(0, |metadata| metadata.len()),
+            Ok(_) | Err(_) => 0,
+        })
+        .fold(0, u64::saturating_add)
+}
+
+pub struct FakeCard<'a> {
+    slot: &'a CardSlot,
+}
+
+impl CardIo for FakeCard<'_> {
+    fn check(&mut self) -> CardAnswer {
+        self.slot.check()
+    }
+}
+
 /// The instrument interface of the USB port, with the room that its queue has for the packets of one transition.
 pub struct Instrument {
     room: Cell<usize>,
@@ -1048,6 +1135,7 @@ pub struct Rig {
     pub profiles: Shelf,
     pub midi: Instrument,
     pub usb: UsbPort,
+    pub card: CardSlot,
     line: Line,
 }
 
@@ -1064,6 +1152,7 @@ impl Rig {
             profiles: Shelf::new(),
             midi: Instrument::new(),
             usb: UsbPort::new(),
+            card: CardSlot::new(),
             line: Line::new(),
         }
     }
@@ -1190,6 +1279,7 @@ impl<'a> Ports for Fakes<'a> {
     type Hid = FakeHid;
     type Midi = FakeMidi<'a>;
     type Usb = FakeUsbWatch<'a>;
+    type Card = FakeCard<'a>;
     type Profiles = FakeProfiles<'a>;
     type Serial = FakeSerial<'a>;
 }
@@ -1266,6 +1356,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 taken: taken_packets,
             },
             usb: FakeUsbWatch { port: &rig.usb },
+            card: FakeCard { slot: &rig.card },
             profiles: FakeProfiles {
                 shelf: &rig.profiles,
                 line: &rig.line,

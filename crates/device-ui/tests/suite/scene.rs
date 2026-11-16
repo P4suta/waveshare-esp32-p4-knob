@@ -2,7 +2,8 @@ use device_core::{
     app::View,
     binding::{Action, Layer, Name, Page, Profile, ProfileFault, SoftKey},
     diagnostics::{
-        Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
+        Answer, BusAnswers, CardAnswer, ClockAnswer, MotionAnswer, PowerRegisters, Sheet,
+        UsbCounters,
     },
     icon::Icon,
     layout::GRID_CELLS,
@@ -32,6 +33,7 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
             battery: Battery::Unread,
             bus: BusAnswers::UNREAD,
             usb: UsbCounters::UNREAD,
+            card: None,
         },
     );
     canvas.panel_pixels().collect()
@@ -179,6 +181,12 @@ const WIDEST_USB: UsbCounters = UsbCounters {
     midi_dropped: u32::MAX,
 };
 
+/// The card answer with the widest words: the largest size and free space that a card can state.
+const WIDEST_CARD: Option<CardAnswer> = Some(CardAnswer::Ready {
+    size: u64::MAX,
+    free: u64::MAX,
+});
+
 /// The battery with the widest words: a full charge and a charger that does nothing.
 const FULL_AND_IDLE: Battery = match StateOfCharge::new(100) {
     Some(level) => Battery::Present {
@@ -202,6 +210,7 @@ fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
             battery: FULL_AND_IDLE,
             bus: WIDEST_BUS,
             usb: WIDEST_USB,
+            card: WIDEST_CARD,
         },
     );
     canvas.cut()

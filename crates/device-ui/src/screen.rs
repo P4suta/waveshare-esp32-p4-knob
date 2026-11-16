@@ -4,7 +4,7 @@
 
 use device_core::{
     binding::Profile,
-    diagnostics::{Answer, BusAnswers, Sheet, UsbCounters},
+    diagnostics::{Answer, BusAnswers, CardAnswer, Sheet, UsbCounters},
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     power::{Battery, Charge},
@@ -1200,6 +1200,10 @@ impl DiagnosticsList {
                     icon: Icon::Usb,
                     label: UsbSheet::TITLE,
                 },
+                Sheet::Card => Entry {
+                    icon: Icon::SdCard,
+                    label: CardSheet::TITLE,
+                },
             },
             value: "",
         });
@@ -1262,11 +1266,30 @@ impl Line {
 
     /// Adds a counter in decimal digits up to 99,999, and a plus sign past that.
     fn counter(self, counter: u32) -> Self {
-        let line = self.digits(counter.min(Self::MOST_COUNTER));
+        let line = self.digits(u64::from(counter.min(Self::MOST_COUNTER)));
         if counter > Self::MOST_COUNTER {
             line.text("+")
         } else {
             line
+        }
+    }
+
+    /// Adds an amount of bytes in decimal units: tenths of a gigabyte, whole megabytes, or whole kilobytes.
+    ///
+    /// Each unit drops the rest below its last digit, so a line never shows more space than the card holds.
+    fn size(self, bytes: u64) -> Self {
+        const KILO: u64 = 1_000;
+        const MEGA: u64 = 1_000_000;
+        const GIGA: u64 = 1_000_000_000;
+        if bytes >= GIGA {
+            self.digits(bytes / GIGA)
+                .text(".")
+                .digits(bytes % GIGA / (GIGA / 10))
+                .text(" GB")
+        } else if bytes >= MEGA {
+            self.digits(bytes / MEGA).text(" MB")
+        } else {
+            self.digits(bytes / KILO).text(" kB")
         }
     }
 
@@ -1275,13 +1298,13 @@ impl Line {
         if count < 0 {
             self.push(b'-');
         }
-        self.digits(u32::from(count.unsigned_abs()))
+        self.digits(u64::from(count.unsigned_abs()))
     }
 
     /// Adds a value in decimal digits.
-    fn digits(mut self, value: u32) -> Self {
+    fn digits(mut self, value: u64) -> Self {
         let mut magnitude = value;
-        let mut digits = [0; 10];
+        let mut digits = [0; 20];
         let mut used = 0;
         loop {
             if let Some(place) = digits.get_mut(used) {
@@ -1448,6 +1471,63 @@ impl UsbSheet {
             Line::new()
                 .text("MIDI dropped ")
                 .counter(counters.midi_dropped),
+        ]
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        canvas.text_within(
+            &SMALL_STYLES,
+            Self::TITLE,
+            BusSheet::TITLE_PLACE,
+            Align::Middle,
+            BusSheet::TITLE_WIDTH,
+            Ink::White,
+        );
+        for ((line, row), width) in self.lines().iter().zip(Self::ROWS).zip(Self::WIDTHS) {
+            canvas.text_within(
+                &ROW_STYLES,
+                line.as_str(),
+                Position::px(MIDDLE, row),
+                Align::Middle,
+                width,
+                Ink::White,
+            );
+        }
+    }
+}
+
+/// The sheet of the card slot: the answer of its last check, the size and the free space of a ready card, and the key that checks again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardSheet {
+    /// The answer of the last check, or none before the first one.
+    pub answer: Option<CardAnswer>,
+}
+
+impl CardSheet {
+    const TITLE: &'static str = "Card";
+    /// The baselines of the lines, from the top.
+    const ROWS: [i32; 4] = [181, 231, 281, 331];
+    /// The widths of the lines, with the most near the middle where the panel is widest.
+    const WIDTHS: [u16; 4] = [400, 420, 420, 400];
+
+    /// The words of each line: the answer, the size, the free space, and the key that checks again.
+    #[must_use]
+    pub fn lines(&self) -> [Line; 4] {
+        let (state, space) = match self.answer {
+            None => ("Not checked", None),
+            Some(CardAnswer::Silent) => ("No card", None),
+            Some(CardAnswer::Unformatted) => ("No file system", None),
+            Some(CardAnswer::Ready { size, free }) => ("Card ready", Some((size, free))),
+        };
+        let amount = |label: &str, bytes: Option<u64>| match bytes {
+            Some(bytes) => Line::new().text(label).size(bytes),
+            None => Line::new().text(label).text("-"),
+        };
+        [
+            Line::new().text(state),
+            amount("Size ", space.map(|(size, _)| size)),
+            amount("Free ", space.map(|(_, free)| free)),
+            Line::new().text("BOOT checks again"),
         ]
     }
 

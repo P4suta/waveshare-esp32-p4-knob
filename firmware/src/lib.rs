@@ -1,3 +1,4 @@
+pub mod absent;
 pub mod board;
 pub mod bus;
 pub mod display;

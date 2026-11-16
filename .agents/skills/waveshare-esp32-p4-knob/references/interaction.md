@@ -191,7 +191,7 @@ The list holds the row `Keys` when the profile holds a page of soft keys, and th
 The row `Settings` opens the settings list of `Display` and `Vibration` with `Display` highlighted, and the chosen row `Vibration` shows its present value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
 The row `Device` opens the device list of `Battery` and `Diagnostics`.
-The row `Diagnostics` opens the diagnostics list, which holds the sheet `Bus` for now.
+The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, and `Card`.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
@@ -270,6 +270,11 @@ The [bus sheet decision record](../../../../docs/adr/show-the-answers-of-the-bus
 The sheet `USB` follows `Bus` and shows `Host ready` or `No host` over four counters of the USB port.
 The counters are the reports that the host took, the reports that failed, the downs of the bus, and the instrument sets that found no host or no room.
 Each counter shows up to 99,999 and a plus sign past that.
+The sheet `Card` follows `USB`, and opening it by any path checks the card slot once.
+It shows `No card`, `No file system`, or `Card ready` with the size and the free space, and `Not checked` before the first check.
+A size shows tenths of a gigabyte, whole megabytes, or whole kilobytes in decimal units, and drops the rest, so a line never shows more space than the card holds.
+The `BOOT` key on the sheet checks again, a knob step and a tap change nothing, and the `PWR` key returns to the diagnostics list.
+No check runs while the sheet stays closed, because a check waits for the card to answer.
 The core task reads the counters once a second, and a frame follows only while the sheet shows and a counter changed.
 The sheet takes the same keys, steps, and taps as the sheet `Bus`.
 

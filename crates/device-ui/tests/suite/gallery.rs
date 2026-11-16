@@ -6,7 +6,7 @@ use crate::support::{Frame, at, every_pixel};
 /// The digest of each sample frame, which whoever changes a frame records after viewing its exported image.
 ///
 /// `mise x -- just screens` exports the images and prints the digests.
-const RECORDED: [(&str, &str); 22] = [
+const RECORDED: [(&str, &str); 23] = [
     (
         "shapes",
         "c29a4e1ea14e2dc2ade6ffdc7f6b7c28b9ea61170aded9838b4d7f666c0e1f2d",
@@ -17,7 +17,7 @@ const RECORDED: [(&str, &str); 22] = [
     ),
     (
         "icons",
-        "230b0f5d2a40199fe1c688ee01e681c4b0249078147319b1f062841ec45c19d4",
+        "5fff8292a0c3b8be8e96defe559f2abd24d5182b7ce18b1e2fd9190aa377f2dd",
     ),
     (
         "layer-with-level",
@@ -41,7 +41,7 @@ const RECORDED: [(&str, &str); 22] = [
     ),
     (
         "diagnostics-list",
-        "33df0c2d855005e7b1cdf9dcdf51512b1f72ec5108f7788686b425ef209cf7c0",
+        "1a229f51f423a8c36b5c88993bba183a9265d8e19bd040504d2fba602c375290",
     ),
     (
         "system-list",
@@ -58,6 +58,10 @@ const RECORDED: [(&str, &str); 22] = [
     (
         "usb-sheet",
         "13fa82436cce9f65601cddd0481d4e6106b484c3b04c585f7930a68805cd3182",
+    ),
+    (
+        "card-sheet",
+        "b582ace431f00ad1ba5540553a338a3646812ed87a2da1db0aa616c893082788",
     ),
     (
         "display-list",

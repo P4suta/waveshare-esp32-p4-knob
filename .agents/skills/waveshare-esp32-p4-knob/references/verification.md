@@ -610,6 +610,7 @@ No device has signaled a firing of `Alarm`, and no session has measured how far 
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
+No device has shown the card page, and its port takes a placeholder that answers no card until the card adapter issue adds the bus driver.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
@@ -658,5 +659,6 @@ The USB sheet brought the host size to 4,696 bytes and the emulated size to 3,73
 The main stack then grew to 64 KiB, so the bound of an eighth became 8 KiB, as the [stack record](../../../../docs/adr/give-the-main-stack-64-kib-and-keep-the-task-future-at-an-eighth.md) decides.
 Two emulated runs kept 49,736 and 49,752 of the 65,536 bytes of the main stack free during the start and the first seconds of the tasks.
 No console shows the stack after a profile write, because the host link takes the other plug orientation.
+The card page brought the host size to 4,848 bytes and the emulated size to 3,872 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

@@ -1,6 +1,6 @@
 use crate::ports::{
-    ByteLink, ClockIo, ControllerIo, HidIo, KeysIo, KnobIo, MidiIo, MotionIo, MotorIo, PanelIo,
-    PowerIo, ProfileStore, SettingsStore, Timebase, UsbWatch,
+    ByteLink, CardIo, ClockIo, ControllerIo, HidIo, KeysIo, KnobIo, MidiIo, MotionIo, MotorIo,
+    PanelIo, PowerIo, ProfileStore, SettingsStore, Timebase, UsbWatch,
 };
 
 /// The port types of one board.
@@ -16,6 +16,7 @@ pub trait Ports {
     type Hid: HidIo;
     type Midi: MidiIo;
     type Usb: UsbWatch;
+    type Card: CardIo;
     type Profiles: ProfileStore;
     type Serial: ByteLink;
 }
@@ -32,6 +33,7 @@ pub struct Board<P: Ports> {
     pub hid: P::Hid,
     pub midi: P::Midi,
     pub usb: P::Usb,
+    pub card: P::Card,
     pub profiles: P::Profiles,
     pub serial: P::Serial,
 }

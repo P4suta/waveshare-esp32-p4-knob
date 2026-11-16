@@ -86,7 +86,8 @@ fn no_argument_opens_the_window() {
         Ok(Plan::Window {
             script: None,
             frames: None,
-            serial: None
+            serial: None,
+            card: None
         })
     );
 }
@@ -98,7 +99,8 @@ fn a_script_without_a_file_to_write_plays_in_the_window() {
         Ok(Plan::Window {
             script: path("desk steps.events"),
             frames: None,
-            serial: None
+            serial: None,
+            card: None
         })
     );
     assert_eq!(
@@ -106,7 +108,8 @@ fn a_script_without_a_file_to_write_plays_in_the_window() {
         Ok(Plan::Window {
             script: path("steps.events"),
             frames: NonZeroU32::new(3),
-            serial: None
+            serial: None,
+            card: None
         })
     );
     assert_eq!(
@@ -114,7 +117,8 @@ fn a_script_without_a_file_to_write_plays_in_the_window() {
         Ok(Plan::Window {
             script: None,
             frames: NonZeroU32::new(1),
-            serial: None
+            serial: None,
+            card: None
         })
     );
     assert_eq!(
@@ -122,7 +126,17 @@ fn a_script_without_a_file_to_write_plays_in_the_window() {
         Ok(Plan::Window {
             script: None,
             frames: None,
-            serial: path("knob sim.sock")
+            serial: path("knob sim.sock"),
+            card: None
+        })
+    );
+    assert_eq!(
+        plan(&["--card", "my card"]),
+        Ok(Plan::Window {
+            script: None,
+            frames: None,
+            serial: None,
+            card: path("my card")
         })
     );
 }
@@ -237,6 +251,10 @@ fn a_faulty_list_of_arguments_fails_with_its_reason() {
                 "--replay", "s.events", "--log", "o.log", "--serial", "s.sock",
             ],
             PlanFault::NeedsWindow("--serial"),
+        ),
+        (
+            &["--replay", "s.events", "--png", "f.png", "--card", "card"],
+            PlanFault::NeedsWindow("--card"),
         ),
         (&["--serial"], PlanFault::Missing("--serial")),
     ];

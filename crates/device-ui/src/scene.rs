@@ -2,14 +2,15 @@ use crate::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        BatteryView, BusSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid, LayerView,
-        Level, RingMenu, SettingsList, SystemList, ToolList, ToolView, UsbSheet, ValueList,
+        BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid,
+        LayerView, Level, RingMenu, SettingsList, SystemList, ToolList, ToolView, UsbSheet,
+        ValueList,
     },
 };
 use device_core::{
     app::View,
     binding::{Page, Profile},
-    diagnostics::{BusAnswers, Sheet, UsbCounters},
+    diagnostics::{BusAnswers, CardAnswer, Sheet, UsbCounters},
     power::Battery,
     settings::Settings,
     system::SystemRows,
@@ -26,6 +27,8 @@ pub struct Status {
     pub bus: BusAnswers,
     /// The counters of the USB port.
     pub usb: UsbCounters,
+    /// The answer of the last check of the card slot, or none before the first one.
+    pub card: Option<CardAnswer>,
 }
 
 /// Draws the screen of one view of a profile, with the settings in effect and the status of the device.
@@ -102,6 +105,10 @@ pub fn draw(
         .draw(canvas),
         View::Sheet(Sheet::Usb) => UsbSheet {
             counters: status.usb,
+        }
+        .draw(canvas),
+        View::Sheet(Sheet::Card) => CardSheet {
+            answer: status.card,
         }
         .draw(canvas),
         View::Display { chosen } => DisplayList { chosen, settings }.draw(canvas),

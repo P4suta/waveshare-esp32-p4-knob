@@ -75,6 +75,7 @@ async fn show(
             battery: scene.battery,
             bus: scene.bus,
             usb: scene.usb,
+            card: scene.card,
         },
     );
     let frame = panel.frame();
@@ -160,6 +161,7 @@ pub async fn display_task(
         shift: Shift::MIDDLE,
         bus: BusAnswers::UNREAD,
         usb: UsbCounters::UNREAD,
+        card: None,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

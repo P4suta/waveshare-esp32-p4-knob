@@ -314,6 +314,17 @@ local_file = "upstream/material-symbols/screen_rotation.svg"
 sha256 = "6d3c4bbe97966cbf9d8061c755b0aa0ecd48c0f3051c081a8415aeacce0816ed"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/sd_card/materialsymbolsrounded/sd_card_fill1_48px.svg"
+title = "Material Symbols Rounded: sd_card"
+publisher = "Google"
+retrieved = "2026-11-17"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the card row of the diagnostics list"
+local_file = "upstream/material-symbols/sd_card.svg"
+sha256 = "00fc1267c9594e884a8eb4ad2dcef76db98c9dfeb6651787b1b2bc7f8337121b"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/settings/materialsymbolsrounded/settings_fill1_48px.svg"
 title = "Material Symbols Rounded: settings"
 publisher = "Google"

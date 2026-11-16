@@ -62,9 +62,18 @@ fn input(bench: &mut Bench<'_>, window: &Window, desk: &mut Desk) -> io::Result<
 /// The link to the host starts raised, so the first turn already prints its reports.
 /// The bench clock follows the wall clock while the window stays open.
 /// A profile write ends the run, and the window starts the tasks again with the stored profiles, as the device does.
-pub fn show(steps: &[Step], frames: Option<NonZeroU32>, serial: Option<&Path>) -> io::Result<()> {
+/// A directory of the card option stands for a card in the slot, and the slot stays empty without one.
+pub fn show(
+    steps: &[Step],
+    frames: Option<NonZeroU32>,
+    serial: Option<&Path>,
+    card: Option<&Path>,
+) -> io::Result<()> {
     let side = usize::from(SIDE);
     let rig = Rig::new();
+    if let Some(directory) = card {
+        rig.card.insert(directory.to_path_buf());
+    }
     let mut socket = serial.map(SerialSocket::bind).transpose()?;
     let mut window =
         Window::new(TITLE, side, side, WindowOptions::default()).map_err(io::Error::other)?;

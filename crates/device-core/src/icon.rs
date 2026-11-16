@@ -66,6 +66,7 @@ icons! {
     Redo = 14,
     Schedule = 34,
     ScreenRotation = 15,
+    SdCard = 38,
     Settings = 16,
     SwapHoriz = 24,
     SwapVert = 17,

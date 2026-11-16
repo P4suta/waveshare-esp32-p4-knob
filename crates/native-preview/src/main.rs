@@ -69,9 +69,16 @@ fn run() -> Result<(), Fault> {
             script,
             frames,
             serial,
+            card,
         } => {
             let steps = script.as_deref().map(steps).transpose()?;
-            window::show(&steps.unwrap_or_default(), frames, serial.as_deref()).map_err(Fault::Run)
+            window::show(
+                &steps.unwrap_or_default(),
+                frames,
+                serial.as_deref(),
+                card.as_deref(),
+            )
+            .map_err(Fault::Run)
         }
     }
 }

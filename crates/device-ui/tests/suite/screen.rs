@@ -1,6 +1,7 @@
 use device_core::{
     diagnostics::{
-        Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
+        Answer, BusAnswers, CardAnswer, ClockAnswer, MotionAnswer, PowerRegisters, Sheet,
+        UsbCounters,
     },
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
@@ -13,9 +14,9 @@ use device_ui::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        BatteryView, BusSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid, LayerView,
-        Level, ListView, RingMenu, Row, SettingsList, SystemList, ToolList, ToolView, UsbSheet,
-        ValueList,
+        BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid,
+        LayerView, Level, ListView, RingMenu, Row, SettingsList, SystemList, ToolList, ToolView,
+        UsbSheet, ValueList,
     },
 };
 
@@ -918,8 +919,12 @@ fn the_battery_view_draws_its_charge_along_the_rim() {
 }
 
 #[test]
-fn the_diagnostics_list_names_the_bus_and_the_usb_sheets() {
-    let rows = [(Icon::SwapVert, "Bus", ""), (Icon::Usb, "USB", "")];
+fn the_diagnostics_list_names_the_bus_the_usb_and_the_card_sheets() {
+    let rows = [
+        (Icon::SwapVert, "Bus", ""),
+        (Icon::Usb, "USB", ""),
+        (Icon::SdCard, "Card", ""),
+    ];
     for (index, chosen) in Sheet::ALL.into_iter().enumerate() {
         let list = DiagnosticsList { chosen };
         assert!(
@@ -927,6 +932,47 @@ fn the_diagnostics_list_names_the_bus_and_the_usb_sheets() {
             "{chosen:?}"
         );
     }
+}
+
+#[test]
+fn the_card_sheet_states_the_answer_with_the_size_and_the_free_space() {
+    let lines = |answer| {
+        CardSheet { answer }
+            .lines()
+            .map(|line| line.as_str().to_owned())
+    };
+    let hint = "BOOT checks again";
+    assert_eq!(lines(None), ["Not checked", "Size -", "Free -", hint]);
+    assert_eq!(
+        lines(Some(CardAnswer::Silent)),
+        ["No card", "Size -", "Free -", hint]
+    );
+    assert_eq!(
+        lines(Some(CardAnswer::Unformatted)),
+        ["No file system", "Size -", "Free -", hint]
+    );
+    assert_eq!(
+        lines(Some(CardAnswer::Ready {
+            size: 31_914_983_424,
+            free: 1_000_000_000,
+        })),
+        ["Card ready", "Size 31.9 GB", "Free 1.0 GB", hint]
+    );
+    assert_eq!(
+        lines(Some(CardAnswer::Ready {
+            size: 999_999_999,
+            free: 999_999,
+        })),
+        ["Card ready", "Size 999 MB", "Free 999 kB", hint],
+        "each unit takes the whole count of its own size and drops the rest"
+    );
+    assert_eq!(
+        lines(Some(CardAnswer::Ready {
+            size: u64::MAX,
+            free: 0,
+        })),
+        ["Card ready", "Size 18446744073.7 GB", "Free 0 kB", hint]
+    );
 }
 
 #[test]
