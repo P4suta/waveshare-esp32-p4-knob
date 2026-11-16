@@ -101,7 +101,7 @@ The scripts reach their layers through the ring menu, by the boot key and knob s
 `brightness-layer` and `jog-layer` also turn one step under a resting finger.
 `switch-layer` holds Command under a resting finger through an opening step, a step back, and the lift.
 Its log shows Command alone, both strokes under Command, and one release at the lift.
-`system-list` ends on the system list with the vibration row highlighted.
+`system-list` ends on the system list with the tools row highlighted.
 `brightness-values` previews and keeps a brightness, so its log shows the command of the preview and the stored record.
 `vibration-values` highlights the strong vibration, so its log shows the longer pulse of that strength.
 `rotation` keeps a quarter turn, so its last frame shows the turned display list.
@@ -456,6 +456,9 @@ The canvas tests move a pixel by an offset after a quarter turn and find no lit 
 The runtime cases show a dim still view that takes its frame at the next offset without a light command and a dark panel that takes nothing.
 Ten temporary changes failed them, among them a path with a jump, a half minute, the raw clock, a copy without the mask, and a dark scene that draws.
 The offset changed the logs of the two scripts that wait past a minute, and the other logs stayed the same.
+The grouping tests open the settings and the device lists, step them to both ends, and return each to its row of the system list.
+Three temporary changes failed the list screens: another icon, a vibration without its value, and a battery row without its percentage.
+The two random walks of the core grew to 12,000 and 13,000 inputs, because the deeper lists left fewer strokes and holds within the earlier lengths.
 A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
 Ten temporary changes failed them, among them a dark input that acts, a waking finger that taps, and a host selection that wakes.
 The runtime case of the light compares the brightness and pixel commands after two quiet minutes and one waking step.

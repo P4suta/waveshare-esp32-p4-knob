@@ -3,15 +3,15 @@ use device_core::{
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
     power::{Battery, Charge, StateOfCharge},
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
-    system::SystemRow,
+    system::{DeviceRow, SettingsRow, SystemRow},
     tools::{Phase, Readout, TimeOfDay, Tool},
 };
 use device_ui::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row,
-        SystemList, ToolList, ToolView, ValueList,
+        BatteryView, DeviceList, DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu,
+        Row, SettingsList, SystemList, ToolList, ToolView, ValueList,
     },
 };
 
@@ -329,62 +329,48 @@ fn settings(brightness: u8, haptics: Haptics, rotation: Rotation) -> Settings {
 }
 
 #[test]
-fn the_system_list_names_each_setting_with_its_present_value() {
-    for (settings, values) in [
-        (Settings::DEFAULT, ["60%", "Medium", "0 deg"]),
-        (
-            settings(30, Haptics::Strong, Rotation::Quarter),
-            ["30%", "Strong", "90 deg"],
-        ),
-        (
-            settings(1, Haptics::Off, Rotation::Half),
-            ["1%", "Off", "180 deg"],
-        ),
+fn the_settings_list_names_the_display_group_and_the_vibration_with_its_value() {
+    for (settings, vibration) in [
+        (Settings::DEFAULT, "Medium"),
+        (settings(30, Haptics::Strong, Rotation::Quarter), "Strong"),
+        (settings(1, Haptics::Off, Rotation::Half), "Off"),
         (
             settings(100, Haptics::Light, Rotation::ThreeQuarter),
-            ["100%", "Light", "270 deg"],
+            "Light",
         ),
     ] {
         let rows = [
-            (Icon::LightMode, "Brightness", values[0]),
-            (Icon::Vibration, "Vibration", values[1]),
-            (Icon::ScreenRotation, "Rotation", values[2]),
+            (Icon::DisplaySettings, "Display", ""),
+            (Icon::Vibration, "Vibration", vibration),
         ];
-        let system_rows =
-            [Setting::Brightness, Setting::Haptics, Setting::Rotation].map(SystemRow::Setting);
-        for (index, chosen) in system_rows.into_iter().enumerate() {
-            let list = SystemList {
-                rows: &system_rows,
-                chosen,
-                settings,
-                battery: Battery::Unread,
-            };
+        for (index, chosen) in SettingsRow::ALL.into_iter().enumerate() {
+            let list = SettingsList { chosen, settings };
             assert!(
-                drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
-                "{chosen:?} with {values:?}"
+                drawn(|canvas| list.draw(canvas)) == listed("Settings", &rows, index),
+                "{chosen:?} with {vibration}"
             );
         }
     }
 }
 
 #[test]
-fn the_system_list_names_the_key_row_with_its_own_icon_and_no_value() {
+fn the_system_list_names_each_group_with_its_icon_and_no_value() {
     let system_rows = [
         SystemRow::Keys,
-        SystemRow::Setting(Setting::Brightness),
-        SystemRow::Setting(Setting::Haptics),
+        SystemRow::Settings,
+        SystemRow::Tools,
+        SystemRow::Device,
     ];
     let rows = [
         (Icon::Apps, "Keys", ""),
-        (Icon::LightMode, "Brightness", "60%"),
-        (Icon::Vibration, "Vibration", "Medium"),
+        (Icon::Settings, "Settings", ""),
+        (Icon::Build, "Tools", ""),
+        (Icon::Info, "Device", ""),
     ];
     for (index, chosen) in system_rows.into_iter().enumerate() {
         let list = SystemList {
             rows: &system_rows,
             chosen,
-            settings: Settings::DEFAULT,
-            battery: Battery::Unread,
         };
         assert!(
             drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
@@ -704,27 +690,6 @@ const fn focus(phase: Phase, left_s: u32, running: bool, done: bool) -> Readout 
 }
 
 #[test]
-fn the_system_list_names_the_tools_row_with_its_own_icon_and_no_value() {
-    let system_rows = [SystemRow::Setting(Setting::Rotation), SystemRow::Tools];
-    let rows = [
-        (Icon::ScreenRotation, "Rotation", "0 deg"),
-        (Icon::Build, "Tools", ""),
-    ];
-    for (index, chosen) in system_rows.into_iter().enumerate() {
-        let list = SystemList {
-            rows: &system_rows,
-            chosen,
-            settings: Settings::DEFAULT,
-            battery: Battery::Unread,
-        };
-        assert!(
-            drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
-            "{chosen:?}"
-        );
-    }
-}
-
-#[test]
 fn the_tool_list_names_each_tool_with_its_own_icon() {
     let rows = [
         (Icon::Schedule, "Clock", ""),
@@ -845,34 +810,6 @@ fn a_tool_draws_its_share_of_the_time_along_the_rim() {
 }
 
 #[test]
-fn the_system_list_names_the_display_row_with_its_own_icon_and_no_value() {
-    let system_rows = [
-        SystemRow::Keys,
-        SystemRow::Display,
-        SystemRow::Setting(Setting::Haptics),
-        SystemRow::Tools,
-    ];
-    let rows = [
-        (Icon::Apps, "Keys", ""),
-        (Icon::DisplaySettings, "Display", ""),
-        (Icon::Vibration, "Vibration", "Medium"),
-        (Icon::Build, "Tools", ""),
-    ];
-    for (index, chosen) in system_rows.into_iter().enumerate() {
-        let list = SystemList {
-            rows: &system_rows,
-            chosen,
-            settings: Settings::DEFAULT,
-            battery: Battery::Unread,
-        };
-        assert!(
-            drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
-            "{chosen:?}"
-        );
-    }
-}
-
-#[test]
 fn the_display_list_names_each_display_setting_with_its_present_value() {
     let rows = [
         (Icon::LightMode, "Brightness", "60%"),
@@ -893,34 +830,18 @@ fn the_display_list_names_each_display_setting_with_its_present_value() {
 }
 
 #[test]
-fn the_battery_row_of_the_system_list_shows_the_percentage_or_dashes_without_one() {
-    let system_rows = [
-        SystemRow::Display,
-        SystemRow::Setting(Setting::Haptics),
-        SystemRow::Battery,
-        SystemRow::Tools,
-    ];
+fn the_device_list_shows_the_battery_percentage_or_dashes_without_one() {
     for (battery, value) in [
         (present(82, Charge::Discharging), "82%"),
         (present(100, Charge::Charged), "100%"),
         (Battery::Absent, "--%"),
         (Battery::Unread, "--%"),
     ] {
-        let rows = [
-            (Icon::DisplaySettings, "Display", ""),
-            (Icon::Vibration, "Vibration", "Medium"),
-            (Icon::BatteryFull, "Battery", value),
-            (Icon::Build, "Tools", ""),
-        ];
-        for (index, chosen) in system_rows.into_iter().enumerate() {
-            let list = SystemList {
-                rows: &system_rows,
-                chosen,
-                settings: Settings::DEFAULT,
-                battery,
-            };
+        let rows = [(Icon::BatteryFull, "Battery", value)];
+        for (index, chosen) in DeviceRow::ALL.into_iter().enumerate() {
+            let list = DeviceList { chosen, battery };
             assert!(
-                drawn(|canvas| list.draw(canvas)) == listed("System", &rows, index),
+                drawn(|canvas| list.draw(canvas)) == listed("Device", &rows, index),
                 "{battery:?} {chosen:?}"
             );
         }

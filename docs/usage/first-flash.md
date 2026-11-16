@@ -93,7 +93,7 @@ A clock that shows dashes after the restart points at the oscillator flag or at 
 
 ## Battery
 
-Open the row `Battery` of the system list on a unit with a battery, and note the percentage and the state under it.
+Open the row `Battery` of the device list on a unit with a battery, and note the percentage and the state under it.
 Expect `Charging` or `Charged` while a plug supplies the board.
 Pull the plug and expect `On battery` within two seconds, because the bus task reads the power manager at that interval.
 A view that states `Not read` points at the identity or the transfers of the power manager, and `No battery` on a unit with a battery points at the status bit.

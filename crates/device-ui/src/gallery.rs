@@ -5,14 +5,15 @@ use crate::{
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
     screen::{
-        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu, Row,
-        ToolList, ToolView,
+        BatteryView, DeviceList, DisplayList, Entry, KeyGrid, LayerView, Level, ListView, RingMenu,
+        Row, SystemList, ToolList, ToolView,
     },
     text::{Align, TextStyle},
 };
 use device_core::{
     power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
+    system::{DeviceRow, SystemRow},
     tools::{Phase, Readout, TimeOfDay, Tool},
 };
 
@@ -24,7 +25,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 17] = [
+pub const SAMPLES: [Sample; 19] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -60,6 +61,34 @@ pub const SAMPLES: [Sample; 17] = [
     Sample {
         name: "diagnostics-list",
         draw: diagnostics_list,
+    },
+    Sample {
+        name: "system-list",
+        draw: |canvas| {
+            SystemList {
+                rows: &[
+                    SystemRow::Keys,
+                    SystemRow::Settings,
+                    SystemRow::Tools,
+                    SystemRow::Device,
+                ],
+                chosen: SystemRow::Settings,
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "device-list",
+        draw: |canvas| {
+            DeviceList {
+                chosen: DeviceRow::Battery,
+                battery: StateOfCharge::new(82).map_or(Battery::Unread, |level| Battery::Present {
+                    level,
+                    charge: Charge::Discharging,
+                }),
+            }
+            .draw(canvas);
+        },
     },
     Sample {
         name: "display-list",

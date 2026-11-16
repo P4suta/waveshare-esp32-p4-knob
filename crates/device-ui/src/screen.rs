@@ -8,7 +8,7 @@ use device_core::{
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     power::{Battery, Charge},
     settings::{Haptics, Rotation, Setting, Settings},
-    system::{SystemRow, SystemRows},
+    system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
     tools::{Focus, Phase, Readout, TimeOfDay, Tool},
 };
 
@@ -515,15 +515,27 @@ impl ListView<'_> {
     }
 }
 
-/// The system list, whose chosen row shows the present value of its setting.
+/// The system list of the groups that the profile gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SystemList<'a> {
     /// The rows that the profile gives the list, in their order.
     pub rows: &'a [SystemRow],
     pub chosen: SystemRow,
+}
+
+/// The settings list, whose chosen setting shows its present value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingsList {
+    pub chosen: SettingsRow,
     /// The settings in effect.
     pub settings: Settings,
-    /// The battery that the power manager states, which the battery row shows.
+}
+
+/// The device list, whose chosen battery row shows the percentage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceList {
+    pub chosen: DeviceRow,
+    /// The battery that the power manager states.
     pub battery: Battery,
 }
 
@@ -632,64 +644,36 @@ const fn named(setting: Setting) -> Entry<'static> {
 
 impl SystemList<'_> {
     const TITLE: &'static str = "System";
-    /// The row that opens the pages of soft keys.
-    const KEYS: Entry<'static> = Entry {
-        icon: Icon::Apps,
-        label: "Keys",
-    };
-    /// The row that opens the tool list.
-    const TOOLS: Entry<'static> = Entry {
-        icon: Icon::Build,
-        label: ToolList::TITLE,
-    };
-    /// The row that opens the display list.
-    const DISPLAY: Entry<'static> = Entry {
-        icon: Icon::DisplaySettings,
-        label: DisplayList::TITLE,
-    };
-    /// The row that opens the battery view.
-    const BATTERY: Entry<'static> = Entry {
-        icon: Icon::BatteryFull,
-        label: BatteryView::NAME,
-    };
+
+    /// The icon and the words that name a row of the system list.
+    const fn entry(row: SystemRow) -> Entry<'static> {
+        match row {
+            SystemRow::Keys => Entry {
+                icon: Icon::Apps,
+                label: "Keys",
+            },
+            SystemRow::Settings => Entry {
+                icon: Icon::Settings,
+                label: SettingsList::TITLE,
+            },
+            SystemRow::Tools => Entry {
+                icon: Icon::Build,
+                label: ToolList::TITLE,
+            },
+            SystemRow::Device => Entry {
+                icon: Icon::Info,
+                label: DeviceList::TITLE,
+            },
+        }
+    }
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let blank = Words::Fixed("");
-        let mut words = [blank; SystemRows::MOST];
         let mut rows = [Row {
-            entry: named(Setting::Brightness),
+            entry: Self::entry(SystemRow::Keys),
             value: "",
         }; SystemRows::MOST];
-        for (words, listed) in words.iter_mut().zip(self.rows) {
-            *words = match listed {
-                SystemRow::Keys | SystemRow::Display | SystemRow::Tools => blank,
-                SystemRow::Battery => Words::battery(self.battery),
-                SystemRow::Setting(setting) => Words::of(*setting, self.settings),
-            };
-        }
-        for ((row, listed), words) in rows.iter_mut().zip(self.rows).zip(&words) {
-            *row = match listed {
-                SystemRow::Keys => Row {
-                    entry: Self::KEYS,
-                    value: "",
-                },
-                SystemRow::Tools => Row {
-                    entry: Self::TOOLS,
-                    value: "",
-                },
-                SystemRow::Display => Row {
-                    entry: Self::DISPLAY,
-                    value: "",
-                },
-                SystemRow::Battery => Row {
-                    entry: Self::BATTERY,
-                    value: words.as_str(),
-                },
-                SystemRow::Setting(setting) => Row {
-                    entry: named(*setting),
-                    value: words.as_str(),
-                },
-            };
+        for (row, listed) in rows.iter_mut().zip(self.rows) {
+            row.entry = Self::entry(*listed);
         }
         let count = self.rows.len().min(SystemRows::MOST);
         let chosen = self
@@ -700,6 +684,81 @@ impl SystemList<'_> {
         ListView {
             title: Self::TITLE,
             rows: rows.get(..count).unwrap_or(&rows),
+            chosen,
+        }
+        .draw(canvas);
+    }
+}
+
+impl SettingsList {
+    const TITLE: &'static str = "Settings";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let words = SettingsRow::ALL.map(|listed| match listed {
+            SettingsRow::Display => Words::Fixed(""),
+            SettingsRow::Setting(setting) => Words::of(setting, self.settings),
+        });
+        let mut rows = [Row {
+            entry: named(Setting::Brightness),
+            value: "",
+        }; SettingsRow::ALL.len()];
+        for ((row, listed), words) in rows.iter_mut().zip(SettingsRow::ALL).zip(&words) {
+            *row = Row {
+                entry: match listed {
+                    SettingsRow::Display => Entry {
+                        icon: Icon::DisplaySettings,
+                        label: DisplayList::TITLE,
+                    },
+                    SettingsRow::Setting(setting) => named(setting),
+                },
+                value: words.as_str(),
+            };
+        }
+        let chosen = SettingsRow::ALL
+            .iter()
+            .position(|listed| *listed == self.chosen)
+            .unwrap_or(0);
+        ListView {
+            title: Self::TITLE,
+            rows: &rows,
+            chosen,
+        }
+        .draw(canvas);
+    }
+}
+
+impl DeviceList {
+    const TITLE: &'static str = "Device";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let words = DeviceRow::ALL.map(|listed| match listed {
+            DeviceRow::Battery => Words::battery(self.battery),
+        });
+        let mut rows = [Row {
+            entry: Entry {
+                icon: Icon::BatteryFull,
+                label: BatteryView::NAME,
+            },
+            value: "",
+        }; DeviceRow::ALL.len()];
+        for ((row, listed), words) in rows.iter_mut().zip(DeviceRow::ALL).zip(&words) {
+            *row = Row {
+                entry: match listed {
+                    DeviceRow::Battery => Entry {
+                        icon: Icon::BatteryFull,
+                        label: BatteryView::NAME,
+                    },
+                },
+                value: words.as_str(),
+            };
+        }
+        let chosen = DeviceRow::ALL
+            .iter()
+            .position(|listed| *listed == self.chosen)
+            .unwrap_or(0);
+        ListView {
+            title: Self::TITLE,
+            rows: &rows,
             chosen,
         }
         .draw(canvas);

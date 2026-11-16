@@ -2,8 +2,8 @@ use crate::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolList,
-        ToolView, ValueList,
+        BatteryView, DeviceList, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu,
+        SettingsList, SystemList, ToolList, ToolView, ValueList,
     },
 };
 use device_core::{
@@ -81,11 +81,15 @@ pub fn draw(
             SystemList {
                 rows: SystemRows::of(profile).as_slice(),
                 chosen,
-                settings,
-                battery: status.battery,
             }
             .draw(canvas);
         }
+        View::Settings { chosen } => SettingsList { chosen, settings }.draw(canvas),
+        View::Device { chosen } => DeviceList {
+            chosen,
+            battery: status.battery,
+        }
+        .draw(canvas),
         View::Display { chosen } => DisplayList { chosen, settings }.draw(canvas),
         View::Values { setting, chosen } => ValueList { setting, chosen }.draw(canvas),
         View::Tools { chosen } => ToolList { chosen }.draw(canvas),

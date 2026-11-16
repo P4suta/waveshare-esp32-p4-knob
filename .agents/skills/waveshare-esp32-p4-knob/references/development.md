@@ -26,7 +26,7 @@ The [light decision record](../../../../docs/adr/dim-and-turn-off-the-panel-and-
 It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
 The view is one layer, the ring menu, a list, the values of one setting, or a page of soft keys, each with its highlight.
-A list is the system list, the display list, or the tool list.
+A list is the system list, the settings list, the display list, the device list, or the tool list.
 It can also be the readout of one tool, which names its time in whole seconds, so the view changes with each second that the panel has to show.
 The [tools decision record](../../../../docs/adr/reach-the-tools-from-the-system-list-and-run-them-with-the-side-keys.md) states how a person reaches the tools and meets an end.
 An end shows over the screen under it, so a change of that screen keeps the end, and the core moves the tools at the instant of each event.

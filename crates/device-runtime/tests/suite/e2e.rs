@@ -12,7 +12,7 @@ use device_core::{
     registry::DESK,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     shift::Shift,
-    system::{SystemRow, SystemRows},
+    system::{SettingsRow, SystemRow, SystemRows},
     tools::{Readout, TimeOfDay},
 };
 use device_preview::{
@@ -24,8 +24,8 @@ use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
     screen::{
-        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu, SystemList, ToolView,
-        ValueList,
+        BatteryView, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu, SettingsList,
+        SystemList, ToolView, ValueList,
     },
 };
 use host_link::{
@@ -89,16 +89,15 @@ fn menu_frame(profile: &Profile, chosen: u8) -> io::Result<Vec<u8>> {
 }
 
 /// The frame of the system list of the built-in profile as the panel takes it, with one row highlighted.
-fn system_frame(chosen: SystemRow, settings: Settings) -> io::Result<Vec<u8>> {
+fn system_frame(chosen: SystemRow) -> io::Result<Vec<u8>> {
+    system_frame_of(&DESK, chosen)
+}
+
+/// The frame of the settings list as the panel takes it, with one row highlighted.
+fn settings_frame(chosen: SettingsRow, settings: Settings) -> io::Result<Vec<u8>> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(canvas(&mut pixels)?);
-    SystemList {
-        rows: SystemRows::of(&DESK).as_slice(),
-        chosen,
-        settings,
-        battery: BENCH_BATTERY,
-    }
-    .draw(&mut canvas);
+    SettingsList { chosen, settings }.draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
 }
 
@@ -114,18 +113,12 @@ const fn present(percent: u8, charge: Charge) -> Battery {
 const BENCH_BATTERY: Battery = present(82, Charge::Discharging);
 
 /// The frame of the system list of a profile as the panel takes it, with one row highlighted.
-fn system_frame_of(
-    profile: &Profile,
-    chosen: SystemRow,
-    settings: Settings,
-) -> io::Result<Vec<u8>> {
+fn system_frame_of(profile: &Profile, chosen: SystemRow) -> io::Result<Vec<u8>> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(canvas(&mut pixels)?);
     SystemList {
         rows: SystemRows::of(profile).as_slice(),
         chosen,
-        settings,
-        battery: BENCH_BATTERY,
     }
     .draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
@@ -212,13 +205,21 @@ fn cell(index: usize) -> io::Result<Point> {
     }
 }
 
-/// The row of the system list that leads to a setting, which is the display row for a setting of the display list.
-const fn row(setting: Setting) -> SystemRow {
+/// The row of the settings list that leads to a setting, which is the display row for a setting of the display list.
+const fn row(setting: Setting) -> SettingsRow {
     if setting.on_display() {
-        SystemRow::Display
+        SettingsRow::Display
     } else {
-        SystemRow::Setting(setting)
+        SettingsRow::Setting(setting)
     }
+}
+
+/// The place of a row on the settings list.
+fn settings_place(row: SettingsRow) -> io::Result<usize> {
+    SettingsRow::ALL
+        .iter()
+        .position(|listed| *listed == row)
+        .ok_or_else(|| io::Error::other("the settings list lacks the row"))
 }
 
 /// The place of a setting on the display list.
@@ -242,7 +243,7 @@ fn list_frame(setting: Setting, settings: Settings) -> io::Result<Vec<u8>> {
     if setting.on_display() {
         display_frame(setting, settings)
     } else {
-        system_frame(SystemRow::Setting(setting), settings)
+        settings_frame(SettingsRow::Setting(setting), settings)
     }
 }
 
@@ -262,7 +263,7 @@ fn open_row(bench: &mut Bench<'_>, row: SystemRow) -> io::Result<()> {
 }
 
 /// The frames of the system list that the way to a row of the built-in profile shows.
-fn way_to(row: SystemRow, settings: Settings) -> io::Result<Vec<Vec<u8>>> {
+fn way_to(row: SystemRow) -> io::Result<Vec<Vec<u8>>> {
     let rows = SystemRows::of(&DESK);
     let place = rows
         .position(row)
@@ -270,13 +271,24 @@ fn way_to(row: SystemRow, settings: Settings) -> io::Result<Vec<Vec<u8>>> {
     rows.as_slice()
         .iter()
         .take(place + 1)
-        .map(|passed| system_frame(*passed, settings))
+        .map(|passed| system_frame(*passed))
         .collect()
+}
+
+/// Opens the settings list of the built-in profile and moves its highlight to a row.
+fn open_settings_row(bench: &mut Bench<'_>, row: SettingsRow) -> io::Result<()> {
+    open_row(bench, SystemRow::Settings)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..settings_place(row)? {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    Ok(())
 }
 
 /// Opens the values of a setting from the layer view, through the display list for a setting of that list.
 fn open_values(bench: &mut Bench<'_>, setting: Setting) -> io::Result<()> {
-    open_row(bench, row(setting))?;
+    open_settings_row(bench, row(setting))?;
     if setting.on_display() {
         bench.press(Key::Boot)?;
         for _ in 0..display_place(setting)? {
@@ -289,7 +301,13 @@ fn open_values(bench: &mut Bench<'_>, setting: Setting) -> io::Result<()> {
 
 /// The frames that the way to the values of a setting shows, through the display list for a setting of that list.
 fn way_to_values(setting: Setting, settings: Settings) -> io::Result<Vec<Vec<u8>>> {
-    let mut frames = way_to(row(setting), settings)?;
+    let mut frames = way_to(SystemRow::Settings)?;
+    for passed in SettingsRow::ALL
+        .iter()
+        .take(settings_place(row(setting))? + 1)
+    {
+        frames.push(settings_frame(*passed, settings)?);
+    }
     if setting.on_display() {
         for passed in Setting::DISPLAY.iter().take(display_place(setting)? + 1) {
             frames.push(display_frame(*passed, settings)?);
@@ -655,9 +673,9 @@ fn the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight() -> io:
     bench.press(Key::Power)?;
     let frames = [
         layer_frame(&DESK, 0, Icon::VolumeUp)?,
-        system_frame(*first, Settings::DEFAULT)?,
-        system_frame(*second, Settings::DEFAULT)?,
-        system_frame(*first, Settings::DEFAULT)?,
+        system_frame(*first)?,
+        system_frame(*second)?,
+        system_frame(*first)?,
         layer_frame(&DESK, 0, Icon::VolumeUp)?,
     ];
     assert_eq!(bench.frames.len(), frames.len());
@@ -694,7 +712,7 @@ fn the_key_row_opens_the_grid_and_a_press_of_a_key_reaches_the_host() -> io::Res
     );
     let frames = [
         layer_frame(&profile, 0, Icon::VolumeUp)?,
-        system_frame_of(&profile, SystemRow::Keys, Settings::DEFAULT)?,
+        system_frame_of(&profile, SystemRow::Keys)?,
         keys_frame(&profile, 0, 0)?,
         keys_frame(&profile, 0, 1)?,
         keys_frame(&profile, 0, 5)?,
@@ -1558,8 +1576,9 @@ fn the_highlighted_strength_shapes_the_tick_of_the_vibration_values() -> io::Res
         bench.advance_us(200_000)?;
     }
     let steps_to_the_row = SystemRows::of(&DESK)
-        .position(row(Setting::Haptics))
-        .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
+        .position(SystemRow::Settings)
+        .ok_or_else(|| io::Error::other("the profile lacks the row"))?
+        + settings_place(row(Setting::Haptics))?;
     let mut expected = vec![pulse_us(Haptics::Medium)?; steps_to_the_row];
     expected.extend([
         pulse_us(Haptics::Strong)?,
@@ -2355,7 +2374,8 @@ fn battery_frame(battery: Battery) -> io::Result<Vec<u8>> {
 
 /// Opens the battery view from the layer view of the built-in profile.
 fn open_battery(bench: &mut Bench<'_>) -> io::Result<()> {
-    open_row(bench, SystemRow::Battery)?;
+    open_row(bench, SystemRow::Device)?;
+    bench.press(Key::Boot)?;
     bench.press(Key::Boot)
 }
 

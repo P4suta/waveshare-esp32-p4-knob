@@ -10,7 +10,7 @@ use crate::{
     pump::ReportPump,
     settings::{Haptics, Percent, Setting, Settings},
     shift::Shift,
-    system::{SystemRow, SystemRows},
+    system::{DeviceRow, SettingsRow, SystemRow, SystemRows, beside},
     time::Micros,
     tools::{Readout, Tool, Tools},
 };
@@ -92,6 +92,10 @@ pub enum View {
     Tool(Readout),
     /// The battery that the power manager states, which the scene of the runtime carries.
     Battery,
+    /// The settings list with one row highlighted.
+    Settings { chosen: SettingsRow },
+    /// The device list with one row highlighted.
+    Device { chosen: DeviceRow },
 }
 
 /// How brightly the panel shows the view.
@@ -179,6 +183,10 @@ enum Screen {
     Tool(Tool),
     /// The view of the battery.
     Battery,
+    /// The settings list with one row highlighted.
+    Settings { chosen: SettingsRow },
+    /// The device list with one row highlighted.
+    Device { chosen: DeviceRow },
 }
 
 /// Where a change of screen leads.
@@ -327,6 +335,8 @@ impl App {
                         }
                         Screen::System { .. }
                         | Screen::Display { .. }
+                        | Screen::Settings { .. }
+                        | Screen::Device { .. }
                         | Screen::Values { .. }
                         | Screen::Tools { .. }
                         | Screen::Tool(_)
@@ -565,6 +575,8 @@ impl App {
             Screen::Menu { .. }
             | Screen::System { .. }
             | Screen::Display { .. }
+            | Screen::Settings { .. }
+            | Screen::Device { .. }
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }
@@ -591,12 +603,22 @@ impl App {
                 chosen: Tool::Clock,
             }),
             Screen::System {
-                chosen: SystemRow::Display,
+                chosen: SystemRow::Settings,
+            } => Destination::Screen(Screen::Settings {
+                chosen: SettingsRow::Display,
+            }),
+            Screen::System {
+                chosen: SystemRow::Device,
+            } => Destination::Screen(Screen::Device {
+                chosen: DeviceRow::Battery,
+            }),
+            Screen::Settings {
+                chosen: SettingsRow::Display,
             } => Destination::Screen(Screen::Display {
                 chosen: Setting::Brightness,
             }),
-            Screen::System {
-                chosen: SystemRow::Battery,
+            Screen::Device {
+                chosen: DeviceRow::Battery,
             } => Destination::Screen(Screen::Battery),
             Screen::Battery => return asked,
             Screen::Tools { chosen } => Destination::Screen(Screen::Tool(chosen)),
@@ -606,8 +628,8 @@ impl App {
                 return asked;
             }
             Screen::Keys { page, chosen } => return self.press(profile, page, chosen),
-            Screen::System {
-                chosen: SystemRow::Setting(setting),
+            Screen::Settings {
+                chosen: SettingsRow::Setting(setting),
             }
             | Screen::Display { chosen: setting } => Destination::Screen(Screen::Values {
                 setting,
@@ -640,15 +662,21 @@ impl App {
                 chosen: SystemRow::Keys,
             },
             Screen::Values { setting, .. } => Self::list_of(setting),
-            Screen::Display { .. } => Screen::System {
-                chosen: SystemRow::Display,
+            Screen::Display { .. } => Screen::Settings {
+                chosen: SettingsRow::Display,
+            },
+            Screen::Settings { .. } => Screen::System {
+                chosen: SystemRow::Settings,
+            },
+            Screen::Device { .. } => Screen::System {
+                chosen: SystemRow::Device,
             },
             Screen::Tools { .. } => Screen::System {
                 chosen: SystemRow::Tools,
             },
             Screen::Tool(tool) => Screen::Tools { chosen: tool },
-            Screen::Battery => Screen::System {
-                chosen: SystemRow::Battery,
+            Screen::Battery => Screen::Device {
+                chosen: DeviceRow::Battery,
             },
         };
         self.go(profile, Destination::Screen(to));
@@ -659,8 +687,8 @@ impl App {
         if setting.on_display() {
             Screen::Display { chosen: setting }
         } else {
-            Screen::System {
-                chosen: SystemRow::Setting(setting),
+            Screen::Settings {
+                chosen: SettingsRow::Setting(setting),
             }
         }
     }
@@ -714,6 +742,12 @@ impl App {
                 };
                 next.and_then(|next| Tool::ALL.get(next))
                     .map(|chosen| Screen::Tools { chosen: *chosen })
+            }
+            Screen::Settings { chosen } => {
+                beside(&SettingsRow::ALL, chosen, forward).map(|chosen| Screen::Settings { chosen })
+            }
+            Screen::Device { chosen } => {
+                beside(&DeviceRow::ALL, chosen, forward).map(|chosen| Screen::Device { chosen })
             }
             Screen::Tool(tool) => return self.tools.step(tool, forward),
             Screen::Battery => return false,
@@ -818,6 +852,8 @@ impl App {
             Screen::Layer
             | Screen::Menu { .. }
             | Screen::Display { .. }
+            | Screen::Settings { .. }
+            | Screen::Device { .. }
             | Screen::Values { .. }
             | Screen::Tools { .. }
             | Screen::Tool(_)
@@ -962,6 +998,20 @@ impl App {
                     .unwrap_or(0);
                 self.touch(profile, gesture, Tool::ALL.len(), place)
             }
+            Screen::Settings { chosen } => {
+                let place = SettingsRow::ALL
+                    .iter()
+                    .position(|row| *row == chosen)
+                    .unwrap_or(0);
+                self.touch(profile, gesture, SettingsRow::ALL.len(), place)
+            }
+            Screen::Device { chosen } => {
+                let place = DeviceRow::ALL
+                    .iter()
+                    .position(|row| *row == chosen)
+                    .unwrap_or(0);
+                self.touch(profile, gesture, DeviceRow::ALL.len(), place)
+            }
             Screen::Tool(_) | Screen::Battery => {
                 self.quiet_us = 0;
                 Asked::default()
@@ -1081,6 +1131,8 @@ impl App {
             Screen::Tools { chosen } => View::Tools { chosen },
             Screen::Tool(tool) => View::Tool(self.tools.readout(tool)),
             Screen::Battery => View::Battery,
+            Screen::Settings { chosen } => View::Settings { chosen },
+            Screen::Device { chosen } => View::Device { chosen },
         }
     }
 
@@ -1097,6 +1149,8 @@ impl App {
             | Screen::Menu { .. }
             | Screen::System { .. }
             | Screen::Display { .. }
+            | Screen::Settings { .. }
+            | Screen::Device { .. }
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }

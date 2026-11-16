@@ -187,10 +187,12 @@ The built-in profile holds no temporary layer, so the host link issue has to add
 ## System list
 
 The `PWR` key opens the system list on the layer view, with its first row highlighted.
-The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Display`, `Vibration`, `Battery`, and `Tools`.
-The chosen row `Vibration` shows its present value, the chosen row `Battery` shows the battery percentage, and the other rows show no value.
+The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Settings`, `Tools`, and `Device`, which show no value.
+The row `Settings` opens the settings list of `Display` and `Vibration` with `Display` highlighted, and the chosen row `Vibration` shows its present value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
-The chosen row of the display list shows its present value, and that list moves and takes taps like the system list.
+The row `Device` opens the device list, which holds `Battery` for now.
+The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
+The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
 A knob step moves the highlight by one row and stops at both ends.
 The motor ticks when the highlight moves, so a step at an end ticks nothing.
@@ -205,7 +207,8 @@ The highlight of the values previews a brightness and a strength once it has mov
 A quiet time and a rotation wait for the key, so the screen never turns under the knob.
 The `BOOT` key or a tap on the chosen value keeps that value and returns to the list that holds the setting.
 The `PWR` key restores the kept value and returns to that list.
-The display list returns to the system list with the row `Display` highlighted, and the system list returns to the layer view.
+The display list returns to the settings list with the row `Display` highlighted.
+The settings list and the device list return to the system list with their own row highlighted, and the system list returns to the layer view.
 These screens expect neither `LongPress` nor a second tap, so a finger that rests on a row and lifts counts as a tap.
 These screens set no time limit, a link change changes nothing on them, and a temporary layer stays under them.
 The runtime writes the kept settings when they differ from the record that the store last gave or took.
@@ -255,8 +258,8 @@ The key `More` keeps the sixth cell on every page for that reason.
 
 ## Battery view
 
-The row `Battery` shows the percentage that the power manager stated last, or dashes without a reading of a battery.
-The `BOOT` key or a tap on the chosen row opens the battery view, and the `PWR` key returns to the system list with the row `Battery` highlighted.
+The row `Battery` of the device list shows the percentage that the power manager stated last, or dashes without a reading of a battery.
+The `BOOT` key or a tap on the chosen row opens the battery view, and the `PWR` key returns to the device list with the row `Battery` highlighted.
 The view names the battery over its percentage, and each digit keeps one cell like the tool views.
 Under the percentage it states `Charging`, `Charged`, `On battery`, or `Not charging` from the charge mode and the charger status.
 It shows dashes over `No battery` when the power manager states no connected battery, and over `Not read` when the device read no battery.

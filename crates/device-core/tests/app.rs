@@ -18,7 +18,7 @@ use device_core::{
     pump::ReportPump,
     settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
     shift::Shift,
-    system::{SystemRow, SystemRows},
+    system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
     time::Micros,
     tools::{Phase, Readout, TimeOfDay, Tool},
 };
@@ -235,6 +235,10 @@ enum Logged {
     Menu(u8),
     /// The system list became the view or moved its highlight to this row.
     System(SystemRow),
+    /// The settings list became the view or moved its highlight to this row.
+    Settings(SettingsRow),
+    /// The device list became the view or moved its highlight to this row.
+    Device(DeviceRow),
     /// The display list became the view or moved its highlight to this setting.
     Display(Setting),
     /// The values of a setting became the view or moved their highlight to this value.
@@ -369,6 +373,8 @@ impl Bench {
             View::Layer(layer) => Logged::Layer(layer),
             View::Menu { chosen } => Logged::Menu(chosen),
             View::System { chosen } => Logged::System(chosen),
+            View::Settings { chosen } => Logged::Settings(chosen),
+            View::Device { chosen } => Logged::Device(chosen),
             View::Display { chosen } => Logged::Display(chosen),
             View::Values { setting, chosen } => Logged::Values(setting, chosen),
             View::Keys { page, chosen } => Logged::Keys(page, chosen),
@@ -514,6 +520,8 @@ impl Bench {
                 | Logged::Layer(_)
                 | Logged::Menu(_)
                 | Logged::System(_)
+                | Logged::Settings(_)
+                | Logged::Device(_)
                 | Logged::Display(_)
                 | Logged::Values(..)
                 | Logged::Keys(..)
@@ -537,6 +545,8 @@ impl Bench {
                 | Logged::Send(_)
                 | Logged::Menu(_)
                 | Logged::System(_)
+                | Logged::Settings(_)
+                | Logged::Device(_)
                 | Logged::Display(_)
                 | Logged::Values(..)
                 | Logged::Keys(..)
@@ -899,20 +909,33 @@ fn dim() -> Settings {
         .unwrap_or_else(|| unreachable!("the dim settings are valid"))
 }
 
+/// The settings list with a setting off the display list highlighted.
 const fn system(chosen: Setting) -> View {
-    View::System {
-        chosen: SystemRow::Setting(chosen),
+    View::Settings {
+        chosen: SettingsRow::Setting(chosen),
     }
 }
 
-const DISPLAY_ROW: View = View::System {
-    chosen: SystemRow::Display,
+/// The first row of the system list of a profile without pages.
+const SETTINGS_ROW: View = View::System {
+    chosen: SystemRow::Settings,
+};
+
+/// The settings list with the display group highlighted.
+const DISPLAY_ROW: View = View::Settings {
+    chosen: SettingsRow::Display,
 };
 
 impl Bench {
+    /// Opens the settings list from the layer view, with the display group highlighted.
+    fn open_settings(&mut self) {
+        self.key(POWER_KEY);
+        self.key(BOOT_KEY);
+    }
+
     /// Opens the display list from the layer view, with the brightness highlighted.
     fn open_display(&mut self) {
-        self.key(POWER_KEY);
+        self.open_settings();
         self.key(BOOT_KEY);
     }
 }
@@ -925,8 +948,8 @@ const fn values(setting: Setting, chosen: u8) -> View {
 fn the_power_key_opens_the_system_list_at_its_first_row_and_closes_it() {
     let mut bench = Bench::in_layer(SCROLL);
     bench.key(POWER_KEY);
-    assert_eq!(bench.app.view(), DISPLAY_ROW);
-    assert_eq!(bench.effects, [Logged::System(SystemRow::Display)]);
+    assert_eq!(bench.app.view(), SETTINGS_ROW);
+    assert_eq!(bench.effects, [Logged::System(SystemRow::Settings)]);
     assert_eq!(bench.app.layer(), SCROLL);
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), View::Layer(SCROLL));
@@ -937,7 +960,7 @@ fn the_power_key_opens_the_system_list_at_its_first_row_and_closes_it() {
     bench.key(POWER_KEY);
     assert_eq!(
         bench.app.view(),
-        DISPLAY_ROW,
+        SETTINGS_ROW,
         "the list has to open at its first row each time"
     );
 }
@@ -947,31 +970,22 @@ fn a_knob_step_on_the_system_list_moves_the_highlight_and_stops_at_both_ends() {
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
     let mut seen = Vec::new();
-    for clockwise in [true, true, true, true, false, false, false, false] {
+    for clockwise in [true, true, true, false, false, false] {
         bench.detent(clockwise);
         seen.push(bench.app.view());
     }
     let tools = View::System {
         chosen: SystemRow::Tools,
     };
-    let battery = View::System {
-        chosen: SystemRow::Battery,
+    let device = View::System {
+        chosen: SystemRow::Device,
     };
     assert_eq!(
         seen,
-        [
-            system(Setting::Haptics),
-            battery,
-            tools,
-            tools,
-            battery,
-            system(Setting::Haptics),
-            DISPLAY_ROW,
-            DISPLAY_ROW
-        ]
+        [tools, device, device, tools, SETTINGS_ROW, SETTINGS_ROW]
     );
-    assert_eq!(bench.haptics(), 6, "a step at an end ticked");
-    assert_eq!(bench.effects.len(), 13, "a step at an end named a view");
+    assert_eq!(bench.haptics(), 4, "a step at an end ticked");
+    assert_eq!(bench.effects.len(), 9, "a step at an end named a view");
     bench.settle();
     assert_eq!(bench.sent(), []);
     assert_eq!(bench.app.layer(), VOLUME);
@@ -1001,7 +1015,7 @@ fn the_boot_key_opens_the_values_of_the_highlighted_setting_at_the_kept_value() 
         if on_display {
             bench.open_display();
         } else {
-            bench.key(POWER_KEY);
+            bench.open_settings();
         }
         for _ in 0..steps {
             bench.detent(true);
@@ -1053,9 +1067,9 @@ fn the_power_key_restores_the_kept_value_and_returns_to_its_list() {
 }
 
 #[test]
-fn the_boot_key_keeps_the_highlighted_value_and_returns_to_the_system_list() {
+fn the_boot_key_keeps_the_highlighted_value_and_returns_to_the_settings_list() {
     let mut bench = Bench::new();
-    bench.key(POWER_KEY);
+    bench.open_settings();
     bench.detent(true);
     bench.key(BOOT_KEY);
     bench.detent(true);
@@ -1067,6 +1081,7 @@ fn the_boot_key_keeps_the_highlighted_value_and_returns_to_the_system_list() {
     assert_eq!(bench.app.settings(), strong);
     bench.key(BOOT_KEY);
     assert_eq!(bench.app.view(), values(Setting::Haptics, 3));
+    bench.key(POWER_KEY);
     bench.key(POWER_KEY);
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), View::Layer(VOLUME));
@@ -1117,7 +1132,7 @@ fn a_brightness_between_two_values_opens_on_the_nearer_one_and_stays_until_a_mov
 #[test]
 fn the_tick_on_the_vibration_values_has_the_highlighted_strength() {
     let mut bench = Bench::new();
-    bench.key(POWER_KEY);
+    bench.open_settings();
     bench.detent(true);
     bench.key(BOOT_KEY);
     for clockwise in [true, false, false, false] {
@@ -1180,6 +1195,8 @@ fn a_tap_on_the_chosen_row_opens_its_values_and_a_tap_on_the_chosen_value_keeps_
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
     bench.tap_at(row(1));
+    assert_eq!(bench.app.view(), DISPLAY_ROW);
+    bench.tap_at(row(1));
     assert_eq!(bench.app.view(), display(Setting::Brightness));
     bench.tap_at(row(1));
     assert_eq!(bench.app.view(), values(Setting::Brightness, 2));
@@ -1195,17 +1212,20 @@ fn a_tap_on_the_chosen_row_opens_its_values_and_a_tap_on_the_chosen_value_keeps_
 fn a_tap_beside_the_chosen_row_moves_the_highlight_there_with_a_tick() {
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
+    let tools = View::System {
+        chosen: SystemRow::Tools,
+    };
     bench.tap_at(row(2));
-    assert_eq!(bench.app.view(), system(Setting::Haptics));
+    assert_eq!(bench.app.view(), tools);
     bench.tap_at(row(2));
     assert_eq!(
         bench.app.view(),
         View::System {
-            chosen: SystemRow::Battery
+            chosen: SystemRow::Device
         }
     );
     bench.tap_at(row(0));
-    assert_eq!(bench.app.view(), system(Setting::Haptics));
+    assert_eq!(bench.app.view(), tools);
     assert_eq!(bench.haptics(), 3);
     assert_eq!(bench.applied, []);
 }
@@ -1216,18 +1236,18 @@ fn a_tap_on_an_empty_row_place_and_a_tap_off_the_rows_do_nothing() {
     bench.key(POWER_KEY);
     bench.tap_at(row(0));
     bench.tap_at(Point { x: 233, y: 40 });
-    assert_eq!(bench.effects, [Logged::System(SystemRow::Display)]);
-    for _ in 0..3 {
+    assert_eq!(bench.effects, [Logged::System(SystemRow::Settings)]);
+    for _ in 0..2 {
         bench.detent(true);
     }
     bench.tap_at(row(2));
     assert_eq!(
         bench.app.view(),
         View::System {
-            chosen: SystemRow::Tools
+            chosen: SystemRow::Device
         }
     );
-    assert_eq!(bench.haptics(), 3);
+    assert_eq!(bench.haptics(), 2);
 }
 
 #[test]
@@ -1252,7 +1272,12 @@ fn a_finger_that_rests_while_the_highlight_moves_does_nothing_when_it_lifts() {
     bench.detent(true);
     bench.lift();
     bench.tick(400_000);
-    assert_eq!(bench.app.view(), system(Setting::Haptics));
+    assert_eq!(
+        bench.app.view(),
+        View::System {
+            chosen: SystemRow::Tools
+        }
+    );
 
     let mut bench = Bench::new();
     bench.key(BOOT_KEY);
@@ -1269,14 +1294,14 @@ fn a_path_on_a_system_screen_runs_nothing_and_two_taps_count_one_by_one() {
     bench.key(POWER_KEY);
     bench.swipe(-150);
     bench.swipe(150);
-    assert_eq!(bench.effects, [Logged::System(SystemRow::Display)]);
+    assert_eq!(bench.effects, [Logged::System(SystemRow::Settings)]);
     bench.tap_at(row(2));
     bench.tick(100_000);
     bench.tap_at(row(2));
     assert_eq!(
         bench.app.view(),
         View::System {
-            chosen: SystemRow::Battery
+            chosen: SystemRow::Device
         }
     );
     bench.settle();
@@ -1327,8 +1352,8 @@ fn both_side_keys_of_one_sample_on_the_system_list_open_a_list_and_go_back() {
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
     bench.key(BOTH_KEYS);
-    assert_eq!(bench.app.view(), DISPLAY_ROW);
-    assert_eq!(bench.effects, [Logged::System(SystemRow::Display)]);
+    assert_eq!(bench.app.view(), SETTINGS_ROW);
+    assert_eq!(bench.effects, [Logged::System(SystemRow::Settings)]);
     assert_eq!(bench.kept, []);
 }
 
@@ -1492,7 +1517,7 @@ fn the_system_list_of_a_profile_with_pages_opens_at_the_key_row() {
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), KEY_ROW);
     bench.detent(true);
-    assert_eq!(bench.app.view(), DISPLAY_ROW);
+    assert_eq!(bench.app.view(), SETTINGS_ROW);
     bench.detent(false);
     bench.detent(false);
     assert_eq!(bench.app.view(), KEY_ROW);
@@ -1753,20 +1778,20 @@ fn a_screen_that_the_profile_no_longer_holds_gives_way_to_one_that_it_holds() {
     assert_eq!(bench.app.view(), keys(EDIT, 0));
     assert_eq!(
         bench.swap(profile()),
-        [Logged::System(SystemRow::Display)],
+        [Logged::System(SystemRow::Settings)],
         "a grid without a page has to give way to the system list"
     );
-    assert_eq!(bench.app.view(), DISPLAY_ROW);
+    assert_eq!(bench.app.view(), SETTINGS_ROW);
 
     let mut bench = Bench::linked(Bench::offline_under(paged(), VOLUME));
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), KEY_ROW);
     assert_eq!(
         bench.swap(profile()),
-        [Logged::System(SystemRow::Display)],
+        [Logged::System(SystemRow::Settings)],
         "a lost row has to give way to the first row"
     );
-    assert_eq!(bench.app.view(), DISPLAY_ROW);
+    assert_eq!(bench.app.view(), SETTINGS_ROW);
 
     let mut bench = Bench::on_the_grid(paged());
     for _ in 0..3 {
@@ -2139,7 +2164,7 @@ fn any_input_order_leaves_no_modifier_down_at_the_host_without_a_finger() {
     let mut online = true;
     let mut finger = false;
     let mut checks = 0;
-    for _ in 0..8_000 {
+    for _ in 0..12_000 {
         state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         match (state >> 24) % 17 {
             0..=2 => bench.detent(true),
@@ -2856,7 +2881,7 @@ fn one_transition_names_the_view_that_it_ends_in_once() {
     bench.effects.clear();
     bench.key(BOTH_KEYS);
     assert_eq!(bench.app.layer(), SCROLL);
-    assert_eq!(bench.effects, [Logged::System(SystemRow::Display)]);
+    assert_eq!(bench.effects, [Logged::System(SystemRow::Settings)]);
 }
 
 #[test]
@@ -2890,7 +2915,7 @@ fn any_input_order_keeps_one_report_in_flight_and_pairs_every_press() {
     let mut online = true;
     let mut session = bench.sent();
     let mut sessions = Vec::new();
-    for _ in 0..9_000 {
+    for _ in 0..13_000 {
         state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let seen = bench.effects.len();
         match (state >> 24) % 17 {
@@ -3127,7 +3152,7 @@ impl Bench {
             View::System {
                 chosen: SystemRow::Tools
             },
-            "the tools row ends the system list"
+            "the steps reach the tools row"
         );
         self.key(BOOT_KEY);
         let steps = Tool::ALL
@@ -3151,7 +3176,9 @@ impl Bench {
             | View::Values { .. }
             | View::Keys { .. }
             | View::Tools { .. }
-            | View::Battery => None,
+            | View::Battery
+            | View::Settings { .. }
+            | View::Device { .. } => None,
         }
     }
 
@@ -3813,13 +3840,8 @@ const fn display(chosen: Setting) -> View {
 #[test]
 fn the_display_row_opens_the_display_list_which_stops_at_both_ends_and_returns() {
     let mut bench = Bench::new();
-    bench.key(POWER_KEY);
-    assert_eq!(
-        bench.app.view(),
-        View::System {
-            chosen: SystemRow::Display
-        }
-    );
+    bench.open_settings();
+    assert_eq!(bench.app.view(), DISPLAY_ROW);
     bench.key(BOOT_KEY);
     assert_eq!(bench.app.view(), display(Setting::Brightness));
     let haptics = bench.haptics();
@@ -3846,17 +3868,17 @@ fn the_display_row_opens_the_display_list_which_stops_at_both_ends_and_returns()
     bench.key(POWER_KEY);
     assert_eq!(
         bench.app.view(),
-        View::System {
-            chosen: SystemRow::Display
-        }
+        DISPLAY_ROW,
+        "the display list returns to the settings list"
     );
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), SETTINGS_ROW);
 }
 
 #[test]
 fn a_quiet_time_opens_on_its_kept_value_and_returns_to_the_display_list() {
     let mut bench = Bench::new();
-    bench.key(POWER_KEY);
-    bench.key(BOOT_KEY);
+    bench.open_display();
     bench.detent(true);
     bench.key(BOOT_KEY);
     assert_eq!(
@@ -3893,8 +3915,7 @@ fn a_quiet_time_opens_on_its_kept_value_and_returns_to_the_display_list() {
 #[test]
 fn a_tap_on_the_display_list_moves_its_highlight_and_opens_the_chosen_setting() {
     let mut bench = Bench::new();
-    bench.key(POWER_KEY);
-    bench.key(BOOT_KEY);
+    bench.open_display();
     bench.tap_at(row(2));
     assert_eq!(bench.app.view(), display(Setting::DimAfter));
     bench.tap_at(row(1));
@@ -3908,9 +3929,9 @@ fn a_tap_on_the_display_list_moves_its_highlight_and_opens_the_chosen_setting() 
 }
 
 #[test]
-fn the_vibration_stays_on_the_system_list_and_its_values_return_there() {
+fn the_vibration_stays_on_the_settings_list_and_its_values_return_there() {
     let mut bench = Bench::new();
-    bench.key(POWER_KEY);
+    bench.open_settings();
     bench.detent(true);
     assert_eq!(bench.app.view(), system(Setting::Haptics));
     bench.key(BOOT_KEY);
@@ -3955,8 +3976,15 @@ fn the_battery_row_opens_the_battery_view_which_takes_no_key_no_step_and_no_tap(
     for _ in 0..2 {
         bench.detent(true);
     }
-    let battery_row = View::System {
-        chosen: SystemRow::Battery,
+    assert_eq!(
+        bench.app.view(),
+        View::System {
+            chosen: SystemRow::Device
+        }
+    );
+    bench.key(BOOT_KEY);
+    let battery_row = View::Device {
+        chosen: DeviceRow::Battery,
     };
     assert_eq!(bench.app.view(), battery_row);
     bench.key(BOOT_KEY);
@@ -4186,4 +4214,43 @@ fn the_offset_counts_forward_time_so_a_clock_that_steps_back_replays_none() {
     bench.at = start + 30 * SECOND_US;
     bench.jump(30 * SECOND_US);
     assert_eq!(bench.app.shift(), Shift::PATH[2]);
+}
+
+#[test]
+fn the_settings_and_device_rows_open_their_lists_which_return_to_their_rows() {
+    let mut bench = Bench::new();
+    bench.open_settings();
+    assert_eq!(bench.app.view(), DISPLAY_ROW);
+    let haptics = bench.haptics();
+    for clockwise in [true, true, false, false] {
+        bench.detent(clockwise);
+    }
+    assert_eq!(bench.app.view(), DISPLAY_ROW);
+    assert_eq!(
+        bench.haptics(),
+        haptics + 2,
+        "a step at an end of the settings list ticks nothing"
+    );
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), SETTINGS_ROW);
+
+    let device = View::System {
+        chosen: SystemRow::Device,
+    };
+    bench.detent(true);
+    bench.detent(true);
+    assert_eq!(bench.app.view(), device);
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Device {
+            chosen: DeviceRow::Battery
+        }
+    );
+    let haptics = bench.haptics();
+    bench.detent(true);
+    bench.detent(false);
+    assert_eq!(bench.haptics(), haptics, "a list of one row takes no step");
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), device);
 }

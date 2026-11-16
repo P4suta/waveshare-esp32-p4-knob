@@ -2,7 +2,7 @@ use device_core::{
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{RECORD_BYTES, Setting, Settings, encode},
-    system::{SystemRow, SystemRows},
+    system::{SettingsRow, SystemRow, SystemRows},
 };
 use device_preview::{
     board::{FRAME_BYTES, canvas},
@@ -73,14 +73,22 @@ fn open_values(setting: Setting) -> io::Result<String> {
         }
     };
     let row = if setting.on_display() {
-        SystemRow::Display
+        SettingsRow::Display
     } else {
-        SystemRow::Setting(setting)
+        SettingsRow::Setting(setting)
     };
     let place = SystemRows::of(&DESK)
-        .position(row)
-        .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
-    let mut script = format!("press power\n{}press boot\n", turns(place));
+        .position(SystemRow::Settings)
+        .ok_or_else(|| io::Error::other("the profile lacks the settings row"))?;
+    let listed = SettingsRow::ALL
+        .iter()
+        .position(|listed| *listed == row)
+        .ok_or_else(|| io::Error::other("the settings list lacks the row"))?;
+    let mut script = format!(
+        "press power\n{}press boot\n{}press boot\n",
+        turns(place),
+        turns(listed)
+    );
     if setting.on_display() {
         let listed = Setting::DISPLAY
             .iter()
@@ -272,9 +280,11 @@ fn battery_frame(battery: Battery) -> io::Result<Vec<u8>> {
 #[test]
 fn a_battery_line_sets_what_the_battery_view_shows() -> io::Result<()> {
     let steps = SystemRows::of(&DESK)
-        .position(SystemRow::Battery)
-        .ok_or_else(|| io::Error::other("the built-in profile lists the battery row"))?;
-    let open = format!("link up\nwait 600\npress power\nturn cw {steps}\nwait 200\npress boot\n");
+        .position(SystemRow::Device)
+        .ok_or_else(|| io::Error::other("the built-in profile lists the device row"))?;
+    let open = format!(
+        "link up\nwait 600\npress power\nturn cw {steps}\nwait 200\npress boot\npress boot\n"
+    );
     for (lines, battery) in [
         ("battery 64 charging", present(64, Charge::Charging)),
         ("battery 100 charged", present(100, Charge::Charged)),
