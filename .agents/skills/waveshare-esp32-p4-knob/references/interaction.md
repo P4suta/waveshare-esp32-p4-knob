@@ -285,6 +285,19 @@ A device session has to observe a host that suspends between a press and its rel
 The adapter raises a link after every report of the earlier link has left or failed.
 An acknowledgement that arrived later would count for the first report of the next link.
 
+## Tools
+
+The core holds four tools that work without a host: a countdown, a stopwatch, a focus cycle, and a wall clock.
+A countdown runs down from a set time, pauses, and signals once when it reaches zero.
+A start after that signal begins again from the set time.
+A new set time stops the countdown.
+A stopwatch counts up while it runs, keeps its time while it pauses, and returns to zero on a reset.
+The focus cycle runs 25 minutes of work and 5 minutes of rest, and every fourth work ends in 15 minutes of rest.
+Each phase waits for a start and ends with a signal, and a skip ends it at once.
+The wall clock takes the seconds since the Unix epoch and the local offset that a host sets, and it gives the local time of day at a later instant.
+Each tool keeps the later instant as its start after a backward instant, so a fault of the clock adds no time to a tool.
+The lengths of the focus cycle follow the Pomodoro technique of Francesco Cirillo, which is a project judgment until a session tunes them.
+
 ## Elapsed time
 
 Elapsed time is the sum of forward differences between timestamps, so a timestamp that moves backward adds none.

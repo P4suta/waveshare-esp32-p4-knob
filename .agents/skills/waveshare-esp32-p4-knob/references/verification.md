@@ -405,6 +405,9 @@ They cover a report in flight, a lost link, a preview of a setting, the key grid
 Three temporary changes failed them: a selection without the release, one that keeps the layer, and one that keeps the screen.
 A selection that only cancels the contact failed the tap test, because a cancel keeps a tap that waits for a second tap.
 The host action tests reject a host action that leaves twice, sends a report, or loses its number in a record.
+The tool tests run each tool across a pause, a resumption, the end of a phase, and a backward instant.
+They give the wall clock a positive and a negative offset.
+Three temporary changes failed them: a backward instant that moves the start, a cycle without a long rest, and a signal that repeats.
 The serial cases run the greeting, the selection of a filled and of an empty slot, the read, and the write.
 They refuse a damaged record and a record that a failing store refuses.
 They also run a host action before and after a departure, a burst of host actions without a program, and a frame that a departure cuts.

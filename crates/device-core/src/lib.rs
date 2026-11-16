@@ -14,3 +14,4 @@ pub mod registry;
 pub mod settings;
 pub mod system;
 pub mod time;
+pub mod tools;
