@@ -95,6 +95,17 @@ Bits 2 to 0 of status 2 hold the charger status, in which 4 names a finished cha
 The firmware reads those four registers every two seconds with the same transfer and writes none.
 No device session has shown the charge mode or the percentage of an attached battery.
 
+## Motion sensor
+
+The saved motion sensor example reads the identity at `00h` and expects `05h` before it writes three control registers.
+It writes `40h` to Control 1 at `02h`, so addresses advance on each byte and samples come low byte first.
+It writes `23h` to Control 2 at `03h`, which selects ±8 g at 250 Hz, and `01h` to Control 7 at `08h`, which turns the accelerometer on.
+It reads six bytes from `35h` every 25 ms, the X, Y, and Z axes in that order, and takes 4,096 counts as one standard gravity.
+Each read writes the register and reads after a repeated start, and each write sends the register and its value in one transfer.
+The example reads the levels of both interrupt lines and writes no other register.
+The firmware writes the same setup once in each run at `6Bh` alone and reads the six bytes every 100 ms.
+No device session has shown the address of the delivered unit or the readings of a desk.
+
 ## Display link
 
 The saved device definition configures one data lane at 480 Mbit/s and a pixel clock of 16 MHz.

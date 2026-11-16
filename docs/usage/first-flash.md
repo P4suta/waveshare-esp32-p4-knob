@@ -98,3 +98,11 @@ Expect `Charging` or `Charged` while a plug supplies the board.
 Pull the plug and expect `On battery` within two seconds, because the bus task reads the power manager at that interval.
 A view that states `Not read` points at the identity or the transfers of the power manager, and `No battery` on a unit with a battery points at the status bit.
 Write the percentage and each state into the device record, so a later session can compare the charge mode bits.
+
+## Motion
+
+Leave the device still until the panel turns dark, and lift it.
+Expect the panel to light within a fifth of a second.
+The next knob step changes no volume, because a panel that a motion woke takes the next input as its wake.
+Type on the same desk while the panel is dark, and note whether the panel lights.
+A lift that never lights the panel points at the address of the sensor, because the firmware reads `6Bh` alone and the publisher's example also probes `6Ah`.

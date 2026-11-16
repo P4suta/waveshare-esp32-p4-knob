@@ -87,6 +87,10 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
             }
             Ok(())
         }
+        Step::Tilt => {
+            bench.motion().tilt();
+            Ok(())
+        }
     }
 }
 

@@ -255,7 +255,17 @@ firmware = { adapter = "Bus" }
 name = "motion sensor"
 bus_device = "motion sensor"
 wires = ["motion interrupt 1", "motion interrupt 2"]
-deferred = "desk tools"
+port = "MotionIo"
+fake = "FakeBus"
+cases = [
+  "a_tilted_device_wakes_a_dark_panel_without_a_report",
+  "a_motion_sensor_without_its_setup_wakes_nothing",
+  "the_bus_task_sets_up_the_motion_sensor_once_and_reads_it_every_tenth_of_a_second",
+]
+simulator = { commands = ["tilt"] }
+diagnostics = { deferred = "desk tools" }
+settings = { none = "No setting of the core changes the motion sensor." }
+firmware = { adapter = "Bus" }
 
 [[peripheral]]
 name = "audio output"

@@ -66,6 +66,8 @@ pub enum Event {
         offset_minutes: i16,
         at: Micros,
     },
+    /// The device moved after a still period.
+    Motion(Micros),
 }
 
 /// What the panel shows.
@@ -251,6 +253,8 @@ pub struct App {
     idle_us: u64,
     /// A finger that woke the dark panel rests, so its samples reach no gesture until it lifts.
     waking: bool,
+    /// A motion lit the dark panel, so the next input wakes it alone, until the panel dims again.
+    stirred: bool,
 }
 
 impl App {
@@ -278,6 +282,7 @@ impl App {
             light: Light::Full,
             idle_us: 0,
             waking: false,
+            stirred: false,
         }
     }
 
@@ -288,7 +293,7 @@ impl App {
         let began_with = self.settings();
         let mut asked = Asked::default();
         let showing = self.tools.ended().is_some();
-        let (began_light, dark) = (self.light, self.light == Light::Off);
+        let (began_light, dark) = (self.light, self.light == Light::Off || self.stirred);
         if profile.layer(self.layer).is_none() {
             self.go(profile, Destination::Home);
         }
@@ -395,6 +400,11 @@ impl App {
                 self.pass(at);
                 self.tools.set_time(seconds, offset_minutes, at);
             }
+            Event::Motion(at) => {
+                self.pass(at);
+                self.stirred |= self.light == Light::Off;
+                self.idle_us = 0;
+            }
         }
         if self.gestures.engaged() {
             self.quiet_us = 0;
@@ -423,6 +433,7 @@ impl App {
         let host = self.host.take();
         let signal = core::mem::take(&mut self.signaled);
         self.light = self.lit();
+        self.stirred &= self.light == Light::Full;
         Transition {
             state: self,
             effects: Effects {
@@ -441,6 +452,7 @@ impl App {
     /// Notes an input, and reports whether it woke a dark panel, which takes the input alone.
     const fn woken(&mut self, dark: bool) -> bool {
         self.idle_us = 0;
+        self.stirred = false;
         dark
     }
 
@@ -450,6 +462,7 @@ impl App {
     fn held(&mut self, dark: bool, touching: bool) -> bool {
         if dark && touching && !self.waking {
             self.waking = true;
+            self.stirred = false;
             self.gestures = self.gestures.cancel();
         }
         let held = self.waking;

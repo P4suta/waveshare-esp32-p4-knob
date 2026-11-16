@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 device-core = { path = "../device-core", version = "=0.1.0" }
+qmi8658 = { path = "../qmi8658", version = "=0.1.0" }
 
 [dev-dependencies]
 vendor-trace = { path = "../vendor-trace", version = "=0.1.0" }

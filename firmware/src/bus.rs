@@ -1,5 +1,5 @@
 use device_runtime::ports::{
-    ClockFault, ClockIo, ControllerFault, ControllerIo, PowerFault, PowerIo,
+    ClockFault, ClockIo, ControllerFault, ControllerIo, MotionFault, MotionIo, PowerFault, PowerIo,
 };
 use esp_idf_svc::hal::{
     delay::TickType,
@@ -7,7 +7,7 @@ use esp_idf_svc::hal::{
     i2c::I2cDriver,
 };
 use p4knob_bsp::{
-    bus::{CAPACITIVE_CONTROLLER, CLOCK, POWER},
+    bus::{CAPACITIVE_CONTROLLER, CLOCK, MOTION_SENSOR, POWER},
     pins::CONTROLLER_IN_RESET,
 };
 
@@ -91,5 +91,28 @@ impl PowerIo for Bus {
             .map_err(|_| PowerFault)?;
         let [read] = value;
         Ok(read)
+    }
+}
+
+impl MotionIo for Bus {
+    fn write(&mut self, bytes: [u8; 2]) -> Result<(), MotionFault> {
+        self.bus
+            .write(
+                MOTION_SENSOR.address.value(),
+                &bytes,
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| MotionFault)
+    }
+
+    fn read(&mut self, register: u8, bytes: &mut [u8]) -> Result<(), MotionFault> {
+        self.bus
+            .write_read(
+                MOTION_SENSOR.address.value(),
+                &[register],
+                bytes,
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| MotionFault)
     }
 }

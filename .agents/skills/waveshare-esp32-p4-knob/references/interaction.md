@@ -298,7 +298,7 @@ An end follows a start that the user gave with the `BOOT` key, and a pause befor
 
 ## Panel light
 
-The core counts the time since the last knob step, key press, contact, or end of a tool.
+The core counts the time since the last knob step, key press, contact, motion, or end of a tool.
 After the time to dim of the kept settings, the panel shows a quarter of the kept brightness, and at least 1%.
 After the time to turn off, the panel turns its pixels off, and a zero time never dims or never turns off.
 The defaults dim after 30 seconds and turn off after 2 minutes.
@@ -306,6 +306,11 @@ An input on a dimmed panel lights it fully and acts as usual, because the view s
 The input that wakes a dark panel lights it and does nothing else, so a step sends no report and ticks nothing.
 A finger that wakes a dark panel closes every gesture, and its samples reach no gesture until it lifts.
 The end of a tool lights the panel, and a host selection, a host time, or a change of the link leaves the light alone.
+A motion lights the panel and does nothing else, so it sends no report, ticks nothing, changes no view, and ends no end.
+A panel that a motion woke from dark takes the next knob step, key, or contact as its wake, as a dark panel does, until it dims again.
+The core counts a motion when a reading of the accelerometer differs from a held reference by more than 0.1 g, summed over the axes.
+A difference counts after five still seconds alone, so a device that keeps moving never counts, and a sensor that reads the desk as motion never keeps the panel lit.
+The [motion decision record](../../../../docs/adr/wake-the-panel-when-the-device-moves-after-a-still-period.md) states why the rule fails toward a panel that stays dark.
 
 ## Rotation
 

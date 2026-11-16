@@ -30,6 +30,7 @@ fn a_script_names_each_step_in_order() {
                 battery 30 discharging\n\
                 battery 0 idle\n\
                 battery absent\n\
+                tilt\n\
                 link down\n";
     assert_eq!(
         parse(text).as_deref(),
@@ -71,6 +72,7 @@ fn a_script_names_each_step_in_order() {
                 charge: Charge::Idle
             }),
             Step::Battery(PowerInput::Absent),
+            Step::Tilt,
             Step::Link { up: false },
         ]
         .as_slice())
@@ -101,6 +103,7 @@ fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
         "tap 0 0",
         "swipe 0 0 1 1 10",
         "battery absent",
+        "tilt",
     ];
     let first_words: Vec<&str> = lines
         .iter()
@@ -149,6 +152,7 @@ fn a_faulty_line_fails_with_its_number_and_its_reason() {
         ("battery 101 idle\n", 1, Reason::Range),
         ("battery 50 idle now\n", 1, Reason::Surplus),
         ("battery absent now\n", 1, Reason::Surplus),
+        ("tilt left\n", 1, Reason::Surplus),
         ("# first\n\n\nwait x\n", 4, Reason::Malformed),
     ] {
         assert_eq!(parse(text), Err(ScriptFault { line, reason }), "{text:?}");

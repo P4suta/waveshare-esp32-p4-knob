@@ -45,6 +45,9 @@ fn input(bench: &mut Bench<'_>, window: &Window, desk: &mut Desk) -> io::Result<
         desk.linked = !desk.linked;
         bench.link(desk.linked)?;
     }
+    if window.is_key_pressed(WindowKey::T, KeyRepeat::No) {
+        bench.motion().tilt();
+    }
     let finger = window
         .get_mouse_down(MouseButton::Left)
         .then(|| window.get_mouse_pos(MouseMode::Discard))

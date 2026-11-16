@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
   "crates/axp2101",
+  "crates/qmi8658",
   "crates/co5300",
   "crates/cst9217",
   "crates/device-core",

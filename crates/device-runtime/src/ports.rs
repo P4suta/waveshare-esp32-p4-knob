@@ -108,6 +108,27 @@ pub trait PowerIo {
     fn read(&mut self, register: u8) -> Result<u8, PowerFault>;
 }
 
+/// The motion sensor took no bus transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MotionFault;
+
+/// The motion sensor behind its bus address.
+pub trait MotionIo {
+    /// Writes a register and its value in one bus transfer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the motion sensor takes no transfer.
+    fn write(&mut self, bytes: [u8; 2]) -> Result<(), MotionFault>;
+
+    /// Reads the registers from one register on in one bus transfer, which writes the register and reads after a repeated start.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the motion sensor takes no transfer.
+    fn read(&mut self, register: u8, bytes: &mut [u8]) -> Result<(), MotionFault>;
+}
+
 /// The panel took no level, no command, or no frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PanelFault;

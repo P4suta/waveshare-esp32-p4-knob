@@ -3973,3 +3973,101 @@ fn the_battery_row_opens_the_battery_view_which_takes_no_key_no_step_and_no_tap(
         "a tap on the chosen row opens the view"
     );
 }
+
+impl Bench {
+    /// Passes a motion at the present instant.
+    fn motion(&mut self) -> Vec<Logged> {
+        let at = Micros(self.at);
+        self.dispatch(Event::Motion(at))
+    }
+}
+
+#[test]
+fn a_motion_lights_a_dark_panel_and_does_nothing_else() {
+    let mut bench = Bench::new();
+    bench.jump(OFF_US);
+    assert_eq!(bench.app.light(), Light::Off);
+    assert_eq!(
+        bench.motion(),
+        [Logged::Light(Light::Full)],
+        "a motion ticks nothing, sends nothing, and names no view"
+    );
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+}
+
+#[test]
+fn the_first_input_after_a_motion_wake_only_wakes_the_panel_and_the_second_acts() {
+    for input in ["step", "boot", "power", "tap"] {
+        let mut bench = Bench::new();
+        bench.jump(OFF_US);
+        bench.motion();
+        let haptics = bench.haptics();
+        let give = |bench: &mut Bench| {
+            match input {
+                "step" => bench.detent(true),
+                "boot" => bench.key(BOOT_KEY),
+                "power" => bench.key(POWER_KEY),
+                _ => bench.tap_at(CENTER),
+            }
+            bench.tick(500_000);
+            bench.settle();
+        };
+        give(&mut bench);
+        assert_eq!(bench.app.view(), View::Layer(VOLUME), "{input}");
+        assert_eq!(bench.sent(), [], "{input}");
+        assert_eq!(bench.haptics(), haptics, "{input}");
+        give(&mut bench);
+        assert!(
+            bench.app.view() != View::Layer(VOLUME) || !bench.sent().is_empty(),
+            "the second {input} acts"
+        );
+    }
+}
+
+#[test]
+fn a_motion_on_a_lit_panel_restarts_the_time_to_dim_and_the_next_step_acts() {
+    let mut bench = Bench::new();
+    bench.jump(DIM_US - SECOND_US);
+    assert_eq!(bench.motion(), [], "a lit panel stays lit");
+    bench.jump(DIM_US - SECOND_US);
+    assert_eq!(bench.app.light(), Light::Full);
+    bench.jump(SECOND_US);
+    assert_eq!(bench.app.light(), Light::Dim);
+    let mut lit = Bench::new();
+    lit.motion();
+    lit.detent(true);
+    lit.settle();
+    assert!(!lit.sent().is_empty());
+}
+
+#[test]
+fn a_panel_that_dims_after_a_motion_wake_takes_the_next_input_as_usual() {
+    let mut bench = Bench::new();
+    bench.jump(OFF_US);
+    bench.motion();
+    bench.jump(DIM_US);
+    assert_eq!(bench.app.light(), Light::Dim);
+    bench.detent(true);
+    bench.settle();
+    assert!(!bench.sent().is_empty());
+}
+
+#[test]
+fn a_motion_ends_no_end() {
+    let mut bench = Bench::quiet(5, 10);
+    bench.open_tool(Tool::Countdown);
+    for _ in 0..4 {
+        bench.detent(false);
+    }
+    bench.key(BOOT_KEY);
+    bench.jump(61 * SECOND_US);
+    let ended = |bench: &Bench| {
+        matches!(
+            bench.app.view(),
+            View::Tool(Readout::Countdown { done: true, .. })
+        )
+    };
+    assert!(ended(&bench));
+    bench.motion();
+    assert!(ended(&bench), "the end still shows after a motion");
+}

@@ -16,7 +16,7 @@ use device_core::{
 };
 use device_preview::{
     bench,
-    board::{Bench, Incoming, Key, PanelStep, PowerManager, Turn, canvas, payload},
+    board::{Bench, Incoming, Key, PanelStep, PowerManager, Rig, Turn, canvas, payload},
 };
 use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
@@ -2429,6 +2429,110 @@ fn the_bus_task_reads_the_four_registers_every_two_seconds() -> io::Result<()> {
         rig.power.transfers(),
         5 * READING_TRANSFERS,
         "the restarts of a silent controller read the power manager every two seconds"
+    );
+    Ok(())
+}
+
+/// The light commands that a quiet panel takes until it goes dark, and those of its wake.
+fn dark_and_lit() -> io::Result<[PanelStep; 4]> {
+    Ok([
+        light_level(Light::Dim)?,
+        PanelStep::Write(DISPLAY_OFF.opcode(), Vec::new()),
+        light_level(Light::Full)?,
+        PanelStep::Write(DISPLAY_ON.opcode(), Vec::new()),
+    ])
+}
+
+#[test]
+fn a_tilted_device_wakes_a_dark_panel_without_a_report() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let started = bench.panel.len();
+    let sent = bench.sent.len();
+    bench.advance_us(120_000_000)?;
+    rig.motion.tilt();
+    bench.advance_us(200_000)?;
+    let after = bench.panel.get(started..).unwrap_or_default();
+    assert_eq!(light_steps(after), dark_and_lit()?);
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(
+        bench.sent.len(),
+        sent,
+        "the motion and the next detent send no report"
+    );
+    assert_eq!(bench.motor, [(0, Drive::Coast)], "they tick nothing");
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert!(
+        bench.sent.len() > sent,
+        "the second detent turns the volume"
+    );
+    Ok(())
+}
+
+/// Leaves a bench quiet until its panel goes dark, tilts its sensor, and gives the light commands after the start.
+fn tilted_in_the_dark(bench: &mut Bench<'_>, rig: &Rig) -> io::Result<Vec<PanelStep>> {
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let started = bench.panel.len();
+    bench.advance_us(120_000_000)?;
+    rig.motion.tilt();
+    bench.advance_us(200_000)?;
+    Ok(light_steps(bench.panel.get(started..).unwrap_or_default()))
+}
+
+#[test]
+fn a_motion_sensor_without_its_setup_wakes_nothing() -> io::Result<()> {
+    let dark = dark_and_lit()?;
+    let dark = dark.get(..2).unwrap_or_default();
+    {
+        bench!(rig, bench, DESK, |rig| rig.motion.silence(true));
+        assert_eq!(
+            tilted_in_the_dark(&mut bench, &rig)?,
+            dark,
+            "a silent sensor"
+        );
+    }
+    {
+        bench!(rig, bench, DESK, |rig| rig.motion.set_identity(0x00));
+        assert_eq!(tilted_in_the_dark(&mut bench, &rig)?, dark, "another chip");
+        assert_eq!(rig.motion.transfers(), 1, "another chip takes no setup");
+    }
+    bench!(rig, bench, DESK, |rig| rig.motion.refuse_writes(true));
+    assert_eq!(
+        tilted_in_the_dark(&mut bench, &rig)?,
+        dark,
+        "a refused setup"
+    );
+    assert_eq!(
+        rig.motion.transfers(),
+        2,
+        "a refused setup write ends the setup without a reading"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_bus_task_sets_up_the_motion_sensor_once_and_reads_it_every_tenth_of_a_second()
+-> io::Result<()> {
+    {
+        bench!(rig, bench, DESK);
+        bench.advance_us(2_000_000)?;
+        let started = rig.motion.transfers();
+        bench.advance_us(10_000_000)?;
+        assert_eq!(
+            rig.motion.transfers() - started,
+            100,
+            "a reading every 100 ms after the start, and no second setup"
+        );
+    }
+    bench!(rig, bench, DESK, |rig| rig.controller.silence(true));
+    bench.advance_us(10_000_000)?;
+    assert!(
+        rig.motion.transfers() > 4,
+        "the restarts of a silent controller read the sensor too"
     );
     Ok(())
 }

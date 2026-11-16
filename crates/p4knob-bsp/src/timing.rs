@@ -1,8 +1,9 @@
 use device_core::{
     app::{Acceleration, Tuning},
-    input::{contact::GestureTiming, keys::KeyTiming, knob::KnobTiming},
+    input::{contact::GestureTiming, keys::KeyTiming, knob::KnobTiming, motion::MotionTuning},
     layout::PANEL,
 };
+use qmi8658::COUNTS_PER_G;
 
 /// The time between two knob samples while a switch level settles.
 pub const KNOB_SAMPLE_US: u32 = 500;
@@ -23,6 +24,15 @@ pub const KEY_SETTLE_SAMPLES: u32 =
 pub const CONTROLLER_PERIOD_US: u32 = 10_000;
 /// The time between two ticks of the runtime.
 pub const TICK_US: u32 = 10_000;
+/// The time between two readings of the accelerometer.
+pub const MOTION_PERIOD_US: u32 = 100_000;
+/// The rule that turns readings of the accelerometer into motion.
+///
+/// A difference past a tenth of standard gravity, summed over the axes, counts as motion after five still seconds.
+pub const MOTION: MotionTuning = MotionTuning {
+    threshold: COUNTS_PER_G as u32 / 10,
+    still_us: 5_000_000,
+};
 
 /// The limits that the decoders of the core work with on this board.
 ///

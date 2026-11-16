@@ -1,6 +1,6 @@
 use crate::{
     pace::{RESTART_PAUSE_US, pause, pause_ms},
-    ports::{ClockIo, ControllerFault, ControllerIo, PowerIo, Timebase},
+    ports::{ClockIo, ControllerFault, ControllerIo, MotionIo, PowerIo, Timebase},
     state::System,
 };
 use core::convert::Infallible;
@@ -9,17 +9,101 @@ use cst9217::{
 };
 use device_core::{
     app::Event,
-    input::contact::{ContactSample, Point},
+    input::{
+        contact::{ContactSample, Point},
+        motion::{Motion, MotionSample},
+    },
     power::{Battery, Charge, StateOfCharge},
     time::Micros,
 };
-use p4knob_bsp::{contact::point, timing::CONTROLLER_PERIOD_US};
+use p4knob_bsp::{
+    contact::point,
+    timing::{CONTROLLER_PERIOD_US, MOTION, MOTION_PERIOD_US},
+};
 use pcf85063::{Kept, READ_BYTES, READ_START};
 
 const SECOND_US: u64 = 1_000_000;
 
 /// How often the bus task reads the power manager.
 const POWER_PERIOD_US: u64 = 2_000_000;
+
+/// The other devices of the bus, which the task reads between two contact readings and after a restart pause.
+struct Peers {
+    power: Power,
+    /// The motion sensor once its setup holds.
+    motion: Option<Sensor>,
+}
+
+impl Peers {
+    /// Reads each device whose period passed.
+    async fn poll(
+        &mut self,
+        system: &System,
+        time: &impl Timebase,
+        bus: &mut (impl PowerIo + MotionIo),
+    ) {
+        self.power.poll(system, time, bus);
+        if let Some(motion) = self.motion.as_mut() {
+            motion.poll(system, time, bus).await;
+        }
+    }
+}
+
+/// The detector of the motion sensor and the instant of its next reading.
+struct Sensor {
+    next: Micros,
+    motion: Motion,
+}
+
+impl Sensor {
+    /// Reads the identity and writes the setup of the publisher's example, and gives the readings that follow when both hold.
+    ///
+    /// Another identity or a refused transfer ends the setup, so the sensor gives no reading in this run.
+    fn set_up(time: &impl Timebase, sensor: &mut impl MotionIo) -> Option<Self> {
+        let mut identity = [0];
+        sensor
+            .read(qmi8658::IDENTITY_REGISTER, &mut identity)
+            .ok()?;
+        if identity != [qmi8658::IDENTITY] {
+            return None;
+        }
+        for write in qmi8658::SETUP {
+            sensor.write(write).ok()?;
+        }
+        Some(Self {
+            next: time.now(),
+            motion: Motion::new(MOTION),
+        })
+    }
+
+    /// Reads the sensor once its period passed, and passes a motion to the core.
+    ///
+    /// A refused reading leaves the detector as it is.
+    async fn poll(&mut self, system: &System, time: &impl Timebase, sensor: &mut impl MotionIo) {
+        let now = time.now();
+        if now < self.next {
+            return;
+        }
+        // The readings keep a grid of the period, so the length of a contact reading never stretches it.
+        let period = u64::from(MOTION_PERIOD_US);
+        let due = self.next.0.saturating_add(period);
+        self.next = Micros(if due > now.0 {
+            due
+        } else {
+            now.0.saturating_add(period)
+        });
+        let mut bytes = [0; qmi8658::SAMPLE_BYTES];
+        if sensor.read(qmi8658::SAMPLE_START, &mut bytes).is_err() {
+            return;
+        }
+        let qmi8658::Sample { x, y, z } = qmi8658::sample(bytes);
+        let (motion, moved) = self.motion.sample(MotionSample { at: now, x, y, z });
+        self.motion = motion;
+        if moved {
+            system.events.send(Event::Motion(now)).await;
+        }
+    }
+}
 
 /// The battery that the bus task read last and the instant of its next reading.
 struct Power {
@@ -178,8 +262,8 @@ async fn read(controller: &mut impl ControllerIo, time: &impl Timebase) -> Readi
 async fn follow(
     system: &System,
     time: &impl Timebase,
-    controller: &mut (impl ControllerIo + ClockIo + PowerIo),
-    power: &mut Power,
+    controller: &mut (impl ControllerIo + ClockIo + PowerIo + MotionIo),
+    peers: &mut Peers,
 ) {
     let mut resting = false;
     let mut unreadable = 0_u8;
@@ -189,7 +273,7 @@ async fn follow(
         time.wait_until(next).await;
         let reading = read(controller, time).await;
         write_owed(system, time, controller);
-        power.poll(system, time, controller);
+        peers.poll(system, time, controller).await;
         let at = time.now();
         if at > next {
             next = at;
@@ -234,23 +318,27 @@ async fn follow(
 /// The bus has this one owner, so each later device of the bus joins this task between two readings.
 /// It reads the real-time clock once in each run, and it writes each owed host time between two readings or after a restart pause.
 /// It reads the power manager every two seconds at the same places, so a dead controller leaves the battery reading alone.
+/// It sets up the motion sensor once in each run and reads it every 100 ms at the same places.
 pub async fn bus_task(
     system: &System,
     time: &impl Timebase,
-    mut bus: impl ControllerIo + ClockIo + PowerIo,
+    mut bus: impl ControllerIo + ClockIo + PowerIo + MotionIo,
 ) -> Infallible {
     keep_time(system, time, &mut bus).await;
-    let mut power = Power {
-        next: time.now(),
-        battery: Battery::Unread,
+    let mut peers = Peers {
+        power: Power {
+            next: time.now(),
+            battery: Battery::Unread,
+        },
+        motion: Sensor::set_up(time, &mut bus),
     };
     loop {
         if start(&mut bus, time).await.is_ok() {
-            follow(system, time, &mut bus, &mut power).await;
+            follow(system, time, &mut bus, &mut peers).await;
         } else {
             pause(time, RESTART_PAUSE_US).await;
         }
         write_owed(system, time, &mut bus);
-        power.poll(system, time, &mut bus);
+        peers.poll(system, time, &mut bus).await;
     }
 }

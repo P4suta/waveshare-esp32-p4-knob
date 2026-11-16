@@ -13,8 +13,8 @@ use device_runtime::{
     board::{Board, Ports},
     ports::{
         ByteLink, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo,
-        LinkLost, MotorIo, PanelFault, PanelIo, PowerFault, PowerIo, ProfileStore, SettingsStore,
-        StoreFault, Timebase,
+        LinkLost, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo, PowerFault, PowerIo,
+        ProfileStore, SettingsStore, StoreFault, Timebase,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -295,11 +295,116 @@ impl PowerManager {
     }
 }
 
+/// The motion sensor behind the bus, held at the reading that the bench gives it.
+///
+/// It gives that reading once the bus task read its identity and wrote each setup register of the publisher's example, and zeros before.
+pub struct MotionSensor {
+    identity: Cell<u8>,
+    identified: Cell<bool>,
+    /// The values of the setup registers, in the order of the setup.
+    setup: Cell<[u8; qmi8658::SETUP.len()]>,
+    sample: Cell<[i16; 3]>,
+    silent: Cell<bool>,
+    refusing: Cell<bool>,
+    transfers: Cell<u32>,
+}
+
+impl MotionSensor {
+    /// A QMI8658 that lies flat, with one standard gravity along its Z axis.
+    const fn new() -> Self {
+        Self {
+            identity: Cell::new(qmi8658::IDENTITY),
+            identified: Cell::new(false),
+            setup: Cell::new([0; qmi8658::SETUP.len()]),
+            sample: Cell::new([0, 0, 4096]),
+            silent: Cell::new(false),
+            refusing: Cell::new(false),
+            transfers: Cell::new(0),
+        }
+    }
+
+    /// Turns the sensor a quarter turn about its X axis.
+    pub fn tilt(&self) {
+        let [x, y, z] = self.sample.get();
+        self.sample.set([x, z.saturating_neg(), y]);
+    }
+
+    /// Sets the identity register, which names the chip.
+    pub fn set_identity(&self, identity: u8) {
+        self.identity.set(identity);
+    }
+
+    /// Makes the sensor take no transfer, or lets it answer again.
+    pub fn silence(&self, silent: bool) {
+        self.silent.set(silent);
+    }
+
+    /// Makes the sensor refuse each write, or take writes again.
+    pub fn refuse_writes(&self, refusing: bool) {
+        self.refusing.set(refusing);
+    }
+
+    /// How many transfers the bus task began with the sensor, the refused ones included.
+    pub fn transfers(&self) -> u32 {
+        self.transfers.get()
+    }
+
+    /// Whether the bus task read the identity and wrote each setup value of the example.
+    fn running(&self) -> bool {
+        self.identified.get() && self.setup.get() == qmi8658::SETUP.map(|[_, value]| value)
+    }
+
+    fn count(&self) {
+        self.transfers.set(self.transfers.get().saturating_add(1));
+    }
+}
+
 /// The shared bus behind its adapter, with the devices that the bench models on it.
 pub struct FakeBus<'a> {
     controller: &'a Controller,
     calendar: &'a Calendar,
     power: &'a PowerManager,
+    motion: &'a MotionSensor,
+}
+
+impl MotionIo for FakeBus<'_> {
+    fn write(&mut self, bytes: [u8; 2]) -> Result<(), MotionFault> {
+        let motion = self.motion;
+        motion.count();
+        if motion.silent.get() || motion.refusing.get() {
+            return Err(MotionFault);
+        }
+        let [register, value] = bytes;
+        let mut setup = motion.setup.get();
+        for (held, [setup_register, _]) in setup.iter_mut().zip(qmi8658::SETUP) {
+            if setup_register == register {
+                *held = value;
+            }
+        }
+        motion.setup.set(setup);
+        Ok(())
+    }
+
+    fn read(&mut self, register: u8, bytes: &mut [u8]) -> Result<(), MotionFault> {
+        let motion = self.motion;
+        motion.count();
+        if motion.silent.get() {
+            return Err(MotionFault);
+        }
+        bytes.fill(0);
+        if register == qmi8658::IDENTITY_REGISTER {
+            motion.identified.set(true);
+            if let Some(first) = bytes.first_mut() {
+                *first = motion.identity.get();
+            }
+        } else if register == qmi8658::SAMPLE_START && motion.running() {
+            let sample = motion.sample.get().map(i16::to_le_bytes);
+            for (byte, value) in bytes.iter_mut().zip(sample.into_iter().flatten()) {
+                *byte = value;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl PowerIo for FakeBus<'_> {
@@ -865,6 +970,7 @@ pub struct Rig {
     pub controller: Controller,
     pub calendar: Calendar,
     pub power: PowerManager,
+    pub motion: MotionSensor,
     pub panel: Panel,
     pub store: Store,
     pub profiles: Shelf,
@@ -878,6 +984,7 @@ impl Rig {
             controller: Controller::new(),
             calendar: Calendar::new(),
             power: PowerManager::new(),
+            motion: MotionSensor::new(),
             panel: Panel::new(),
             store: Store::new(),
             profiles: Shelf::new(),
@@ -1050,6 +1157,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 controller: &rig.controller,
                 calendar: &rig.calendar,
                 power: &rig.power,
+                motion: &rig.motion,
             },
             panel: FakePanel {
                 panel: &rig.panel,
@@ -1410,6 +1518,12 @@ impl<'a> Bench<'a> {
     #[must_use]
     pub const fn power(&self) -> &PowerManager {
         &self.rig.power
+    }
+
+    /// The motion sensor of the rig, which the next reading of the bus task reads.
+    #[must_use]
+    pub const fn motion(&self) -> &MotionSensor {
+        &self.rig.motion
     }
 
     /// Changes the link without letting a task run.

@@ -16,8 +16,8 @@ pub const MOST_DETENTS: u32 = 100;
 pub const FULL_BATTERY: u32 = 100;
 
 /// The first word of every script command.
-pub const COMMANDS: [&str; 9] = [
-    "wait", "turn", "press", "link", "touch", "lift", "tap", "swipe", "battery",
+pub const COMMANDS: [&str; 10] = [
+    "wait", "turn", "press", "link", "touch", "lift", "tap", "swipe", "battery", "tilt",
 ];
 
 /// One step of an event script.
@@ -41,6 +41,8 @@ pub enum Step {
     Swipe { from: Point, to: Point, ms: u32 },
     /// Sets what the power manager states about the battery.
     Battery(PowerInput),
+    /// Turns the motion sensor a quarter turn about its X axis.
+    Tilt,
 }
 
 /// What a `battery` line sets on the power manager.
@@ -174,6 +176,7 @@ fn step<'a>(command: &str, words: &mut impl Iterator<Item = &'a str>) -> Result<
                 },
             },
         }),
+        "tilt" => Step::Tilt,
         _ => return Err(Reason::Unknown),
     };
     if words.next().is_some() {

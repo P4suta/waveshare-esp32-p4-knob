@@ -1,5 +1,5 @@
 use crate::ports::{
-    ByteLink, ClockIo, ControllerIo, HidIo, KeysIo, KnobIo, MotorIo, PanelIo, PowerIo,
+    ByteLink, ClockIo, ControllerIo, HidIo, KeysIo, KnobIo, MotionIo, MotorIo, PanelIo, PowerIo,
     ProfileStore, SettingsStore, Timebase,
 };
 
@@ -9,7 +9,7 @@ pub trait Ports {
     type Knob: KnobIo;
     type Keys: KeysIo;
     /// The adapter of the shared bus, which holds the reset line of the capacitive controller.
-    type Bus: ControllerIo + ClockIo + PowerIo;
+    type Bus: ControllerIo + ClockIo + PowerIo + MotionIo;
     type Panel: PanelIo;
     type Motor: MotorIo;
     type Store: SettingsStore;

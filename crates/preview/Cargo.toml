@@ -10,6 +10,7 @@ publish.workspace = true
 co5300 = { path = "../co5300", version = "=0.1.0" }
 device-core = { path = "../device-core", version = "=0.1.0" }
 device-runtime = { path = "../device-runtime", version = "=0.1.0" }
+qmi8658 = { path = "../qmi8658", version = "=0.1.0" }
 host-link = { path = "../host-link", version = "=0.1.0" }
 device-ui = { path = "../device-ui", version = "=0.1.0" }
 p4knob-bsp = { path = "../p4knob-bsp", version = "=0.1.0" }

@@ -115,6 +115,9 @@ The [clock decision record](../../../../docs/adr/keep-universal-time-in-the-real
 It names the identity, the two status registers, and the percentage in the order of the publisher's example.
 It reads a missing battery whatever the percentage, and it refuses another identity and a percentage past 100 with a battery.
 The core keeps the percentage of a battery as a state of charge, which takes 0 through 100 and nothing past it.
+`crates/qmi8658` is a `no_std` crate without dependencies that holds the setup writes of the motion sensor and reads its samples.
+It ties the counts of one standard gravity to the range byte of the setup with a constant assertion.
+The motion detector of the core compares each reading with a held reference and keeps the reading that began the still period.
 
 ## Host link crate
 
@@ -158,6 +161,9 @@ A host time reaches the core and the clock with the instant of its arrival.
 The bus task writes it between two readings or after a restart pause, moved on by the whole seconds since then, and a refused write leaves without a retry.
 The bus task reads the power manager every two seconds between two readings and after each restart pause, so a dead controller leaves the battery reading alone.
 A refused transfer or a refused reading names no battery, and a battery that differs from the last reading reaches the core task, which puts it in the scene.
+The bus task sets up the motion sensor once in each run and reads it at the same places on a grid of 100 ms.
+The grid keeps the period whatever the length of a contact reading.
+Another identity or a refused setup transfer ends the setup for the run, and a reading that the detector counts reaches the core as a motion.
 An unreadable report changes no contact, and five of them in a row cancel the contact and start the controller again.
 The display task starts the panel, draws the scene that the core names into a canvas that the caller lends, and presents one frame per change.
 A scene holds the view and the settings in effect as one value, so a value and its redraw arrive together.
@@ -291,6 +297,7 @@ An event script holds one command on each line, and a line that starts with `#` 
 `wait` lets milliseconds pass, `turn` turns the knob by detents, and `press` presses the `boot` or the `power` key.
 `link` raises or drops the host link, and `touch`, `lift`, `tap`, and `swipe` move a finger over panel pixels.
 `battery` sets a connected battery at a percentage with `charging`, `charged`, `discharging`, or `idle`, or no battery with `absent`.
+`tilt` turns the motion sensor a quarter turn about its X axis.
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.
 A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.
@@ -304,7 +311,7 @@ With `--png`, `--raw`, or `--log` it replays the script of `--replay` and writes
 An image or a frame file needs a frame, so a script that ends before the panel started writes no file.
 Without a file to write, the program opens a window that shows one panel pixel in each window pixel.
 The mouse wheel and the left and right arrow keys turn the knob, and a held left mouse button is a finger.
-`B` and `P` press the `BOOT` and the `PWR` key, `L` drops or raises the host link, and `Esc` closes the window.
+`B` and `P` press the `BOOT` and the `PWR` key, `L` drops or raises the host link, `T` tilts the motion sensor, and `Esc` closes the window.
 The window starts with the link raised and prints each log line when its output occurs.
 The bench clock follows the wall clock in the window by at most 100 ms in one update.
 One wheel unit of the window library turns one detent, and one update turns at most four detents.

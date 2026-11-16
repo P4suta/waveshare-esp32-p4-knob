@@ -294,3 +294,14 @@ fn a_battery_line_sets_what_the_battery_view_shows() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn a_tilt_of_a_still_device_lights_the_dark_panel() -> io::Result<()> {
+    let dark = "link up\nwait 600\nwait 121000\n";
+    assert_eq!(untimed(&record_of(dark)?, "pixels"), ["pixels off"]);
+    assert_eq!(
+        untimed(&record_of(&format!("{dark}tilt\nwait 200\n"))?, "pixels"),
+        ["pixels off", "pixels on"]
+    );
+    Ok(())
+}
