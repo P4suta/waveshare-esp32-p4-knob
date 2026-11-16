@@ -213,8 +213,35 @@ A ring with a fixed highlight failed both menu cases, and so did a menu step tha
 A period that each contact sample restarts failed the test of a contact off the panel and the test of a short period.
 A query without the finger and a query without the waiting tap each failed the tests of the quiet period.
 A menu that waits for a second tap failed the tests of each tap in the menu.
+The system list tests reject a report or a layer change from a knob step on a system screen, and a highlight past an end.
+They reject a highlight of the system list that changes a setting, and values that open on another value than the kept one.
+They reject a preview as the values open, a previewed value that outlives the `PWR` key, and a kept value that the `PWR` key drops.
+They reject a rotation that shows before a key keeps it, and a keep that names no settings for the store.
+They reject a tap off the rows that chooses, and a finger that rests on a row and chooses nothing.
+They reject a system screen that closes on a link change or after a quiet time, and a temporary layer that returns under one.
+The setting tests reject more than five values, a value that changes a second field, and a brightness that names a farther value.
+The rotation tests pin one content pixel to its panel pixel under a quarter turn.
+They reject a rotation that returns another pixel, and a point off the square that moves onto the panel.
+The list tests reject a row place that the list leaves empty.
+The screen tests reject a system row and a value row with other words than their setting gives.
+The runtime cases reject a brightness command without a change and a highlighted brightness that misses the panel.
+They reject a panel start with another brightness than the present one, and a refused brightness without a restart.
+They reject a tick with another strength than the highlighted one.
+They reject a write without a keep, a write of the record that the store holds, and a keep that a failed write stops.
+They reject a frame, a tap, and a finger path that a kept rotation leaves upright.
+Seven temporary changes failed the system list tests for their reason.
+Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
+Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
+Three more changes failed the tests of a system screen that stays.
+They were a link loss that closes one, a quiet time that closes one, and a temporary layer that returns under one.
+Three more failed the runtime cases.
+They were a start with an older scene, a brightness command for every scene, and a failed write that counts as written.
+A row place at the first row failed the list test of the interface crate, and two looser facet checks failed the gate tests.
+A first store that writes at each keep failed the test of an unchanged value.
+A first mapping without its guard failed the test of a point off the square.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
+They reject a log without the brightness commands of the panel or without a stored record.
 They reject an image from a replay that showed no frame.
 The plan tests reject an unknown option, a missing value, a repeated option, a file to write without a script, and a frame count without a window.
 The input tests reject a turn from a wheel movement that holds no number and a panel point from a position past the panel.
@@ -235,4 +262,6 @@ The hosted workflows haven't run, because the repository has no remote.
 The trace gate ran on the development host alone, so its compiler and sanitizer run on the hosted Linux runner stays unrun.
 The simulator program built and linked in a Linux container without window system packages.
 Its window found no display there, so the window stays untried on Linux.
+No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.
+The firmware has no store adapter yet, so a kept setting lasts until the restart of a device.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.

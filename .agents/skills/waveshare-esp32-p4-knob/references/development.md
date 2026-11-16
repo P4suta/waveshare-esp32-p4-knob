@@ -19,9 +19,15 @@ Its report model owns the report descriptor, the report identifiers, and the rep
 The USB component receives the descriptor from the core at start, and the Bluetooth profile and the emulator probe read the same bytes.
 `xtask` derives the probe's expected reports from the core's layouts.
 `App::transition` takes one event and returns the next state with one effect record.
-The record holds one report to send, one haptic tick, and one view to show at most, so a transition allocates nothing and can't exceed it.
+The record holds at most one report to send, one haptic tick with its strength, and one view to show.
+It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
-The view is one layer or the ring menu with its highlight, and the [navigation decision record](../../../../docs/adr/reach-every-screen-with-the-knob-and-the-two-side-keys.md) states how a person moves between views.
+The view is one layer, the ring menu, the system list, or the values of one setting, each with its highlight.
+The [navigation decision record](../../../../docs/adr/reach-every-screen-with-the-knob-and-the-two-side-keys.md) states how a person moves between views.
+One function of the core changes the screen, and it closes the gestures of the earlier screen first.
+The core holds the kept settings and the highlighted value of one setting.
+The [settings decision record](../../../../docs/adr/preview-a-setting-in-the-core-and-write-it-when-a-key-keeps-it.md) states why the core previews a value and the runtime writes it.
+A setting offers its values as a short list, and the interface crate holds the words of each value.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
 
 ## Stored records
