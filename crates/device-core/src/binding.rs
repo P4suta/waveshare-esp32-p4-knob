@@ -1,5 +1,5 @@
 use crate::{
-    hid::{ConsumerUsage, KeyboardReport, PointerReport, Report},
+    hid::{ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport, Report},
     icon::Icon,
 };
 
@@ -42,6 +42,54 @@ impl Trigger {
     pub const fn index(self) -> usize {
         self as usize
     }
+
+    /// Whether the trigger is a knob step under a modifier contact.
+    #[must_use]
+    pub const fn is_held(self) -> bool {
+        matches!(self, Self::HeldClockwise | Self::HeldCounterclockwise)
+    }
+}
+
+/// Modifiers that stay down while a contact holds the knob, with the keys that the steps stroke.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hold {
+    modifiers: Modifiers,
+    opens: KeyCode,
+    moves: KeyCode,
+}
+
+impl Hold {
+    /// Names the modifiers, the key of the first step, and the key of each further step.
+    ///
+    /// Returns `None` without a modifier.
+    #[must_use]
+    pub const fn new(modifiers: Modifiers, opens: KeyCode, moves: KeyCode) -> Option<Self> {
+        if modifiers.bits() == Modifiers::NONE.bits() {
+            return None;
+        }
+        Some(Self {
+            modifiers,
+            opens,
+            moves,
+        })
+    }
+
+    #[must_use]
+    pub const fn modifiers(self) -> Modifiers {
+        self.modifiers
+    }
+
+    /// The key that the first step of a hold strokes.
+    #[must_use]
+    pub const fn opens(self) -> KeyCode {
+        self.opens
+    }
+
+    /// The key that each further step of a hold strokes.
+    #[must_use]
+    pub const fn moves(self) -> KeyCode {
+        self.moves
+    }
 }
 
 /// A move from the active layer to another one of the profile.
@@ -62,6 +110,8 @@ pub enum Action {
     /// The strokes of one macro of the profile, in order.
     Macro(u8),
     Layer(LayerChange),
+    /// Strokes under modifiers that stay down while a contact holds the knob.
+    Hold(Hold),
 }
 
 /// A label of printable ASCII.
@@ -358,6 +408,8 @@ pub enum ActionFault {
     Macro(u8),
     /// The action sends a report that presses nothing.
     EmptyStroke,
+    /// The action holds modifiers under a contact, and its place has no modifier contact.
+    Unheld,
 }
 
 /// Why a set of layers, macros, and pages is no profile.
@@ -388,6 +440,11 @@ pub enum ProfileFault {
     },
     /// A binding sends a report that presses nothing.
     EmptyStroke {
+        layer: u8,
+        trigger: Trigger,
+    },
+    /// A binding holds modifiers under a contact, and its trigger has no modifier contact.
+    Unheld {
         layer: u8,
         trigger: Trigger,
     },
@@ -427,8 +484,16 @@ impl Profile {
     }
 
     /// Why an action fits no profile with the given counts of layers and macros.
-    const fn unfit(action: Action, layer_count: usize, macro_count: usize) -> Option<ActionFault> {
+    ///
+    /// `held` states whether a modifier contact rests when the action runs.
+    const fn unfit(
+        action: Action,
+        layer_count: usize,
+        macro_count: usize,
+        held: bool,
+    ) -> Option<ActionFault> {
         match action {
+            Action::Hold(_) if !held => Some(ActionFault::Unheld),
             Action::Layer(LayerChange::To(target)) if target as usize >= layer_count => {
                 Some(ActionFault::Layer(target))
             }
@@ -446,7 +511,8 @@ impl Profile {
             | Action::Keys(_)
             | Action::Pointer(_)
             | Action::Macro(_)
-            | Action::Layer(_) => None,
+            | Action::Layer(_)
+            | Action::Hold(_) => None,
         }
     }
 
@@ -519,7 +585,12 @@ impl Profile {
             let mut slot = 0;
             while let (Some(layer), true) = (&layers[index], slot < Trigger::COUNT) {
                 let trigger = Trigger::ALL[slot];
-                match Self::unfit(layer.action(trigger), layer_count, macro_count) {
+                match Self::unfit(
+                    layer.action(trigger),
+                    layer_count,
+                    macro_count,
+                    trigger.is_held(),
+                ) {
                     Some(ActionFault::Layer(target)) => {
                         return Err(ProfileFault::LayerReference {
                             layer: index as u8,
@@ -540,6 +611,12 @@ impl Profile {
                             trigger,
                         });
                     }
+                    Some(ActionFault::Unheld) => {
+                        return Err(ProfileFault::Unheld {
+                            layer: index as u8,
+                            trigger,
+                        });
+                    }
                     None => {}
                 }
                 slot += 1;
@@ -551,7 +628,7 @@ impl Profile {
             let mut key = 0;
             while let (Some(held), true) = (&pages[page], key < Page::KEYS) {
                 if let Some(soft) = &held.keys[key]
-                    && let Some(fault) = Self::unfit(soft.action, layer_count, macro_count)
+                    && let Some(fault) = Self::unfit(soft.action, layer_count, macro_count, false)
                 {
                     return Err(ProfileFault::Key {
                         page: page as u8,

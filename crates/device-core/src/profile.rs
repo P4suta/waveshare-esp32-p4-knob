@@ -1,5 +1,7 @@
 use crate::{
-    binding::{Action, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger},
+    binding::{
+        Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger,
+    },
     hid::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
         PointerReport, Report, ReportId,
@@ -43,6 +45,7 @@ const ACTION_KEYS: u8 = 2;
 const ACTION_POINTER: u8 = 3;
 const ACTION_MACRO: u8 = 4;
 const ACTION_LAYER: u8 = 5;
+const ACTION_HOLD: u8 = 6;
 const CHANGE_NEXT: u8 = 0;
 const CHANGE_PREVIOUS: u8 = 1;
 const CHANGE_TO: u8 = 2;
@@ -132,6 +135,12 @@ fn write_action(writer: &mut Writer<'_>, action: Action) {
         Action::Layer(LayerChange::To(index)) => {
             writer.bytes(&[ACTION_LAYER, CHANGE_TO, index]);
         }
+        Action::Hold(hold) => writer.bytes(&[
+            ACTION_HOLD,
+            hold.modifiers().bits(),
+            hold.opens().usage(),
+            hold.moves().usage(),
+        ]),
     }
 }
 
@@ -249,6 +258,17 @@ fn read_action(reader: &mut Reader<'_>) -> Result<Action, RecordFault> {
                 .map(|index| Action::Layer(LayerChange::To(index))),
             tag => Err(RecordFault::Tag(tag)),
         },
+        ACTION_HOLD => {
+            let modifiers = Modifiers::from_bits(reader.byte()?);
+            let mut key = || {
+                reader
+                    .byte()
+                    .and_then(|usage| KeyCode::new(usage).ok_or(RecordFault::Usage))
+            };
+            Hold::new(modifiers, key()?, key()?)
+                .map(Action::Hold)
+                .ok_or(RecordFault::Usage)
+        }
         tag => Err(RecordFault::Tag(tag)),
     }
 }

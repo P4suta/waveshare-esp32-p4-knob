@@ -1,6 +1,6 @@
 use device_core::{
     binding::{
-        Action, ActionFault, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile,
+        Action, ActionFault, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile,
         ProfileFault, SoftKey, Trigger,
     },
     hid::{
@@ -593,7 +593,7 @@ fn an_icon_code_without_an_icon_is_rejected_with_its_value() {
 #[test]
 fn an_unknown_tag_is_rejected_with_its_value() {
     let plain = tiny(Action::None, &[]);
-    for tag in [6, 7, 0x80, 0xFF] {
+    for tag in [7, 8, 0x80, 0xFF] {
         assert_eq!(
             rejected(&plain, &[(ACTION, tag)]),
             Some(RecordFault::Tag(tag))
@@ -802,4 +802,87 @@ fn arbitrary_bytes_decode_to_a_fault() {
         }
         assert!(decode(&bytes).is_err());
     }
+}
+
+/// The offset of the action that the layer of `held` binds to its clockwise step under a modifier contact.
+const HELD_ACTION: usize = ACTION + 2;
+
+/// One layer named `L` whose clockwise step under a modifier contact runs `action`.
+fn held(action: Action) -> Profile {
+    built(
+        &[Layer::new(name("L")).bind(Trigger::HeldClockwise, action)],
+        &[],
+        0,
+    )
+}
+
+fn hold(modifiers: Modifiers, opens: KeyCode, moves: KeyCode) -> Action {
+    Action::Hold(
+        Hold::new(modifiers, opens, moves)
+            .unwrap_or_else(|| unreachable!("test holds name a modifier")),
+    )
+}
+
+#[test]
+fn a_hold_has_its_documented_bytes() {
+    let profile = held(hold(
+        Modifiers::LEFT_GUI.with(Modifiers::LEFT_SHIFT),
+        KeyCode::TAB,
+        KeyCode::LEFT_ARROW,
+    ));
+    let record = encoded(&profile);
+    assert_eq!(record[ACTION..HELD_ACTION], [0, 0]);
+    assert_eq!(record[HELD_ACTION..HELD_ACTION + 4], [6, 0x0A, 0x2B, 0x50]);
+    assert_eq!(decode(&record), Ok(profile));
+}
+
+#[test]
+fn the_fields_of_a_hold_are_checked() {
+    let profile = held(hold(Modifiers::LEFT_GUI, KeyCode::TAB, KeyCode::LEFT_ARROW));
+    assert_eq!(
+        rejected(&profile, &[(HELD_ACTION + 1, 0)]),
+        Some(RecordFault::Usage),
+        "a hold without a modifier"
+    );
+    for offset in [HELD_ACTION + 2, HELD_ACTION + 3] {
+        for usage in [0x00, 0xE0, 0xFF] {
+            assert_eq!(
+                rejected(&profile, &[(offset, usage)]),
+                Some(RecordFault::Usage),
+                "offset {offset} usage {usage:#04x}"
+            );
+        }
+    }
+    let plain_step = [
+        (ACTION, 6),
+        (ACTION + 1, 0x08),
+        (ACTION + 2, 0x2B),
+        (ACTION + 3, 0x50),
+        (ACTION + 4, 0),
+        (ACTION + 5, 0),
+    ];
+    assert_eq!(
+        rejected(&profile, &plain_step),
+        Some(RecordFault::Profile(ProfileFault::Unheld {
+            layer: 0,
+            trigger: Trigger::Clockwise
+        }))
+    );
+
+    let plain = tiny(Action::None, &[]);
+    let pages = page_count(&plain);
+    let stroke = Action::Keys(chord(Modifiers::LEFT_GUI, &[KeyCode::TAB]));
+    let keyed = paged(
+        plain,
+        &[page("P", &[SoftKey::new(name("K"), Icon::Info, stroke)])],
+    );
+    assert_eq!(encoded(&keyed)[pages + 7..pages + 11], [2, 0x08, 1, 0x2B]);
+    assert_eq!(
+        rejected(&keyed, &[(pages + 7, 6), (pages + 9, 0x2B)]),
+        Some(RecordFault::Profile(ProfileFault::Key {
+            page: 0,
+            key: 0,
+            fault: ActionFault::Unheld
+        }))
+    );
 }

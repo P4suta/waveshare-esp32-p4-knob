@@ -612,7 +612,7 @@ impl App {
                 feel.strokes_per_step().saturating_mul(factor).min(most)
             }
             Action::Macro(_) => feel.strokes_per_step(),
-            Action::None | Action::Layer(_) => 1,
+            Action::None | Action::Layer(_) | Action::Hold(_) => 1,
         };
         for _ in 0..repeats {
             self.run(profile, action);
@@ -736,6 +736,7 @@ impl App {
                 }
             }
             Action::Layer(change) => self.go(profile, Destination::Changed(change)),
+            Action::Hold(_) => {}
         }
     }
 

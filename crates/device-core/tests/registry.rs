@@ -29,7 +29,7 @@ fn sent(layer: u8, trigger: Trigger) -> Option<Vec<u8>> {
         }
         Action::Keys(report) => Report::Keyboard(report),
         Action::Pointer(report) => Report::Pointer(report),
-        Action::None | Action::Macro(_) | Action::Layer(_) => return None,
+        Action::None | Action::Macro(_) | Action::Layer(_) | Action::Hold(_) => return None,
     };
     Some(report.payload().as_bytes().to_vec())
 }
@@ -303,7 +303,7 @@ fn key_sent(page: u8, key: u8) -> Option<Vec<u8>> {
             Report::Consumer(device_core::hid::ConsumerReport::pressed(usage))
         }
         Action::Pointer(report) => Report::Pointer(report),
-        Action::None | Action::Macro(_) | Action::Layer(_) => return None,
+        Action::None | Action::Macro(_) | Action::Layer(_) | Action::Hold(_) => return None,
     };
     Some(report.payload().as_bytes().to_vec())
 }

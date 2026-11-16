@@ -1,6 +1,6 @@
 use device_core::{
     binding::{
-        Action, ActionFault, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile,
+        Action, ActionFault, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile,
         ProfileFault, SoftKey, Trigger,
     },
     hid::{
@@ -446,4 +446,59 @@ fn a_change_from_a_missing_layer_leads_home() {
     };
     assert_eq!(changed(7, LayerChange::Next), Ok(1));
     assert_eq!(changed(7, LayerChange::Previous), Ok(1));
+}
+
+fn hold() -> Hold {
+    Hold::new(Modifiers::LEFT_GUI, KeyCode::TAB, KeyCode::LEFT_ARROW)
+        .unwrap_or_else(|| unreachable!("the test hold names a modifier"))
+}
+
+#[test]
+fn a_hold_names_its_modifiers_and_its_two_keys_and_needs_a_modifier() {
+    assert_eq!(Hold::new(Modifiers::NONE, KeyCode::TAB, KeyCode::TAB), None);
+    let hold = hold();
+    assert_eq!(hold.modifiers(), Modifiers::LEFT_GUI);
+    assert_eq!(hold.opens(), KeyCode::TAB);
+    assert_eq!(hold.moves(), KeyCode::LEFT_ARROW);
+}
+
+#[test]
+fn a_step_under_a_modifier_contact_alone_binds_a_hold() {
+    assert_eq!(
+        Trigger::ALL.map(Trigger::is_held),
+        [
+            false, false, true, true, false, false, false, false, false, false
+        ]
+    );
+    for trigger in Trigger::ALL {
+        let switch = layer("Switch").bind(trigger, Action::Hold(hold()));
+        let built = profile(&[layer("Plain"), switch], &[], 0);
+        if trigger.is_held() {
+            assert!(built.is_ok(), "{trigger:?}");
+        } else {
+            assert_eq!(
+                built,
+                Err(ProfileFault::Unheld { layer: 1, trigger }),
+                "{trigger:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_soft_key_keeps_no_hold() -> Result<(), ProfileFault> {
+    let plain = profile(&[layer("Volume")], &[], 0)?;
+    let faulty = page(
+        "Faulty",
+        &[key("Fine", MUTE), key("Hold", Action::Hold(hold()))],
+    );
+    assert_eq!(
+        plain.with_pages(&[faulty]),
+        Err(ProfileFault::Key {
+            page: 0,
+            key: 1,
+            fault: ActionFault::Unheld
+        })
+    );
+    Ok(())
 }

@@ -46,6 +46,9 @@ A profile record ends with its pages of soft keys.
 The decoder rejects a page without a key, and a key whose action fits no layer, no macro, or no report of the profile.
 It rejects a release inside a macro, bytes left over, and a reference to a layer or a macro that the profile lacks.
 It rejects a binding whose report presses nothing, as the profile constructor does.
+A hold action takes the tag 6 with its modifiers, its opening key, and its moving key.
+The decoder rejects a hold without a modifier or with an unknown key.
+It rejects a hold on a soft key and on a trigger without a modifier contact, as the profile constructor does.
 An accepted profile record encodes back to the same bytes.
 The settings decoder rejects each field outside its range and a pair of idle times that the [interaction rules](interaction.md) exclude.
 
