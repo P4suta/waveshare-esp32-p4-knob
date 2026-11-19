@@ -279,6 +279,15 @@ esp_err_t i2c_master_multi_buffer_transmit(i2c_master_dev_handle_t device,
     return trace_write_outcome();
 }
 
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *write_buffer, size_t write_size,
+                              int timeout_ms)
+{
+    (void)timeout_ms;
+    line("write %02x", (unsigned)device->address);
+    trace_bytes(write_buffer, write_size);
+    return trace_write_outcome();
+}
+
 esp_err_t i2c_master_receive(i2c_master_dev_handle_t device, uint8_t *read_buffer, size_t read_size,
                              int timeout_ms)
 {

@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
-use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace, compare};
+use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, PLAYBACK_SECTIONS, Trace, compare};
 use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     assurance::Suite,
@@ -73,6 +73,8 @@ const COMPONENT_PROGRAMS: &str = "target/component-cases";
 const CASED_COMPONENTS: [&str; 2] = ["knob_usb", "knob_card"];
 const TRACES: &str = "verification/vendor-trace";
 const TRACE_PROGRAMS: &str = "target/vendor-trace";
+/// The directory that receives the sources that the catalog names by digest and never saves.
+const UNSAVED: &str = "target/unsaved-sources";
 const COMPILER: &str = "cc";
 /// The three promoted warnings stop a stub that no longer fits a preserved source.
 ///
@@ -93,15 +95,23 @@ const FRAMEWORK_INCLUDES: [&str; 3] = [
     "upstream/esp-idf/components/esp_common/include",
 ];
 
-/// One preserved driver with the files that its trace program needs, below the references.
+/// One driver with the files that its trace program needs.
+///
+/// The preserved files lie below the references, and the unsaved ones lie below the directory of unsaved sources.
 struct Harness {
     name: &'static str,
     sections: &'static [&'static str],
     includes: &'static [&'static str],
     sources: &'static [&'static str],
+    unsaved_includes: &'static [&'static str],
+    unsaved_sources: &'static [&'static str],
+    /// The compiler options that stand in for the build of the driver's component.
+    options: &'static [&'static str],
+    /// The libraries that the driver links, which follow the sources on the command line.
+    libraries: &'static [&'static str],
 }
 
-const HARNESSES: [Harness; 2] = [
+const HARNESSES: [Harness; 3] = [
     Harness {
         name: "co5300",
         sections: &PANEL_SECTIONS,
@@ -115,6 +125,10 @@ const HARNESSES: [Harness; 2] = [
             "upstream/esp_lcd_co5300/esp_lcd_co5300_spi.c",
             "upstream/esp-idf/components/esp_lcd/src/esp_lcd_panel_io.c",
         ],
+        unsaved_includes: &[],
+        unsaved_sources: &[],
+        options: &[],
+        libraries: &[],
     },
     Harness {
         name: "cst9217",
@@ -129,6 +143,29 @@ const HARNESSES: [Harness; 2] = [
             "upstream/esp-idf/components/esp_lcd/src/esp_lcd_panel_io.c",
             "upstream/esp-idf/components/esp_lcd/i2c/esp_lcd_panel_io_i2c_v2.c",
         ],
+        unsaved_includes: &[],
+        unsaved_sources: &[],
+        options: &[],
+        libraries: &[],
+    },
+    Harness {
+        name: "es8389",
+        sections: &PLAYBACK_SECTIONS,
+        includes: &[],
+        sources: &[],
+        unsaved_includes: &[
+            "esp_codec_dev/include",
+            "esp_codec_dev/include/codec",
+            "esp_codec_dev/interface",
+            "esp_codec_dev/device/include",
+            "esp_codec_dev/device/private_inc",
+        ],
+        unsaved_sources: &[
+            "esp_codec_dev/device/es8389/es8389.c",
+            "esp_codec_dev/src/esp_codec_dev_vol.c",
+        ],
+        options: &["-DESP_CODEC_DEV_VERSION=\"2.0.0-beta5\""],
+        libraries: &["-lm"],
     },
 ];
 const DECISIONS: &str = "docs/adr";
@@ -333,7 +370,11 @@ fn observe(
         let name = name
             .to_str()
             .ok_or_else(|| at(&path, "file name is not UTF-8"))?;
-        let local_file = format!("{relative}/{name}");
+        let local_file = if relative.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{relative}/{name}")
+        };
         let kind = entry.file_type().map_err(|error| at(&path, error))?;
         if kind.is_dir() {
             observe(&path, &local_file, files)?;
@@ -484,6 +525,8 @@ fn fetch_sources() -> Result<(), TaskError> {
         retrieved += fetch_into(Path::new(directory), records)?;
     }
     println!("Retrieved {retrieved} preserved sources");
+    let unsaved = require_unsaved(&inventory(Path::new(REFERENCES), Records::Hardware)?)?;
+    println!("Retrieved {unsaved} unsaved sources into {UNSAVED}");
     Ok(())
 }
 
@@ -496,44 +539,82 @@ fn fetch_into(directory: &Path, records: Records) -> Result<usize, TaskError> {
         let Some(file) = source.preserved() else {
             continue;
         };
-        let destination = directory.join(file.local_file());
-        let parent = destination
-            .parent()
-            .ok_or_else(|| at(&destination, "preserved path has no directory"))?;
-        fs::create_dir_all(parent).map_err(|error| at(parent, error))?;
-        let name = destination
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| at(&destination, "preserved path has no UTF-8 file name"))?;
-        let partial = destination.with_file_name(format!("{name}.partial"));
-        let target = partial
-            .to_str()
-            .ok_or_else(|| at(&partial, "path is not UTF-8"))?;
-        run(
-            "curl",
-            &[
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--location",
-                "--proto",
-                "=https",
-                "--output",
-                target,
-                source.url(),
-            ],
+        retrieve(
+            source.url(),
+            &directory.join(file.local_file()),
+            file.sha256(),
         )?;
-        let actual = digest(&partial)?;
-        if actual != file.sha256() {
-            fs::remove_file(&partial).map_err(|error| at(&partial, error))?;
-            return Err(at(
-                &destination,
-                format!("retrieved bytes have sha256 {actual}, which differs from the record"),
-            ));
-        }
-        fs::rename(&partial, &destination).map_err(|error| at(&destination, error))?;
         retrieved += 1;
     }
+    Ok(retrieved)
+}
+
+/// Retrieves one file beside its destination and moves it there when its digest equals the recorded one.
+fn retrieve(url: &str, destination: &Path, sha256: &str) -> Result<(), TaskError> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| at(destination, "retrieved path has no directory"))?;
+    fs::create_dir_all(parent).map_err(|error| at(parent, error))?;
+    let name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| at(destination, "retrieved path has no UTF-8 file name"))?;
+    let partial = destination.with_file_name(format!("{name}.partial"));
+    let target = partial
+        .to_str()
+        .ok_or_else(|| at(&partial, "path is not UTF-8"))?;
+    run(
+        "curl",
+        &[
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--proto",
+            "=https",
+            "--output",
+            target,
+            url,
+        ],
+    )?;
+    let actual = digest(&partial)?;
+    if actual != sha256 {
+        fs::remove_file(&partial).map_err(|error| at(&partial, error))?;
+        return Err(at(
+            destination,
+            format!("retrieved bytes have sha256 {actual}, which differs from the record"),
+        ));
+    }
+    fs::rename(&partial, destination).map_err(|error| at(destination, error))
+}
+
+/// The files of the directory that receives unsaved sources.
+fn unsaved() -> Result<Vec<ObservedFile>, TaskError> {
+    let directory = Path::new(UNSAVED);
+    let mut files = Vec::new();
+    if directory.is_dir() {
+        observe(directory, "", &mut files)?;
+    }
+    Ok(files)
+}
+
+/// Retrieves the absent and altered unsaved files, then requires that the directory holds the recorded bytes and nothing else.
+///
+/// The directory lies below the build directory, which any build may change, so every caller hashes every file again.
+fn require_unsaved(inventory: &Inventory) -> Result<usize, TaskError> {
+    let directory = Path::new(UNSAVED);
+    let observed = unsaved()?;
+    let mut retrieved = 0_usize;
+    for source in inventory.unsaved_retrievals(&observed) {
+        let Some(file) = source.unsaved() else {
+            continue;
+        };
+        retrieve(source.url(), &directory.join(file.file()), file.sha256())?;
+        retrieved += 1;
+    }
+    inventory
+        .check_unsaved(&unsaved()?)
+        .map_err(|fault| at(directory, fault))?;
     Ok(retrieved)
 }
 
@@ -675,12 +756,18 @@ fn component_cases() -> Result<(), TaskError> {
     Ok(())
 }
 
-/// Compiles the preserved drivers with the recording stubs, runs them, and writes or compares their traces.
+/// Compiles the drivers with the recording stubs, runs them, and writes or compares their traces.
+///
+/// The preserved drivers have to equal their records.
+/// The task retrieves each absent unsaved file and hashes every unsaved file before any compiler runs.
 fn traces(mode: Generated) -> Result<(), TaskError> {
     let references = Path::new(REFERENCES);
-    inventory(references, Records::Hardware)?
+    let inventory = inventory(references, Records::Hardware)?;
+    inventory
         .check_preserved(&preserved(references)?)
         .map_err(|fault| at(references, fault))?;
+    require_unsaved(&inventory)?;
+    let unsaved = Path::new(UNSAVED);
     let directory = Path::new(TRACES);
     let programs = Path::new(TRACE_PROGRAMS);
     fs::create_dir_all(programs).map_err(|error| at(programs, error))?;
@@ -699,15 +786,23 @@ fn traces(mode: Generated) -> Result<(), TaskError> {
             .iter()
             .map(|&flag| flag.to_owned())
             .collect();
+        arguments.extend(harness.options.iter().map(|&option| option.to_owned()));
         arguments.extend(["-include".to_owned(), forced.clone()]);
         arguments.extend(["-I".to_owned(), stubs.clone()]);
         for include in FRAMEWORK_INCLUDES.iter().chain(harness.includes) {
             arguments.extend(["-I".to_owned(), text(references.join(include))?]);
         }
+        for include in harness.unsaved_includes {
+            arguments.extend(["-I".to_owned(), text(unsaved.join(include))?]);
+        }
         arguments.extend(["-o".to_owned(), program.clone(), main, recorder.clone()]);
         for source in harness.sources {
             arguments.push(text(references.join(source))?);
         }
+        for source in harness.unsaved_sources {
+            arguments.push(text(unsaved.join(source))?);
+        }
+        arguments.extend(harness.libraries.iter().map(|&library| library.to_owned()));
         let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
         capture(COMPILER, &arguments)?;
         let generated = String::from_utf8(capture(&program, &[])?)
@@ -738,7 +833,7 @@ fn traces(mode: Generated) -> Result<(), TaskError> {
         HARNESSES.len(),
         match mode {
             Generated::Write => "written",
-            Generated::Compare => "match the preserved sources",
+            Generated::Compare => "match their sources",
         }
     );
     Ok(())

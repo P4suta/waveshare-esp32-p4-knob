@@ -1,5 +1,6 @@
 use xtask::sources::{
     ASSET_FIELDS, Inventory, InventoryFault, ObservedFile, PreservationFault, REQUIRED_FIELDS,
+    UnsavedFault,
 };
 
 const DIGEST: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -260,6 +261,202 @@ fn absent_and_altered_preserved_files_are_planned_for_retrieval() -> Result<(), 
     Ok(())
 }
 
+#[test]
+fn an_unsaved_file_carries_its_digest() -> Result<(), InventoryFault> {
+    let text = with(&[("unsaved_file", "component/driver.c"), ("sha256", DIGEST)]);
+    let inventory = Inventory::parse(&text)?;
+    let source = &inventory.sources()[0];
+    assert!(source.preserved().is_none());
+    assert_eq!(
+        source.unsaved().map(|file| (file.file(), file.sha256())),
+        Some(("component/driver.c", DIGEST))
+    );
+    Ok(())
+}
+
+#[test]
+fn an_unsaved_file_needs_its_digest() {
+    assert_eq!(
+        Inventory::parse(&with(&[("unsaved_file", "component/driver.c")])).err(),
+        Some(InventoryFault::FileWithoutDigest { record: 0 })
+    );
+    let text = with(&[("unsaved_file", "component/driver.c"), ("sha256", "abc")]);
+    assert_eq!(
+        Inventory::parse(&text).err(),
+        Some(InventoryFault::MalformedDigest { record: 0 })
+    );
+}
+
+#[test]
+fn a_record_names_one_place_for_its_bytes() {
+    let text = with(&[
+        ("local_file", "upstream/driver.c"),
+        ("unsaved_file", "component/driver.c"),
+        ("sha256", DIGEST),
+    ]);
+    assert_eq!(
+        Inventory::parse(&text).err(),
+        Some(InventoryFault::TwoPlaces { record: 0 })
+    );
+    let text = with(&[
+        ("local_file", "upstream/driver.c"),
+        ("unsaved_file", "component/driver.c"),
+    ]);
+    assert_eq!(
+        Inventory::parse(&text).err(),
+        Some(InventoryFault::TwoPlaces { record: 0 })
+    );
+}
+
+#[test]
+fn an_unsaved_path_stays_inside_the_unsaved_directory() {
+    for path in [
+        "",
+        "/driver.c",
+        "../driver.c",
+        "component/../driver.c",
+        "component/./driver.c",
+        "component//driver.c",
+        "component/",
+        "component\\\\driver.c",
+    ] {
+        let text = format!(
+            "{}unsaved_file = \"{path}\"\nsha256 = \"{DIGEST}\"\n",
+            record(&COMPLETE)
+        );
+        assert_eq!(
+            Inventory::parse(&text).err(),
+            Some(InventoryFault::PathOutsideUnsavedDirectory { record: 0 }),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn two_records_cannot_claim_one_unsaved_file() {
+    let one = with(&[("unsaved_file", "component/driver.c"), ("sha256", DIGEST)]);
+    let text = format!("{one}{one}");
+    assert_eq!(
+        Inventory::parse(&text).err(),
+        Some(InventoryFault::DuplicateFile { record: 1 })
+    );
+}
+
+#[test]
+fn unsaved_files_must_exist_match_and_be_listed() -> Result<(), InventoryFault> {
+    let text = format!(
+        "{}{}{}{}",
+        with(&[("unsaved_file", "component/a.h"), ("sha256", DIGEST)]),
+        with(&[("unsaved_file", "component/b.h"), ("sha256", OTHER_DIGEST)]),
+        with(&[("local_file", "upstream/c.h"), ("sha256", DIGEST)]),
+        record(&COMPLETE)
+    );
+    let inventory = Inventory::parse(&text)?;
+    let a = observed("component/a.h", DIGEST);
+    let b = observed("component/b.h", OTHER_DIGEST);
+
+    assert_eq!(inventory.check_unsaved(&[a.clone(), b.clone()]), Ok(()));
+    assert_eq!(inventory.check_unsaved(&[b.clone(), a.clone()]), Ok(()));
+    assert_eq!(
+        inventory.check_unsaved(std::slice::from_ref(&a)),
+        Err(UnsavedFault::Absent {
+            file: "component/b.h".to_owned()
+        })
+    );
+    assert_eq!(
+        inventory.check_unsaved(&[]),
+        Err(UnsavedFault::Absent {
+            file: "component/a.h".to_owned()
+        })
+    );
+    assert_eq!(
+        inventory.check_unsaved(&[a.clone(), observed("component/b.h", DIGEST)]),
+        Err(UnsavedFault::DigestMismatch {
+            file: "component/b.h".to_owned(),
+            actual: DIGEST.to_owned()
+        })
+    );
+    assert_eq!(
+        inventory.check_unsaved(&[a, b, observed("component/c.h", DIGEST)]),
+        Err(UnsavedFault::Unlisted {
+            file: "component/c.h".to_owned()
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn each_place_is_checked_without_the_files_of_the_other() -> Result<(), InventoryFault> {
+    let text = format!(
+        "{}{}",
+        with(&[("unsaved_file", "component/a.h"), ("sha256", DIGEST)]),
+        with(&[("local_file", "upstream/c.h"), ("sha256", OTHER_DIGEST)]),
+    );
+    let inventory = Inventory::parse(&text)?;
+    let unsaved = observed("component/a.h", DIGEST);
+    let preserved = observed("upstream/c.h", OTHER_DIGEST);
+
+    assert_eq!(
+        inventory.check_preserved(std::slice::from_ref(&preserved)),
+        Ok(())
+    );
+    assert_eq!(
+        inventory.check_unsaved(std::slice::from_ref(&unsaved)),
+        Ok(())
+    );
+    assert_eq!(
+        inventory.check_preserved(&[preserved, observed("upstream/component/a.h", DIGEST)]),
+        Err(PreservationFault::Unlisted {
+            local_file: "upstream/component/a.h".to_owned()
+        })
+    );
+    assert_eq!(
+        inventory.check_unsaved(&[unsaved, observed("upstream/c.h", OTHER_DIGEST)]),
+        Err(UnsavedFault::Unlisted {
+            file: "upstream/c.h".to_owned()
+        })
+    );
+    Ok(())
+}
+
+fn planned_unsaved(inventory: &Inventory, present: &[ObservedFile]) -> Vec<String> {
+    inventory
+        .unsaved_retrievals(present)
+        .filter_map(|source| source.unsaved())
+        .map(|file| file.file().to_owned())
+        .collect()
+}
+
+#[test]
+fn absent_and_altered_unsaved_files_are_planned_for_retrieval() -> Result<(), InventoryFault> {
+    let text = format!(
+        "{}{}{}{}",
+        with(&[("unsaved_file", "component/a.h"), ("sha256", DIGEST)]),
+        with(&[("unsaved_file", "component/b.h"), ("sha256", OTHER_DIGEST)]),
+        with(&[("local_file", "upstream/c.h"), ("sha256", DIGEST)]),
+        record(&COMPLETE)
+    );
+    let inventory = Inventory::parse(&text)?;
+    let a = observed("component/a.h", DIGEST);
+    let b = observed("component/b.h", OTHER_DIGEST);
+
+    assert!(planned_unsaved(&inventory, &[a.clone(), b]).is_empty());
+    assert_eq!(
+        planned_unsaved(&inventory, std::slice::from_ref(&a)),
+        ["component/b.h"]
+    );
+    assert_eq!(
+        planned_unsaved(&inventory, &[a, observed("component/b.h", DIGEST)]),
+        ["component/b.h"]
+    );
+    assert_eq!(
+        planned_unsaved(&inventory, &[]),
+        ["component/a.h", "component/b.h"]
+    );
+    assert_eq!(planned(&inventory, &[]), ["upstream/c.h"]);
+    Ok(())
+}
+
 const ASSET: [(&str, &str); 5] = [
     ("url", "https://example.com/font.ttf"),
     ("retrieved", "2026-11-16"),
@@ -336,5 +533,22 @@ fn an_asset_file_obeys_the_rules_of_a_preserved_file() {
     assert_eq!(
         kept.map(|file| file.map(|file| file.local_file().to_owned())),
         Ok(Some("upstream/font.ttf".to_owned()))
+    );
+}
+
+/// No command retrieves an unsaved file of the asset inventory, so a record there would name bytes that nothing checks.
+#[test]
+fn an_asset_record_names_no_unsaved_file() {
+    let mut fields = ASSET.to_vec();
+    fields.extend([("unsaved_file", "font/font.ttf"), ("sha256", DIGEST)]);
+    assert_eq!(
+        Inventory::parse_assets(&record(&fields)).err(),
+        Some(InventoryFault::UnsavedAsset { record: 0 })
+    );
+    let mut fields = ASSET.to_vec();
+    fields.extend([("unsaved_file", "font/font.ttf")]);
+    assert_eq!(
+        Inventory::parse_assets(&record(&fields)).err(),
+        Some(InventoryFault::UnsavedAsset { record: 0 })
     );
 }

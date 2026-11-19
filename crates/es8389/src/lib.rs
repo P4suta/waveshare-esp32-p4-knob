@@ -1,0 +1,166 @@
+//! The register steps that play a stream through an ES8389 codec.
+//!
+//! The codec follows the clocks of the stream and takes the master clock at 256 times the sample rate.
+//! The steps follow the publisher's driver, and the tests compare them with its recorded trace.
+#![no_std]
+
+/// One step of a sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Writes a value to a register.
+    Write { register: u8, value: u8 },
+    /// Reads a register, replaces its bits inside the mask with those of the value, and writes the result.
+    Update { register: u8, mask: u8, value: u8 },
+    /// Turns the amplifier on or off.
+    Amplifier { on: bool },
+}
+
+/// The value that an update writes after it read a register.
+#[must_use]
+pub const fn updated(read: u8, mask: u8, value: u8) -> u8 {
+    (read & !mask) | (value & mask)
+}
+
+const fn write(register: u8, value: u8) -> Step {
+    Step::Write { register, value }
+}
+
+const fn update(register: u8, mask: u8, value: u8) -> Step {
+    Step::Update {
+        register,
+        mask,
+        value,
+    }
+}
+
+/// The steps that open the codec with the amplifier off.
+///
+/// The sequence leaves both output levels at the register value 191 and ends with the analog supply of both paths on.
+pub const OPEN: [Step; 82] = [
+    Step::Amplifier { on: false },
+    write(0xF3, 0x00),
+    write(0x00, 0x7E),
+    write(0xF3, 0x38),
+    write(0x24, 0x64),
+    write(0x25, 0x04),
+    write(0x45, 0x03),
+    write(0x60, 0x2A),
+    write(0x61, 0xC9),
+    write(0x62, 0x4F),
+    write(0x63, 0x06),
+    write(0x6B, 0x00),
+    write(0x6D, 0x16),
+    write(0x6E, 0xAA),
+    write(0x6F, 0x66),
+    write(0x70, 0x99),
+    write(0x23, 0x00),
+    write(0x72, 0x10),
+    write(0x73, 0x10),
+    write(0x10, 0xC4),
+    write(0x01, 0x08),
+    write(0xF1, 0x00),
+    write(0x12, 0x01),
+    write(0x13, 0x01),
+    write(0x14, 0x01),
+    write(0x15, 0x01),
+    write(0x16, 0x35),
+    write(0x17, 0x09),
+    write(0x18, 0x91),
+    write(0x19, 0x28),
+    write(0x1A, 0x01),
+    write(0x1B, 0x01),
+    write(0x1C, 0x11),
+    write(0x2A, 0x00),
+    write(0x20, 0x60),
+    write(0x40, 0x60),
+    write(0xF0, 0x01),
+    write(0x02, 0x00),
+    write(0x04, 0x00),
+    write(0x05, 0x10),
+    write(0x06, 0x00),
+    write(0x07, 0xC0),
+    write(0x08, 0x00),
+    write(0x09, 0xC0),
+    write(0x0A, 0x80),
+    write(0x0B, 0x04),
+    write(0x0C, 0x01),
+    write(0x0D, 0x00),
+    write(0x0F, 0x10),
+    write(0x21, 0x1F),
+    write(0x22, 0x7F),
+    write(0x2F, 0xC0),
+    write(0x30, 0xF4),
+    write(0x31, 0x00),
+    write(0x44, 0x00),
+    write(0x41, 0x7F),
+    write(0x42, 0x7F),
+    write(0x43, 0x10),
+    write(0x49, 0x0F),
+    write(0x4C, 0xC0),
+    write(0x00, 0x00),
+    write(0x03, 0xC1),
+    write(0x00, 0x01),
+    write(0x4D, 0x00),
+    write(0x26, 0xBF),
+    write(0x27, 0xBF),
+    write(0x28, 0xBF),
+    write(0x46, 0xBF),
+    write(0x47, 0xBF),
+    write(0x48, 0xBE),
+    write(0x4D, 0x00),
+    update(0x69, 0x20, 0x20),
+    write(0x61, 0xD9),
+    write(0x64, 0x8F),
+    write(0x10, 0xE4),
+    write(0x00, 0x01),
+    write(0x03, 0xC3),
+    write(0x24, 0x6A),
+    write(0x25, 0x0A),
+    update(0x01, 0x01, 0x00),
+    update(0x02, 0xC0, 0x00),
+    write(0xF0, 0x12),
+];
+
+/// The steps that select 16-bit samples in the Philips format and turn the analog supply on again.
+pub const FORMAT: [Step; 14] = [
+    update(0x20, 0xE0, 0x60),
+    update(0x40, 0xE0, 0x60),
+    update(0x0C, 0xE0, 0x00),
+    update(0x20, 0x1C, 0x00),
+    update(0x40, 0x1C, 0x00),
+    write(0x4D, 0x00),
+    update(0x69, 0x20, 0x20),
+    write(0x61, 0xD9),
+    write(0x64, 0x8F),
+    write(0x10, 0xE4),
+    write(0x00, 0x01),
+    write(0x03, 0xC3),
+    write(0x24, 0x6A),
+    write(0x25, 0x0A),
+];
+
+/// The steps that turn the analog supply on, turn the amplifier on, and end the silence of the output path.
+///
+/// The publisher's driver states that the codec may drop its analog supply while the stream clocks stand still.
+/// The sequence turns that supply on again, so it runs after each such pause.
+pub const START: [Step; 11] = [
+    write(0x4D, 0x00),
+    update(0x69, 0x20, 0x20),
+    write(0x61, 0xD9),
+    write(0x64, 0x8F),
+    write(0x10, 0xE4),
+    write(0x00, 0x01),
+    write(0x03, 0xC3),
+    write(0x24, 0x6A),
+    write(0x25, 0x0A),
+    Step::Amplifier { on: true },
+    update(0x40, 0x03, 0x00),
+];
+
+/// The steps that silence the output path, turn the amplifier off, and stop the path.
+pub const STOP: [Step; 4] = [
+    update(0x40, 0x03, 0x03),
+    Step::Amplifier { on: false },
+    update(0x61, 0x20, 0x00),
+    write(0x10, 0xD4),
+];

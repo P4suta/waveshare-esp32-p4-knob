@@ -1,0 +1,277 @@
+[channel]
+device 10 400000
+result ok
+
+[open over clear registers]
+pin 53 output
+pin 53 low
+write 10 f3 00
+write 10 00 7e
+write 10 f3 38
+write 10 24 64
+write 10 25 04
+write 10 45 03
+write 10 60 2a
+write 10 61 c9
+write 10 62 4f
+write 10 63 06
+write 10 6b 00
+write 10 6d 16
+write 10 6e aa
+write 10 6f 66
+write 10 70 99
+write 10 23 00
+write 10 72 10
+write 10 73 10
+write 10 10 c4
+write 10 01 08
+write 10 f1 00
+write 10 12 01
+write 10 13 01
+write 10 14 01
+write 10 15 01
+write 10 16 35
+write 10 17 09
+write 10 18 91
+write 10 19 28
+write 10 1a 01
+write 10 1b 01
+write 10 1c 11
+write 10 2a 00
+write 10 20 60
+write 10 40 60
+write 10 f0 01
+write 10 02 00
+write 10 04 00
+write 10 05 10
+write 10 06 00
+write 10 07 c0
+write 10 08 00
+write 10 09 c0
+write 10 0a 80
+write 10 0b 04
+write 10 0c 01
+write 10 0d 00
+write 10 0f 10
+write 10 21 1f
+write 10 22 7f
+write 10 2f c0
+write 10 30 f4
+write 10 31 00
+write 10 44 00
+write 10 41 7f
+write 10 42 7f
+write 10 43 10
+write 10 49 0f
+write 10 4c c0
+write 10 00 00
+write 10 03 c1
+write 10 00 01
+write 10 4d 00
+write 10 26 bf
+write 10 27 bf
+write 10 28 bf
+write 10 46 bf
+write 10 47 bf
+write 10 48 be
+write 10 4d 00
+write-read 10 69 then 1 = 00
+write 10 69 20
+write 10 61 d9
+write 10 64 8f
+write 10 10 e4
+write 10 00 01
+write 10 03 c3
+write 10 24 6a
+write 10 25 0a
+write-read 10 01 then 1 = 00
+write 10 01 00
+write-read 10 02 then 1 = 00
+write 10 02 00
+write 10 f0 12
+result ok
+
+[format over clear registers]
+write-read 10 20 then 1 = 00
+write 10 20 60
+write-read 10 40 then 1 = 00
+write 10 40 60
+write-read 10 0c then 1 = 00
+write 10 0c 00
+write-read 10 20 then 1 = 00
+write 10 20 00
+write-read 10 40 then 1 = 00
+write 10 40 00
+write 10 4d 00
+write-read 10 69 then 1 = 00
+write 10 69 20
+write 10 61 d9
+write 10 64 8f
+write 10 10 e4
+write 10 00 01
+write 10 03 c3
+write 10 24 6a
+write 10 25 0a
+result ok
+
+[start over clear registers]
+write 10 4d 00
+write-read 10 69 then 1 = 00
+write 10 69 20
+write 10 61 d9
+write 10 64 8f
+write 10 10 e4
+write 10 00 01
+write 10 03 c3
+write 10 24 6a
+write 10 25 0a
+pin 53 high
+write-read 10 40 then 1 = 00
+write 10 40 00
+result ok
+
+[stop over clear registers]
+write-read 10 40 then 1 = 00
+write 10 40 03
+pin 53 low
+write-read 10 61 then 1 = 00
+write 10 61 00
+write 10 10 d4
+result ok
+
+[open over set registers]
+pin 53 output
+pin 53 low
+write 10 f3 00
+write 10 00 7e
+write 10 f3 38
+write 10 24 64
+write 10 25 04
+write 10 45 03
+write 10 60 2a
+write 10 61 c9
+write 10 62 4f
+write 10 63 06
+write 10 6b 00
+write 10 6d 16
+write 10 6e aa
+write 10 6f 66
+write 10 70 99
+write 10 23 00
+write 10 72 10
+write 10 73 10
+write 10 10 c4
+write 10 01 08
+write 10 f1 00
+write 10 12 01
+write 10 13 01
+write 10 14 01
+write 10 15 01
+write 10 16 35
+write 10 17 09
+write 10 18 91
+write 10 19 28
+write 10 1a 01
+write 10 1b 01
+write 10 1c 11
+write 10 2a 00
+write 10 20 60
+write 10 40 60
+write 10 f0 01
+write 10 02 00
+write 10 04 00
+write 10 05 10
+write 10 06 00
+write 10 07 c0
+write 10 08 00
+write 10 09 c0
+write 10 0a 80
+write 10 0b 04
+write 10 0c 01
+write 10 0d 00
+write 10 0f 10
+write 10 21 1f
+write 10 22 7f
+write 10 2f c0
+write 10 30 f4
+write 10 31 00
+write 10 44 00
+write 10 41 7f
+write 10 42 7f
+write 10 43 10
+write 10 49 0f
+write 10 4c c0
+write 10 00 00
+write 10 03 c1
+write 10 00 01
+write 10 4d 00
+write 10 26 bf
+write 10 27 bf
+write 10 28 bf
+write 10 46 bf
+write 10 47 bf
+write 10 48 be
+write 10 4d 00
+write-read 10 69 then 1 = ff
+write 10 69 ff
+write 10 61 d9
+write 10 64 8f
+write 10 10 e4
+write 10 00 01
+write 10 03 c3
+write 10 24 6a
+write 10 25 0a
+write-read 10 01 then 1 = ff
+write 10 01 fe
+write-read 10 02 then 1 = ff
+write 10 02 3f
+write 10 f0 12
+result ok
+
+[format over set registers]
+write-read 10 20 then 1 = ff
+write 10 20 7f
+write-read 10 40 then 1 = ff
+write 10 40 7f
+write-read 10 0c then 1 = ff
+write 10 0c 1f
+write-read 10 20 then 1 = ff
+write 10 20 e3
+write-read 10 40 then 1 = ff
+write 10 40 e3
+write 10 4d 00
+write-read 10 69 then 1 = ff
+write 10 69 ff
+write 10 61 d9
+write 10 64 8f
+write 10 10 e4
+write 10 00 01
+write 10 03 c3
+write 10 24 6a
+write 10 25 0a
+result ok
+
+[start over set registers]
+write 10 4d 00
+write-read 10 69 then 1 = ff
+write 10 69 ff
+write 10 61 d9
+write 10 64 8f
+write 10 10 e4
+write 10 00 01
+write 10 03 c3
+write 10 24 6a
+write 10 25 0a
+pin 53 high
+write-read 10 40 then 1 = ff
+write 10 40 fc
+result ok
+
+[stop over set registers]
+write-read 10 40 then 1 = ff
+write 10 40 ff
+pin 53 low
+write-read 10 61 then 1 = ff
+write 10 61 df
+write 10 10 d4
+result ok

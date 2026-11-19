@@ -146,6 +146,10 @@ A slot, a volume level, and a local offset have types that hold their range, so 
 A reset sequence holds line levels and waits, and every other sequence holds waits with commands or bus transfers.
 The crates perform no effect, so an adapter walks the steps and stops at the first one that fails.
 The controller crate reads ten report bytes as a contact, a release, or a fault that states neither.
+`crates/es8389` is a `no_std` crate without dependencies that holds the register steps of the playback codec.
+A step writes a register, updates the bits of a register inside a mask, or switches the amplifier.
+Its open, format, start, and stop sequences follow the publisher's driver for a codec that follows the stream clocks.
+The open sequence leaves both output levels at register value 191, and no sequence changes them.
 `crates/vendor-trace` reads the driver traces that the [verification reference](verification.md) describes.
 
 ## Runtime
@@ -367,11 +371,12 @@ mise x -- just check
 It also runs the pin binding check, the peripheral registry gate, the simulator argument check, and the workflow linters.
 `mise x -- just sim` opens the simulator window, and `mise x -- just sim --help` lists its options.
 `mise x -- just sim-arguments` runs the simulator argument check alone.
-`mise x -- just traces` writes the driver traces again after a preserved driver, a stub, or a harness changes.
+`mise x -- just traces` writes the driver traces again after a driver record, a stub, or a harness changes.
 `mise x -- just peripherals` runs the peripheral registry gate alone.
 `mise x -- just docs` checks the references, the source inventory, the preserved files, and the decision records.
 `mise x -- just dependencies` checks advisories, licenses, bans, package sources, and secrets.
 `mise x -- just sources` retrieves preserved files that are absent or altered and refuses bytes whose digest differs from the inventory.
+It retrieves the unsaved files of the inventory into `target/unsaved-sources` under the same rule.
 Each recipe runs `xtask` from its own build directory so that the checks can rebuild the workspace.
 
 ## Firmware workspace
@@ -453,6 +458,9 @@ Each `[[source]]` record names its `url`, `retrieved`, `model`, `revision`, `lic
 A record with `local_file` also names the `sha256` of the saved bytes.
 Saved files live under `references/upstream` and keep the publisher's bytes.
 Add a record before citing a new source, and save bytes only when the license permits redistribution.
+A record with `unsaved_file` names the `sha256` of a file that a gate compiles and that the repository never keeps.
+Such a file lives under `target/unsaved-sources`, and a record names one of the two places at most.
+Use `unsaved_file` for a source whose license limits where its bytes may go, as the codec device component's license does.
 State what the delivered unit still has to confirm in the `unverified` field.
 
 ## Decision records

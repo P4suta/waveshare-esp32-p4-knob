@@ -3,16 +3,17 @@ use p4knob_bsp::{
     bus,
     contact::point,
     pins::{
-        CONTROLLER_HAS_REPORT, CONTROLLER_IN_RESET, CONTROLLER_INTERRUPT, CONTROLLER_RESET, Level,
-        PANEL_IN_RESET, PANEL_RESET,
+        AMPLIFIER_ENABLE, AMPLIFIER_ENABLED, CONTROLLER_HAS_REPORT, CONTROLLER_IN_RESET,
+        CONTROLLER_INTERRUPT, CONTROLLER_RESET, Level, PANEL_IN_RESET, PANEL_RESET,
     },
 };
 use std::io;
-use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace};
+use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, PLAYBACK_SECTIONS, Trace};
 
 const PANEL_TRACE: &str = include_str!("../../../verification/vendor-trace/traces/co5300.trace");
 const CONTROLLER_TRACE: &str =
     include_str!("../../../verification/vendor-trace/traces/cst9217.trace");
+const PLAYBACK_TRACE: &str = include_str!("../../../verification/vendor-trace/traces/es8389.trace");
 const LAST: u16 = PANEL.diameter - 1;
 
 fn section(text: &'static str, required: &[&str], name: &str) -> io::Result<Vec<&'static str>> {
@@ -86,6 +87,63 @@ fn the_controller_lines_and_the_bus_follow_the_publisher_trace() -> io::Result<(
             .as_str()
         )
     );
+    Ok(())
+}
+
+#[test]
+fn the_playback_codec_address_and_the_amplifier_line_follow_the_publisher_trace() -> io::Result<()>
+{
+    let channel = section(PLAYBACK_TRACE, &PLAYBACK_SECTIONS, "channel")?;
+    assert_eq!(
+        channel.first(),
+        Some(
+            &format!(
+                "device {:02x} {}",
+                bus::AUDIO_OUTPUT.address.value(),
+                bus::HERTZ
+            )
+            .as_str()
+        )
+    );
+    let pin = AMPLIFIER_ENABLE.pin.number();
+    for state in ["clear", "set"] {
+        let open = section(
+            PLAYBACK_TRACE,
+            &PLAYBACK_SECTIONS,
+            &format!("open over {state} registers"),
+        )?;
+        assert_eq!(
+            open[..2],
+            [
+                format!("pin {pin} output"),
+                format!("pin {pin} {}", level(AMPLIFIER_ENABLED.when(false))),
+            ],
+            "{state}"
+        );
+        let switches = |name: &str| -> io::Result<Vec<&str>> {
+            Ok(section(
+                PLAYBACK_TRACE,
+                &PLAYBACK_SECTIONS,
+                &format!("{name} over {state} registers"),
+            )?
+            .into_iter()
+            .filter(|line| line.starts_with("pin "))
+            .collect())
+        };
+        assert_eq!(
+            switches("start")?,
+            [format!("pin {pin} {}", level(AMPLIFIER_ENABLED.when(true)))],
+            "{state}"
+        );
+        assert_eq!(
+            switches("stop")?,
+            [format!(
+                "pin {pin} {}",
+                level(AMPLIFIER_ENABLED.when(false))
+            )],
+            "{state}"
+        );
+    }
     Ok(())
 }
 

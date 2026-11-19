@@ -29,10 +29,37 @@ impl Preserved {
     }
 }
 
+/// A file that a build directory receives by its digest and that the repository never keeps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsaved {
+    file: String,
+    sha256: String,
+}
+
+impl Unsaved {
+    /// The path below the directory of unsaved files.
+    pub fn file(&self) -> &str {
+        &self.file
+    }
+
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+}
+
+/// Where the bytes of a source live.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Bytes {
+    /// The record cites the source and keeps no bytes.
+    Cited,
+    Preserved(Preserved),
+    Unsaved(Unsaved),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     url: String,
-    preserved: Option<Preserved>,
+    bytes: Bytes,
 }
 
 impl Source {
@@ -41,7 +68,17 @@ impl Source {
     }
 
     pub fn preserved(&self) -> Option<&Preserved> {
-        self.preserved.as_ref()
+        match &self.bytes {
+            Bytes::Preserved(file) => Some(file),
+            Bytes::Cited | Bytes::Unsaved(_) => None,
+        }
+    }
+
+    pub fn unsaved(&self) -> Option<&Unsaved> {
+        match &self.bytes {
+            Bytes::Unsaved(file) => Some(file),
+            Bytes::Cited | Bytes::Preserved(_) => None,
+        }
     }
 }
 
@@ -60,6 +97,9 @@ pub enum InventoryFault {
     DigestWithoutFile { record: usize },
     MalformedDigest { record: usize },
     PathOutsidePreservedDirectory { record: usize },
+    PathOutsideUnsavedDirectory { record: usize },
+    TwoPlaces { record: usize },
+    UnsavedAsset { record: usize },
     DuplicateFile { record: usize },
 }
 
@@ -76,13 +116,13 @@ impl fmt::Display for InventoryFault {
             Self::FileWithoutDigest { record } => {
                 write!(
                     formatter,
-                    "source record {record} names local_file without sha256"
+                    "source record {record} names a file without sha256"
                 )
             }
             Self::DigestWithoutFile { record } => {
                 write!(
                     formatter,
-                    "source record {record} names sha256 without local_file"
+                    "source record {record} names sha256 without local_file or unsaved_file"
                 )
             }
             Self::MalformedDigest { record } => write!(
@@ -93,17 +133,51 @@ impl fmt::Display for InventoryFault {
                 formatter,
                 "source record {record} needs a local_file below {PRESERVED_DIRECTORY}/ without traversal"
             ),
+            Self::PathOutsideUnsavedDirectory { record } => write!(
+                formatter,
+                "source record {record} needs an unsaved_file that names a path without traversal"
+            ),
+            Self::TwoPlaces { record } => write!(
+                formatter,
+                "source record {record} names both local_file and unsaved_file"
+            ),
+            Self::UnsavedAsset { record } => write!(
+                formatter,
+                "asset record {record} names an unsaved_file, which no command retrieves"
+            ),
             Self::DuplicateFile { record } => {
-                write!(
-                    formatter,
-                    "source record {record} repeats an earlier local_file"
-                )
+                write!(formatter, "source record {record} repeats an earlier file")
             }
         }
     }
 }
 
 impl std::error::Error for InventoryFault {}
+
+/// Why the directory of unsaved files differs from the records.
+#[derive(Debug, PartialEq, Eq)]
+pub enum UnsavedFault {
+    Absent { file: String },
+    DigestMismatch { file: String, actual: String },
+    Unlisted { file: String },
+}
+
+impl fmt::Display for UnsavedFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Absent { file } => write!(formatter, "unsaved source is absent: {file}"),
+            Self::DigestMismatch { file, actual } => write!(
+                formatter,
+                "unsaved source {file} has sha256 {actual}, which differs from its record"
+            ),
+            Self::Unlisted { file } => {
+                write!(formatter, "unsaved file has no source record: {file}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for UnsavedFault {}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum PreservationFault {
@@ -142,15 +216,20 @@ pub struct Inventory {
 impl Inventory {
     /// Reads the inventory of fonts and icons.
     pub fn parse_assets(text: &str) -> Result<Self, InventoryFault> {
-        Self::parse_records(text, &ASSET_FIELDS)
+        Self::parse_records(text, &ASSET_FIELDS, false)
     }
 
     /// Reads the inventory of hardware sources.
     pub fn parse(text: &str) -> Result<Self, InventoryFault> {
-        Self::parse_records(text, &REQUIRED_FIELDS)
+        Self::parse_records(text, &REQUIRED_FIELDS, true)
     }
 
-    fn parse_records(text: &str, required: &[&'static str]) -> Result<Self, InventoryFault> {
+    /// Reads the records, and takes an unsaved file where a command retrieves the unsaved files of the inventory.
+    fn parse_records(
+        text: &str,
+        required: &[&'static str],
+        retrieves_unsaved: bool,
+    ) -> Result<Self, InventoryFault> {
         let table = text
             .parse::<toml::Table>()
             .map_err(|error| InventoryFault::Syntax(error.to_string()))?;
@@ -160,7 +239,8 @@ impl Inventory {
             .filter(|records| !records.is_empty())
             .ok_or(InventoryFault::NoSources)?;
         let mut sources = Vec::with_capacity(records.len());
-        let mut files = BTreeSet::new();
+        let mut preserved_files = BTreeSet::new();
+        let mut unsaved_files = BTreeSet::new();
         for (record, value) in records.iter().enumerate() {
             for field in required {
                 if text_field(value, field).is_none() {
@@ -171,31 +251,59 @@ impl Inventory {
                 record,
                 field: "url",
             })?;
-            let preserved = match (value.get("local_file"), value.get("sha256")) {
-                (None, None) => None,
-                (Some(_), None) => return Err(InventoryFault::FileWithoutDigest { record }),
-                (None, Some(_)) => return Err(InventoryFault::DigestWithoutFile { record }),
-                (Some(file), Some(digest)) => {
+            if !retrieves_unsaved && value.get("unsaved_file").is_some() {
+                return Err(InventoryFault::UnsavedAsset { record });
+            }
+            let digest = |digest: &toml::Value| {
+                digest
+                    .as_str()
+                    .filter(|digest| is_sha256(digest))
+                    .map(str::to_owned)
+                    .ok_or(InventoryFault::MalformedDigest { record })
+            };
+            let bytes = match (
+                value.get("local_file"),
+                value.get("unsaved_file"),
+                value.get("sha256"),
+            ) {
+                (None, None, None) => Bytes::Cited,
+                (Some(_), Some(_), _) => return Err(InventoryFault::TwoPlaces { record }),
+                (Some(_), None, None) | (None, Some(_), None) => {
+                    return Err(InventoryFault::FileWithoutDigest { record });
+                }
+                (None, None, Some(_)) => return Err(InventoryFault::DigestWithoutFile { record }),
+                (Some(file), None, Some(sha256)) => {
                     let local_file = file
                         .as_str()
                         .filter(|path| inside_preserved_directory(path))
                         .ok_or(InventoryFault::PathOutsidePreservedDirectory { record })?;
-                    let sha256 = digest
-                        .as_str()
-                        .filter(|digest| is_sha256(digest))
-                        .ok_or(InventoryFault::MalformedDigest { record })?;
-                    if !files.insert(local_file) {
+                    let sha256 = digest(sha256)?;
+                    if !preserved_files.insert(local_file) {
                         return Err(InventoryFault::DuplicateFile { record });
                     }
-                    Some(Preserved {
+                    Bytes::Preserved(Preserved {
                         local_file: local_file.to_owned(),
-                        sha256: sha256.to_owned(),
+                        sha256,
+                    })
+                }
+                (None, Some(file), Some(sha256)) => {
+                    let file = file
+                        .as_str()
+                        .filter(|path| is_descending_path(path))
+                        .ok_or(InventoryFault::PathOutsideUnsavedDirectory { record })?;
+                    let sha256 = digest(sha256)?;
+                    if !unsaved_files.insert(file) {
+                        return Err(InventoryFault::DuplicateFile { record });
+                    }
+                    Bytes::Unsaved(Unsaved {
+                        file: file.to_owned(),
+                        sha256,
                     })
                 }
             };
             sources.push(Source {
                 url: url.to_owned(),
-                preserved,
+                bytes,
             });
         }
         Ok(Self { sources })
@@ -241,6 +349,54 @@ impl Inventory {
         })
     }
 
+    /// Compares the directory of unsaved files with the records.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first recorded file that the directory lacks or holds with other bytes, and otherwise the first file without a record.
+    pub fn check_unsaved(&self, observed: &[ObservedFile]) -> Result<(), UnsavedFault> {
+        for expected in self.sources.iter().filter_map(Source::unsaved) {
+            let found = observed
+                .iter()
+                .find(|file| file.local_file == expected.file)
+                .ok_or_else(|| UnsavedFault::Absent {
+                    file: expected.file.clone(),
+                })?;
+            if found.sha256 != expected.sha256 {
+                return Err(UnsavedFault::DigestMismatch {
+                    file: expected.file.clone(),
+                    actual: found.sha256.clone(),
+                });
+            }
+        }
+        let listed = |file: &str| {
+            self.sources
+                .iter()
+                .filter_map(Source::unsaved)
+                .any(|expected| expected.file == file)
+        };
+        match observed.iter().find(|file| !listed(&file.local_file)) {
+            Some(file) => Err(UnsavedFault::Unlisted {
+                file: file.local_file.clone(),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// The records whose unsaved file is absent or altered.
+    pub fn unsaved_retrievals<'a>(
+        &'a self,
+        observed: &'a [ObservedFile],
+    ) -> impl Iterator<Item = &'a Source> + 'a {
+        self.sources.iter().filter(move |source| {
+            source.unsaved().is_some_and(|expected| {
+                !observed
+                    .iter()
+                    .any(|file| file.local_file == expected.file && file.sha256 == expected.sha256)
+            })
+        })
+    }
+
     fn lists(&self, local_file: &str) -> bool {
         self.sources
             .iter()
@@ -261,6 +417,14 @@ fn is_sha256(digest: &str) -> bool {
         && digest
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// Reports whether a path names a file by steps that each go one directory down.
+fn is_descending_path(path: &str) -> bool {
+    !path.contains('\\')
+        && path
+            .split('/')
+            .all(|component| !matches!(component, "" | "." | ".."))
 }
 
 fn inside_preserved_directory(path: &str) -> bool {

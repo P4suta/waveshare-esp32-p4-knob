@@ -12,6 +12,7 @@ Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and
 ## Driver traces
 
 `verification/vendor-trace` holds one harness for the preserved panel driver and one for the preserved controller driver.
+A third harness runs the playback codec driver, whose files the catalog names by digest and never saves.
 `mise x -- just traces` compiles each driver on the host, runs it, and writes what it did under `verification/vendor-trace/traces`.
 `mise x -- just traces check` compares the committed traces with a new run, and the fast gate runs that comparison.
 A trace holds pin levels, waits in milliseconds, commands, and bus transfers in the order of the driver's calls.
@@ -23,6 +24,9 @@ The stub headers supply types, and the recorder writes one line for each pin cha
 A script answers each read and makes chosen transfers fail, and a run stops when a script entry stays unused.
 One tick is one millisecond in the stubs, so a trace holds the wait that a driver asks for.
 The command checks the inventory digests before it compiles, and it fails without a C compiler.
+It retrieves each absent or altered unsaved file into `target/unsaved-sources`, and it hashes every file of that directory on each run.
+It fails while a recorded file is absent, a file differs from its digest, or the directory holds a file without a record.
+A first run in a checkout needs the network, and `mise x -- just sources` retrieves the same files ahead of it.
 It turns three warnings into errors: an implicit declaration, a pointer of another type, and an integer in a pointer's place.
 A stub that no longer fits a driver then stops the run.
 It runs each harness with the address and undefined behavior sanitizers.
@@ -30,6 +34,13 @@ It rejects a trace that lacks a section, holds a section out of place, or differ
 The codec tests write each step in the format of the trace and compare both line by line.
 A trace shows what the publisher's source does on a host compiler, and it shows nothing about the delivered chips.
 The driver writes the controller's identity answers to its log alone, so the identity reading follows the source without a trace.
+The playback codec harness stands in for the component's bus control, its pin interface, and its count of the codecs on one control.
+The component's own bus control needs the newer bus driver of the framework, which the firmware gate forbids.
+The harness frames a transfer as that control does, with the upper seven bits of the definition's address.
+It calls the driver in the order of the component's device layer: create, format, start, and stop.
+It runs that life over registers that all read as zeros and again over registers that all read as ones.
+The two runs state the mask and the value of each register update, where one run would leave the mask open.
+The harness scripts the count of reads in each part, so a driver that reads once more or once less stops the run.
 
 ## Component cases
 
@@ -187,6 +198,10 @@ The emulator models no USB controller, so the stack failed to start there, and t
 The source inventory tests reject each missing required field while the other fields hold.
 They reject a preserved file without a digest, a malformed digest, a path outside the preserved directory, and a repeated path.
 The preservation tests reject a missing file, a digest mismatch, and a file without a record.
+The inventory tests reject an unsaved file without a digest, a record that names both places for its bytes, an unsaved path with traversal, and a repeated unsaved path.
+The unsaved file tests reject an absent file, a digest mismatch, and a file without a record, and they plan a retrieval for each absent or altered file.
+They check each place without the files of the other one, so a component file under the preserved directory stays a file without a record.
+They reject an unsaved file in the asset inventory, whose unsaved files no command retrieves.
 The decision record tests reject a missing date, a malformed date, a missing title, a missing or misplaced section, and an empty section.
 The command tests reject an unknown command, a missing command, a surplus argument, and a probe run without an emulator.
 The image tests reject a wrong size for the expected flash part, a wrong chip, a wrong revision, a wrong framework release, a missing partition table, and an overlapping bootloader.
@@ -229,8 +244,12 @@ They reject a start that changes more than the brightness, and a percentage past
 The controller codec tests reject a start or a report exchange that differs from the trace.
 They compare 468 report rows with the driver, across positions, status bytes, contact counts, and acknowledge bytes.
 They reject a release from a wrong acknowledge byte, and they hold the retry numbers to the trace.
+The playback codec tests reject a register, a value, a mask, or an amplifier switch that differs from the trace over either register state.
+They reject an update whose value leaves its mask and an amplifier that turns on before the start sequence.
+They reject a start that ends the silence of the output before the amplifier turns on and a stop that turns the amplifier off first.
 The board tests reject two wires on one pin, two devices at one bus address, and a wire or level that differs from the hardware reference.
 They reject a reset pin, a reset level, an interrupt edge, a bus address, or a bus rate that differs from the traces.
+They reject a playback codec address, an amplifier pin, or an amplifier level that differs from the playback trace.
 They reject a mirrored point off the panel and a point from a position past the panel.
 They hold the publisher's generic layer to one pixel past each mirrored point, which records the difference between both publisher sources.
 They reject a knob detent without one step and a key press without one press at the board's sample periods.

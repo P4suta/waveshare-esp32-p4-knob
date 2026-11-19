@@ -282,6 +282,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "es8389"
+version = "0.1.0"
+dependencies = [
+ "vendor-trace",
+]
+
+[[package]]
 name = "euclid"
 version = "0.22.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"

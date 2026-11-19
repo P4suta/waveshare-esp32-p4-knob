@@ -172,6 +172,24 @@ The Arduino bring-up subtracts from 465 instead, so the two publisher sources di
 The board crate subtracts from 465 and yields no point for a position past 465, which keeps every point on the panel.
 A device session has to confirm both mirrored axes and the resolution that the controller states.
 
+## Playback codec
+
+The saved device definition runs the ES8389 as a follower of the stream clocks with the master clock of the chip.
+It states the bus address as `0x20`, and the bus control of the codec device component shifts that value right by one bit to `0x10`.
+The saved peripheral definition sets the stream to 16 kHz, 16-bit stereo samples, and a master clock at 256 times the sample rate.
+The publisher's driver reads no identity, so a silent bus shows as a failed write and nothing else.
+Its open sequence turns the amplifier off, makes 78 register writes and three register updates, and holds no wait.
+That sequence writes 256 across the two registers `0x0C` and `0x0D`, the same number as that clock factor.
+It writes 191 to both output level registers, `0x46` and `0x47`.
+The driver's level range gives each step of that value 0.5 dB, which places 191 at 0 dB and 255 at 32 dB.
+The firmware keeps that level and changes loudness in the samples.
+The device layer of the component sets the format and then enables the output path each time an app opens the device.
+The format sequence updates the sample width and the frame format, and it turns the analog supply on again.
+The start sequence turns that supply on once more, then the amplifier, and it ends the silence of the output last.
+The stop sequence silences the output, turns the amplifier off, and then stops the path.
+The driver states that the codec may drop its analog supply while the stream clocks stand still.
+A device session has to confirm each sequence, the level, and the order of the amplifier switch on the delivered unit.
+
 ## Knob
 
 The saved peripheral definition describes two independent direction switches with internal pull-ups.

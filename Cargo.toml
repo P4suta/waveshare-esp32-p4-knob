@@ -5,6 +5,7 @@ members = [
   "crates/qmi8658",
   "crates/co5300",
   "crates/cst9217",
+  "crates/es8389",
   "crates/device-core",
   "crates/device-runtime",
   "crates/device-ui",

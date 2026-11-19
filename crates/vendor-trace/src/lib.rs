@@ -168,6 +168,22 @@ pub const CONTROLLER_SECTIONS: [&str; 12] = [
     "stop",
 ];
 
+/// The sections that the playback codec driver harness writes.
+///
+/// The harness runs the life of the codec over registers that read as zeros and again over registers that read as ones.
+/// The two runs pin the mask of each register update.
+pub const PLAYBACK_SECTIONS: [&str; 9] = [
+    "channel",
+    "open over clear registers",
+    "format over clear registers",
+    "start over clear registers",
+    "stop over clear registers",
+    "open over set registers",
+    "format over set registers",
+    "start over set registers",
+    "stop over set registers",
+];
+
 /// Compares a generated trace with the committed one of the same name.
 ///
 /// # Errors
