@@ -6,14 +6,16 @@ use crate::{
     icon::{Icon, IconSize},
     screen::{
         BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid,
-        LayerView, Level, ListView, RingMenu, Row, SystemList, ToolList, ToolView, UsbSheet,
+        LayerView, Level, LinkSheet, ListView, ProfilesSheet, RingMenu, Row, Shelf, SystemList,
+        ToolList, ToolView, UsbSheet,
     },
     text::{Align, TextStyle},
 };
 use device_core::{
+    binding::Name,
     diagnostics::{
-        Answer, BusAnswers, CardAnswer, ClockAnswer, MotionAnswer, PowerRegisters, Sheet,
-        UsbCounters,
+        Answer, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer, PowerRegisters,
+        Sheet, UsbCounters,
     },
     power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
@@ -29,7 +31,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 23] = [
+pub const SAMPLES: [Sample; 25] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -129,6 +131,31 @@ pub const SAMPLES: [Sample; 23] = [
                     failed: 0,
                     downs: 2,
                     midi_dropped: 5,
+                },
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "link-sheet",
+        draw: |canvas| {
+            LinkSheet {
+                counters: LinkCounters {
+                    frames: 482,
+                    refused: 3,
+                    departures: 1,
+                },
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "profiles-sheet",
+        draw: |canvas| {
+            ProfilesSheet {
+                shelf: Shelf {
+                    names: [Name::new("Desk"), None, Name::new("Mixer"), None],
+                    in_use: 2,
                 },
             }
             .draw(canvas);

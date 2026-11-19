@@ -1,7 +1,7 @@
 use core::cell::Cell;
 use device_core::{
     app::{Event, Light, View},
-    diagnostics::{BusAnswers, CardAnswer, UsbCounters},
+    diagnostics::{BusAnswers, CardAnswer, LinkCounters, UsbCounters},
     hid::Report,
     power::Battery,
     settings::{Haptics, Settings},
@@ -45,6 +45,8 @@ pub struct Scene {
     pub usb: UsbCounters,
     /// The answer of the last check of the card slot, or none before the first one.
     pub card: Option<CardAnswer>,
+    /// The counters of the host link that the core task read last.
+    pub link: LinkCounters,
 }
 
 /// What the bus task passes to the core task once in each power period when it changed.
@@ -83,6 +85,8 @@ pub struct System {
     ///
     /// The core drops a host action when the queue is full, so no wait for the host holds the core.
     pub asks: Channel<NoopRawMutex, u16, ASKS>,
+    /// The counters of the host link, which the serial task keeps and the core task reads once a second.
+    pub link: Cell<LinkCounters>,
 }
 
 impl System {
@@ -99,6 +103,7 @@ impl System {
             selections: Signal::new(),
             volumes: Signal::new(),
             asks: Channel::new(),
+            link: Cell::new(LinkCounters::START),
         }
     }
 }

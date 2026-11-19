@@ -3,11 +3,12 @@
 //! Every region that a contact can choose comes from the layouts of the core, so a screen draws what a contact hits.
 
 use device_core::{
-    binding::Profile,
-    diagnostics::{Answer, BusAnswers, CardAnswer, Sheet, UsbCounters},
+    binding::{Name, Profile},
+    diagnostics::{Answer, BusAnswers, CardAnswer, LinkCounters, Sheet, UsbCounters},
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     power::{Battery, Charge},
+    profile::SLOTS,
     settings::{Haptics, Rotation, Setting, Settings},
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
     tools::{Focus, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
@@ -1204,6 +1205,14 @@ impl DiagnosticsList {
                     icon: Icon::SdCard,
                     label: CardSheet::TITLE,
                 },
+                Sheet::Link => Entry {
+                    icon: Icon::SwapHoriz,
+                    label: LinkSheet::TITLE,
+                },
+                Sheet::Profiles => Entry {
+                    icon: Icon::Apps,
+                    label: ProfilesSheet::TITLE,
+                },
             },
             value: "",
         });
@@ -1475,24 +1484,13 @@ impl UsbSheet {
     }
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        canvas.text_within(
-            &SMALL_STYLES,
+        sheet(
+            canvas,
             Self::TITLE,
-            BusSheet::TITLE_PLACE,
-            Align::Middle,
-            BusSheet::TITLE_WIDTH,
-            Ink::White,
+            &self.lines(),
+            &Self::ROWS,
+            &Self::WIDTHS,
         );
-        for ((line, row), width) in self.lines().iter().zip(Self::ROWS).zip(Self::WIDTHS) {
-            canvas.text_within(
-                &ROW_STYLES,
-                line.as_str(),
-                Position::px(MIDDLE, row),
-                Align::Middle,
-                width,
-                Ink::White,
-            );
-        }
     }
 }
 
@@ -1532,24 +1530,125 @@ impl CardSheet {
     }
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        canvas.text_within(
-            &SMALL_STYLES,
+        sheet(
+            canvas,
             Self::TITLE,
-            BusSheet::TITLE_PLACE,
+            &self.lines(),
+            &Self::ROWS,
+            &Self::WIDTHS,
+        );
+    }
+}
+
+/// The sheet of the counters of the host link on the serial interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkSheet {
+    pub counters: LinkCounters,
+}
+
+impl LinkSheet {
+    const TITLE: &'static str = "Host link";
+    /// The baselines of the lines, from the top.
+    const ROWS: [i32; 3] = [206, 256, 306];
+    /// The widths of the lines, with the most near the middle where the panel is widest.
+    const WIDTHS: [u16; 3] = [400, 420, 400];
+
+    /// The words of each line: the frames, the refused frames, and the departures of the program.
+    #[must_use]
+    pub fn lines(&self) -> [Line; 3] {
+        let counters = self.counters;
+        [
+            Line::new().text("Frames ").counter(counters.frames),
+            Line::new().text("Refused ").counter(counters.refused),
+            Line::new().text("Departures ").counter(counters.departures),
+        ]
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        sheet(
+            canvas,
+            Self::TITLE,
+            &self.lines(),
+            &Self::ROWS,
+            &Self::WIDTHS,
+        );
+    }
+}
+
+/// The profile of each slot by name, and the slot in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shelf {
+    /// The name of the profile in each slot, or none for an empty slot.
+    pub names: [Option<Name>; SLOTS],
+    /// The slot whose profile the device uses.
+    pub in_use: u8,
+}
+
+/// The sheet of the profile slots: the slot in use, and the number and the profile of each slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfilesSheet {
+    pub shelf: Shelf,
+}
+
+impl ProfilesSheet {
+    const TITLE: &'static str = "Profiles";
+    /// The line of the slot in use and one line for each slot.
+    const LINES: usize = SLOTS + 1;
+    /// The baselines of the lines, from the top.
+    const ROWS: [i32; Self::LINES] = [156, 206, 256, 306, 356];
+    /// The widths of the lines, with the most near the middle where the panel is widest.
+    const WIDTHS: [u16; Self::LINES] = [380, 400, 420, 400, 380];
+
+    /// The words of each line: the slot in use, then the number of each slot with the name of its profile or `Empty`.
+    ///
+    /// The slot in use takes a line of its own, so the longest name still fits its line.
+    #[must_use]
+    pub fn lines(&self) -> [Line; Self::LINES] {
+        core::array::from_fn(|line| match line.checked_sub(1) {
+            None => Line::new()
+                .text("Slot ")
+                .digits(u64::from(self.shelf.in_use) + 1)
+                .text(" in use"),
+            Some(slot) => {
+                let numbered = Line::new().digits(slot as u64 + 1).text(" ");
+                match self.shelf.names.get(slot).copied().flatten() {
+                    Some(name) => numbered.text(name.as_str()),
+                    None => numbered.text("Empty"),
+                }
+            }
+        })
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        sheet(
+            canvas,
+            Self::TITLE,
+            &self.lines(),
+            &Self::ROWS,
+            &Self::WIDTHS,
+        );
+    }
+}
+
+/// Draws a sheet: its title at the top and each line on its baseline within its width.
+fn sheet(canvas: &mut Canvas<'_>, title: &str, lines: &[Line], rows: &[i32], widths: &[u16]) {
+    canvas.text_within(
+        &SMALL_STYLES,
+        title,
+        BusSheet::TITLE_PLACE,
+        Align::Middle,
+        BusSheet::TITLE_WIDTH,
+        Ink::White,
+    );
+    for ((line, row), width) in lines.iter().zip(rows).zip(widths) {
+        canvas.text_within(
+            &ROW_STYLES,
+            line.as_str(),
+            Position::px(MIDDLE, *row),
             Align::Middle,
-            BusSheet::TITLE_WIDTH,
+            *width,
             Ink::White,
         );
-        for ((line, row), width) in self.lines().iter().zip(Self::ROWS).zip(Self::WIDTHS) {
-            canvas.text_within(
-                &ROW_STYLES,
-                line.as_str(),
-                Position::px(MIDDLE, row),
-                Align::Middle,
-                width,
-                Ink::White,
-            );
-        }
     }
 }
 

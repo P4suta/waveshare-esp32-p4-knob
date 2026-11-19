@@ -1,7 +1,8 @@
 use device_core::{
+    binding::Name,
     diagnostics::{
-        Answer, BusAnswers, CardAnswer, ClockAnswer, MotionAnswer, PowerRegisters, Sheet,
-        UsbCounters,
+        Answer, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer, PowerRegisters,
+        Sheet, UsbCounters,
     },
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
@@ -15,8 +16,8 @@ use device_ui::{
     icon::Icon,
     screen::{
         BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid,
-        LayerView, Level, ListView, RingMenu, Row, SettingsList, SystemList, ToolList, ToolView,
-        UsbSheet, ValueList,
+        LayerView, Level, LinkSheet, ListView, ProfilesSheet, RingMenu, Row, SettingsList, Shelf,
+        SystemList, ToolList, ToolView, UsbSheet, ValueList,
     },
 };
 
@@ -919,11 +920,13 @@ fn the_battery_view_draws_its_charge_along_the_rim() {
 }
 
 #[test]
-fn the_diagnostics_list_names_the_bus_the_usb_and_the_card_sheets() {
+fn the_diagnostics_list_names_each_sheet() {
     let rows = [
         (Icon::SwapVert, "Bus", ""),
         (Icon::Usb, "USB", ""),
         (Icon::SdCard, "Card", ""),
+        (Icon::SwapHoriz, "Host link", ""),
+        (Icon::Apps, "Profiles", ""),
     ];
     for (index, chosen) in Sheet::ALL.into_iter().enumerate() {
         let list = DiagnosticsList { chosen };
@@ -972,6 +975,45 @@ fn the_card_sheet_states_the_answer_with_the_size_and_the_free_space() {
             free: 0,
         })),
         ["Card ready", "Size 18446744073.7 GB", "Free 0 kB", hint]
+    );
+}
+
+#[test]
+fn the_link_sheet_states_each_counter_up_to_five_digits() {
+    let lines = |counters| {
+        LinkSheet { counters }
+            .lines()
+            .map(|line| line.as_str().to_owned())
+    };
+    assert_eq!(
+        lines(LinkCounters::START),
+        ["Frames 0", "Refused 0", "Departures 0"]
+    );
+    assert_eq!(
+        lines(LinkCounters {
+            frames: 99_999,
+            refused: 100_000,
+            departures: u32::MAX,
+        }),
+        ["Frames 99999", "Refused 99999+", "Departures 99999+"]
+    );
+}
+
+#[test]
+fn the_profiles_sheet_states_the_slot_in_use_and_names_each_slot_or_states_it_empty() {
+    let lines = |shelf| {
+        ProfilesSheet { shelf }
+            .lines()
+            .map(|line| line.as_str().to_owned())
+    };
+    let names = [Name::new("Desk"), None, Name::new("Mixer"), None];
+    assert_eq!(
+        lines(Shelf { names, in_use: 2 }),
+        ["Slot 3 in use", "1 Desk", "2 Empty", "3 Mixer", "4 Empty"]
+    );
+    assert_eq!(
+        lines(Shelf { names, in_use: 0 }),
+        ["Slot 1 in use", "1 Desk", "2 Empty", "3 Mixer", "4 Empty"]
     );
 }
 

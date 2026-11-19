@@ -15,6 +15,8 @@ use crate::{
 pub const MAGIC: [u8; 4] = *b"P4KP";
 /// The layout that this code writes and reads.
 pub const FORMAT: u8 = 1;
+/// The profile slots that a device keeps, which the host link names by index.
+pub const SLOTS: usize = 4;
 
 const NAME_BYTES: usize = 1 + Name::CAPACITY;
 const KEYBOARD_BYTES: usize = 2 + KeyboardReport::KEYS;

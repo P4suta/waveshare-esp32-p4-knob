@@ -4368,8 +4368,6 @@ fn opening_the_card_page_checks_the_slot_and_the_boot_key_on_it_checks_again() {
         chosen: Sheet::Card,
     };
     assert_eq!(bench.app.view(), list, "the card page follows the USB page");
-    bench.detent(true);
-    assert_eq!(bench.app.view(), list, "the list ends at its last page");
     assert_eq!(bench.card_checks(), 0, "the list checks no card");
     bench.key(BOOT_KEY);
     assert_eq!(bench.app.view(), View::Sheet(Sheet::Card));
@@ -4386,7 +4384,67 @@ fn opening_the_card_page_checks_the_slot_and_the_boot_key_on_it_checks_again() {
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), list);
     assert_eq!(bench.card_checks(), 2, "leaving the page checks nothing");
-    assert_eq!(Sheet::ALL.map(Sheet::name)[..], ["bus", "usb", "card"]);
+}
+
+#[test]
+fn the_host_link_and_the_profiles_pages_follow_the_card_page_and_take_no_key_no_step_and_no_tap() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    let link = View::Diagnostics {
+        chosen: Sheet::Link,
+    };
+    assert_eq!(
+        bench.app.view(),
+        link,
+        "the host link page follows the card page"
+    );
+    bench.detent(true);
+    let profiles = View::Diagnostics {
+        chosen: Sheet::Profiles,
+    };
+    assert_eq!(
+        bench.app.view(),
+        profiles,
+        "the profiles page follows the host link page"
+    );
+    bench.detent(true);
+    assert_eq!(bench.app.view(), profiles, "the list ends at its last page");
+    for (row, page, back) in [
+        (profiles, Sheet::Profiles, false),
+        (link, Sheet::Link, true),
+    ] {
+        bench.key(BOOT_KEY);
+        assert_eq!(bench.app.view(), View::Sheet(page));
+        let haptics = bench.haptics();
+        bench.key(BOOT_KEY);
+        bench.detent(true);
+        bench.tap_at(CENTER);
+        assert_eq!(
+            bench.app.view(),
+            View::Sheet(page),
+            "{page:?} takes nothing"
+        );
+        assert_eq!(bench.haptics(), haptics, "{page:?} ticks nothing");
+        bench.key(POWER_KEY);
+        assert_eq!(bench.app.view(), row);
+        if back {
+            continue;
+        }
+        bench.detent(false);
+    }
+    assert_eq!(bench.card_checks(), 0, "the pages check no card");
+    assert_eq!(
+        Sheet::ALL.map(Sheet::name)[..],
+        ["bus", "usb", "card", "link", "profiles"]
+    );
 }
 
 /// What the alarm view shows for a set time, an armed flag, and a wall time that a host gave or not.

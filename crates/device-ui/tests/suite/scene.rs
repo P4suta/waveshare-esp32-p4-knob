@@ -2,12 +2,13 @@ use device_core::{
     app::View,
     binding::{Action, Layer, Name, Page, Profile, ProfileFault, SoftKey},
     diagnostics::{
-        Answer, BusAnswers, CardAnswer, ClockAnswer, MotionAnswer, PowerRegisters, Sheet,
-        UsbCounters,
+        Answer, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer, PowerRegisters,
+        Sheet, UsbCounters,
     },
     icon::Icon,
     layout::GRID_CELLS,
     power::{Battery, Charge, StateOfCharge},
+    profile::SLOTS,
     registry::DESK,
     settings::{Setting, Settings},
     system::SystemRows,
@@ -15,7 +16,7 @@ use device_core::{
 };
 use device_ui::{
     scene::{self, Status},
-    screen::{Entry, LayerView, Level},
+    screen::{Entry, LayerView, Level, Shelf},
 };
 
 use crate::support::Frame;
@@ -34,6 +35,11 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
             bus: BusAnswers::UNREAD,
             usb: UsbCounters::UNREAD,
             card: None,
+            link: LinkCounters::START,
+            shelf: Shelf {
+                names: [None; SLOTS],
+                in_use: 0,
+            },
         },
     );
     canvas.panel_pixels().collect()
@@ -181,6 +187,19 @@ const WIDEST_USB: UsbCounters = UsbCounters {
     midi_dropped: u32::MAX,
 };
 
+/// The counters of the host link with the widest words.
+const WIDEST_LINK: LinkCounters = LinkCounters {
+    frames: u32::MAX,
+    refused: u32::MAX,
+    departures: u32::MAX,
+};
+
+/// The shelf with the widest words: a profile with the longest name of wide letters in each slot.
+const WIDEST_SHELF: Shelf = Shelf {
+    names: [Name::new("MMMMMMMMMMMM"); SLOTS],
+    in_use: 0,
+};
+
 /// The card answer with the widest words: the largest size and free space that a card can state.
 const WIDEST_CARD: Option<CardAnswer> = Some(CardAnswer::Ready {
     size: u64::MAX,
@@ -211,6 +230,8 @@ fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
             bus: WIDEST_BUS,
             usb: WIDEST_USB,
             card: WIDEST_CARD,
+            link: WIDEST_LINK,
+            shelf: WIDEST_SHELF,
         },
     );
     canvas.cut()

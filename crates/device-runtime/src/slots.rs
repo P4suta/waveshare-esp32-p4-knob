@@ -18,6 +18,11 @@ const _: () = assert!(
     "a host message has to carry the longest profile record"
 );
 
+const _: () = assert!(
+    SLOTS == profile::SLOTS,
+    "the host link names each profile slot of the core"
+);
+
 /// The profiles of the slots, which the tasks share read only.
 #[derive(Debug, Clone, Copy)]
 pub struct Slots<'a> {

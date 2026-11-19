@@ -3,7 +3,8 @@ use device_core::{
     app::Light,
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     diagnostics::{
-        Answer, BusAnswers, CardAnswer, ClockAnswer, MotionAnswer, PowerRegisters, UsbCounters,
+        Answer, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer, PowerRegisters,
+        UsbCounters,
     },
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -28,8 +29,8 @@ use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
     screen::{
-        BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView, Level, RingMenu,
-        SettingsList, SystemList, ToolView, UsbSheet, ValueList,
+        BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet,
+        ProfilesSheet, RingMenu, SettingsList, Shelf, SystemList, ToolView, UsbSheet, ValueList,
     },
 };
 use host_link::{
@@ -3082,6 +3083,128 @@ fn no_check_runs_while_the_card_page_stays_closed() -> io::Result<()> {
         rig.card.checks(),
         0,
         "the other pages and the lists check no card"
+    );
+    Ok(())
+}
+
+/// Opens the page that lies the given steps past the bus page on the diagnostics list, from the layer view of the built-in profile.
+fn open_sheet(bench: &mut Bench<'_>, steps: usize) -> io::Result<()> {
+    open_row(bench, SystemRow::Device)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..steps {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    bench.press(Key::Boot)
+}
+
+/// The host link page lies three steps past the bus page, and the profiles page four.
+const LINK_STEPS: usize = 3;
+const PROFILES_STEPS: usize = 4;
+
+/// The frame of the host link sheet as the panel takes it.
+fn link_frame(counters: LinkCounters) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    LinkSheet { counters }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The frame of the profiles sheet as the panel takes it.
+fn profiles_frame(shelf: Shelf) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    ProfilesSheet { shelf }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The frame of a payload, as a program on the host writes it.
+fn frame_of(payload: &[u8]) -> Vec<u8> {
+    let mut out = vec![0; FRAME_CAPACITY];
+    let length = frame::encode(payload, &mut out).unwrap_or_default();
+    out.truncate(length);
+    out
+}
+
+/// A greeting whose kind byte names no message, so the frame arrives whole and its message fails.
+fn unknown_message() -> Vec<u8> {
+    let mut unknown = payload(&Message::Hello);
+    if let Some(kind) = unknown.get_mut(1) {
+        *kind = 0xFF;
+    }
+    frame_of(&unknown)
+}
+
+/// A greeting with one bit turned in its first byte past the code byte, so its check fails.
+fn corrupt_frame() -> Vec<u8> {
+    let mut corrupt = framed(&Message::Hello);
+    if let Some(byte) = corrupt.get_mut(1) {
+        *byte ^= 0x40;
+    }
+    corrupt
+}
+
+#[test]
+fn the_host_link_page_counts_the_frames_the_refused_frames_and_the_departures() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_sheet(&mut bench, LINK_STEPS)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last() == Some(&link_frame(LinkCounters::START)?),
+        "the page starts with every counter at zero"
+    );
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Hello)?;
+    bench.host(Incoming::Bytes(unknown_message()))?;
+    bench.host(Incoming::Bytes(corrupt_frame()))?;
+    bench.host(Incoming::Leave)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last()
+            == Some(&link_frame(LinkCounters {
+                frames: 2,
+                refused: 2,
+                departures: 1,
+            })?),
+        "two frames arrived whole, one message and one check failed, and the program left once"
+    );
+    Ok(())
+}
+
+#[test]
+fn link_counters_under_the_layer_view_draw_no_frame() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US + 1_000_000)?;
+    let frames = bench.frames.len();
+    bench.host(Incoming::Arrive)?;
+    for _ in 0..5 {
+        bench.host_sends(&Message::Hello)?;
+        bench.advance_us(1_000_000)?;
+    }
+    assert_eq!(
+        bench.frames.len(),
+        frames,
+        "counters that change under the layer view draw nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_profiles_page_states_the_slot_in_use_and_names_each_slot() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.profiles.put(2, &second()));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Select { slot: slot(2) })?;
+    open_sheet(&mut bench, PROFILES_STEPS)?;
+    bench.advance_us(200_000)?;
+    let names = [Some(DESK.name()), None, Some(second().name()), None];
+    assert!(
+        bench.frames.last() == Some(&profiles_frame(Shelf { names, in_use: 2 })?),
+        "the page names the profile of each slot and the selected slot"
     );
     Ok(())
 }

@@ -10,7 +10,8 @@ use co5300::{
 use core::convert::Infallible;
 use device_core::{
     app::{Light, View},
-    diagnostics::{BusAnswers, UsbCounters},
+    binding::Profile,
+    diagnostics::{BusAnswers, LinkCounters, UsbCounters},
     power::Battery,
     settings::Settings,
     shift::Shift,
@@ -18,6 +19,7 @@ use device_core::{
 use device_ui::{
     canvas::{Canvas, PIXELS},
     scene::{self, Status},
+    screen::Shelf,
 };
 
 /// The bytes of one frame as the panel takes it, two per pixel.
@@ -76,6 +78,16 @@ async fn show(
             bus: scene.bus,
             usb: scene.usb,
             card: scene.card,
+            link: scene.link,
+            shelf: Shelf {
+                names: core::array::from_fn(|index| {
+                    u8::try_from(index)
+                        .ok()
+                        .and_then(|slot| slots.get(slot))
+                        .map(Profile::name)
+                }),
+                in_use: scene.slot,
+            },
         },
     );
     let frame = panel.frame();
@@ -162,6 +174,7 @@ pub async fn display_task(
         bus: BusAnswers::UNREAD,
         usb: UsbCounters::UNREAD,
         card: None,
+        link: LinkCounters::START,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

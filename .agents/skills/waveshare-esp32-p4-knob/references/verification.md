@@ -617,6 +617,7 @@ No device has sent an instrument message, and no host has matched the three enco
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
 No device has shown the card page or mounted a card through the card component, and no session has shared regulator channel 4 with the radio.
+No device has shown the host link page or the profiles page, so no session has compared their lines with what `knobctl` sent and wrote.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
@@ -667,5 +668,6 @@ Two emulated runs kept 49,736 and 49,752 of the 65,536 bytes of the main stack f
 No console shows the stack after a profile write, because the host link takes the other plug orientation.
 The card page brought the host size to 4,848 bytes and the emulated size to 3,872 bytes.
 The card adapter, which holds the wires of the slot, brought the emulated size to 3,976 bytes.
+The counters of the host link brought the host size to 4,952 bytes and the emulated size to 4,072 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

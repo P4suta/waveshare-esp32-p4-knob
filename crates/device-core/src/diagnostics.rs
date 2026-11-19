@@ -9,11 +9,15 @@ pub enum Sheet {
     Usb,
     /// The answer of the card slot, which the page asks for when it opens.
     Card,
+    /// The counters of the host link on the serial interface.
+    Link,
+    /// The profile of each slot and the slot in use.
+    Profiles,
 }
 
 impl Sheet {
     /// The pages in the order of the diagnostics list.
-    pub const ALL: [Self; 3] = [Self::Bus, Self::Usb, Self::Card];
+    pub const ALL: [Self; 5] = [Self::Bus, Self::Usb, Self::Card, Self::Link, Self::Profiles];
 
     /// The name that the peripheral registry gives the page.
     #[must_use]
@@ -22,8 +26,30 @@ impl Sheet {
             Self::Bus => "bus",
             Self::Usb => "usb",
             Self::Card => "card",
+            Self::Link => "link",
+            Self::Profiles => "profiles",
         }
     }
+}
+
+/// The counters of the host link since the start, which the serial task keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkCounters {
+    /// The frames that the decoder completed.
+    pub frames: u32,
+    /// The frames whose message the serial task refused, and the frames that carried no payload.
+    pub refused: u32,
+    /// The times that the program left the serial interface.
+    pub departures: u32,
+}
+
+impl LinkCounters {
+    /// The counters at the start.
+    pub const START: Self = Self {
+        frames: 0,
+        refused: 0,
+        departures: 0,
+    };
 }
 
 /// What the card slot answered to a check.

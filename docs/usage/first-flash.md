@@ -132,3 +132,9 @@ Insert a card with a File Allocation Table (FAT) file system, open `Device`, `Di
 Compare both with what a Mac states for the same card, where the page drops the rest below its last digit.
 Take the card out, press `BOOT` on the page, and check that the page shows `No card`.
 Insert a card without a FAT file system, press `BOOT`, and check that the page shows `No file system`.
+
+## Host link and profiles
+
+Open `Device`, `Diagnostics`, and `Host link`, and run `knobctl status` three times on the Mac.
+Each run sends one frame and leaves once, so write how far `Frames` and `Departures` grow.
+Write a profile to the second slot with `knobctl apply`, open `Profiles` after the restart, and check that the page names that profile on its second slot line.

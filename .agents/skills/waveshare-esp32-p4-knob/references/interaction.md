@@ -191,7 +191,7 @@ The list holds the row `Keys` when the profile holds a page of soft keys, and th
 The row `Settings` opens the settings list of `Display` and `Vibration` with `Display` highlighted, and the chosen row `Vibration` shows its present value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
 The row `Device` opens the device list of `Battery` and `Diagnostics`.
-The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, and `Card`.
+The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, `Card`, `Host link`, and `Profiles`.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
@@ -275,6 +275,11 @@ It shows `No card`, `No file system`, or `Card ready` with the size and the free
 A size shows tenths of a gigabyte, whole megabytes, or whole kilobytes in decimal units, and drops the rest, so a line never shows more space than the card holds.
 The `BOOT` key on the sheet checks again, a knob step and a tap change nothing, and the `PWR` key returns to the diagnostics list.
 No check runs while the sheet stays closed, because a check waits for the card to answer.
+The sheet `Host link` follows `Card` and shows three counters of the serial interface since the start, each up to 99,999.
+`Frames` counts the frames that arrived whole, `Refused` counts the frames whose check or message failed, and `Departures` counts the times that the program left.
+The sheet `Profiles` comes last and states the slot in use on its first line.
+Each of its four lines under that one gives the number of a slot with the name of its profile, or `Empty`.
+Like `Bus` and `USB`, both sheets take no key, no step, and no tap, and the `PWR` key returns to the diagnostics list.
 The core task reads the counters once a second, and a frame follows only while the sheet shows and a counter changed.
 The sheet takes the same keys, steps, and taps as the sheet `Bus`.
 

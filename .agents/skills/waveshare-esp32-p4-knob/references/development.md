@@ -279,6 +279,9 @@ The core task drops a host action when the queue of four host actions is full, s
 The core task passes the instrument packets of each transition to the `MidiIo` port, which queues every packet or none without waiting.
 The core task reads the `UsbWatch` port on the first tick of each second and keeps the counters for the scene.
 It signals a scene for changed counters only while the sheet `USB` shows, so the counters of a busy link draw no frame elsewhere.
+The serial task counts the frames, the refused frames, and the departures of the program in the shared state.
+The core task reads those counters on the same tick and signals a scene for them only while the sheet `Host link` shows.
+The display task names the profile of each slot for the sheet `Profiles` from the slots that the run holds.
 The USB component queues each set of packets with the count of downs at its arrival and discards a set of an earlier link.
 Its device task drops a set without a host on the interface or without room for its first packet.
 A set whose first packet left keeps its remaining packets for the next round, so a note-off follows its note-on.

@@ -7,6 +7,7 @@ use crate::{
 };
 use device_core::{
     app::Event,
+    diagnostics::LinkCounters,
     profile::{self, RECORD_CAPACITY},
 };
 use embassy_futures::select::{Either, select};
@@ -15,6 +16,13 @@ use host_link::{
     message::{self, Kind, Message, MessageFault, Refusal, Slot},
 };
 use pcf85063::Kept;
+
+/// Changes the counters of the host link that the shared state keeps.
+fn tally(system: &System, change: impl FnOnce(&mut LinkCounters)) {
+    let mut counters = system.link.get();
+    change(&mut counters);
+    system.link.set(counters);
+}
 
 /// The name that the device gives in its welcome.
 const FIRMWARE: &[u8] = concat!("knob ", env!("CARGO_PKG_VERSION")).as_bytes();
@@ -141,6 +149,9 @@ pub async fn serial_task(
             Either::First(Ok(count)) => count,
             Either::First(Err(LinkLost)) => {
                 decoder.reset();
+                tally(system, |counters| {
+                    counters.departures = counters.departures.saturating_add(1);
+                });
                 continue;
             }
             Either::Second(id) => {
@@ -149,10 +160,26 @@ pub async fn serial_task(
             }
         };
         for &byte in chunk.get(..count).unwrap_or_default() {
-            let Feed::Frame(bytes) = decoder.feed(byte) else {
-                continue;
+            let bytes = match decoder.feed(byte) {
+                Feed::Pending => continue,
+                Feed::Fault(_) => {
+                    tally(system, |counters| {
+                        counters.refused = counters.refused.saturating_add(1);
+                    });
+                    continue;
+                }
+                Feed::Frame(bytes) => bytes,
             };
-            let next = match message::decode(bytes) {
+            tally(system, |counters| {
+                counters.frames = counters.frames.saturating_add(1);
+            });
+            let decoded = message::decode(bytes);
+            if decoded.is_err() {
+                tally(system, |counters| {
+                    counters.refused = counters.refused.saturating_add(1);
+                });
+            }
+            let next = match decoded {
                 Ok(message) => answer(message, slots, system.active.get(), &mut store, record),
                 Err(MessageFault::Format(_)) => refused(Kind::Hello, Refusal::Format),
                 Err(
