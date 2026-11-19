@@ -1,8 +1,9 @@
 use device_core::sound::{Cue, Loudness, Tone, Voice};
 use p4knob_bsp::{
     audio::{
-        MASTER_CLOCK_MULTIPLE, RAMP_SAMPLES, SAMPLE_BITS, SAMPLE_HZ, SIGNAL, SIGNAL_LOUDNESS, TICK,
-        peak, sound,
+        FRAME_BYTES, MASTER_CLOCK_MULTIPLE, RAMP_SAMPLES, SAMPLE_BITS, SAMPLE_HZ, SIGNAL,
+        SIGNAL_LOUDNESS, STREAM_BUFFER_FRAMES, STREAM_BUFFERS, STREAM_CHANNELS, STREAM_LAG_MS,
+        TICK, frames, peak, sound,
     },
     haptics::{SIGNAL_PULSE, SIGNAL_PULSES, SIGNAL_REST_MS},
     pins::{AUDIO_BIT_CLOCK, AUDIO_DATA_IN, AUDIO_DATA_OUT, AUDIO_MASTER_CLOCK, AUDIO_WORD_SELECT},
@@ -44,6 +45,44 @@ fn the_stream_takes_the_format_of_the_peripheral_definition() {
         Some(u32::from(MASTER_CLOCK_MULTIPLE))
     );
     assert!(stream().contains("slot_mode: \"I2S_SLOT_MODE_STEREO\""));
+    assert!(stream().contains("slot_mask: \"I2S_STD_SLOT_BOTH\""));
+    assert_eq!(
+        number_after(stream(), "ws_width:"),
+        Some(u32::from(SAMPLE_BITS)),
+        "the word select holds each level for one sample"
+    );
+    assert_eq!(STREAM_CHANNELS, 2, "a stereo stream fills both slots");
+    assert_eq!(FRAME_BYTES * 8, STREAM_CHANNELS * usize::from(SAMPLE_BITS));
+}
+
+#[test]
+fn the_ring_of_the_stream_plays_no_longer_than_the_stream_lag() {
+    let frames = STREAM_BUFFERS * STREAM_BUFFER_FRAMES;
+    assert_eq!(frames * 1_000 % SAMPLE_HZ, 0, "the ring plays whole ms");
+    let ring_ms = frames * 1_000 / SAMPLE_HZ;
+    assert!(ring_ms <= u32::from(STREAM_LAG_MS), "{ring_ms} ms");
+    assert!(ring_ms > 0);
+}
+
+#[test]
+fn a_frame_holds_its_sample_on_both_channels_with_the_low_byte_first() {
+    let mut bytes = [0xAA_u8; 8];
+    assert_eq!(frames(&[0x1234, -2], &mut bytes), 2);
+    assert_eq!(bytes, [0x34, 0x12, 0x34, 0x12, 0xFE, 0xFF, 0xFE, 0xFF]);
+}
+
+#[test]
+fn the_packing_ends_at_the_last_sample_or_at_the_last_whole_frame() {
+    let mut short = [0xAA_u8; 10];
+    assert_eq!(frames(&[1, 2, 3], &mut short), 2);
+    assert_eq!(short, [1, 0, 1, 0, 2, 0, 2, 0, 0xAA, 0xAA]);
+    let mut long = [0xAA_u8; 12];
+    assert_eq!(frames(&[-1], &mut long), 1);
+    assert_eq!(long[..4], [0xFF; 4]);
+    assert_eq!(long[4..], [0xAA; 8], "the bytes behind the frame stay");
+    assert_eq!(frames(&[], &mut long), 0);
+    assert_eq!(long[..4], [0xFF; 4], "no sample changes no byte");
+    assert_eq!(frames(&[7], &mut [0_u8; 3]), 0);
 }
 
 #[test]

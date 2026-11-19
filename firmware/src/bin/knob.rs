@@ -91,9 +91,10 @@ fn start(frame: &mut [u8; PIXELS]) -> Result<Restart, EspError> {
         usb_started,
         guard_started,
         store_opened,
+        stream_started,
     } = board::start(Peripherals::take()?)?;
     println!(
-        "knob started boot_key_high={boot_key_high} power_key_high={power_key_high} usb={usb_started} guard={guard_started} store={store_opened}"
+        "knob started boot_key_high={boot_key_high} power_key_high={power_key_high} usb={usb_started} guard={guard_started} store={store_opened} stream={stream_started}"
     );
     let profiles = load_slots(&mut board.profiles)?;
     let slots = Slots::new(&profiles)

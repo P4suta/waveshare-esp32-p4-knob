@@ -1,5 +1,5 @@
 use crate::{
-    absent::NoAudio,
+    audio::{self, Stream},
     bus::Bus,
     card::SdCard,
     ffi::{guard::Guard, usb::UsbDevice},
@@ -17,6 +17,7 @@ use esp_idf_svc::{
     hal::{
         gpio::{Output, PinDriver, Pull},
         i2c::{I2cConfig, I2cDriver},
+        i2s::I2sDriver,
         peripherals::Peripherals,
         units::Hertz,
     },
@@ -26,9 +27,9 @@ use esp_idf_svc::{
 use p4knob_bsp::{
     bus,
     pins::{
-        AMPLIFIER_ENABLE, BOOT_KEY, BUS_CLOCK, BUS_DATA, CARD_CLOCK, CARD_COMMAND, CARD_DATA,
-        CONTROLLER_RESET, KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, PANEL_RESET,
-        POWER_KEY, RADIO_ENABLE,
+        AMPLIFIER_ENABLE, AUDIO_BIT_CLOCK, AUDIO_DATA_OUT, AUDIO_MASTER_CLOCK, AUDIO_WORD_SELECT,
+        BOOT_KEY, BUS_CLOCK, BUS_DATA, CARD_CLOCK, CARD_COMMAND, CARD_DATA, CONTROLLER_RESET,
+        KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, PANEL_RESET, POWER_KEY, RADIO_ENABLE,
     },
     wire,
 };
@@ -44,7 +45,7 @@ impl Ports for Onboard {
     type Bus = Bus;
     type Panel = Panel;
     type Motor = Motor;
-    type Audio = NoAudio;
+    type Audio = Stream;
     type Store = NvsStore;
     type Hid = UsbLink;
     type Midi = UsbMidi;
@@ -54,17 +55,17 @@ impl Ports for Onboard {
     type Serial = SerialLink;
 }
 
-/// The lines that stay at their inactive level until their adapters exist.
+/// The line that stays at its inactive level until its adapter exists.
 ///
-/// The amplifier and the coprocessor stay off, and the lines return to their reset state when this value drops.
+/// The coprocessor stays off, and the line returns to its reset state when this value drops.
 pub struct Resting {
-    _lines: [PinDriver<'static, Output>; 2],
+    _line: PinDriver<'static, Output>,
 }
 
 /// The board with its ports, its running sampler, and the key levels at its start.
 pub struct Started {
     pub board: Board<Onboard>,
-    /// The enable lines that the program keeps inactive.
+    /// The enable line that the program keeps inactive.
     pub resting: Resting,
     /// The sampler, which reads the switches until it drops.
     pub sampler: Sampler,
@@ -78,6 +79,8 @@ pub struct Started {
     pub guard_started: bool,
     /// Whether the settings store opened its partition, so that a kept setting outlives a restart.
     pub store_opened: bool,
+    /// Whether the stream of the speaker started, so that its clocks run for the playback codec.
+    pub stream_started: bool,
 }
 
 /// Binds the pins of the board to their wires and starts the sampler.
@@ -106,12 +109,19 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         ],
         guard,
     );
+    let amplifier = output(wire!(pins.gpio53, AMPLIFIER_ENABLE), AMPLIFIER_ENABLE)?;
     let resting = Resting {
-        _lines: [
-            output(wire!(pins.gpio53, AMPLIFIER_ENABLE), AMPLIFIER_ENABLE)?,
-            output(wire!(pins.gpio54, RADIO_ENABLE), RADIO_ENABLE)?,
-        ],
+        _line: output(wire!(pins.gpio54, RADIO_ENABLE), RADIO_ENABLE)?,
     };
+    let stream = Stream::start(I2sDriver::new_std_tx(
+        peripherals.i2s1,
+        &audio::format(),
+        wire!(pins.gpio12, AUDIO_BIT_CLOCK),
+        wire!(pins.gpio9, AUDIO_DATA_OUT),
+        Some(wire!(pins.gpio13, AUDIO_MASTER_CLOCK)),
+        wire!(pins.gpio10, AUDIO_WORD_SELECT),
+    ));
+    let stream_started = stream.started();
     let i2c = I2cDriver::new(
         peripherals.i2c1,
         wire!(pins.gpio7, BUS_DATA),
@@ -121,6 +131,8 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
     let bus = Bus::new(
         i2c,
         output(wire!(pins.gpio27, CONTROLLER_RESET), CONTROLLER_RESET)?,
+        amplifier,
+        stream_started,
     );
     let panel = Panel::start(
         peripherals.ldo3,
@@ -151,7 +163,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             bus,
             panel,
             motor,
-            audio: NoAudio,
+            audio: stream,
             store,
             hid: UsbLink::new(usb),
             midi: UsbMidi::new(usb),
@@ -176,5 +188,6 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         usb_started,
         guard_started,
         store_opened,
+        stream_started,
     })
 }

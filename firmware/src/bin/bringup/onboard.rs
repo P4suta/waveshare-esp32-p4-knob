@@ -5,7 +5,7 @@ use esp_idf_svc::{
         delay::BLOCK,
         gpio::{AnyIOPin, Output, PinDriver},
         i2s::{
-            I2S0, I2sDriver,
+            I2sDriver, I2sTx,
             config::{DataBitWidth, StdConfig},
         },
         lcd::{DSI, LcdDriver},
@@ -49,23 +49,26 @@ pub struct CardParts {
     pub data: [AnyIOPin<'static>; 4],
 }
 
-pub struct AudioParts {
-    pub port: I2S0<'static>,
-    pub bit_clock: AnyIOPin<'static>,
-    pub word_select: AnyIOPin<'static>,
-    pub data_out: AnyIOPin<'static>,
-    pub master_clock: AnyIOPin<'static>,
+/// Builds the output stream of the audio probe, which binds each wire where the builder takes it.
+pub trait AudioStream: FnOnce() -> Result<I2sDriver<'static, I2sTx>, EspError> {}
+
+impl<F: FnOnce() -> Result<I2sDriver<'static, I2sTx>, EspError>> AudioStream for F {}
+
+/// The format of the output stream of the audio probe.
+#[must_use]
+pub fn audio_format() -> StdConfig {
+    StdConfig::philips(SAMPLE_HERTZ, DataBitWidth::Bits16)
 }
 
 /// Peripherals that each probe consumes once per boot.
-pub struct Onboard {
+pub struct Onboard<A> {
     display: Option<DisplayParts>,
     card: Option<CardParts>,
-    audio: Option<AudioParts>,
+    audio: Option<A>,
 }
 
-impl Onboard {
-    pub const fn new(display: DisplayParts, card: CardParts, audio: AudioParts) -> Self {
+impl<A: AudioStream> Onboard<A> {
+    pub const fn new(display: DisplayParts, card: CardParts, audio: A) -> Self {
         Self {
             display: Some(display),
             card: Some(card),
@@ -151,18 +154,11 @@ impl Onboard {
 
     /// Runs the audio clocks for one second of silence.
     pub fn audio(&mut self) -> Result<(), EspError> {
-        let Some(parts) = self.audio.take() else {
+        let Some(stream) = self.audio.take() else {
             println!("audio clock already ran in this boot");
             return Ok(());
         };
-        let mut driver = I2sDriver::new_std_tx(
-            parts.port,
-            &StdConfig::philips(SAMPLE_HERTZ, DataBitWidth::Bits16),
-            parts.bit_clock,
-            parts.data_out,
-            Some(parts.master_clock),
-            parts.word_select,
-        )?;
+        let mut driver = stream()?;
         driver.tx_enable()?;
         let silence = [0_u8; SILENCE_BYTES];
         for _ in 0..SILENCE_BLOCKS {

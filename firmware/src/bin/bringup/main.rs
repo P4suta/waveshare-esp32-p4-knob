@@ -10,6 +10,7 @@ use esp_idf_svc::{
         delay::BLOCK,
         gpio::{Input, PinDriver, Pull},
         i2c::{I2cConfig, I2cDriver},
+        i2s::I2sDriver,
         peripherals::Peripherals,
         reset,
         task::block_on,
@@ -18,7 +19,7 @@ use esp_idf_svc::{
     nvs::EspDefaultNvsPartition,
     sys::EspError,
 };
-use onboard::{AudioParts, CardParts, DisplayParts, Onboard};
+use onboard::{AudioStream, CardParts, DisplayParts, Onboard, audio_format};
 use p4knob_bsp::{
     bus,
     console::{Command, HELP, LineBuffer},
@@ -53,73 +54,77 @@ const VOLUME_STEP: [Report; 2] = [
 // The framework crates name the regulator channel in a type, so the build stops when the board names another one.
 const _: () = assert!(LINK.regulator_channel == 3);
 
-struct Bench {
+struct Bench<A> {
     bus: I2cDriver<'static>,
     boot_key: PinDriver<'static, Input>,
     boot_key_closed: bool,
     usb: Option<UsbDevice>,
-    onboard: Onboard,
+    onboard: Onboard<A>,
     services: Services,
     wireless: Wireless,
 }
 
-impl Bench {
-    fn new() -> Result<Self, EspError> {
-        let peripherals = Peripherals::take()?;
-        let pins = peripherals.pins;
-        let bus = I2cDriver::new(
-            peripherals.i2c1,
-            wire!(pins.gpio7, BUS_DATA),
-            wire!(pins.gpio8, BUS_CLOCK),
-            &I2cConfig::new().baudrate(Hertz(bus::HERTZ)),
-        )?;
-        let usb = match UsbDevice::start() {
-            Ok(usb) => Some(usb),
-            Err(error) => {
-                println!("usb failed to start: {error}");
-                None
-            }
-        };
-        Ok(Self {
-            bus,
-            boot_key: PinDriver::input(wire!(pins.gpio35, BOOT_KEY), Pull::Up)?,
-            boot_key_closed: false,
-            usb,
-            onboard: Onboard::new(
-                DisplayParts {
-                    regulator: peripherals.ldo3,
-                    link: peripherals.dsi,
-                    reset: output(wire!(pins.gpio29, PANEL_RESET), PANEL_RESET)?,
-                },
-                CardParts {
-                    regulator: peripherals.ldo4,
-                    slot: peripherals.sdmmc0,
-                    clock: wire!(pins.gpio43, CARD_CLOCK).into(),
-                    command: wire!(pins.gpio44, CARD_COMMAND).into(),
-                    data: [
-                        wire!(pins.gpio39, CARD_DATA[0]).into(),
-                        wire!(pins.gpio40, CARD_DATA[1]).into(),
-                        wire!(pins.gpio41, CARD_DATA[2]).into(),
-                        wire!(pins.gpio42, CARD_DATA[3]).into(),
-                    ],
-                },
-                AudioParts {
-                    port: peripherals.i2s0,
-                    bit_clock: wire!(pins.gpio12, AUDIO_BIT_CLOCK).into(),
-                    word_select: wire!(pins.gpio10, AUDIO_WORD_SELECT).into(),
-                    data_out: wire!(pins.gpio9, AUDIO_DATA_OUT).into(),
-                    master_clock: wire!(pins.gpio13, AUDIO_MASTER_CLOCK).into(),
-                },
-            ),
-            services: Services::new(),
-            wireless: Wireless::new(
-                peripherals.modem,
-                EspSystemEventLoop::take()?,
-                EspDefaultNvsPartition::take()?,
-            ),
-        })
-    }
+/// Takes the peripherals and builds the bench, whose audio probe builds its stream when its command runs.
+fn start() -> Result<Bench<impl AudioStream>, EspError> {
+    let peripherals = Peripherals::take()?;
+    let pins = peripherals.pins;
+    let bus = I2cDriver::new(
+        peripherals.i2c1,
+        wire!(pins.gpio7, BUS_DATA),
+        wire!(pins.gpio8, BUS_CLOCK),
+        &I2cConfig::new().baudrate(Hertz(bus::HERTZ)),
+    )?;
+    let usb = match UsbDevice::start() {
+        Ok(usb) => Some(usb),
+        Err(error) => {
+            println!("usb failed to start: {error}");
+            None
+        }
+    };
+    Ok(Bench {
+        bus,
+        boot_key: PinDriver::input(wire!(pins.gpio35, BOOT_KEY), Pull::Up)?,
+        boot_key_closed: false,
+        usb,
+        onboard: Onboard::new(
+            DisplayParts {
+                regulator: peripherals.ldo3,
+                link: peripherals.dsi,
+                reset: output(wire!(pins.gpio29, PANEL_RESET), PANEL_RESET)?,
+            },
+            CardParts {
+                regulator: peripherals.ldo4,
+                slot: peripherals.sdmmc0,
+                clock: wire!(pins.gpio43, CARD_CLOCK).into(),
+                command: wire!(pins.gpio44, CARD_COMMAND).into(),
+                data: [
+                    wire!(pins.gpio39, CARD_DATA[0]).into(),
+                    wire!(pins.gpio40, CARD_DATA[1]).into(),
+                    wire!(pins.gpio41, CARD_DATA[2]).into(),
+                    wire!(pins.gpio42, CARD_DATA[3]).into(),
+                ],
+            },
+            move || {
+                I2sDriver::new_std_tx(
+                    peripherals.i2s0,
+                    &audio_format(),
+                    wire!(pins.gpio12, AUDIO_BIT_CLOCK),
+                    wire!(pins.gpio9, AUDIO_DATA_OUT),
+                    Some(wire!(pins.gpio13, AUDIO_MASTER_CLOCK)),
+                    wire!(pins.gpio10, AUDIO_WORD_SELECT),
+                )
+            },
+        ),
+        services: Services::new(),
+        wireless: Wireless::new(
+            peripherals.modem,
+            EspSystemEventLoop::take()?,
+            EspDefaultNvsPartition::take()?,
+        ),
+    })
+}
 
+impl<A: AudioStream> Bench<A> {
     fn info() {
         let report = ChipReport::read();
         println!(
@@ -207,7 +212,7 @@ impl Bench {
     }
 }
 
-fn console(bench: &mut Bench) {
+fn console(bench: &mut Bench<impl AudioStream>) {
     let mut input = std::io::stdin();
     let mut line = LineBuffer::new();
     let mut byte = [0_u8; 1];
@@ -237,7 +242,7 @@ fn console(bench: &mut Bench) {
 fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
-    match Bench::new() {
+    match start() {
         Ok(mut bench) => console(&mut bench),
         Err(error) => log::error!("bring-up failed to start: {error}"),
     }

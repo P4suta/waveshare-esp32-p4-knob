@@ -245,11 +245,7 @@ pub fn unhelped_outputs(source: &str) -> Vec<usize> {
 #[must_use]
 pub fn swapped_buses(source: &str) -> Vec<usize> {
     const CALL: &str = "I2cDriver::new(";
-    let code: String = source
-        .lines()
-        .map(|line| line.find("//").map_or(line, |comment| &line[..comment]))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let code = uncommented(source);
     let mut lines = Vec::new();
     let mut searched = 0;
     while let Some(found) = code[searched..].find(CALL) {
@@ -264,6 +260,52 @@ pub fn swapped_buses(source: &str) -> Vec<usize> {
         }
     }
     lines
+}
+
+/// Finds the lines where firmware source builds a stream driver without the wires of the board in the order of the output builder.
+///
+/// The output builder takes the bit clock, the data out, the master clock in `Some`, and the word select.
+/// The scan reports every other builder of the driver, so a driver with another set of wires needs its own order here.
+#[must_use]
+pub fn swapped_streams(source: &str) -> Vec<usize> {
+    const BUILDER: &str = "I2sDriver::new";
+    const OUTPUT: &str = "_std_tx(";
+    const WIRES: [&str; 4] = [
+        "AUDIO_BIT_CLOCK",
+        "AUDIO_DATA_OUT",
+        "AUDIO_MASTER_CLOCK",
+        "AUDIO_WORD_SELECT",
+    ];
+    let code = uncommented(source);
+    let mut lines = Vec::new();
+    let mut searched = 0;
+    while let Some(found) = code[searched..].find(BUILDER) {
+        let start = searched + found;
+        searched = start + BUILDER.len();
+        let ordered = code[searched..].strip_prefix(OUTPUT).is_some_and(|rest| {
+            let arguments = top_level_arguments(enclosed(rest));
+            let argument = |at: usize| arguments.get(at).copied();
+            let master_clock = argument(4)
+                .and_then(|optional| optional.strip_prefix("Some("))
+                .map(enclosed);
+            [argument(2), argument(3), master_clock, argument(5)]
+                .map(|wire| wire.and_then(bound_wire))
+                == WIRES.map(Some)
+        });
+        if !ordered {
+            lines.push(1 + code[..start].matches('\n').count());
+        }
+    }
+    lines
+}
+
+/// The source without its line comments, so a call in a comment builds nothing.
+fn uncommented(source: &str) -> String {
+    source
+        .lines()
+        .map(|line| line.find("//").map_or(line, |comment| &line[..comment]))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The wire that an argument of the form `wire!(pins.field, WIRE)` names.

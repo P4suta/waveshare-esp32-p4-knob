@@ -111,6 +111,7 @@ The rest of the stack holds the decode of a written profile record, which the se
 The firmware gate requires the generated configuration to carry that main stack.
 Its haptics module holds the levels of the two motor driver inputs for spin, brake, and coast.
 Its audio module holds the format of the stream, the tones of the tick and of the signal, the peak of each loudness, and the lag of the stream.
+It also holds the ring of the stream adapter, eight buffers of 160 frames, and the packing of a sample into both channels of a frame.
 Its pin module holds the first level of each output wire.
 The fast gate rejects firmware source that takes a pin field outside `wire!`.
 `xtask` takes the coprocessor pins of the required configuration from the same wires.
@@ -213,11 +214,12 @@ The signal of the speaker and its tick have separate slots, as the two of the mo
 A changed sound setting reaches the audio task ahead of the sound of the same transition.
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
 A test bounds the future of `run` at an eighth of the main stack that the board crate states.
-The future measures 2,928 bytes on the development host with the fake ports.
-The future measures 2,440 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
+The emulator probe rejects a future over that bound on the emulated chip.
+The [verification reference](verification.md) records the size of the future after each change that grew it.
 The `knob` program of the firmware takes the peripherals once and runs `run` with the built-in profile on the main task.
 Its board module binds each pin through `wire!` and builds the ports.
-The module keeps the enable lines of the amplifier and of the coprocessor at their inactive level until their adapters exist.
+The module keeps the enable line of the coprocessor at its inactive level until its adapter exists.
+It builds the amplifier line off ahead of the stream and hands that line to the bus adapter.
 The frame of the screens lives on the heap, so the main stack holds the future of the tasks alone.
 The clock of the firmware reads the framework's timer through the clock rule of the board crate, so it never moves backward.
 That clock repeats one instant when the timer steps back and then runs on with the timer.
@@ -261,8 +263,17 @@ The knob program loads the four slots onto the heap before the tasks start, and 
 It loads them in a frame of its own, because the frame that holds the future can't also hold a profile.
 It restarts the chip when the run ends after a profile write.
 A placeholder faults at each call, and its issue replaces it with an adapter.
-The playback codec port and the stream port take placeholders until the audio adapter issue.
-The bus adapter refuses each codec register there, and the stream takes no sample, so the amplifier stays off.
+The playback codec port takes the bus adapter too, which holds the amplifier line.
+It writes and reads one register in one transfer at the address of the codec in the board crate.
+The stream port takes the adapter of `audio.rs`, which holds the output channel of the stream driver.
+The board module builds a one-way output driver, so the output channel leads the stream clocks, and the adapter starts that channel at once.
+The clocks run until the program ends, and the driver clears each buffer after its turn, so a stream without samples plays silence.
+The adapter packs at most one buffer of frames at each call and writes them without a wait.
+The driver takes what fits into the buffers that already played, so a call takes nothing while the ring is full.
+A stream that fails to start takes no sample, and the bus adapter then refuses each codec transfer and keeps the amplifier off.
+The format names 16 bits, two channels, and a master clock of 256 samples, and constant assertions fail the build when the board crate states another value.
+The slots take the framework's Philips format with its left alignment, which the vendored hardware layer leaves off.
+They also require a ring of more than two buffers and a lowest accepted chip revision of 3.0, which the 160 MHz clock source needs.
 The motor port takes the adapter of `motor.rs`, which drives both inputs of the motor driver with the drive levels of the board crate.
 It drives the second input first, so a change from brake to coast passes no reverse drive.
 The adapter spins the motor only after the timer guard confirms that it runs, so a guard that failed to start leaves the motor silent.
@@ -429,7 +440,7 @@ The command needs `qemu-system-riscv32` from Espressif release `esp-develop-9.2.
 Set `P4KNOB_EMULATOR` to the executable when the search path lacks it.
 The command writes the serial transcript to `target/firmware/probe.log` and stops the emulator after the probe finishes, crashes, or runs for 60 seconds.
 It then runs the `knob` program on the emulated chip and writes its transcript to `target/firmware/knob-probe.log`.
-The program prints its start with both raw side key levels and the outcome of each start: the USB port, the timer guard, and the store.
+The program prints its start with both raw side key levels and the outcome of each start: the USB port, the timer guard, the store, and the stream.
 It also prints the size of the future of `run` and three status statements 1.5 seconds apart.
 A status statement counts the reads of the sampler, the waits of the tasks, the drives of the panel reset line, and the lost samples.
 

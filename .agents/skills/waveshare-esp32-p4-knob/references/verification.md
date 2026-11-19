@@ -185,10 +185,11 @@ The probe covers startup, timers, and code that runs before a peripheral has to 
 Read the framework source for every driver default on a new peripheral path, because a rejected value can stop the program before any hardware answers.
 The command then runs the `knob` program on the emulated chip.
 It fails unless the transcript shows the start of the program and a future of `run` within the bound of the board crate.
+It fails unless the start line states that the stream of the speaker started, because the stream driver checks its format and its wires at that start.
 It fails unless three status statements show a read count of the sampler that grows from each one to the following one.
 Each status statement also gives the fewest free bytes of the main stack, and the probe reports the last one.
-It also fails unless the start count of the placeholder panel grows from the first statement to the third one.
-The read count shows that the timer callback runs, and the start count shows that the thread polls the tasks.
+It also fails unless the wait count of the tasks grows from the first statement to the third one.
+The read count shows that the timer callback runs, and the wait count shows that the thread polls the tasks.
 The emulated pins hold one level, so the run shows no sample of a turning knob and no key press.
 The emulated chip gave 3,096 bytes for the future with the serial adapter and the host volume.
 It gave about two thousand reads a second, about a hundred waits a second, and no lost sample.
@@ -198,6 +199,8 @@ The violated contract was the rule of the program that the main stack holds the 
 No host check runs the start of the program, and the size test covers the future alone, so the emulator probe was the first check to run it.
 The storage partition opened on the emulated chip.
 The emulator models no USB controller, so the stack failed to start there, and the program kept its tasks running with the link down.
+The stream of the speaker started on the emulated chip.
+That chip sends no buffer, and each write of a trial build found no room there.
 
 ## Contracts
 
@@ -264,6 +267,8 @@ The board tests reject two wires on one pin, two devices at one bus address, and
 They reject a reset pin, a reset level, an interrupt edge, a bus address, or a bus rate that differs from the traces.
 They reject a playback codec address, an amplifier pin, or an amplifier level that differs from the playback trace.
 They reject a stream format or a stream wire that differs from the saved peripheral definition, and a louder value with a lower peak.
+They reject a ring of the stream that plays longer than the stream lag and a frame that holds its sample on one channel or with the high byte first.
+They reject a packing that passes the last whole frame of its bytes or counts another number of samples.
 They reject a tick that outlasts the spacing of two detents and a signal tone that leaves the pulses of the motor signal.
 They reject a mirrored point off the panel and a point from a position past the panel.
 They hold the publisher's generic layer to one pixel past each mirrored point, which records the difference between both publisher sources.
@@ -399,7 +404,7 @@ The clock tests read a timer that returns at the next reading, and the trace tes
 Without the repair, the trace test ended 9 s ahead of the timer.
 A rule that repairs at every forward move failed the trace test of a timer that stays back.
 The device probe tests reject a transcript without the start of the program or with a future over its bound.
-They reject fewer than three status statements, a read count that stands still, and a panel start count that stands still.
+They reject fewer than three status statements, a read count that stands still, and a wait count that stands still.
 A status statement without the free bytes of the main stack doesn't count among the three.
 The registry tests reject a port without a firmware facet and a firmware type that fills no port of its record in its place.
 They reject a placeholder without its deferral, a deferral that outlives its placeholder, and a firmware type that fills a port without a record.
@@ -414,11 +419,16 @@ They reject a delivery that completes without a taken report, or that ends as lo
 The foreign call tests reject `unsafe` outside `firmware/src/ffi` with its line, and a word in a comment or a string that counts as the keyword.
 They reject a foreign module without its expectation or its reason, a module without a record, and a record of a module without `unsafe`.
 They reject a call without a record, a recorded function that no module calls, and a record without its path, its reason, or its functions.
-The device probe tests reject a start statement that states nothing about the USB port, the timer guard, or the settings store.
+The device probe tests reject a start statement that states nothing about the USB port, the timer guard, the settings store, or the stream.
+They reject a stream that never started, ahead of a future over its bound.
 The haptics tests reject a drive with other input levels than the hardware reference states.
 The pin tests reject an output wire without a first level, a first level other than the inactive or reset level, and a first level for an input.
 The binding gate rejects an output pin that the firmware builds outside the output helper.
 It also rejects a bus driver whose first pin argument binds no data wire or whose second one binds no clock wire.
+It rejects a stream driver whose builder takes another order than the bit clock, the data out, the master clock, and the word select.
+It rejects every other builder of that driver too, so a driver with the data in wire needs an order of its own in the gate.
+The rule found the stream driver of the bring-up program, which took its wires from named fields of a later call.
+That program now binds each wire at the builder inside a closure that its audio probe runs.
 Seven temporary changes failed the system list tests for their reason.
 Three were a highlight that sets a value, a knob step that also turns the layer, and a rotation that previews.
 Four were values that preview as they open, a `PWR` key that keeps, a tap off the rows that confirms, and a keep that names nothing.
@@ -685,7 +695,14 @@ No host has configured the device under that program, so no host has taken a rep
 No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
 No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.
 No hand has felt the signal of an end, and no device has shown a clock with a time from a host.
-No ear has heard a sound, because the firmware fills the playback codec port and the stream port with placeholders until its audio adapter lands.
+No ear has heard a sound, and no device has played a buffer of the stream, because the emulated chip sends none.
+No host test runs the stream adapter or the codec transfers of the bus adapter, so the compiler alone has checked both.
+No device has shown that the codec plays the frames of the stream in the format of its format step.
+No run has shown the bus adapter refuse the codec after a stream that failed to start.
+The saved stream driver asks for an interrupt that runs during a flash write under an option that the build leaves off.
+The interrupt that clears and queues a played buffer waits for each flash write for that reason.
+No source read so far states what the driver does when a write outlasts one buffer time, and no device has shown a sound during a store write.
+The option requires its callbacks in memory that stays readable during a flash write, and the vendored hardware layer places its callback elsewhere.
 No device has taken a step of the playback codec, so no session has shown a start or a pop at the amplifier switch.
 No session has shown a loudness or the lag of the stream.
 The tones of a signal play while the motor spins, when the timer of the chip can step back.
@@ -725,5 +742,6 @@ The card page brought the host size to 4,848 bytes and the emulated size to 3,87
 The card adapter, which holds the wires of the slot, brought the emulated size to 3,976 bytes.
 The counters of the host link brought the host size to 4,952 bytes and the emulated size to 4,072 bytes.
 The audio task, with its buffer of 160 samples, brought the host size to 5,848 bytes and the emulated size to 4,648 bytes.
+The stream adapter and the amplifier line of the bus adapter brought the emulated size to 4,712 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

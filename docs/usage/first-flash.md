@@ -126,6 +126,19 @@ Write which relative mode of the host reads one step as one step, and whether ea
 Quit that app, turn the knob a few steps, and open it again, then write whether the packets of the closed time arrive late.
 Open `Device`, `Diagnostics`, and `USB`, and write its five lines, where `MIDI dropped` counts the sets that found no host or no room.
 
+## Sound
+
+The sound starts at off, so open `Settings` and `Sound` and turn the knob to `Soft`.
+Listen for a pop at that first step, because the amplifier turns on with the first sound, and for a tick at each later step.
+Turn through `Medium` and `Loud`, and write how loud each value is and whether a tick distorts.
+Keep one value with the `BOOT` key, turn the knob on a layer, and check that each detent ticks once.
+Write whether a hiss stays between two ticks while the sound is on.
+Turn the sound back to `Off`, and listen for a pop when the amplifier turns off a tenth of a second after the last tick.
+Start a timer of one minute with the sound off, and check that three tones play with the three pulses of the motor.
+Write how long after the first pulse the first tone starts.
+A device without any sound may have a stream that failed to start, so read the `stream` flag of the start line in the console orientation.
+A flag of `true` leaves the codec, the amplifier, and the speaker to check, and no page or log line shows them yet.
+
 ## Card
 
 Insert a card with a File Allocation Table (FAT) file system, open `Device`, `Diagnostics`, and `Card`, and write the size and the free space that the page shows.

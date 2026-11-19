@@ -196,7 +196,6 @@ The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, `Ca
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
-The sound setting has its effect in the simulator alone until the firmware takes its audio adapter, which the next audio issue adds.
 A knob step moves the highlight by one row and stops at both ends.
 The motor ticks when the highlight moves, so a step at an end ticks nothing.
 The `BOOT` key or a tap on the chosen row opens the values of that setting, with the kept value highlighted.

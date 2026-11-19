@@ -235,11 +235,24 @@ pub struct DeviceObservation {
 pub enum DeviceFault {
     Crashed(String),
     NeverStarted,
+    /// The stream of the speaker didn't start, so its driver refused the format or the wires of the board.
+    NoStream,
     NoFuture,
-    Future { bytes: u32, bound: u32 },
-    FewStatuses { seen: usize },
-    ReadsStandStill { earlier: u32, later: u32 },
-    WaitsStandStill { first: u32, last: u32 },
+    Future {
+        bytes: u32,
+        bound: u32,
+    },
+    FewStatuses {
+        seen: usize,
+    },
+    ReadsStandStill {
+        earlier: u32,
+        later: u32,
+    },
+    WaitsStandStill {
+        first: u32,
+        last: u32,
+    },
 }
 
 impl fmt::Display for DeviceFault {
@@ -247,6 +260,9 @@ impl fmt::Display for DeviceFault {
         match self {
             Self::Crashed(line) => write!(formatter, "program stopped with: {line}"),
             Self::NeverStarted => formatter.write_str("device program never started"),
+            Self::NoStream => formatter.write_str(
+                "the stream of the speaker never started, so its driver refused the format or the wires",
+            ),
             Self::NoFuture => formatter.write_str("device program reported no future size"),
             Self::Future { bytes, bound } => write!(
                 formatter,
@@ -318,7 +334,7 @@ pub fn device_verdict(
     if let Some(line) = transcript.lines().find(|line| crash(line)) {
         return Err(DeviceFault::Crashed(line.trim_end().to_owned()));
     }
-    let (boot_key_high, power_key_high, usb_started, guard_started, store_opened) =
+    let (boot_key_high, power_key_high, usb_started, guard_started, store_opened, stream_started) =
         device_statements(transcript)
             .filter_map(|statement| statement.strip_prefix("started "))
             .find_map(|fields| {
@@ -328,9 +344,13 @@ pub fn device_verdict(
                     field(fields, "usb")?,
                     field(fields, "guard")?,
                     field(fields, "store")?,
+                    field::<bool>(fields, "stream")?,
                 ))
             })
             .ok_or(DeviceFault::NeverStarted)?;
+    if !stream_started {
+        return Err(DeviceFault::NoStream);
+    }
     let future_bytes = device_statements(transcript)
         .filter_map(|statement| statement.strip_prefix("future "))
         .find_map(|fields| field(fields, "bytes"))

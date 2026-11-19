@@ -1,7 +1,7 @@
 use xtask::firmware::{
     ComponentInputs, FlashFault, RadioComponent, RegistryComponent, Selection, Variant,
     components_manifest, flash_arguments, forbidden_symbol, manifest_file_name, missing_symbols,
-    pin_settings, swapped_buses, unbound_pins, unhelped_outputs, unmet_setting,
+    pin_settings, swapped_buses, swapped_streams, unbound_pins, unhelped_outputs, unmet_setting,
 };
 
 #[test]
@@ -85,6 +85,76 @@ let bus = I2cDriver::new(
     assert_eq!(swapped_buses(&later), [3]);
     assert_eq!(
         swapped_buses("// I2cDriver::new(i2c, scl, sda, config) in a comment builds nothing.\n"),
+        []
+    );
+}
+
+#[test]
+fn a_stream_driver_takes_the_wires_of_the_output_builder_in_its_order() {
+    let fine = "\
+let driver = I2sDriver::new_std_tx(
+    peripherals.i2s1,
+    &audio::format(),
+    wire!(pins.gpio12, AUDIO_BIT_CLOCK),
+    wire!(pins.gpio9, AUDIO_DATA_OUT),
+    Some(wire!(pins.gpio13, AUDIO_MASTER_CLOCK)),
+    wire!(pins.gpio10, AUDIO_WORD_SELECT),
+);
+";
+    assert_eq!(swapped_streams(fine), []);
+    let swapped = fine
+        .replacen(
+            "wire!(pins.gpio12, AUDIO_BIT_CLOCK)",
+            "wire!(pins.gpio10, AUDIO_WORD_SELECT)",
+            1,
+        )
+        .replacen(
+            "wire!(pins.gpio10, AUDIO_WORD_SELECT),\n);",
+            "wire!(pins.gpio12, AUDIO_BIT_CLOCK),\n);",
+            1,
+        );
+    assert_eq!(swapped_streams(&swapped), [1]);
+    for (wire, other) in [
+        ("AUDIO_BIT_CLOCK", "AUDIO_DATA_OUT"),
+        ("AUDIO_DATA_OUT", "AUDIO_DATA_IN"),
+        ("AUDIO_MASTER_CLOCK", "AUDIO_BIT_CLOCK"),
+        ("AUDIO_WORD_SELECT", "AUDIO_MASTER_CLOCK"),
+    ] {
+        assert_eq!(
+            swapped_streams(&fine.replacen(wire, other, 1)),
+            [1],
+            "{wire}"
+        );
+    }
+    let unclocked = fine.replacen(
+        "Some(wire!(pins.gpio13, AUDIO_MASTER_CLOCK))",
+        "AnyIOPin::none()",
+        1,
+    );
+    assert_eq!(swapped_streams(&unclocked), [1]);
+    let bare = fine.replacen(
+        "Some(wire!(pins.gpio13, AUDIO_MASTER_CLOCK))",
+        "wire!(pins.gpio13, AUDIO_MASTER_CLOCK)",
+        1,
+    );
+    assert_eq!(swapped_streams(&bare), [1]);
+    let unnamed = fine.replacen("wire!(pins.gpio9, AUDIO_DATA_OUT)", "data", 1);
+    assert_eq!(swapped_streams(&unnamed), [1]);
+    let two_way = fine.replacen("new_std_tx", "new_std_bidir", 1);
+    assert_eq!(
+        swapped_streams(&two_way),
+        [1],
+        "another builder needs its own order"
+    );
+    let later = format!(
+        "fn first() {{}}\n\n{}",
+        fine.replacen("AUDIO_WORD_SELECT", "AUDIO_BIT_CLOCK", 1)
+    );
+    assert_eq!(swapped_streams(&later), [3]);
+    assert_eq!(
+        swapped_streams(
+            "// I2sDriver::new_std_tx(i2s, format, ws, dout, mclk, bclk) in a comment builds nothing.\nuse hal::i2s::{I2sDriver, I2sTx};\n"
+        ),
         []
     );
 }

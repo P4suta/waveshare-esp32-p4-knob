@@ -196,6 +196,31 @@ The stream adapter has to sound a taken sample within 100 ms, and the audio task
 A device session has to confirm each sequence, the level, and the order of the amplifier switch on the delivered unit.
 It has to confirm each loudness, the pitch, the lag, and that the amplifier switch makes no sound of its own.
 
+## Speaker stream
+
+The saved peripheral definition gives the stream port 1, the default clock source, and both slots of a stereo frame.
+It names the standard mode and no slot format.
+The [saved format header](upstream/esp-idf/components/esp_driver_i2s/include/driver/i2s_std.h) of the framework gives the Philips format for this chip a left alignment.
+The vendored hardware layer leaves that flag off in its Philips format, so the firmware sets it.
+The [saved chip layer](upstream/esp-idf/components/hal/esp32p4/include/hal/i2s_ll.h) of framework release `v5.5.6` resolves the default source to the 160 MHz clock for a build whose lowest accepted chip revision is 3.0 or later.
+For a lower one, it resolves the default to the 40 MHz crystal and stops the program on the 160 MHz clock.
+The vendored hardware layer has no default source, so the firmware names the 160 MHz clock, and a constant assertion requires a lowest accepted revision of 3.0.
+The firmware builds a one-way output stream on that port, so the output channel leads the stream clocks.
+The [stream decision record](../../../../docs/adr/lead-the-stream-clocks-with-a-one-way-output-channel.md) states why.
+The [saved stream driver](upstream/esp-idf/components/esp_driver_i2s/i2s_common.c) turns the channel that it sets up second in a two-way pair into a follower of the first one.
+The vendored hardware layer sets up the input channel first, so the output of a pair would follow the input.
+The driver starts one channel at each enable, and no source read for this reference states whether a follower plays before its leader starts.
+The microphone work has to settle that question before it builds the pair.
+The driver plays a ring of buffers in turn, and it clears each buffer after its turn when the app asks for that, as the firmware does.
+A write takes the buffers that already played from a queue that holds one fewer than the ring.
+It keeps its place in a partly filled buffer, and it leaves that buffer for the oldest one in the queue once the queue is one short of full.
+A buffer enters the queue at the end of each turn, so the queue reaches that count one buffer time before the partly filled buffer plays again.
+No sound lands in a buffer that already played for that reason, and a ring of two buffers would lose that margin.
+A write without a wait returns the bytes that fit, and the vendored hardware layer reports a timeout when none fit.
+The ring holds eight buffers of 160 frames, which play in 80 ms, inside the lag of 100 ms.
+The checkout of framework release `v6.1` states the same clock rule, write rule, and follower rule, and the catalog saves no file of that release.
+No device has played a buffer, so a device session has to confirm the clocks, the frame format at the codec, and the lag.
+
 ## Knob
 
 The saved peripheral definition describes two independent direction switches with internal pull-ups.

@@ -20,7 +20,9 @@ use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     assurance::Suite,
     components, decisions,
-    firmware::{FlashFault, Selection, swapped_buses, unbound_pins, unhelped_outputs},
+    firmware::{
+        FlashFault, Selection, swapped_buses, swapped_streams, unbound_pins, unhelped_outputs,
+    },
     foreign,
     registry::{self, Board, Simulator, Sources},
     screens,
@@ -957,6 +959,7 @@ fn bindings() -> Result<(), TaskError> {
     let mut unbound = Vec::new();
     let mut unhelped = Vec::new();
     let mut swapped = Vec::new();
+    let mut streams = Vec::new();
     for file in &files {
         let source = fs::read_to_string(file).map_err(|error| at(file, error))?;
         unbound.extend(
@@ -966,6 +969,11 @@ fn bindings() -> Result<(), TaskError> {
         );
         swapped.extend(
             swapped_buses(&source)
+                .into_iter()
+                .map(|line| format!("{}:{line}", file.display())),
+        );
+        streams.extend(
+            swapped_streams(&source)
                 .into_iter()
                 .map(|line| format!("{}:{line}", file.display())),
         );
@@ -987,6 +995,12 @@ fn bindings() -> Result<(), TaskError> {
         return Err(TaskError(format!(
             "firmware builds a bus driver without the data wire first and the clock wire second at {}",
             swapped.join(", ")
+        )));
+    }
+    if !streams.is_empty() {
+        return Err(TaskError(format!(
+            "firmware builds a stream driver without the bit clock, the data out, the master clock, and the word select of the output builder in that order at {}",
+            streams.join(", ")
         )));
     }
     if !unhelped.is_empty() {

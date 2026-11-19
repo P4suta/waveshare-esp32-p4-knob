@@ -1,5 +1,6 @@
 use device_runtime::ports::{
-    ClockFault, ClockIo, ControllerFault, ControllerIo, MotionFault, MotionIo, PowerFault, PowerIo,
+    ClockFault, ClockIo, ControllerFault, ControllerIo, MotionFault, MotionIo, PlaybackFault,
+    PlaybackIo, PowerFault, PowerIo,
 };
 use esp_idf_svc::hal::{
     delay::TickType,
@@ -7,24 +8,40 @@ use esp_idf_svc::hal::{
     i2c::I2cDriver,
 };
 use p4knob_bsp::{
-    bus::{CAPACITIVE_CONTROLLER, CLOCK, MOTION_SENSOR, POWER},
-    pins::CONTROLLER_IN_RESET,
+    bus::{AUDIO_OUTPUT, CAPACITIVE_CONTROLLER, CLOCK, MOTION_SENSOR, POWER},
+    pins::{AMPLIFIER_ENABLED, CONTROLLER_IN_RESET},
 };
 
 /// The longest wait of one bus transfer, so a stuck bus faults instead of holding the thread.
 const TRANSFER_TIMEOUT_MS: u64 = 20;
 
-/// The shared bus with the reset line of the capacitive controller, which one task owns.
+/// The shared bus with the reset line of the capacitive controller and the amplifier line, which one task owns.
 pub struct Bus {
     bus: I2cDriver<'static>,
     reset: PinDriver<'static, Output>,
+    amplifier: PinDriver<'static, Output>,
+    /// Whether the stream clocks run, which each step of the playback codec needs.
+    clocked: bool,
 }
 
 impl Bus {
-    /// Takes the shared bus and the reset line of the capacitive controller, which the output helper built in reset.
+    /// Takes the shared bus, the reset line of the capacitive controller, and the amplifier line.
+    ///
+    /// The output helper built the reset line in reset and the amplifier line off.
+    /// Without stream clocks, the adapter refuses each transfer of the playback codec and keeps the amplifier off.
     #[must_use]
-    pub const fn new(bus: I2cDriver<'static>, reset: PinDriver<'static, Output>) -> Self {
-        Self { bus, reset }
+    pub const fn new(
+        bus: I2cDriver<'static>,
+        reset: PinDriver<'static, Output>,
+        amplifier: PinDriver<'static, Output>,
+        clocked: bool,
+    ) -> Self {
+        Self {
+            bus,
+            reset,
+            amplifier,
+            clocked,
+        }
     }
 }
 
@@ -91,6 +108,45 @@ impl PowerIo for Bus {
             .map_err(|_| PowerFault)?;
         let [read] = value;
         Ok(read)
+    }
+}
+
+impl PlaybackIo for Bus {
+    fn write(&mut self, register: u8, value: u8) -> Result<(), PlaybackFault> {
+        if !self.clocked {
+            return Err(PlaybackFault);
+        }
+        self.bus
+            .write(
+                AUDIO_OUTPUT.address.value(),
+                &[register, value],
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| PlaybackFault)
+    }
+
+    fn read(&mut self, register: u8) -> Result<u8, PlaybackFault> {
+        if !self.clocked {
+            return Err(PlaybackFault);
+        }
+        let mut value = [0];
+        self.bus
+            .write_read(
+                AUDIO_OUTPUT.address.value(),
+                &[register],
+                &mut value,
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| PlaybackFault)?;
+        let [read] = value;
+        Ok(read)
+    }
+
+    fn amplify(&mut self, on: bool) {
+        let level = AMPLIFIER_ENABLED.when(on && self.clocked);
+        if let Err(error) = self.amplifier.set_level(level.is_high().into()) {
+            log::warn!("amplifier line took no level: {error}");
+        }
     }
 }
 

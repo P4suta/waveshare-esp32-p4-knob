@@ -7,7 +7,7 @@ const FUTURE_BOUND: u32 = 4096;
 const COMPLETE: &str = "\
 ESP-ROM:esp32p4-eco5-20250219
 I (391) main_task: Calling app_main()
-knob started boot_key_high=true power_key_high=false usb=false guard=true store=true
+knob started boot_key_high=true power_key_high=false usb=false guard=true store=true stream=true
 knob future bytes=2104
 knob status reads=2950 waits=2 lost=0 main_stack_free=31200
 knob status reads=4950 waits=3 lost=0 main_stack_free=30800
@@ -50,7 +50,7 @@ fn a_transcript_settles_with_its_last_status_or_a_crash() {
     )));
     assert!(!device_settled(""));
     assert!(device_settled(
-        "knob started boot_key_high=true power_key_high=false usb=false guard=true store=true\nGuru Meditation Error: Core 0 panic'ed\n"
+        "knob started boot_key_high=true power_key_high=false usb=false guard=true store=true stream=true\nGuru Meditation Error: Core 0 panic'ed\n"
     ));
 }
 
@@ -70,7 +70,7 @@ fn a_program_that_never_started_fails() {
     assert_eq!(
         device_verdict(
             &without(
-                "knob started boot_key_high=true power_key_high=false usb=false guard=true store=true"
+                "knob started boot_key_high=true power_key_high=false usb=false guard=true store=true stream=true"
             ),
             FUTURE_BOUND
         ),
@@ -99,9 +99,30 @@ fn a_program_that_never_started_fails() {
         "the start has to state whether the settings store opened"
     );
     assert_eq!(
+        device_verdict(&replacing(" stream=true", ""), FUTURE_BOUND),
+        Err(DeviceFault::NeverStarted),
+        "the start has to state whether the stream of the speaker started"
+    );
+    assert_eq!(
         device_verdict(&replacing("usb=false", "usb=true"), FUTURE_BOUND)
             .map(|observation| observation.usb_started),
         Ok(true)
+    );
+}
+
+#[test]
+fn a_stream_that_never_started_fails() {
+    assert_eq!(
+        device_verdict(&replacing("stream=true", "stream=false"), FUTURE_BOUND),
+        Err(DeviceFault::NoStream)
+    );
+    assert_eq!(
+        device_verdict(
+            &replacing("stream=true", "stream=false").replace("bytes=2104", "bytes=4097"),
+            FUTURE_BOUND
+        ),
+        Err(DeviceFault::NoStream),
+        "a stream that stands still fails before the size of the future"
     );
 }
 

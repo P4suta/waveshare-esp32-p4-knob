@@ -11,6 +11,19 @@ pub const SAMPLE_BITS: u8 = 16;
 pub const MASTER_CLOCK_MULTIPLE: u16 = 256;
 /// The longest time between the taking of a sample and its sound, which the stream adapter keeps.
 pub const STREAM_LAG_MS: u16 = 100;
+/// The channels of the stream, and a sample of the speaker plays on each of them.
+pub const STREAM_CHANNELS: usize = 2;
+/// The bytes of one sample of the speaker.
+const SAMPLE_BYTES: usize = size_of::<i16>();
+/// The bytes of one frame, which holds one sample for each channel.
+pub const FRAME_BYTES: usize = STREAM_CHANNELS * SAMPLE_BYTES;
+/// The buffers that the stream adapter plays in a ring.
+pub const STREAM_BUFFERS: u32 = 8;
+/// The frames of one buffer of the ring, which play in 10 ms.
+pub const STREAM_BUFFER_FRAMES: u32 = 160;
+
+/// A sample of the speaker fills one sample of the stream.
+const _: () = assert!(SAMPLE_BITS as u32 == i16::BITS);
 /// The samples over which a tone rises to its peak and falls from it, which take 1 ms.
 pub const RAMP_SAMPLES: u32 = 16;
 
@@ -55,6 +68,23 @@ pub const fn peak(loudness: Loudness) -> i16 {
         Loudness::Medium => 5_000,
         Loudness::Loud => 12_000,
     }
+}
+
+/// Packs samples of the speaker into frames of the stream and returns how many samples it packed.
+///
+/// A frame holds its sample once for each channel with the low byte first.
+/// The packing ends at the last sample or at the last whole frame of the bytes, and it leaves the bytes behind that frame alone.
+pub fn frames(samples: &[i16], bytes: &mut [u8]) -> usize {
+    let (whole, _) = bytes.as_chunks_mut::<FRAME_BYTES>();
+    let mut packed = 0;
+    for (sample, frame) in samples.iter().zip(whole) {
+        let (channels, _) = frame.as_chunks_mut::<SAMPLE_BYTES>();
+        for channel in channels {
+            *channel = sample.to_le_bytes();
+        }
+        packed += 1;
+    }
+    packed
 }
 
 /// The tones and the peak of a sound.

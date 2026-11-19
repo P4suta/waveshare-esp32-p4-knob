@@ -1,4 +1,4 @@
-pub mod absent;
+pub mod audio;
 pub mod board;
 pub mod bus;
 pub mod card;

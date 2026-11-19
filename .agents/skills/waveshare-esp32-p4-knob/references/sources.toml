@@ -576,6 +576,42 @@ sha256 = "08536e94c6adc60fc1bd54961298a373d5fb3ee5cbcd172203f297d8194c379d"
 unverified = "Control flow macros only; they state no measured hardware fact"
 
 [[source]]
+url = "https://raw.githubusercontent.com/espressif/esp-idf/880a203ae603d08a94d06aa01e0d6761958e5e9e/components/esp_driver_i2s/i2s_common.c"
+title = "Framework stream driver"
+publisher = "Espressif Systems"
+retrieved = "2026-11-20"
+model = "ESP-IDF"
+revision = "Release v5.5.6, repository commit 880a203ae603d08a94d06aa01e0d6761958e5e9e"
+license = "Apache-2.0"
+local_file = "upstream/esp-idf/components/esp_driver_i2s/i2s_common.c"
+sha256 = "b3572eec99e98fc69e47d4fb3ed7972589353d7ba64263f0f1644911aa5c9728"
+unverified = "Whether the publisher's build runs this release; no device has played a buffer, and the emulated chip sends none"
+
+[[source]]
+url = "https://raw.githubusercontent.com/espressif/esp-idf/880a203ae603d08a94d06aa01e0d6761958e5e9e/components/hal/esp32p4/include/hal/i2s_ll.h"
+title = "Framework stream clock sources of the chip"
+publisher = "Espressif Systems"
+retrieved = "2026-11-20"
+model = "ESP-IDF"
+revision = "Release v5.5.6, repository commit 880a203ae603d08a94d06aa01e0d6761958e5e9e"
+license = "Apache-2.0"
+local_file = "upstream/esp-idf/components/hal/esp32p4/include/hal/i2s_ll.h"
+sha256 = "53a5537415d396e555df5d386fbb0e9740876ae568ee40bbf0b6da0a764e9c8a"
+unverified = "Whether the publisher's build runs this release and which lowest chip revision it accepts"
+
+[[source]]
+url = "https://raw.githubusercontent.com/espressif/esp-idf/880a203ae603d08a94d06aa01e0d6761958e5e9e/components/esp_driver_i2s/include/driver/i2s_std.h"
+title = "Framework stream formats"
+publisher = "Espressif Systems"
+retrieved = "2026-11-20"
+model = "ESP-IDF"
+revision = "Release v5.5.6, repository commit 880a203ae603d08a94d06aa01e0d6761958e5e9e"
+license = "Apache-2.0"
+local_file = "upstream/esp-idf/components/esp_driver_i2s/include/driver/i2s_std.h"
+sha256 = "31a7ed10024a519cbe870e2aaf531767aad2a3be7d0e34488e73adad7e6086be"
+unverified = "Whether the publisher's generated stream setup takes the Philips format of this header; no device has shown a frame at the codec"
+
+[[source]]
 url = "https://docs.espressif.com/projects/esptool/en/latest/esp32p4/advanced-topics/boot-mode-selection.html"
 title = "esptool boot mode selection for the ESP32-P4"
 publisher = "Espressif Systems"

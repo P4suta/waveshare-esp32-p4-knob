@@ -322,7 +322,7 @@ cases = [
 simulator = { outputs = ["amplifier"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["sound"] }
-firmware = { placeholder = "Bus", deferred = "desk tools" }
+firmware = { adapter = "Bus" }
 
 [[peripheral]]
 name = "audio output"
@@ -345,7 +345,7 @@ cases = [
 simulator = { outputs = ["sound"] }
 diagnostics = { deferred = "desk tools" }
 settings = { items = ["sound"] }
-firmware = { placeholder = "NoAudio", deferred = "desk tools" }
+firmware = { adapter = "Stream" }
 
 [[peripheral]]
 name = "audio input"
