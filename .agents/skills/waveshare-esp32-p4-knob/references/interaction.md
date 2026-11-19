@@ -188,18 +188,20 @@ The built-in profile holds no temporary layer, so the host link issue has to add
 
 The `PWR` key opens the system list on the layer view, with its first row highlighted.
 The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Settings`, `Tools`, and `Device`, which show no value.
-The row `Settings` opens the settings list of `Display` and `Vibration` with `Display` highlighted, and the chosen row `Vibration` shows its present value.
+The row `Settings` opens the settings list of `Display`, `Vibration`, and `Sound` with `Display` highlighted.
+The chosen row `Vibration` or `Sound` shows its present value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
 The row `Device` opens the device list of `Battery` and `Diagnostics`.
 The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, `Card`, `Host link`, and `Profiles`.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
+The sound setting has its effect in the simulator alone until the firmware takes its audio adapter, which the next audio issue adds.
 A knob step moves the highlight by one row and stops at both ends.
 The motor ticks when the highlight moves, so a step at an end ticks nothing.
 The `BOOT` key or a tap on the chosen row opens the values of that setting, with the kept value highlighted.
 A tap on a row beside the chosen one moves the highlight there, and a tap on an empty row place does nothing.
-The brightness offers five values from 20 to 100 percent, and the vibration and the rotation offer four values each.
+The brightness offers five values from 20 to 100 percent, and the vibration, the sound, and the rotation offer four values each.
 The time to dim offers never, 10, 20, 30, and 45 seconds.
 The time to turn off offers never, 1, 2, 5, and 10 minutes, so every pair turns the panel off after it dims.
 A kept brightness between two values highlights the nearer one, and the brighter one at an equal distance.
@@ -321,6 +323,7 @@ The finger keeps the hour steps until it lifts, even when it wanders.
 An armed tool refuses a step and ticks nothing, so a bumped knob leaves the set time alone.
 The tools keep running on every other screen.
 The end of the timer or of a phase and the firing of `Alarm` take the view on every screen and ask the motor for its signal, whatever the vibration setting.
+The speaker plays the three tones of its signal with the pulses of the motor, whatever the sound setting.
 The next knob step, key, or tap ends the showing and does nothing else, so an input meant for the end changes no tool and sends no report.
 The screen under the end then comes back, and a host selection during the end changes that screen alone.
 [Keyboard](https://www.w3.org/TR/WCAG22/#keyboard) asks that a keyboard operates every function, and the knob with both keys reaches every function of every tool.
@@ -429,7 +432,7 @@ Another set time on the same day fires at its own minute.
 A host time that corrects the clock into the minute fires, and a first reading after a start inside the minute fires nothing that day.
 A correction past the whole minute skips the day as well.
 The settings record keeps the set time and the armed flag, and the [daily firing record](../../../../docs/adr/keep-the-alarm-in-the-settings-record-and-fire-it-once-a-day.md) states why.
-The motor signals a firing as it signals the end of a timer, because the device has no audio output yet.
+The motor and the speaker signal a firing as they signal the end of a timer.
 
 ## Elapsed time
 
@@ -452,6 +455,21 @@ The settings choose one of the publisher's three pulses or none.
 Each tick carries the strength of the settings in effect, so the vibration values tick with the highlighted strength.
 A tick inside a pulse waits for its end, and the ticks that wait share the next pulse.
 Every spin ends in a brake and a rest.
+
+## Sound
+
+The sound setting offers off, soft, medium, and loud, and it starts at off.
+Each step and each moved highlight that ticks the motor ticks the speaker too, at the loudness of the settings in effect.
+The sound values tick with the highlighted loudness, and the highlight of no sound stays silent.
+A tick of the speaker needs no tick of the motor, so a hand that turned the vibration off still hears the steps.
+The tick is one tone of 2 kHz for 6 ms, which ends before the next detent can step.
+The signal of an end is three tones of 2 kHz, each as long as one spin of the motor signal and each with one of its pulses.
+The signal plays at the loud value whatever the sound setting, so an end reaches an ear that turned the ticks off.
+The signal comes ahead of a tick that waits, and a tick that arrives during the signal makes no sound.
+The amplifier and the output path of the codec run while the sound setting is on, so a tick starts without a wait.
+With the setting off, the path starts for a signal and stops after its last sample, so the amplifier stays off between two ends.
+The [sound decision record](../../../../docs/adr/run-the-output-path-while-a-sound-needs-it-and-signal-an-end-whatever-the-setting.md) states why.
+No device session has heard a sound, so each loudness, the pitch, and the start of a signal under a setting of off wait for one.
 
 ## Targets
 

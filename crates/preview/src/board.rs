@@ -14,9 +14,10 @@ use device_core::{
 use device_runtime::{
     board::{Board, Ports},
     ports::{
-        ByteLink, CardIo, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive, HidIo, KeysIo,
-        KnobIo, LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo,
-        PowerFault, PowerIo, ProfileStore, SettingsStore, StoreFault, Timebase, UsbWatch,
+        AudioIo, ByteLink, CardIo, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive,
+        HidIo, KeysIo, KnobIo, LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo,
+        PanelFault, PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo, ProfileStore,
+        SettingsStore, StoreFault, Timebase, UsbWatch,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -27,8 +28,12 @@ use host_link::{
     frame::{self, Decoder, Feed},
     message::{Message, PAYLOAD_CAPACITY},
 };
-use p4knob_bsp::timing::{
-    CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KEY_SETTLE_SAMPLES, KNOB_SAMPLE_US, KNOB_SETTLE_SAMPLES,
+use p4knob_bsp::{
+    audio::{SAMPLE_HZ, STREAM_LAG_MS},
+    timing::{
+        CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KEY_SETTLE_SAMPLES, KNOB_SAMPLE_US,
+        KNOB_SETTLE_SAMPLES,
+    },
 };
 use std::{
     cell::Cell,
@@ -368,12 +373,302 @@ impl MotionSensor {
     }
 }
 
+/// The register of the playback codec whose two lowest bits silence the two channels of the output path.
+const OUTPUT_FORMAT_REGISTER: u8 = 0x40;
+const OUTPUT_SILENT_BITS: u8 = 0x03;
+
+/// One transfer that the playback codec took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodecTransfer {
+    Write { register: u8, value: u8 },
+    Read { register: u8, value: u8 },
+}
+
+/// The playback codec behind the bus, with the amplifier that follows it and the stream clocks that it needs.
+///
+/// The speaker sounds while the amplifier is on and a start over running clocks ended the silence of the output path.
+pub struct Codec {
+    registers: Cell<[u8; 256]>,
+    amplifier: Cell<bool>,
+    silent: Cell<bool>,
+    /// The transfers that the codec still takes before it refuses the rest, or none while it takes each one.
+    takes: Cell<Option<u32>>,
+    refusals: Cell<u32>,
+    clocked: Cell<bool>,
+    sounding: Cell<bool>,
+    transfers: Cell<Vec<CodecTransfer>>,
+    /// Each switch of the amplifier with its time.
+    switches: Cell<Vec<(u64, bool)>>,
+}
+
+impl Codec {
+    /// A codec whose registers read as zeros, whose amplifier is off, and whose stream clocks run.
+    const fn new() -> Self {
+        Self {
+            registers: Cell::new([0; 256]),
+            amplifier: Cell::new(false),
+            silent: Cell::new(false),
+            takes: Cell::new(None),
+            refusals: Cell::new(0),
+            clocked: Cell::new(true),
+            sounding: Cell::new(false),
+            transfers: Cell::new(Vec::new()),
+            switches: Cell::new(Vec::new()),
+        }
+    }
+
+    /// Makes the codec take no transfer, or lets it answer again.
+    pub fn silence(&self, silent: bool) {
+        self.silent.set(silent);
+    }
+
+    /// Lets the codec take this many transfers and refuse each later one.
+    pub fn refuse_after(&self, transfers: u32) {
+        self.takes.set(Some(transfers));
+    }
+
+    /// Lets the codec take each transfer again.
+    pub fn take_all(&self) {
+        self.takes.set(None);
+    }
+
+    /// Stops the clocks of the stream, which no adapter may do, so the output path loses its supply.
+    pub fn stall_clocks(&self) {
+        self.clocked.set(false);
+        self.sounding.set(false);
+    }
+
+    /// How many transfers the codec refused, which is one for each walk that it ended.
+    pub fn refusals(&self) -> u32 {
+        self.refusals.get()
+    }
+
+    /// Whether the amplifier is on.
+    pub fn amplifies(&self) -> bool {
+        self.amplifier.get()
+    }
+
+    /// Whether a sample that leaves the stream now reaches the ear.
+    pub fn sounds(&self) -> bool {
+        self.sounding.get()
+    }
+
+    /// Takes the transfers that the codec took since the last call, in order.
+    pub fn transfers(&self) -> Vec<CodecTransfer> {
+        self.transfers.take()
+    }
+
+    fn note(&self, transfer: CodecTransfer) {
+        let mut transfers = self.transfers.take();
+        transfers.push(transfer);
+        self.transfers.set(transfers);
+    }
+
+    /// Counts one transfer and reports whether the codec refuses it.
+    fn refuses(&self) -> bool {
+        let refused = self.silent.get()
+            || match self.takes.get() {
+                Some(0) => true,
+                Some(left) => {
+                    self.takes.set(Some(left - 1));
+                    false
+                }
+                None => false,
+            };
+        if refused {
+            self.refusals.set(self.refusals.get().saturating_add(1));
+        }
+        refused
+    }
+}
+
+/// How many samples the stream holds, which take the lag of the board crate to play.
+const STREAM_CAPACITY: u64 = STREAM_LAG_MS as u64 * SAMPLE_HZ as u64 / 1_000;
+
+/// One row of samples that the speaker played without a pause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Burst {
+    /// When the first sample entered the empty stream.
+    pub started_us: u64,
+    /// When the last sample left.
+    pub ended_us: u64,
+    pub samples: u64,
+    /// The largest size of a sample.
+    pub peak: u16,
+    /// The samples that left while no sample reached the ear.
+    pub lost: u64,
+}
+
+/// The speaker behind the stream, which plays one waiting sample at each tick of the sample rate.
+pub struct Speaker {
+    waiting: Cell<u64>,
+    /// The ticks of the sample rate that the speaker has passed.
+    ticks: Cell<u64>,
+    /// The row of samples that plays, with the instant of its start in `started_us`.
+    playing: Cell<Option<Burst>>,
+    blocked: Cell<bool>,
+    starts: Cell<Vec<u64>>,
+    sounds: Cell<Vec<Burst>>,
+}
+
+impl Speaker {
+    const fn new() -> Self {
+        Self {
+            waiting: Cell::new(0),
+            ticks: Cell::new(0),
+            playing: Cell::new(None),
+            blocked: Cell::new(false),
+            starts: Cell::new(Vec::new()),
+            sounds: Cell::new(Vec::new()),
+        }
+    }
+
+    /// Makes the stream take no sample, or lets it take samples again.
+    pub fn block(&self, blocked: bool) {
+        self.blocked.set(blocked);
+    }
+
+    const fn ticks_at(now_us: u64) -> u64 {
+        now_us * SAMPLE_HZ as u64 / 1_000_000
+    }
+
+    /// Plays the waiting samples up to an instant, and counts each one as lost that leaves while nothing reaches the ear.
+    fn settle(&self, now_us: u64, audible: bool) {
+        let ticks = Self::ticks_at(now_us);
+        let passed = ticks.saturating_sub(self.ticks.replace(ticks.max(self.ticks.get())));
+        let left = passed.min(self.waiting.get());
+        self.waiting.set(self.waiting.get() - left);
+        let Some(mut playing) = self.playing.get() else {
+            return;
+        };
+        if !audible {
+            playing.lost += left;
+        }
+        if self.waiting.get() > 0 {
+            self.playing.set(Some(playing));
+            return;
+        }
+        // The last sample left at the tick that emptied the stream.
+        let last_tick = ticks - (passed - left);
+        playing.ended_us = (last_tick * 1_000_000).div_ceil(u64::from(SAMPLE_HZ));
+        self.playing.set(None);
+        let mut sounds = self.sounds.take();
+        sounds.push(playing);
+        self.sounds.set(sounds);
+    }
+
+    /// Takes the samples that fit and returns how many it took.
+    fn take(&self, now_us: u64, audible: bool, samples: &[i16]) -> usize {
+        self.settle(now_us, audible);
+        if self.blocked.get() {
+            return 0;
+        }
+        let room = STREAM_CAPACITY.saturating_sub(self.waiting.get());
+        let taken = samples
+            .len()
+            .min(usize::try_from(room).unwrap_or(usize::MAX));
+        let Some(taken_samples) = samples.get(..taken).filter(|taken| !taken.is_empty()) else {
+            return 0;
+        };
+        let peak = taken_samples
+            .iter()
+            .map(|sample| sample.unsigned_abs())
+            .max()
+            .unwrap_or(0);
+        let mut playing = self.playing.get().unwrap_or_else(|| {
+            let mut starts = self.starts.take();
+            starts.push(now_us);
+            self.starts.set(starts);
+            Burst {
+                started_us: now_us,
+                ended_us: now_us,
+                samples: 0,
+                peak: 0,
+                lost: 0,
+            }
+        });
+        playing.samples += taken as u64;
+        playing.peak = playing.peak.max(peak);
+        self.playing.set(Some(playing));
+        self.waiting.set(self.waiting.get() + taken as u64);
+        taken
+    }
+}
+
 /// The shared bus behind its adapter, with the devices that the bench models on it.
 pub struct FakeBus<'a> {
     controller: &'a Controller,
     calendar: &'a Calendar,
     power: &'a PowerManager,
     motion: &'a MotionSensor,
+    codec: &'a Codec,
+    speaker: &'a Speaker,
+    clock: &'a Clock,
+}
+
+impl FakeBus<'_> {
+    /// Plays the waiting samples under the state of the codec before a transfer changes it.
+    fn settle_speaker(&self) {
+        self.speaker.settle(self.clock.now().0, self.codec.sounds());
+    }
+}
+
+impl PlaybackIo for FakeBus<'_> {
+    fn write(&mut self, register: u8, value: u8) -> Result<(), PlaybackFault> {
+        let codec = self.codec;
+        if codec.refuses() {
+            return Err(PlaybackFault);
+        }
+        self.settle_speaker();
+        codec.note(CodecTransfer::Write { register, value });
+        let mut registers = codec.registers.get();
+        registers[usize::from(register)] = value;
+        codec.registers.set(registers);
+        if register == OUTPUT_FORMAT_REGISTER {
+            // A start that ends the silence over running clocks reaches the ear, and each silence ends the sound.
+            codec.sounding.set(
+                value & OUTPUT_SILENT_BITS == 0 && codec.amplifier.get() && codec.clocked.get(),
+            );
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, register: u8) -> Result<u8, PlaybackFault> {
+        let codec = self.codec;
+        if codec.refuses() {
+            return Err(PlaybackFault);
+        }
+        let value = codec.registers.get()[usize::from(register)];
+        codec.note(CodecTransfer::Read { register, value });
+        Ok(value)
+    }
+
+    fn amplify(&mut self, on: bool) {
+        self.settle_speaker();
+        let codec = self.codec;
+        if codec.amplifier.replace(on) != on {
+            let mut switches = codec.switches.take();
+            switches.push((self.clock.now().0, on));
+            codec.switches.set(switches);
+        }
+        if !on {
+            codec.sounding.set(false);
+        }
+    }
+}
+
+/// The stream behind its port, which hands each sample to the speaker of the bench.
+pub struct FakeAudio<'a> {
+    speaker: &'a Speaker,
+    codec: &'a Codec,
+    clock: &'a Clock,
+}
+
+impl AudioIo for FakeAudio<'_> {
+    fn play(&mut self, samples: &[i16]) -> usize {
+        self.speaker
+            .take(self.clock.now().0, self.codec.sounds(), samples)
+    }
 }
 
 impl MotionIo for FakeBus<'_> {
@@ -1130,6 +1425,8 @@ pub struct Rig {
     pub calendar: Calendar,
     pub power: PowerManager,
     pub motion: MotionSensor,
+    pub codec: Codec,
+    pub speaker: Speaker,
     pub panel: Panel,
     pub store: Store,
     pub profiles: Shelf,
@@ -1147,6 +1444,8 @@ impl Rig {
             calendar: Calendar::new(),
             power: PowerManager::new(),
             motion: MotionSensor::new(),
+            codec: Codec::new(),
+            speaker: Speaker::new(),
             panel: Panel::new(),
             store: Store::new(),
             profiles: Shelf::new(),
@@ -1275,6 +1574,7 @@ impl<'a> Ports for Fakes<'a> {
     type Bus = FakeBus<'a>;
     type Panel = FakePanel<'a>;
     type Motor = FakeMotor<'a>;
+    type Audio = FakeAudio<'a>;
     type Store = FakeStore<'a>;
     type Hid = FakeHid;
     type Midi = FakeMidi<'a>;
@@ -1328,6 +1628,9 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 calendar: &rig.calendar,
                 power: &rig.power,
                 motion: &rig.motion,
+                codec: &rig.codec,
+                speaker: &rig.speaker,
+                clock: &rig.clock,
             },
             panel: FakePanel {
                 panel: &rig.panel,
@@ -1340,6 +1643,11 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             motor: FakeMotor {
                 clock: &rig.clock,
                 drives: motor_drives,
+            },
+            audio: FakeAudio {
+                speaker: &rig.speaker,
+                codec: &rig.codec,
+                clock: &rig.clock,
             },
             store: FakeStore {
                 store: &rig.store,
@@ -1439,6 +1747,12 @@ pub enum Output {
     Store { at: u64, record: [u8; RECORD_BYTES] },
     /// The instrument interface took an event packet.
     Midi { at: u64, packet: [u8; 4] },
+    /// The amplifier turned on or off.
+    Amplifier { at: u64, on: bool },
+    /// A sample entered the empty stream of the speaker.
+    SoundStart { at: u64 },
+    /// The bench found the stream empty after the last sample of a row left the speaker.
+    SoundEnd { at: u64, burst: Burst },
 }
 
 /// One side of the knob.
@@ -1480,6 +1794,10 @@ pub struct Bench<'a> {
     pub motor: Vec<(u64, Drive)>,
     /// Every event packet that the instrument interface took with its time, in order.
     pub midi: Vec<(u64, [u8; 4])>,
+    /// Every row of samples that the speaker played to its end, in order.
+    pub sounds: Vec<Burst>,
+    /// Every switch of the amplifier with its time, in order.
+    pub amplifier: Vec<(u64, bool)>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
     /// Every stored record, brightness, switch of the pixels, frame, drive, and report with its time, in that order within one poll.
@@ -1513,6 +1831,8 @@ impl<'a> Bench<'a> {
             frames: Vec::new(),
             motor: Vec::new(),
             midi: Vec::new(),
+            sounds: Vec::new(),
+            amplifier: Vec::new(),
             prompt: true,
             outputs: Vec::new(),
             lit: true,
@@ -1574,6 +1894,19 @@ impl<'a> Bench<'a> {
             for (at, packet) in self.wires.midi.try_iter() {
                 self.outputs.push(Output::Midi { at, packet });
                 self.midi.push((at, packet));
+            }
+            for (at, on) in self.rig.codec.switches.take() {
+                self.outputs.push(Output::Amplifier { at, on });
+                self.amplifier.push((at, on));
+            }
+            self.rig.speaker.settle(now, self.rig.codec.sounds());
+            for at in self.rig.speaker.starts.take() {
+                self.outputs.push(Output::SoundStart { at });
+            }
+            for burst in self.rig.speaker.sounds.take() {
+                // The row keeps the exact time of its last sample, and the output takes the time of this poll like its neighbors.
+                self.outputs.push(Output::SoundEnd { at: now, burst });
+                self.sounds.push(burst);
             }
             let mut answered = false;
             while let Ok(report) = self.wires.taken.try_recv() {

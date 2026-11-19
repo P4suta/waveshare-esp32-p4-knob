@@ -1,4 +1,5 @@
 use crate::{
+    absent::NoAudio,
     bus::Bus,
     card::SdCard,
     ffi::{guard::Guard, usb::UsbDevice},
@@ -43,6 +44,7 @@ impl Ports for Onboard {
     type Bus = Bus;
     type Panel = Panel;
     type Motor = Motor;
+    type Audio = NoAudio;
     type Store = NvsStore;
     type Hid = UsbLink;
     type Midi = UsbMidi;
@@ -149,6 +151,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             bus,
             panel,
             motor,
+            audio: NoAudio,
             store,
             hid: UsbLink::new(usb),
             midi: UsbMidi::new(usb),

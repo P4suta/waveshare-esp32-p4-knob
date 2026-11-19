@@ -9,7 +9,7 @@ use device_core::{
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     power::{Battery, Charge},
     profile::SLOTS,
-    settings::{Haptics, Rotation, Setting, Settings},
+    settings::{Haptics, Rotation, Setting, Settings, Sound},
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
     tools::{Focus, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
@@ -612,6 +612,12 @@ impl Words {
                 Haptics::Medium => "Medium",
                 Haptics::Strong => "Strong",
             }),
+            Setting::Sound => Self::Fixed(match settings.sound() {
+                Sound::Off => "Off",
+                Sound::Soft => "Soft",
+                Sound::Medium => "Medium",
+                Sound::Loud => "Loud",
+            }),
             Setting::Rotation => Self::Fixed(match settings.rotation() {
                 Rotation::Upright => "0 deg",
                 Rotation::Quarter => "90 deg",
@@ -639,6 +645,7 @@ const fn named(setting: Setting) -> Entry<'static> {
         Setting::DimAfter => (Icon::Timer, "Dim after"),
         Setting::SleepAfter => (Icon::Bedtime, "Screen off"),
         Setting::Haptics => (Icon::Vibration, "Vibration"),
+        Setting::Sound => (Icon::VolumeUp, "Sound"),
         Setting::Rotation => (Icon::ScreenRotation, "Rotation"),
     };
     Entry { icon, label }

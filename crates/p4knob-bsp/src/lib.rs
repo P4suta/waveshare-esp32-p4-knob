@@ -1,5 +1,6 @@
 #![no_std]
 
+pub mod audio;
 pub mod bus;
 pub mod card;
 pub mod console;

@@ -3,6 +3,7 @@
 //! The firmware and the host tests call the same [`run`], so the tests execute the production composition.
 #![no_std]
 
+mod audio;
 pub mod board;
 mod bus;
 mod display;

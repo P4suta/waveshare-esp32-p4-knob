@@ -304,16 +304,48 @@ settings = { none = "No setting of the core changes the motion sensor." }
 firmware = { adapter = "Bus" }
 
 [[peripheral]]
-name = "audio output"
+name = "playback codec"
 bus_device = "audio output"
+wires = ["amplifier enable"]
+port = "PlaybackIo"
+fake = "FakeBus"
+cases = [
+  "a_detent_makes_no_sound_and_leaves_the_codec_alone_under_the_default_sound",
+  "a_stored_sound_opens_and_starts_the_output_path_with_the_traced_sequences",
+  "a_silent_codec_plays_no_signal_and_the_next_signal_opens_the_codec_again",
+  "a_second_signal_starts_the_stopped_path_without_opening_the_codec_again",
+  "a_step_that_the_codec_refuses_turns_the_amplifier_off_and_the_next_tick_opens_it_again",
+  "each_sound_asks_a_codec_that_refuses_for_the_path_once",
+  "a_start_over_stream_clocks_that_stand_still_reaches_no_ear",
+  "a_silent_controller_leaves_the_output_path_to_the_sounds",
+]
+simulator = { outputs = ["amplifier"] }
+diagnostics = { deferred = "desk tools" }
+settings = { items = ["sound"] }
+firmware = { placeholder = "Bus", deferred = "desk tools" }
+
+[[peripheral]]
+name = "audio output"
 wires = [
   "audio data out",
   "audio word select",
   "audio bit clock",
   "audio master clock",
-  "amplifier enable",
 ]
-deferred = "desk tools"
+port = "AudioIo"
+fake = "FakeAudio"
+cases = [
+  "a_detent_ticks_the_speaker_once_at_the_stored_loudness",
+  "a_countdown_that_ends_plays_three_tones_whatever_the_sound_setting",
+  "the_highlighted_loudness_shapes_the_tick_of_the_sound_values_and_off_stops_the_path",
+  "a_restored_sound_starts_the_path_again_ahead_of_its_first_tick",
+  "a_stream_that_takes_no_sample_drops_the_tick_and_a_later_tick_plays",
+  "a_tick_during_the_signal_makes_no_sound_and_a_tick_after_it_plays",
+]
+simulator = { outputs = ["sound"] }
+diagnostics = { deferred = "desk tools" }
+settings = { items = ["sound"] }
+firmware = { placeholder = "NoAudio", deferred = "desk tools" }
 
 [[peripheral]]
 name = "audio input"

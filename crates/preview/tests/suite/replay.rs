@@ -169,28 +169,47 @@ fn the_log_names_each_frame_by_its_digest() -> io::Result<()> {
 
 #[test]
 fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()> {
-    let recording = record(&format!(
+    let dimmed = record(&format!(
         "link up\nwait 600\nturn cw\ntap 233 233\n{}turn cw\npress boot\nwait 121000\nturn cw\nwait 100\n",
         open_values(Setting::Brightness)?
-    ))?;
-    let log = recording.log();
-    assert!(log.ends_with('\n'));
+    ))?
+    .log();
+    // The first loudness starts the output path and ticks, and the step back to no sound stops the path.
+    let sounded = record(&format!(
+        "wait 600\n{}turn cw\nwait 300\nturn ccw\nwait 500\n",
+        open_values(Setting::Sound)?
+    ))?
+    .log();
     let mut kinds: Vec<&str> = Vec::new();
-    let mut previous = 0;
-    for line in log.lines() {
-        let mut words = line.split(' ');
-        let at: u64 = words
-            .next()
-            .and_then(|word| word.parse().ok())
-            .ok_or_else(|| io::Error::other(format!("no time in {line:?}")))?;
-        assert!(at >= previous, "{line:?} moves back in time");
-        previous = at;
-        let kind = words.next().unwrap_or_default();
-        assert!(OUTPUTS.contains(&kind), "{line:?}");
-        if !kinds.contains(&kind) {
-            kinds.push(kind);
+    for log in [&dimmed, &sounded] {
+        assert!(log.ends_with('\n'));
+        let mut previous = 0;
+        for line in log.lines() {
+            let mut words = line.split(' ');
+            let at: u64 = words
+                .next()
+                .and_then(|word| word.parse().ok())
+                .ok_or_else(|| io::Error::other(format!("no time in {line:?}")))?;
+            assert!(at >= previous, "{line:?} moves back in time");
+            previous = at;
+            let kind = words.next().unwrap_or_default();
+            assert!(OUTPUTS.contains(&kind), "{line:?}");
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
         }
     }
+    assert_eq!(
+        lines(&sounded, "amplifier")
+            .iter()
+            .filter_map(|line| line.rsplit(' ').next())
+            .collect::<Vec<_>>(),
+        ["on", "off"]
+    );
+    let sounds = lines(&sounded, "sound");
+    assert_eq!(sounds.len(), 2, "{sounded}");
+    assert!(sounds[0].ends_with(" sound starts"), "{sounds:?}");
+    assert!(sounds[1].ends_with(" sound ends 96 2000"), "{sounds:?}");
     kinds.sort_unstable();
     let built_in: Vec<&str> = OUTPUTS
         .iter()

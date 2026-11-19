@@ -7,7 +7,7 @@ use device_core::{
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
     power::{Battery, Charge, StateOfCharge},
-    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
+    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings, Sound},
     system::{DeviceRow, SettingsRow, SystemRow},
     tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
@@ -335,25 +335,35 @@ fn settings(brightness: u8, haptics: Haptics, rotation: Rotation) -> Settings {
 }
 
 #[test]
-fn the_settings_list_names_the_display_group_and_the_vibration_with_its_value() {
-    for (settings, vibration) in [
-        (Settings::DEFAULT, "Medium"),
-        (settings(30, Haptics::Strong, Rotation::Quarter), "Strong"),
-        (settings(1, Haptics::Off, Rotation::Half), "Off"),
+fn the_settings_list_names_the_display_group_the_vibration_and_the_sound_with_their_values() {
+    for (settings, vibration, sound) in [
+        (Settings::DEFAULT, "Medium", "Off"),
         (
-            settings(100, Haptics::Light, Rotation::ThreeQuarter),
+            settings(30, Haptics::Strong, Rotation::Quarter).with_sound(Sound::Soft),
+            "Strong",
+            "Soft",
+        ),
+        (
+            settings(1, Haptics::Off, Rotation::Half).with_sound(Sound::Medium),
+            "Off",
+            "Medium",
+        ),
+        (
+            settings(100, Haptics::Light, Rotation::ThreeQuarter).with_sound(Sound::Loud),
             "Light",
+            "Loud",
         ),
     ] {
         let rows = [
             (Icon::DisplaySettings, "Display", ""),
             (Icon::Vibration, "Vibration", vibration),
+            (Icon::VolumeUp, "Sound", sound),
         ];
         for (index, chosen) in SettingsRow::ALL.into_iter().enumerate() {
             let list = SettingsList { chosen, settings };
             assert!(
                 drawn(|canvas| list.draw(canvas)) == listed("Settings", &rows, index),
-                "{chosen:?} with {vibration}"
+                "{chosen:?} with {vibration} and {sound}"
             );
         }
     }
@@ -389,6 +399,7 @@ fn the_system_list_names_each_group_with_its_icon_and_no_value() {
 fn the_values_of_a_setting_show_in_their_order_under_its_name() {
     let brightness = ["20%", "40%", "60%", "80%", "100%"];
     let strengths = ["Off", "Light", "Medium", "Strong"];
+    let loudnesses = ["Off", "Soft", "Medium", "Loud"];
     let rotations = ["0 deg", "90 deg", "180 deg", "270 deg"];
     let dims = ["Never", "10 s", "20 s", "30 s", "45 s"];
     let sleeps = ["Never", "1 min", "2 min", "5 min", "10 min"];
@@ -412,6 +423,7 @@ fn the_values_of_a_setting_show_in_their_order_under_its_name() {
             "Vibration",
             &strengths[..],
         ),
+        (Setting::Sound, Icon::VolumeUp, "Sound", &loudnesses[..]),
         (
             Setting::Rotation,
             Icon::ScreenRotation,

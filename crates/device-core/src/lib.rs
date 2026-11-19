@@ -18,6 +18,7 @@ pub mod record;
 pub mod registry;
 pub mod settings;
 pub mod shift;
+pub mod sound;
 pub mod system;
 pub mod time;
 pub mod tools;

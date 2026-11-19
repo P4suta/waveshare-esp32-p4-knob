@@ -3,8 +3,9 @@ use device_core::{
     record::{RecordFault, crc32},
     settings::{
         FORMAT, Haptics, KeyboardLayout, MAGIC, Percent, RECORD_BYTES, Rotation, Setting, Settings,
-        decode, encode,
+        Sound, decode, encode,
     },
+    sound::Loudness,
     tools::{Alarm, MinuteOfDay},
 };
 
@@ -18,6 +19,7 @@ const LAYOUT: usize = 13;
 const ROTATION: usize = 14;
 const ALARM: usize = 15;
 const ARMED: usize = 17;
+const SOUND: usize = 18;
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
     MinuteOfDay::at(hour, minute).unwrap_or_else(|| unreachable!("test minutes are valid"))
@@ -160,6 +162,7 @@ fn every_setting_keeps_its_name_and_the_display_list_holds_four_of_them() {
             Setting::DimAfter,
             Setting::SleepAfter,
             Setting::Haptics,
+            Setting::Sound,
             Setting::Rotation
         ]
     );
@@ -170,6 +173,7 @@ fn every_setting_keeps_its_name_and_the_display_list_holds_four_of_them() {
             "dim_after",
             "sleep_after",
             "haptics",
+            "sound",
             "rotation"
         ]
     );
@@ -186,7 +190,7 @@ fn every_setting_keeps_its_name_and_the_display_list_holds_four_of_them() {
 
 #[test]
 fn each_setting_offers_five_values_or_fewer() {
-    assert_eq!(Setting::ALL.map(Setting::choices), [5, 5, 5, 4, 4]);
+    assert_eq!(Setting::ALL.map(Setting::choices), [5, 5, 5, 4, 4, 4]);
     assert_eq!(Setting::MOST_CHOICES, 5);
 }
 
@@ -348,10 +352,10 @@ fn a_choice_past_the_last_value_counts_as_the_last_value() {
 }
 
 #[test]
-fn a_brightness_and_a_strength_preview_and_the_quiet_times_and_a_rotation_wait_for_its_key() {
+fn a_brightness_a_strength_and_a_loudness_preview_and_the_other_settings_wait_for_the_key() {
     assert_eq!(
         Setting::ALL.map(Setting::previews),
-        [true, false, false, true, false]
+        [true, false, false, true, true, false]
     );
 }
 
@@ -384,6 +388,7 @@ fn the_default_settings_are_valid_settings() {
     assert_eq!(default.haptics(), Haptics::Medium);
     assert_eq!(default.layout(), KeyboardLayout::Us);
     assert_eq!(default.rotation(), Rotation::Upright);
+    assert_eq!(default.sound(), Sound::Off);
 }
 
 #[test]
@@ -448,7 +453,12 @@ fn settings_survive_their_record() {
         assert_eq!(kept.alarm(), alarm);
         all.push(kept);
     }
-    assert_eq!(all.len(), 38);
+    for sound in [Sound::Off, Sound::Soft, Sound::Medium, Sound::Loud] {
+        let kept = Settings::DEFAULT.with_sound(sound);
+        assert_eq!(kept.sound(), sound);
+        all.push(kept);
+    }
+    assert_eq!(all.len(), 42);
     for settings in all {
         let record = encoded(&settings);
         assert_eq!(record.len(), RECORD_BYTES);
@@ -465,24 +475,62 @@ fn the_record_has_the_documented_layout() {
     let record = encoded(
         &settings(300, 3600)
             .unwrap_or(Settings::DEFAULT)
-            .with_alarm(alarm),
+            .with_alarm(alarm)
+            .with_sound(Sound::Loud),
     );
     let mut expected = Vec::from(*b"P4KS");
-    expected.extend([FORMAT, 11, 0]);
-    expected.extend([40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0x95, 0x01, 1]);
+    expected.extend([FORMAT, 12, 0]);
+    expected.extend([40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0x95, 0x01, 1, 3]);
     let checksum = crc32(&expected[4..]);
     expected.extend(checksum.to_le_bytes());
     assert_eq!(record, expected);
-    assert_eq!((FORMAT, RECORD_BYTES), (2, 22));
+    assert_eq!((FORMAT, RECORD_BYTES), (3, 23));
     assert_eq!(MAGIC, *b"P4KS");
-    assert_eq!(HEADER + 11 + CHECKSUM, RECORD_BYTES);
+    assert_eq!(HEADER + 12 + CHECKSUM, RECORD_BYTES);
 }
 
 #[test]
-fn a_record_of_the_first_format_reads_as_no_record() {
+fn a_record_of_an_earlier_format_reads_as_no_record() {
     let mut first = Vec::from(*b"P4KS");
     first.extend([1, 8, 0, 40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0, 0, 0, 0]);
     assert_eq!(decode(&sealed(first)), Err(RecordFault::Format(1)));
+    let mut second = Vec::from(*b"P4KS");
+    second.extend([2, 11, 0, 40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0x95, 0x01, 1]);
+    second.extend([0, 0, 0, 0]);
+    assert_eq!(decode(&sealed(second)), Err(RecordFault::Format(2)));
+}
+
+#[test]
+fn the_loudness_values_keep_the_order_of_their_type_and_off_has_no_loudness() {
+    let sounds = [0, 1, 2, 3].map(|choice| Setting::Sound.with(Settings::DEFAULT, choice));
+    assert_eq!(
+        sounds.map(Settings::sound),
+        [Sound::Off, Sound::Soft, Sound::Medium, Sound::Loud]
+    );
+    assert_eq!(
+        sounds.map(|settings| settings.sound().loudness()),
+        [
+            None,
+            Some(Loudness::Soft),
+            Some(Loudness::Medium),
+            Some(Loudness::Loud)
+        ]
+    );
+}
+
+#[test]
+fn the_sound_and_the_alarm_keep_each_other() {
+    let alarm = Alarm {
+        at: minute(6, 45),
+        armed: true,
+    };
+    let kept = Settings::DEFAULT
+        .with_sound(Sound::Medium)
+        .with_alarm(alarm);
+    assert_eq!((kept.sound(), kept.alarm()), (Sound::Medium, alarm));
+    let kept = Settings::DEFAULT.with_alarm(alarm).with_sound(Sound::Soft);
+    assert_eq!((kept.sound(), kept.alarm()), (Sound::Soft, alarm));
+    assert_eq!(decode(&encoded(&kept)), Ok(kept));
 }
 
 #[test]
@@ -533,6 +581,8 @@ fn each_field_outside_its_range_is_rejected() {
         (ROTATION, 4),
         (HAPTICS, 255),
         (ARMED, 2),
+        (SOUND, 4),
+        (SOUND, 255),
     ] {
         assert_eq!(
             rejected(&[(offset, tag)]),
@@ -554,7 +604,7 @@ fn the_envelope_of_a_settings_record_is_checked() {
     let mut flipped = record.clone();
     flipped[BRIGHTNESS] ^= 1;
     assert_eq!(decode(&flipped), Err(RecordFault::Checksum));
-    assert_eq!(rejected(&[(4, 3)]), Some(RecordFault::Format(3)));
+    assert_eq!(rejected(&[(4, 4)]), Some(RecordFault::Format(4)));
     let mut profile = record.clone();
     profile[3] = b'P';
     assert_eq!(decode(&profile), Err(RecordFault::Magic));

@@ -11,13 +11,15 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 7] = [
+pub const OUTPUTS: [&str; 9] = [
+    "amplifier",
     "brightness",
     "frame",
     "midi",
     "motor",
     "pixels",
     "report",
+    "sound",
     "store",
 ];
 
@@ -54,6 +56,10 @@ impl Recording {
     ///
     /// A `frame` line ends with the digest of the frame.
     /// A `motor` line ends with the drive that the motor took.
+    /// An `amplifier` line ends with the state that the amplifier took.
+    /// A `sound` line marks the first sample that entered the empty stream of the speaker, or the last one that left it.
+    /// The line of the last sample ends with the count of the samples and their largest size.
+    /// It adds the count of the samples that left while nothing reached the ear.
     /// A `report` line ends with the report identifier and the payload bytes that the host took.
     #[must_use]
     pub fn log(&self) -> String {
@@ -177,6 +183,17 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
             Output::Midi { at, packet } => {
                 let bytes: String = packet.iter().map(|byte| format!("{byte:02x}")).collect();
                 format!("{at} midi {bytes}")
+            }
+            Output::Amplifier { at, on } => {
+                format!("{at} amplifier {}", if on { "on" } else { "off" })
+            }
+            Output::SoundStart { at } => format!("{at} sound starts"),
+            Output::SoundEnd { at, burst } => {
+                let lost = match burst.lost {
+                    0 => String::new(),
+                    lost => format!(" lost {lost}"),
+                };
+                format!("{at} sound ends {} {}{lost}", burst.samples, burst.peak)
             }
         });
     }

@@ -1,14 +1,15 @@
 use crate::{
     input::contact::{Panel, Point},
     record::{self, CHECKSUM_BYTES, HEADER_BYTES, RecordFault},
+    sound::Loudness,
     tools::{Alarm, MinuteOfDay},
 };
 
 /// The first bytes of every settings record.
 pub const MAGIC: [u8; 4] = *b"P4KS";
 /// The layout that this code writes and reads.
-pub const FORMAT: u8 = 2;
-const BODY_BYTES: usize = 11;
+pub const FORMAT: u8 = 3;
+const BODY_BYTES: usize = 12;
 /// The length of a settings record.
 pub const RECORD_BYTES: usize = HEADER_BYTES + BODY_BYTES + CHECKSUM_BYTES;
 
@@ -43,6 +44,28 @@ pub enum Haptics {
     Light,
     Medium,
     Strong,
+}
+
+/// The loudness of the ticks of the speaker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sound {
+    Off,
+    Soft,
+    Medium,
+    Loud,
+}
+
+impl Sound {
+    /// The loudness of a tick, or none when the setting turns the ticks of the speaker off.
+    #[must_use]
+    pub const fn loudness(self) -> Option<Loudness> {
+        match self {
+            Self::Off => None,
+            Self::Soft => Some(Loudness::Soft),
+            Self::Medium => Some(Loudness::Medium),
+            Self::Loud => Some(Loudness::Loud),
+        }
+    }
 }
 
 /// The key positions that typed text assumes on the host.
@@ -112,6 +135,7 @@ pub struct Settings {
     layout: KeyboardLayout,
     rotation: Rotation,
     alarm: Alarm,
+    sound: Sound,
 }
 
 impl Settings {
@@ -125,6 +149,7 @@ impl Settings {
         layout: KeyboardLayout::Us,
         rotation: Rotation::Upright,
         alarm: Alarm::DEFAULT,
+        sound: Sound::Off,
     };
 
     /// Accepts timeouts where zero means never, the panel stays lit for five seconds or more, and it turns off later than it dims.
@@ -149,6 +174,7 @@ impl Settings {
                 layout,
                 rotation,
                 alarm: Alarm::DEFAULT,
+                sound: Sound::Off,
             })
         } else {
             None
@@ -193,6 +219,18 @@ impl Settings {
         self.alarm
     }
 
+    /// The loudness of the ticks of the speaker.
+    #[must_use]
+    pub const fn sound(self) -> Sound {
+        self.sound
+    }
+
+    /// The settings with another loudness of the ticks of the speaker.
+    #[must_use]
+    pub const fn with_sound(self, sound: Sound) -> Self {
+        Self { sound, ..self }
+    }
+
     /// The settings with another set time or armed flag of the alarm tool.
     #[must_use]
     pub const fn with_alarm(self, alarm: Alarm) -> Self {
@@ -209,16 +247,18 @@ pub enum Setting {
     /// The time without input before the panel turns its pixels off.
     SleepAfter,
     Haptics,
+    Sound,
     Rotation,
 }
 
 impl Setting {
     /// Every setting.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Brightness,
         Self::DimAfter,
         Self::SleepAfter,
         Self::Haptics,
+        Self::Sound,
         Self::Rotation,
     ];
     /// The settings of the display list, in its order.
@@ -239,6 +279,7 @@ impl Setting {
             Self::DimAfter => "dim_after",
             Self::SleepAfter => "sleep_after",
             Self::Haptics => "haptics",
+            Self::Sound => "sound",
             Self::Rotation => "rotation",
         }
     }
@@ -248,7 +289,7 @@ impl Setting {
     pub const fn on_display(self) -> bool {
         match self {
             Self::Brightness | Self::DimAfter | Self::SleepAfter | Self::Rotation => true,
-            Self::Haptics => false,
+            Self::Haptics | Self::Sound => false,
         }
     }
 
@@ -258,7 +299,7 @@ impl Setting {
         match self {
             Self::Brightness => Percent::FULL / Percent::STEP,
             Self::DimAfter | Self::SleepAfter => 5,
-            Self::Haptics | Self::Rotation => 4,
+            Self::Haptics | Self::Sound | Self::Rotation => 4,
         }
     }
 
@@ -277,7 +318,7 @@ impl Setting {
             (Self::SleepAfter, 3) => 300,
             (Self::SleepAfter, 4..) => 600,
             (Self::DimAfter | Self::SleepAfter, 0)
-            | (Self::Brightness | Self::Haptics | Self::Rotation, _) => 0,
+            | (Self::Brightness | Self::Haptics | Self::Sound | Self::Rotation, _) => 0,
         }
     }
 
@@ -313,6 +354,12 @@ impl Setting {
                 Haptics::Medium => 2,
                 Haptics::Strong => 3,
             },
+            Self::Sound => match settings.sound {
+                Sound::Off => 0,
+                Sound::Soft => 1,
+                Sound::Medium => 2,
+                Sound::Loud => 3,
+            },
             Self::Rotation => match settings.rotation {
                 Rotation::Upright => 0,
                 Rotation::Quarter => 1,
@@ -328,7 +375,7 @@ impl Setting {
     #[must_use]
     pub const fn previews(self) -> bool {
         match self {
-            Self::Brightness | Self::Haptics => true,
+            Self::Brightness | Self::Haptics | Self::Sound => true,
             Self::DimAfter | Self::SleepAfter | Self::Rotation => false,
         }
     }
@@ -348,6 +395,14 @@ impl Setting {
                     1 => Haptics::Light,
                     2 => Haptics::Medium,
                     _ => Haptics::Strong,
+                };
+            }
+            Self::Sound => {
+                settings.sound = match choice {
+                    0 => Sound::Off,
+                    1 => Sound::Soft,
+                    2 => Sound::Medium,
+                    _ => Sound::Loud,
                 };
             }
             Self::Rotation => {
@@ -416,6 +471,12 @@ pub fn encode(settings: &Settings, out: &mut [u8]) -> Result<usize, RecordFault>
         ]);
         writer.bytes(&settings.alarm.at.value().to_le_bytes());
         writer.byte(u8::from(settings.alarm.armed));
+        writer.byte(match settings.sound {
+            Sound::Off => 0,
+            Sound::Soft => 1,
+            Sound::Medium => 2,
+            Sound::Loud => 3,
+        });
     })
 }
 
@@ -455,6 +516,13 @@ pub fn decode(bytes: &[u8]) -> Result<Settings, RecordFault> {
         1 => true,
         tag => return Err(RecordFault::Tag(tag)),
     };
+    let sound = match reader.byte()? {
+        0 => Sound::Off,
+        1 => Sound::Soft,
+        2 => Sound::Medium,
+        3 => Sound::Loud,
+        tag => return Err(RecordFault::Tag(tag)),
+    };
     reader.finish()?;
     Settings::new(
         brightness,
@@ -464,6 +532,6 @@ pub fn decode(bytes: &[u8]) -> Result<Settings, RecordFault> {
         layout,
         rotation,
     )
-    .map(|settings| settings.with_alarm(Alarm { at, armed }))
+    .map(|settings| settings.with_alarm(Alarm { at, armed }).with_sound(sound))
     .ok_or(RecordFault::Usage)
 }

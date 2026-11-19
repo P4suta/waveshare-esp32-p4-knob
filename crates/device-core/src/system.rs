@@ -24,7 +24,11 @@ pub enum SettingsRow {
 
 impl SettingsRow {
     /// The rows of the settings list in their order: the display group and each setting off the display list.
-    pub const ALL: [Self; 2] = [Self::Display, Self::Setting(Setting::Haptics)];
+    pub const ALL: [Self; 3] = [
+        Self::Display,
+        Self::Setting(Setting::Haptics),
+        Self::Setting(Setting::Sound),
+    ];
 }
 
 /// One row of the device list.

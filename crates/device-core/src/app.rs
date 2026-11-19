@@ -12,6 +12,7 @@ use crate::{
     pump::ReportPump,
     settings::{Haptics, Percent, Setting, Settings},
     shift::Shift,
+    sound::Cue,
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows, beside},
     time::Micros,
     tools::{Alarm, Readout, Tool, Tools},
@@ -157,6 +158,10 @@ pub struct Effects {
     pub shift: Option<Shift>,
     /// The card slot has to answer, because its page opened or a key on the page asked again.
     pub card: bool,
+    /// The sound that the speaker owes.
+    ///
+    /// An end cues its signal whatever the sound setting, and a tick cues the loudness in effect.
+    pub cue: Option<Cue>,
 }
 
 /// The next state with the effects of one event.
@@ -496,6 +501,13 @@ impl App {
                 light: (self.light != began_light).then_some(self.light),
                 shift: (self.shift() != began_shift).then_some(self.shift()),
                 card: asked.card,
+                cue: if signal {
+                    Some(Cue::Signal)
+                } else if asked.tick {
+                    settings.sound().loudness().map(Cue::Tick)
+                } else {
+                    None
+                },
             },
         }
     }

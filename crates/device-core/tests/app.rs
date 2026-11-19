@@ -18,8 +18,9 @@ use device_core::{
     layout::{self, GRID_CELLS, LIST},
     midi::{Channel, Controller, Data, Encoding, Message, Midi, MidiAction, Velocity},
     pump::ReportPump,
-    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
+    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings, Sound},
     shift::Shift,
+    sound::{Cue, Loudness},
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
     time::Micros,
     tools::{Alarm, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
@@ -280,6 +281,8 @@ struct Bench {
     effects: Vec<Logged>,
     /// The strength of each tick.
     ticks: Vec<Haptics>,
+    /// The sound that each transition cued.
+    cues: Vec<Cue>,
     /// The settings that each change put in effect.
     applied: Vec<Settings>,
     /// The settings that each keep named for the store.
@@ -307,6 +310,7 @@ impl Bench {
             at: START,
             effects: Vec::new(),
             ticks: Vec::new(),
+            cues: Vec::new(),
             applied: Vec::new(),
             kept: Vec::new(),
             in_flight: false,
@@ -373,7 +377,9 @@ impl Bench {
             light,
             shift,
             card,
+            cue,
         } = transition.effects;
+        self.cues.extend(cue);
         let mut effects = Vec::new();
         if let Some(strength) = haptic {
             effects.push(Logged::Haptic);
@@ -1042,6 +1048,7 @@ fn the_boot_key_opens_the_values_of_the_highlighted_setting_at_the_kept_value() 
     for (on_display, steps, setting, chosen) in [
         (true, 0, Setting::Brightness, 2),
         (false, 1, Setting::Haptics, 2),
+        (false, 2, Setting::Sound, 0),
         (true, 3, Setting::Rotation, 0),
     ] {
         let mut bench = Bench::new();
@@ -1186,6 +1193,41 @@ fn the_tick_on_the_vibration_values_has_the_highlighted_strength() {
     bench.key(POWER_KEY);
     bench.detent(false);
     assert_eq!(bench.ticks[4..], [Haptics::Light, Haptics::Medium]);
+}
+
+#[test]
+fn the_tick_on_the_sound_values_has_the_highlighted_loudness() {
+    let mut bench = Bench::new();
+    bench.open_settings();
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), values(Setting::Sound, 0));
+    assert_eq!(bench.cues, [], "the way to the values cued a sound");
+    for clockwise in [true, true, true, false, false, false] {
+        bench.detent(clockwise);
+    }
+    assert_eq!(bench.app.view(), values(Setting::Sound, 0));
+    assert_eq!(
+        bench.cues,
+        [
+            Cue::Tick(Loudness::Soft),
+            Cue::Tick(Loudness::Medium),
+            Cue::Tick(Loudness::Loud),
+            Cue::Tick(Loudness::Medium),
+            Cue::Tick(Loudness::Soft),
+        ],
+        "the highlight of no sound has to stay silent"
+    );
+    bench.detent(true);
+    bench.key(POWER_KEY);
+    bench.detent(false);
+    assert_eq!(
+        bench.cues[5..],
+        [Cue::Tick(Loudness::Soft)],
+        "the power key restores the kept sound, which is off"
+    );
+    assert_eq!(bench.kept, []);
 }
 
 #[test]
@@ -4257,13 +4299,23 @@ fn the_settings_and_device_rows_open_their_lists_which_return_to_their_rows() {
     bench.open_settings();
     assert_eq!(bench.app.view(), DISPLAY_ROW);
     let haptics = bench.haptics();
-    for clockwise in [true, true, false, false] {
+    for clockwise in [true, true, true] {
+        bench.detent(clockwise);
+    }
+    assert_eq!(
+        bench.app.view(),
+        View::Settings {
+            chosen: SettingsRow::Setting(Setting::Sound)
+        },
+        "the sound row ends the settings list"
+    );
+    for clockwise in [false, false, false] {
         bench.detent(clockwise);
     }
     assert_eq!(bench.app.view(), DISPLAY_ROW);
     assert_eq!(
         bench.haptics(),
-        haptics + 2,
+        haptics + 4,
         "a step at an end of the settings list ticks nothing"
     );
     bench.key(POWER_KEY);
@@ -4707,4 +4759,86 @@ fn a_tap_sends_the_note_on_and_the_note_off_of_its_note_together() {
         ),
         "a double tap changes the program"
     );
+}
+
+#[test]
+fn a_tick_cues_the_speaker_at_the_loudness_in_effect() {
+    for (sound, loudness) in [
+        (Sound::Soft, Loudness::Soft),
+        (Sound::Medium, Loudness::Medium),
+        (Sound::Loud, Loudness::Loud),
+    ] {
+        let mut bench = Bench::keeping(Settings::DEFAULT.with_sound(sound));
+        bench.detent(true);
+        bench.detent(false);
+        assert_eq!(bench.cues, [Cue::Tick(loudness); 2], "{sound:?}");
+        assert_eq!(bench.haptics(), 2, "{sound:?}");
+    }
+}
+
+#[test]
+fn the_sound_that_is_off_cues_no_tick_and_leaves_the_motor_its_tick() {
+    let mut bench = Bench::new();
+    bench.detent(true);
+    assert_eq!(bench.cues, []);
+    assert_eq!(bench.haptics(), 1);
+}
+
+#[test]
+fn a_tick_of_the_speaker_needs_no_tick_of_the_motor() {
+    let still = Setting::Haptics
+        .with(Settings::DEFAULT, 0)
+        .with_sound(Sound::Soft);
+    assert_eq!(still.haptics(), Haptics::Off);
+    let mut bench = Bench::keeping(still);
+    bench.detent(true);
+    assert_eq!(bench.haptics(), 0);
+    assert_eq!(bench.cues, [Cue::Tick(Loudness::Soft)]);
+}
+
+/// Starts with `Alarm` armed for 07:00 and a clock that reads 06:59:58 at the present instant.
+fn before_the_alarm(sound: Sound) -> Bench {
+    let alarm = Alarm {
+        at: MinuteOfDay::at(7, 0).unwrap_or_else(|| unreachable!("07:00 is valid")),
+        armed: true,
+    };
+    let mut bench = Bench::keeping(Settings::DEFAULT.with_alarm(alarm).with_sound(sound));
+    bench.dispatch(Event::Time {
+        // 2026-11-16 06:59:58 universal time.
+        seconds: 1_794_812_398,
+        offset_minutes: 0,
+        at: Micros(bench.at),
+    });
+    bench
+}
+
+#[test]
+fn an_end_cues_the_signal_whatever_the_sound_setting() {
+    for sound in [Sound::Off, Sound::Soft, Sound::Loud] {
+        let mut bench = before_the_alarm(sound);
+        bench.jump(SECOND_US);
+        assert_eq!(bench.cues, [], "{sound:?}");
+        bench.jump(SECOND_US);
+        assert_eq!(bench.signals(), 1, "{sound:?}");
+        assert_eq!(bench.cues, [Cue::Signal], "{sound:?}");
+        bench.jump(30 * SECOND_US);
+        assert_eq!(bench.cues, [Cue::Signal], "the minute cues once");
+    }
+}
+
+#[test]
+fn an_end_and_a_tick_of_one_transition_cue_the_signal() {
+    let mut bench = before_the_alarm(Sound::Loud);
+    // The switch closes 2 ms before 07:00:00, so the sample that completes the step is the first one of the minute.
+    bench.knob(false, false, 2 * SECOND_US - 2_000);
+    bench.knob(true, false, 2_000);
+    assert_eq!((bench.signals(), bench.haptics()), (0, 0));
+    let effects = bench.dispatch(Event::Knob(KnobSample {
+        at: Micros(bench.at),
+        clockwise_closed: true,
+        counterclockwise_closed: false,
+    }));
+    assert!(effects.contains(&Logged::Signal), "{effects:?}");
+    assert!(effects.contains(&Logged::Haptic), "{effects:?}");
+    assert_eq!(bench.cues, [Cue::Signal]);
 }

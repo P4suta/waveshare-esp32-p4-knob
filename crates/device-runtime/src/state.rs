@@ -4,8 +4,9 @@ use device_core::{
     diagnostics::{BusAnswers, CardAnswer, LinkCounters, UsbCounters},
     hid::Report,
     power::Battery,
-    settings::{Haptics, Settings},
+    settings::{Haptics, Settings, Sound},
     shift::Shift,
+    sound::Loudness,
     time::Micros,
 };
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::Signal};
@@ -56,6 +57,17 @@ pub struct BusReport {
     pub answers: BusAnswers,
 }
 
+/// What the bus task made of the output path of the playback codec for one ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Path {
+    /// The path runs with the amplifier on.
+    Running,
+    /// The path stands still with the amplifier off.
+    Stopped,
+    /// The codec refused a step, so the amplifier is off and the next ask opens the codec again.
+    Failed,
+}
+
 /// What the tasks share.
 ///
 /// One thread runs every task, so the channels need no lock.
@@ -75,6 +87,20 @@ pub struct System {
     ///
     /// The signal has its own slot, so a tick of the same transition keeps its own.
     pub signal: Signal<NoopRawMutex, ()>,
+    /// The end of a countdown or a phase or a firing of `Alarm`, whose tones the audio task owes.
+    ///
+    /// The tones have their own slot, so a tick of the speaker never takes their place.
+    pub sound_signal: Signal<NoopRawMutex, ()>,
+    /// The loudness of a tick that the audio task owes.
+    pub sound_tick: Signal<NoopRawMutex, Loudness>,
+    /// The sound setting after each change, for the audio task to follow.
+    pub sounds: Signal<NoopRawMutex, Sound>,
+    /// Whether a sound needs the output path of the playback codec, for the bus task to follow.
+    ///
+    /// The audio task holds one ask open at a time, and the bus task answers each one.
+    pub path_asks: Signal<NoopRawMutex, bool>,
+    /// What the bus task made of the last ask.
+    pub path_answers: Signal<NoopRawMutex, Path>,
     /// The slot of the profile that the core takes.
     pub active: Cell<u8>,
     /// A filled slot that the host selected, for the core to take.
@@ -97,6 +123,11 @@ impl System {
             scene: Signal::new(),
             haptic: Signal::new(),
             signal: Signal::new(),
+            sound_signal: Signal::new(),
+            sound_tick: Signal::new(),
+            sounds: Signal::new(),
+            path_asks: Signal::new(),
+            path_answers: Signal::new(),
             clock_writes: Signal::new(),
             reports: Signal::new(),
             active: Cell::new(0),

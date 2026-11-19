@@ -1,4 +1,5 @@
 use crate::{
+    audio::audio_task,
     board::{Board, Ports},
     bus::bus_task,
     display::display_task,
@@ -15,6 +16,7 @@ use device_core::{
     diagnostics::{BusAnswers, CardAnswer, LinkCounters, Sheet, UsbCounters},
     power::Battery,
     settings::Settings,
+    sound::Cue,
     time::Micros,
 };
 use device_ui::canvas::PIXELS;
@@ -44,6 +46,7 @@ pub async fn run<P: Ports>(
         bus,
         panel,
         motor,
+        audio,
         mut store,
         hid,
         midi,
@@ -61,10 +64,11 @@ pub async fn run<P: Ports>(
         bus_task(&system, &time, bus),
         tick_task(&system, &time),
     );
-    let outputs = join3(
+    let outputs = join4(
         hid_task(&system, hid),
         display_task(&system, &time, panel, pixels, slots, settings),
         motor_task(&system, &time, motor),
+        audio_task(&system, &time, audio, settings.sound()),
     );
     let ports = CorePorts {
         store,
@@ -162,6 +166,7 @@ async fn app_task(
         mut card,
     } = ports;
     let mut card_answer = None;
+    let mut sound = settings.sound();
     let mut app = App::new(TUNING, slots.first().home(), settings);
     let mut link_changes = 0_u32;
     let mut active = 0;
@@ -268,6 +273,18 @@ async fn app_task(
         }
         if effects.signal {
             system.signal.signal(());
+        }
+        // A changed sound reaches the audio task ahead of the sound of the same transition.
+        if let Some(changed) = effects.settings.map(Settings::sound)
+            && changed != sound
+        {
+            sound = changed;
+            system.sounds.signal(sound);
+        }
+        match effects.cue {
+            Some(Cue::Signal) => system.sound_signal.signal(()),
+            Some(Cue::Tick(loudness)) => system.sound_tick.signal(loudness),
+            None => {}
         }
         if let Some(kept) = effects.kept
             && written != Some(kept)

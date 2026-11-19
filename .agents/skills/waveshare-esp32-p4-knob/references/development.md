@@ -22,6 +22,8 @@ The USB component receives the descriptor from the core at start, and the Blueto
 `xtask` derives the probe's expected reports from the core's layouts.
 `App::transition` takes one event and returns the next state with one effect record.
 The record holds at most one report to send, one haptic tick with its strength, one signal of an end, one view to show, and one light of the panel.
+It holds at most one sound for the speaker, which is the signal of an end or a tick with the loudness in effect.
+The sound module turns a row of tones into samples, with a parabola for each half wave and a ramp at both ends of a tone.
 It also holds at most one set of instrument messages, which is one message or the note-on and note-off of one note.
 The [light decision record](../../../../docs/adr/dim-and-turn-off-the-panel-and-wake-it-without-an-action.md) states how the core dims, darkens, and wakes the panel.
 It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
@@ -108,6 +110,7 @@ Its stack module holds the main stack of the firmware, 64 KiB, and the bound of 
 The rest of the stack holds the decode of a written profile record, which the serial task runs under the future.
 The firmware gate requires the generated configuration to carry that main stack.
 Its haptics module holds the levels of the two motor driver inputs for spin, brake, and coast.
+Its audio module holds the format of the stream, the tones of the tick and of the signal, the peak of each loudness, and the lag of the stream.
 Its pin module holds the first level of each output wire.
 The fast gate rejects firmware source that takes a pin field outside `wire!`.
 `xtask` takes the coprocessor pins of the required configuration from the same wires.
@@ -198,8 +201,18 @@ The core task writes the settings that a key kept when they differ from the reco
 The motor task spins and brakes the motor once per haptic tick with the strength that the tick carries, and ticks inside one pulse share the next pulse.
 The signal of an end has a slot of its own beside the slot of the tick.
 A step that ends a timer keeps its tick, and the motor plays the signal whatever the strength.
+The audio task plays each sound that the core cues, and it keeps the output path of the playback codec running while a sound needs it.
+It asks the bus task for the path, writes the samples of the tones to the stream port, and lets the path go after the last sample.
+One ask is open at a time, and the bus task answers each one, so the failure of an earlier ask never answers a later one.
+The bus task serves an ask at each contact reading and during the restart pause of a silent controller.
+It walks the open, format, and start sequences for a closed codec and the start sequence for a stopped one.
+It lets the other tasks run after each eight steps of a walk.
+A refused step turns the amplifier off and closes the codec, and the next sound asks again.
+The audio task keeps the instant at which the stream has played its samples, and it stops the path after that instant and the stream lag.
+The signal of the speaker and its tick have separate slots, as the two of the motor have.
+A changed sound setting reaches the audio task ahead of the sound of the same transition.
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
-A test bounds the future of `run` at 4 KiB, because the firmware keeps it on a main stack of 16 KiB.
+A test bounds the future of `run` at an eighth of the main stack that the board crate states.
 The future measures 2,928 bytes on the development host with the fake ports.
 The future measures 2,440 bytes on the emulated chip, and the emulator probe rejects one over the bound of the board crate.
 The `knob` program of the firmware takes the peripherals once and runs `run` with the built-in profile on the main task.
@@ -248,6 +261,8 @@ The knob program loads the four slots onto the heap before the tasks start, and 
 It loads them in a frame of its own, because the frame that holds the future can't also hold a profile.
 It restarts the chip when the run ends after a profile write.
 A placeholder faults at each call, and its issue replaces it with an adapter.
+The playback codec port and the stream port take placeholders until the audio adapter issue.
+The bus adapter refuses each codec register there, and the stream takes no sample, so the amplifier stays off.
 The motor port takes the adapter of `motor.rs`, which drives both inputs of the motor driver with the drive levels of the board crate.
 It drives the second input first, so a change from brake to coast passes no reverse drive.
 The adapter spins the motor only after the timer guard confirms that it runs, so a guard that failed to start leaves the motor silent.
@@ -344,6 +359,9 @@ A `frame` line holds the digest of the frame, a `motor` line the drive, and a `r
 A `brightness` line holds the parameter byte of each brightness command that the panel took, the one of its start included.
 A `pixels` line states that the panel turned its pixels off, or on again after they were off.
 A `store` line holds the bytes of each record that the store took.
+An `amplifier` line states each switch of the amplifier.
+A `sound` line marks the first sample that enters the empty stream of the speaker, and the end of that row of samples.
+The line of the end holds the count of the samples and their largest size, and it adds the samples that reached no ear.
 A replay reads no wall clock and takes every time from the bench clock, so one script gives one log.
 A script reaches no fault hook of the bench, so it can break no peripheral and move no clock back.
 `crates/native-preview` is the program behind `mise x -- just sim`, and it reads all its arguments into one plan before it acts.

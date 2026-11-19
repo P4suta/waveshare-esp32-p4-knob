@@ -42,6 +42,8 @@
 61720000 brightness 153
 61720000 frame 3771ac50a4c5d19adca4ce00b2b58c13774f247292b06f816faa6ae04e20892c
 61720000 motor spin
+61722000 amplifier on
+61722000 sound starts
 61920000 motor brake
 61950000 motor coast
 62120000 motor spin
@@ -49,4 +51,6 @@
 62350000 motor coast
 62520000 motor spin
 62720000 motor brake
+62722000 sound ends 16000 12000
 62750000 motor coast
+62826000 amplifier off

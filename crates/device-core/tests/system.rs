@@ -108,7 +108,11 @@ fn a_row_names_its_place_and_its_neighbors_up_to_both_ends() {
 fn the_settings_list_holds_the_display_group_and_each_setting_off_the_display_list() {
     assert_eq!(
         SettingsRow::ALL,
-        [SettingsRow::Display, SettingsRow::Setting(Setting::Haptics)]
+        [
+            SettingsRow::Display,
+            SettingsRow::Setting(Setting::Haptics),
+            SettingsRow::Setting(Setting::Sound)
+        ]
     );
     for setting in Setting::ALL {
         assert_eq!(

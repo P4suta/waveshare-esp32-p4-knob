@@ -3,7 +3,7 @@
 use crate::{
     midi::Encoding,
     settings::{
-        Haptics, KeyboardLayout, Percent, RECORD_BYTES, Rotation, Settings, decode, encode,
+        Haptics, KeyboardLayout, Percent, RECORD_BYTES, Rotation, Settings, Sound, decode, encode,
     },
     tools::{Alarm, MinuteOfDay},
 };
@@ -50,7 +50,7 @@ fn a_moved_minute_stays_in_the_day_and_adds_modulo_the_day() {
 }
 
 #[kani::proof]
-#[kani::unwind(24)]
+#[kani::unwind(25)]
 fn the_settings_record_round_trips_every_valid_settings() {
     let Some(brightness) = Percent::new(kani::any()) else {
         return;
@@ -85,10 +85,18 @@ fn the_settings_record_round_trips_every_valid_settings() {
     let Some(at) = MinuteOfDay::new(kani::any()) else {
         return;
     };
-    let settings = settings.with_alarm(Alarm {
-        at,
-        armed: kani::any(),
-    });
+    let sound = match kani::any::<u8>() % 4 {
+        0 => Sound::Off,
+        1 => Sound::Soft,
+        2 => Sound::Medium,
+        _ => Sound::Loud,
+    };
+    let settings = settings
+        .with_alarm(Alarm {
+            at,
+            armed: kani::any(),
+        })
+        .with_sound(sound);
     let mut record = [0; RECORD_BYTES];
     assert!(encode(&settings, &mut record) == Ok(RECORD_BYTES));
     assert!(decode(&record) == Ok(settings));

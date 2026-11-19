@@ -382,6 +382,7 @@ dependencies = [
  "device-ui",
  "embassy-futures",
  "embassy-sync",
+ "es8389",
  "host-link",
  "p4knob-bsp",
  "pcf85063",
@@ -617,6 +618,10 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "es8389"
+version = "0.1.0"
 
 [[package]]
 name = "esp-idf-hal"

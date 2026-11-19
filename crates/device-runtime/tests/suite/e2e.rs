@@ -15,14 +15,18 @@ use device_core::{
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
-    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings},
+    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings, Sound},
     shift::Shift,
+    sound::{Loudness, Voice},
     system::{SettingsRow, SystemRow, SystemRows},
     tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
 };
 use device_preview::{
     bench,
-    board::{Bench, Incoming, Key, PanelStep, PowerManager, Rig, Turn, canvas, payload},
+    board::{
+        Bench, Burst, CodecTransfer, Incoming, Key, PanelStep, PowerManager, Rig, Turn, canvas,
+        payload,
+    },
 };
 use device_runtime::ports::{Drive, LinkLost};
 use device_ui::{
@@ -37,7 +41,11 @@ use host_link::{
     FRAME_CAPACITY, frame,
     message::{Kind, Level as HostLevel, Message, Offset, Refusal, Slot},
 };
-use p4knob_bsp::{haptics::pulse, timing::TUNING};
+use p4knob_bsp::{
+    audio::{SAMPLE_HZ, SIGNAL, SIGNAL_LOUDNESS, STREAM_LAG_MS, TICK, peak},
+    haptics::pulse,
+    timing::{CONTROLLER_PERIOD_US, TUNING},
+};
 use pcf85063::{Kept, write};
 use std::io;
 
@@ -3222,5 +3230,514 @@ fn counters_under_the_usb_page_draw_at_most_one_frame_a_second() -> io::Result<(
         5,
         "five seconds of changing counters draw one frame in each second"
     );
+    Ok(())
+}
+
+const SOFT: Settings = Settings::DEFAULT.with_sound(Sound::Soft);
+const MEDIUM: Settings = Settings::DEFAULT.with_sound(Sound::Medium);
+const LOUD: Settings = Settings::DEFAULT.with_sound(Sound::Loud);
+/// How long the bus task takes at most to serve an ask of the audio task: the start of the controller and two of its periods.
+const PATH_US: u64 = 200_000;
+/// The longest time between an ask for the output path and its answer while the controller answers.
+const ASK_US: u64 = 2 * CONTROLLER_PERIOD_US as u64;
+const LAG_US: u64 = STREAM_LAG_MS as u64 * 1_000;
+
+/// The transfers that a row of codec steps makes over the registers that the codec holds.
+fn transfers(registers: &mut [u8; 256], steps: &[es8389::Step]) -> Vec<CodecTransfer> {
+    let mut expected = Vec::new();
+    for step in steps {
+        match *step {
+            es8389::Step::Write { register, value } => {
+                registers[usize::from(register)] = value;
+                expected.push(CodecTransfer::Write { register, value });
+            }
+            es8389::Step::Update {
+                register,
+                mask,
+                value,
+            } => {
+                let read = registers[usize::from(register)];
+                let written = es8389::updated(read, mask, value);
+                registers[usize::from(register)] = written;
+                expected.push(CodecTransfer::Read {
+                    register,
+                    value: read,
+                });
+                expected.push(CodecTransfer::Write {
+                    register,
+                    value: written,
+                });
+            }
+            es8389::Step::Amplifier { .. } => {}
+        }
+    }
+    expected
+}
+
+/// The transfers of a path that opens over a codec whose registers read as zeros.
+fn opening(registers: &mut [u8; 256]) -> Vec<CodecTransfer> {
+    let mut expected = transfers(registers, &es8389::OPEN);
+    expected.extend(transfers(registers, &es8389::FORMAT));
+    expected.extend(transfers(registers, &es8389::START));
+    expected
+}
+
+/// The samples of the tick and of the signal at the sample rate of the board.
+fn tick_samples() -> u64 {
+    u64::from(Voice::length(&TICK, SAMPLE_HZ))
+}
+
+fn signal_samples() -> u64 {
+    u64::from(Voice::length(&SIGNAL, SAMPLE_HZ))
+}
+
+/// The sizes of the played rows: the samples, the largest sample, and the samples that reached no ear.
+fn sizes(sounds: &[Burst]) -> Vec<(u64, u16, u64)> {
+    sounds
+        .iter()
+        .map(|burst| (burst.samples, burst.peak, burst.lost))
+        .collect()
+}
+
+fn tick_of(loudness: Loudness) -> (u64, u16, u64) {
+    (tick_samples(), peak(loudness).unsigned_abs(), 0)
+}
+
+#[test]
+fn a_detent_makes_no_sound_and_leaves_the_codec_alone_under_the_default_sound() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(bench.sounds, []);
+    assert_eq!(bench.amplifier, []);
+    assert_eq!(rig.codec.transfers(), []);
+    assert_eq!(pulses(&bench.motor)?.len(), 1, "the motor still ticks");
+    Ok(())
+}
+
+#[test]
+fn a_stored_sound_opens_and_starts_the_output_path_with_the_traced_sequences() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.store.keep(&SOFT));
+    bench.link(true)?;
+    bench.advance_us(PATH_US)?;
+    assert_eq!(rig.codec.transfers(), opening(&mut [0; 256]));
+    assert_eq!(bench.amplifier.len(), 1);
+    assert!(rig.codec.amplifies() && rig.codec.sounds());
+    assert_eq!(bench.sounds, [], "the start itself makes no sound");
+    bench.advance_us(5_000_000)?;
+    assert_eq!(
+        rig.codec.transfers(),
+        [],
+        "a running path moves no register"
+    );
+    Ok(())
+}
+
+/// Stores a sound, ticks twice, and expects two ticks of the loudness on a path that started once.
+fn ticks_at(prepare: fn(&Rig), loudness: Loudness) -> io::Result<()> {
+    bench!(rig, bench, DESK, prepare);
+    bench.link(true)?;
+    bench.advance_us(PATH_US)?;
+    assert!(!rig.codec.transfers().is_empty());
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(sizes(&bench.sounds), [tick_of(loudness)], "{loudness:?}");
+    let [tick] = bench.sounds[..] else {
+        return Err(io::Error::other("the detent played another count of rows"));
+    };
+    let lasted = tick.ended_us - tick.started_us;
+    let length_us = tick_samples() * 1_000_000 / u64::from(SAMPLE_HZ);
+    assert!(
+        (length_us..=length_us + 63).contains(&lasted),
+        "the tick lasted {lasted} us"
+    );
+    bench.detent(Turn::Counterclockwise)?;
+    bench.advance_us(2_000_000)?;
+    assert_eq!(sizes(&bench.sounds), [tick_of(loudness); 2], "{loudness:?}");
+    assert_eq!(
+        rig.codec.transfers(),
+        [],
+        "a tick on a running path moves no register"
+    );
+    assert_eq!(bench.amplifier.len(), 1, "the amplifier stays on");
+    Ok(())
+}
+
+#[test]
+fn a_detent_ticks_the_speaker_once_at_the_stored_loudness() -> io::Result<()> {
+    ticks_at(|rig| rig.store.keep(&SOFT), Loudness::Soft)?;
+    ticks_at(|rig| rig.store.keep(&MEDIUM), Loudness::Medium)?;
+    ticks_at(|rig| rig.store.keep(&LOUD), Loudness::Loud)
+}
+
+/// Opens the countdown tool from the layer view, sets it to one minute, and starts it.
+fn start_a_minute(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Tools)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..4 {
+        bench.detent(Turn::Counterclockwise)?;
+    }
+    bench.press(Key::Boot)
+}
+
+/// The time of the first spin of the motor after a count of drives.
+fn spin_after(motor: &[(u64, Drive)], drives: usize) -> io::Result<u64> {
+    motor
+        .iter()
+        .skip(drives)
+        .find(|(_, drive)| *drive == Drive::Spin)
+        .map(|(at, _)| *at)
+        .ok_or_else(|| io::Error::other("the motor never spun"))
+}
+
+#[test]
+fn a_countdown_that_ends_plays_three_tones_whatever_the_sound_setting() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    start_a_minute(&mut bench)?;
+    for _ in 0..3 {
+        bench.press(Key::Power)?;
+    }
+    bench.advance_us(1_000_000)?;
+    assert_eq!(bench.sounds, [], "the sound is off, so no step ticked");
+    assert_eq!(bench.amplifier, []);
+    let drives = bench.motor.len();
+    bench.advance_us(62_000_000)?;
+    let loud = peak(SIGNAL_LOUDNESS).unsigned_abs();
+    assert_eq!(sizes(&bench.sounds), [(signal_samples(), loud, 0)]);
+    let [signal] = bench.sounds[..] else {
+        return Err(io::Error::other("the end played another count of rows"));
+    };
+    let spun = spin_after(&bench.motor, drives)?;
+    assert!(
+        (spun..=spun + ASK_US).contains(&signal.started_us),
+        "the first tone started {} us after the first pulse",
+        signal.started_us.abs_diff(spun)
+    );
+    let mut registers = [0; 256];
+    let mut expected = opening(&mut registers);
+    expected.extend(transfers(&mut registers, &es8389::STOP));
+    assert_eq!(rig.codec.transfers(), expected);
+    let [(on_at, true), (off_at, false)] = bench.amplifier[..] else {
+        return Err(io::Error::other("the amplifier switched another way"));
+    };
+    assert!(on_at <= signal.started_us);
+    assert!(
+        (signal.ended_us + LAG_US..=signal.ended_us + LAG_US + ASK_US).contains(&off_at),
+        "the amplifier turned off {} us from the last sample",
+        off_at.abs_diff(signal.ended_us)
+    );
+    assert!(!rig.codec.amplifies());
+    Ok(())
+}
+
+#[test]
+fn a_silent_codec_plays_no_signal_and_the_next_signal_opens_the_codec_again() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.codec.silence(true));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    start_a_minute(&mut bench)?;
+    bench.advance_us(63_000_000)?;
+    assert_eq!(bench.sounds, []);
+    assert_eq!(bench.amplifier, []);
+    assert_eq!(rig.codec.transfers(), []);
+    assert!(pulses(&bench.motor)?.len() >= 3, "the motor still signals");
+
+    rig.codec.silence(false);
+    // The first press ends the showing of the end, and the second one starts the countdown again.
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)?;
+    bench.advance_us(63_000_000)?;
+    let loud = peak(SIGNAL_LOUDNESS).unsigned_abs();
+    assert_eq!(sizes(&bench.sounds), [(signal_samples(), loud, 0)]);
+    let mut registers = [0; 256];
+    let mut expected = opening(&mut registers);
+    expected.extend(transfers(&mut registers, &es8389::STOP));
+    assert_eq!(rig.codec.transfers(), expected);
+    Ok(())
+}
+
+#[test]
+fn a_second_signal_starts_the_stopped_path_without_opening_the_codec_again() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    start_a_minute(&mut bench)?;
+    bench.advance_us(63_000_000)?;
+    let mut registers = [0; 256];
+    let mut first = opening(&mut registers);
+    first.extend(transfers(&mut registers, &es8389::STOP));
+    assert_eq!(rig.codec.transfers(), first);
+
+    // The first press ends the showing of the end, and the second one starts the countdown again.
+    bench.press(Key::Boot)?;
+    bench.press(Key::Boot)?;
+    bench.advance_us(63_000_000)?;
+    let mut second = transfers(&mut registers, &es8389::START);
+    second.extend(transfers(&mut registers, &es8389::STOP));
+    assert_eq!(
+        rig.codec.transfers(),
+        second,
+        "the second signal walks the start and the stop sequence alone"
+    );
+    let loud = peak(SIGNAL_LOUDNESS).unsigned_abs();
+    assert_eq!(
+        sizes(&bench.sounds),
+        [(signal_samples(), loud, 0); 2],
+        "each signal plays whole"
+    );
+    assert_eq!(bench.amplifier.len(), 4);
+    Ok(())
+}
+
+/// The transfers of an opening path before the last update of its start sequence, which ends the silence.
+fn transfers_before_the_sound() -> u32 {
+    u32::try_from(opening(&mut [0; 256]).len() - 2).unwrap_or(u32::MAX)
+}
+
+#[test]
+fn a_step_that_the_codec_refuses_turns_the_amplifier_off_and_the_next_tick_opens_it_again()
+-> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.store.keep(&SOFT);
+        rig.codec.refuse_after(transfers_before_the_sound());
+    });
+    bench.link(true)?;
+    bench.advance_us(PATH_US)?;
+    let [(on_at, true), (off_at, false)] = bench.amplifier[..] else {
+        return Err(io::Error::other("the amplifier switched another way"));
+    };
+    assert_eq!(on_at, off_at, "the refused step turns the amplifier off");
+    assert!(!rig.codec.amplifies() && !rig.codec.sounds());
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(500_000)?;
+    assert_eq!(bench.sounds, [], "a codec that refuses plays no tick");
+    assert_eq!(bench.amplifier.len(), 2);
+
+    rig.codec.take_all();
+    let _refused = rig.codec.transfers();
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(500_000)?;
+    assert_eq!(sizes(&bench.sounds), [tick_of(Loudness::Soft)]);
+    assert_eq!(
+        rig.codec.transfers().len(),
+        opening(&mut [0; 256]).len(),
+        "the tick after a failure walks the open sequence again"
+    );
+    assert!(rig.codec.amplifies());
+    Ok(())
+}
+
+#[test]
+fn each_sound_asks_a_codec_that_refuses_for_the_path_once() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.store.keep(&SOFT);
+        rig.codec.silence(true);
+    });
+    bench.link(true)?;
+    bench.advance_us(PATH_US)?;
+    assert_eq!(
+        rig.codec.refusals(),
+        1,
+        "the stored sound asks once at the start"
+    );
+    bench.advance_us(3_000_000)?;
+    assert_eq!(rig.codec.refusals(), 1, "no ask follows without a sound");
+    for asks in [2, 3] {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(500_000)?;
+        assert_eq!(rig.codec.refusals(), asks, "one tick asks once");
+    }
+    assert_eq!(bench.sounds, []);
+    assert_eq!(bench.amplifier, []);
+    Ok(())
+}
+
+#[test]
+fn the_highlighted_loudness_shapes_the_tick_of_the_sound_values_and_off_stops_the_path()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_values(&mut bench, Setting::Sound)?;
+    assert_eq!(bench.sounds, [], "the way to the values made a sound");
+    assert_eq!(bench.amplifier, []);
+    for turn in [
+        Turn::Clockwise,
+        Turn::Clockwise,
+        Turn::Clockwise,
+        Turn::Counterclockwise,
+        Turn::Counterclockwise,
+    ] {
+        bench.detent(turn)?;
+        bench.advance_us(300_000)?;
+    }
+    assert_eq!(
+        sizes(&bench.sounds),
+        [
+            tick_of(Loudness::Soft),
+            tick_of(Loudness::Medium),
+            tick_of(Loudness::Loud),
+            tick_of(Loudness::Medium),
+            tick_of(Loudness::Soft),
+        ]
+    );
+    assert_eq!(
+        bench.amplifier.len(),
+        1,
+        "the first value starts the path once"
+    );
+    bench.detent(Turn::Counterclockwise)?;
+    bench.advance_us(500_000)?;
+    assert_eq!(
+        bench.sounds.len(),
+        5,
+        "the highlight of no sound has to stay silent"
+    );
+    let [(_, true), (off_at, false)] = bench.amplifier[..] else {
+        return Err(io::Error::other("the amplifier switched another way"));
+    };
+    let last = bench.sounds[4].ended_us;
+    assert!(
+        off_at >= last + LAG_US,
+        "the path stopped {} us after the last tick",
+        off_at.saturating_sub(last)
+    );
+    assert!(!rig.codec.amplifies());
+    Ok(())
+}
+
+#[test]
+fn a_restored_sound_starts_the_path_again_ahead_of_its_first_tick() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.store.keep(&SOFT));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_values(&mut bench, Setting::Sound)?;
+    bench.detent(Turn::Counterclockwise)?;
+    bench.advance_us(500_000)?;
+    assert!(
+        !rig.codec.amplifies(),
+        "the highlight of no sound stops the path"
+    );
+    let switches = bench.amplifier.len();
+    bench.press(Key::Power)?;
+    bench.advance_us(PATH_US)?;
+    assert!(
+        rig.codec.amplifies() && rig.codec.sounds(),
+        "the power key restores the kept sound, and the path starts without a tick"
+    );
+    assert_eq!(bench.amplifier.len(), switches + 1);
+    let sounds = bench.sounds.len();
+    bench.detent(Turn::Counterclockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(
+        sizes(&bench.sounds[sounds..]),
+        [tick_of(Loudness::Soft)],
+        "the step on the settings list ticks on the running path"
+    );
+    assert_eq!(bench.amplifier.len(), switches + 1);
+    Ok(())
+}
+
+#[test]
+fn a_stream_that_takes_no_sample_drops_the_tick_and_a_later_tick_plays() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.store.keep(&SOFT);
+        rig.speaker.block(true);
+    });
+    bench.link(true)?;
+    bench.advance_us(PATH_US)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(1_200_000)?;
+    assert_eq!(bench.sounds, []);
+    rig.speaker.block(false);
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        bench.sounds,
+        [],
+        "the dropped tick played after the stream took samples again"
+    );
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(sizes(&bench.sounds), [tick_of(Loudness::Soft)]);
+    Ok(())
+}
+
+#[test]
+fn a_start_over_stream_clocks_that_stand_still_reaches_no_ear() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.store.keep(&SOFT);
+        rig.codec.stall_clocks();
+    });
+    bench.link(true)?;
+    bench.advance_us(PATH_US)?;
+    assert!(rig.codec.amplifies() && !rig.codec.sounds());
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    let soft = peak(Loudness::Soft).unsigned_abs();
+    assert_eq!(
+        sizes(&bench.sounds),
+        [(tick_samples(), soft, tick_samples())],
+        "the fake starts its clocks with the board, as each adapter has to"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_silent_controller_leaves_the_output_path_to_the_sounds() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.store.keep(&SOFT);
+        rig.controller.silence(true);
+    });
+    bench.link(true)?;
+    bench.advance_us(PATH_US)?;
+    assert_eq!(
+        bench.amplifier.len(),
+        1,
+        "the path waited for the restart pause of the controller"
+    );
+    bench.advance_us(300_000)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(sizes(&bench.sounds), [tick_of(Loudness::Soft)]);
+    assert!(rig.controller.resets() >= 1);
+    Ok(())
+}
+
+#[test]
+fn a_tick_during_the_signal_makes_no_sound_and_a_tick_after_it_plays() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&SOFT));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    start_a_minute(&mut bench)?;
+    for _ in 0..3 {
+        bench.press(Key::Power)?;
+    }
+    bench.advance_us(1_000_000)?;
+    let ticks = bench.sounds.len();
+    let drives = bench.motor.len();
+    // The countdown started less than three seconds ago, so its end lies within the next minute.
+    for _ in 0..6_000 {
+        if bench.motor.len() > drives {
+            break;
+        }
+        bench.advance_us(10_000)?;
+    }
+    assert!(bench.motor.len() > drives, "the countdown never ended");
+    // The first detent ends the showing of the end, and the second one steps on the layer.
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(3_000_000)?;
+    let loud = peak(SIGNAL_LOUDNESS).unsigned_abs();
+    assert_eq!(
+        sizes(&bench.sounds[ticks..]),
+        [(signal_samples(), loud, 0)],
+        "a tick joined the signal or followed it"
+    );
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(sizes(&bench.sounds[ticks + 1..]), [tick_of(Loudness::Soft)]);
     Ok(())
 }

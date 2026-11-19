@@ -191,6 +191,7 @@ dependencies = [
  "device-ui",
  "embassy-futures",
  "embassy-sync",
+ "es8389",
  "host-link",
  "p4knob-bsp",
  "pcf85063",

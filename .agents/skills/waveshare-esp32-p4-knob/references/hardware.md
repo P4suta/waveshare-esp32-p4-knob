@@ -188,7 +188,13 @@ The format sequence updates the sample width and the frame format, and it turns 
 The start sequence turns that supply on once more, then the amplifier, and it ends the silence of the output last.
 The stop sequence silences the output, turns the amplifier off, and then stops the path.
 The driver states that the codec may drop its analog supply while the stream clocks stand still.
+The firmware opens the codec at the first sound of a run, so a device that keeps the sound off leaves the chip in its reset state.
+The stream clocks have to run ahead of the open sequence and through every later step, so the stream adapter starts them with the board.
+A tone takes a peak of 2,000, 5,000, or 12,000 of the full scale of 32,767 for the soft, the medium, and the loud value.
+Every tone has a pitch of 2 kHz, and it rises and falls over 1 ms.
+The stream adapter has to sound a taken sample within 100 ms, and the audio task holds the output path for that lag after the last sample.
 A device session has to confirm each sequence, the level, and the order of the amplifier switch on the delivered unit.
+It has to confirm each loudness, the pitch, the lag, and that the amplifier switch makes no sound of its own.
 
 ## Knob
 

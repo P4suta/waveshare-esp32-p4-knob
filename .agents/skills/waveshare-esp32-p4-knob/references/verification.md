@@ -76,6 +76,10 @@ One case moves the clock back by seconds and still expects each detent at the ho
 A fake takes its input from a queue and registers no waker, so the bench polls after each change that it makes.
 The fake panel can block the thread for a time with a detent inside, as a slow display link does.
 The fake panel can also refuse a frame or a command, and the fake store counts its records and can refuse a write.
+The fake codec keeps a register file, notes each transfer, and can fall silent or refuse each transfer after a count.
+The fake speaker holds as many samples as the stream lag of the board crate plays, and it plays one of them at each tick of the sample rate.
+It counts a sample as lost that leaves while the amplifier is off, the output is silent, or the last start ran without stream clocks.
+The fake stream starts its clocks with the board, as each adapter has to, and one case stops them to show what a start without clocks loses.
 The controller model writes the reports of the publisher trace, and a test holds it to them.
 Each case compares what the host, the panel, and the motor took with the whole expected sequence.
 A frame comparison uses the interface crate with the icon that the case names.
@@ -123,6 +127,7 @@ Its log shows Command alone, both strokes under Command, and one release at the 
 `system-list` ends on the system list with the tools row highlighted.
 `brightness-values` previews and keeps a brightness, so its log shows the command of the preview and the stored record.
 `vibration-values` highlights the strong vibration, so its log shows the longer pulse of that strength.
+Its way passes the settings list, whose frame shows the row `Sound` under the highlighted row `Vibration`.
 `rotation` keeps a quarter turn, so its last frame shows the turned display list.
 The four settings scripts pass the key row on their way to their rows.
 `brightness-values` and `rotation` open the display row and then the display list.
@@ -132,6 +137,7 @@ Its log shows that chord, and its last frame shows the key highlighted.
 `space-keys` changes to the page `Spaces` and taps its key `Right`, so its log shows Control with the Right arrow key.
 `timer-end` sets the timer to one minute, starts it, and returns to the volume layer.
 Its last frame shows the end over that layer, and its log shows the three pulses of the signal.
+The log shows the row of the three tones between the two switches of the amplifier, because the sound setting is off.
 `panel-sleep` waits two minutes, so its log shows the dim brightness and the pixels off.
 Its step then wakes the panel, and its log shows the full brightness, the pixels on, and no report.
 The fixture test passed in a Linux container with the pinned toolchain, so each of the sixteen scripts gave the log of the development host there.
@@ -244,12 +250,21 @@ They reject a start that changes more than the brightness, and a percentage past
 The controller codec tests reject a start or a report exchange that differs from the trace.
 They compare 468 report rows with the driver, across positions, status bytes, contact counts, and acknowledge bytes.
 They reject a release from a wrong acknowledge byte, and they hold the retry numbers to the trace.
+The sound tests of the core reject a tone of another length, a tone that starts or ends off zero, and a sample past the peak.
+They reject a wave more than 6 percent of the peak from a sine, a ramp of uneven steps, and a rest with sound.
+They reject a tone that starts inside the wave of the tone before it.
+They reject samples that change with the size of the chunks, and they run the longest tone at the highest pitch and the largest peak.
+The settings tests hold the sound to its byte of the record, and they reject a record of an earlier format and a sound tag past its four values.
+The app tests reject a tick of the speaker that follows the vibration setting and a tick ahead of the signal of one transition.
+They reject a signal that the sound setting silences.
 The playback codec tests reject a register, a value, a mask, or an amplifier switch that differs from the trace over either register state.
 They reject an update whose value leaves its mask and an amplifier that turns on before the start sequence.
 They reject a start that ends the silence of the output before the amplifier turns on and a stop that turns the amplifier off first.
 The board tests reject two wires on one pin, two devices at one bus address, and a wire or level that differs from the hardware reference.
 They reject a reset pin, a reset level, an interrupt edge, a bus address, or a bus rate that differs from the traces.
 They reject a playback codec address, an amplifier pin, or an amplifier level that differs from the playback trace.
+They reject a stream format or a stream wire that differs from the saved peripheral definition, and a louder value with a lower peak.
+They reject a tick that outlasts the spacing of two detents and a signal tone that leaves the pulses of the motor signal.
 They reject a mirrored point off the panel and a point from a position past the panel.
 They hold the publisher's generic layer to one pixel past each mirrored point, which records the difference between both publisher sources.
 They reject a knob detent without one step and a key press without one press at the board's sample periods.
@@ -265,6 +280,13 @@ They reject a held knob binding or a gesture from a cancelled contact and from a
 They reject a panel start that differs from the codec, a frame that differs from the layer of that time, and a second frame for an unchanged layer.
 They reject a knob that stops without a controller or without a panel.
 They reject a motor pulse of another length, a spin without its brake, and a pulse when the settings turn the motor off.
+They reject a codec transfer under the default sound and a codec sequence that differs from the codec crate over the registers that the codec holds.
+They reject a tick of another loudness or length, a tick that moves a register on a running path, and a second open of a stopped path.
+They reject an amplifier that stays on after a refused step, and a path that stops before the last sample of a signal and the stream lag passed.
+They reject a second ask for one sound of a codec that refuses, and a restored sound that waits for its first tick to start the path.
+They reject a tick that joins or follows a signal and a tick that plays after the stream dropped it.
+They reject a sound that waits for the restart pause of a silent controller.
+They reject a first tone later than two controller periods after the first pulse of the motor signal.
 They reject a damaged or missing settings record that changes the defaults.
 The size test rejects a future of `run` beyond an eighth of the main stack of the board crate.
 The registry tests reject each missing field, each name that doesn't exist, and each item without a record.
@@ -603,6 +625,15 @@ An earlier pass with the same seed gave 853 and 295, so a coverage count describ
 Miri passed 46 tests in the `midi`, `record`, `settings`, and `tools` targets.
 Under the interpreter, the rotation walk visits every seventh coordinate and the last one, and the native test visits every pixel.
 
+The third format of the settings record ran the proofs, the fuzz targets, and the interpreter again on 2026-11-20.
+That pass ran in the image `sha256:259eba47e888047bbe2e7d822fb5d6e1ce32b9a5b0158d50f865b4c0a15a5fb1`.
+The same build file gave that image after the first one had left the container engine.
+Kani verified the settings harness with 948 checks and four unreachable under an unwinding bound of 25.
+It verified the two other harnesses with their earlier counts.
+The settings target reached 196 coverage points, the profile target 880, and the frame target 295, and none crashed.
+Miri passed 48 tests in the four targets.
+The mutation pass didn't run again, because its file kept its bytes.
+
 Before the pass, each harness and each fuzz target ran once under a deliberate defect and failed.
 The defects shifted the binary offset, dropped the Euclidean wrap of a minute, and inverted the armed byte of the settings record.
 They also flipped the home byte of a profile and the format byte of a host message.
@@ -654,6 +685,11 @@ No host has configured the device under that program, so no host has taken a rep
 No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
 No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.
 No hand has felt the signal of an end, and no device has shown a clock with a time from a host.
+No ear has heard a sound, because the firmware fills the playback codec port and the stream port with placeholders until its audio adapter lands.
+No device has taken a step of the playback codec, so no session has shown a start or a pop at the amplifier switch.
+No session has shown a loudness or the lag of the stream.
+The tones of a signal play while the motor spins, when the timer of the chip can step back.
+The audio task holds the output path up to an instant of that timer, so a step back lengthens the hold, and no device has shown by how much.
 No device has shown that the panel takes the display-off command over the display link, so no session has seen a quiet panel go dark.
 No device has shown the oscillator flag clear after a write, and no session has shown which variant of the real-time clock the unit carries.
 No device has shown a battery percentage or a charge mode through the power manager, and no session has shown the delivered battery.
@@ -688,5 +724,6 @@ No console shows the stack after a profile write, because the host link takes th
 The card page brought the host size to 4,848 bytes and the emulated size to 3,872 bytes.
 The card adapter, which holds the wires of the slot, brought the emulated size to 3,976 bytes.
 The counters of the host link brought the host size to 4,952 bytes and the emulated size to 4,072 bytes.
+The audio task, with its buffer of 160 samples, brought the host size to 5,848 bytes and the emulated size to 4,648 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.
