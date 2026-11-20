@@ -287,3 +287,119 @@ const fn passphrase_fault(fault: PassphraseFault) -> RecordFault {
         PassphraseFault::Character | PassphraseFault::Digit => RecordFault::Text,
     }
 }
+
+/// The wait after the first failed join of a row, in microseconds.
+pub const FIRST_WAIT_US: u64 = 2_000_000;
+/// The longest wait between two joins, in microseconds.
+pub const LONGEST_WAIT_US: u64 = 300_000_000;
+
+/// What reached the station of the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StationEvent {
+    /// The store holds credentials, at the start or after a host kept new ones.
+    Kept,
+    /// The store holds no credentials after a host made it forget them.
+    Forgotten,
+    /// The radio joined the network of the last join.
+    Joined,
+    /// The radio failed to join the network of the last join.
+    Failed,
+    /// The joined link dropped.
+    Lost,
+    /// The wait that the station asked for ended.
+    Waited,
+}
+
+/// What the runtime does for the station after an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StationAsk {
+    /// Join the network of the kept credentials in place of the network before.
+    Join,
+    /// Leave the network and join none.
+    Leave,
+    /// Wait this many microseconds and then report [`StationEvent::Waited`].
+    Wait(u64),
+    /// Synchronize the clock over the joined network.
+    Synchronize,
+}
+
+/// The link of the station to the network of the kept credentials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Station {
+    /// The store holds no credentials, so the radio joins no network.
+    Unset,
+    /// The radio joins the network after this many failed joins in a row.
+    Joining { failures: u16 },
+    /// The station waits before its next join after this many failed joins in a row.
+    Waiting { failures: u16 },
+    /// The radio joined the network, so the link counts as up.
+    Up,
+}
+
+impl Station {
+    /// Takes one event and returns the next state with what the runtime has to do.
+    ///
+    /// Kept credentials join at once from every state, and a forget leaves the network from every state but [`Station::Unset`].
+    /// A failed join waits for [`wait_after`] its count of failures in a row, and the end of that wait joins again.
+    /// A joined link asks for the clock once, and a lost link joins again at once with no failure counted.
+    /// A report that the state no longer awaits changes nothing, so a late report of the radio moves no link.
+    #[must_use]
+    pub const fn take(self, event: StationEvent) -> (Self, Option<StationAsk>) {
+        match (self, event) {
+            (_, StationEvent::Kept) | (Self::Up, StationEvent::Lost) => {
+                (Self::Joining { failures: 0 }, Some(StationAsk::Join))
+            }
+            (Self::Unset, StationEvent::Forgotten) => (Self::Unset, None),
+            (Self::Joining { .. } | Self::Waiting { .. } | Self::Up, StationEvent::Forgotten) => {
+                (Self::Unset, Some(StationAsk::Leave))
+            }
+            (Self::Joining { .. }, StationEvent::Joined) => {
+                (Self::Up, Some(StationAsk::Synchronize))
+            }
+            (Self::Joining { failures }, StationEvent::Failed) => {
+                let failures = failures.saturating_add(1);
+                (
+                    Self::Waiting { failures },
+                    Some(StationAsk::Wait(wait_after(failures))),
+                )
+            }
+            (Self::Waiting { failures }, StationEvent::Waited) => {
+                (Self::Joining { failures }, Some(StationAsk::Join))
+            }
+            (
+                Self::Unset,
+                StationEvent::Joined
+                | StationEvent::Failed
+                | StationEvent::Lost
+                | StationEvent::Waited,
+            )
+            | (Self::Joining { .. }, StationEvent::Lost | StationEvent::Waited)
+            | (
+                Self::Waiting { .. },
+                StationEvent::Joined | StationEvent::Failed | StationEvent::Lost,
+            )
+            | (Self::Up, StationEvent::Joined | StationEvent::Failed | StationEvent::Waited) => {
+                (self, None)
+            }
+        }
+    }
+}
+
+/// The wait after a count of failed joins in a row.
+///
+/// The first failure waits [`FIRST_WAIT_US`], each later one doubles the wait, and no wait passes [`LONGEST_WAIT_US`].
+#[must_use]
+pub const fn wait_after(failures: u16) -> u64 {
+    // Sixteen doublings pass the longest wait and keep the product far inside a `u64`.
+    let doublings = if failures > 17 {
+        16
+    } else {
+        failures.saturating_sub(1)
+    };
+    let wait = FIRST_WAIT_US.saturating_mul(1 << doublings);
+    if wait > LONGEST_WAIT_US {
+        LONGEST_WAIT_US
+    } else {
+        wait
+    }
+}

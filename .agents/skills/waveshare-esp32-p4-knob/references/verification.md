@@ -702,6 +702,20 @@ They refuse a keep and a forget of a failing store as store faults, forget the k
 The fake of the credentials store reads each record through the decoder of the core for its lengths.
 A serial task that skips the decoder hears a refusal of the store for that reason.
 Three temporary changes failed them: a serial task without the decoder, a forget answered as a keep, and a store fault answered as a refused record.
+The station tests of the core take each state with each event, ten failed joins in a row, and a lost link.
+They reject a wait that passes 300 s or skips a doubling, a late report that moves the station, and a forget that leaves no network.
+A stub that kept every state failed six of the seven tests on an assertion, and a late join report that lifted a waiting station failed the seventh.
+A cap four times too long failed the test of the waits, and a failure count that stays failed it and the test of a lost link.
+A joined link without an ask for the clock failed the station test and the end-to-end case of the network time.
+The network time tests of the core reject a network time that drops the kept offset and a transition that names no time for the real-time clock.
+The Wi-Fi cases join the network of kept credentials at the start and join again after 2 s and 4 s of failure.
+They join again at once after a loss and leave at a forget.
+They hand a network time to the real-time clock and the clock tool with the offset of the kept time, and they join nothing without credentials.
+A stub task failed five of the six cases on an assertion, and a task that joins without reading the store failed the sixth.
+Two more temporary changes failed them: a forget that wakes no task and a core task that drops the time for the real-time clock.
+The `wifi` line test rejects a log that shows the synthetic name or passphrase as text, in hexadecimal, or as a list of numbers.
+A log that names every join `open` failed it.
+Its lines came before the test, and a parser that swaps `up` and `down` of `network` failed it and the script test.
 The update cases send an image of three chunks to the update slot and find the image, each confirmation, and one ask to start it.
 They refuse a header for the revision that the port reports, a chunk out of order, a chunk past the opened length, and a short image at finish.
 Each such refusal changes nothing, and a departure, a new opening, and a refused write or finish of the slot abandon the open update.
@@ -889,6 +903,8 @@ No device has signaled a firing of `Alarm`, and no session has measured how far 
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
 No broker and no Home Assistant has taken a topic or a payload of the dial, so no session has seen an automation run at a detent.
 No radio has joined a network with the stored credentials.
+No coprocessor has started under the `knob` program, so no session has seen a join, a lost link, or an answer of the time protocol client.
+No session has seen which lines of the closed Wi-Fi library name the network, or whether the stack of 16 KiB holds the radio thread.
 No device has kept credentials from `knobctl` in its storage partition.
 No device has taken an image from `knobctl update`, and no session has measured the stack of the update thread while the framework checks a finished image.
 The emulator variant holds no update slot, so an update there fails at its opening.
@@ -989,5 +1005,8 @@ The host size of the future fell to 5,888 bytes and the emulated size to 4,392 b
 The size test bounds the future and the shared state together at 8,192 bytes.
 The test failed with 7,096 and 1,208 bytes while `run` still built its own shared state.
 The `knob` program keeps the shared state in the frame beside the future, so the main stack holds both as before.
+The network task and its ports brought the host size of the future to 6,296 bytes and the shared state to 1,248 bytes.
+The two take 7,544 of the 8,192 bytes of the bound.
+The emulated size rose to 4,712 bytes, and the free main stack read 48,236 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

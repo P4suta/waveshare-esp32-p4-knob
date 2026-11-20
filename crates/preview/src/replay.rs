@@ -1,8 +1,8 @@
 use crate::{
-    board::{Bench, Output, PowerManager, UpdateStep},
+    board::{Bench, Output, PowerManager, UpdateStep, WifiStep},
     script::{PowerInput, Step},
 };
-use device_core::{binding::Profile, hid::Report};
+use device_core::{binding::Profile, hid::Report, wifi::Lengths};
 use device_runtime::ports::Drive;
 use sha2::{Digest, Sha256};
 use std::{fmt, io};
@@ -11,7 +11,7 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 14] = [
+pub const OUTPUTS: [&str; 16] = [
     "amplifier",
     "brightness",
     "credentials",
@@ -25,7 +25,9 @@ pub const OUTPUTS: [&str; 14] = [
     "report",
     "sound",
     "store",
+    "time",
     "update",
+    "wifi",
 ];
 
 /// The replay ended before the panel showed a frame.
@@ -72,6 +74,9 @@ impl Recording {
     /// It shows no byte of either, and it states each forget of the store.
     /// An `update` line names the length that an update opened, the count of the bytes that one write took, or the end of the update.
     /// An end shows as `finished` or `abandoned`, and `boots` marks the ask to start the finished image, which the simulator leaves unanswered.
+    /// A `wifi` line names the octets of the network name and the characters of the passphrase, or `open`, of each join, and it states each leave.
+    /// It shows no byte of either.
+    /// A `time` line names the seconds since the Unix epoch that the time server gave, or `none`.
     #[must_use]
     pub fn log(&self) -> String {
         self.lines.iter().map(|line| format!("{line}\n")).collect()
@@ -87,6 +92,14 @@ fn taken_words(report: Report) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     format!("{} {bytes}", report.id() as u8)
+}
+
+/// The octets of the network name and the characters of the passphrase, or `open`, without a byte of either.
+fn length_words(lengths: Lengths) -> String {
+    let passphrase = lengths
+        .passphrase
+        .map_or_else(|| "open".to_owned(), |length| length.to_string());
+    format!("{} {passphrase}", lengths.ssid)
 }
 
 /// The digest of a frame in lowercase hexadecimal digits.
@@ -140,6 +153,7 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
             Ok(())
         }
         Step::Radio { up } => bench.radio(up),
+        Step::Network { up } => bench.network(up),
     }
 }
 
@@ -212,11 +226,16 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
                 format!("{at} store {bytes}")
             }
             Output::CredentialsKept { at, lengths } => {
-                let passphrase = lengths
-                    .passphrase
-                    .map_or_else(|| "open".to_owned(), |length| length.to_string());
-                format!("{at} credentials kept {} {passphrase}", lengths.ssid)
+                format!("{at} credentials kept {}", length_words(lengths))
             }
+            Output::Wifi { at, step } => match step {
+                WifiStep::Join(lengths) => format!("{at} wifi join {}", length_words(lengths)),
+                WifiStep::Leave => format!("{at} wifi leave"),
+            },
+            Output::Time { at, seconds } => match seconds {
+                Some(seconds) => format!("{at} time {seconds}"),
+                None => format!("{at} time none"),
+            },
             Output::CredentialsForgotten { at } => format!("{at} credentials forgotten"),
             Output::Update { at, step } => match step {
                 UpdateStep::Opened(length) => format!("{at} update opened {length}"),

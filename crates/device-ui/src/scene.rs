@@ -5,7 +5,7 @@ use crate::{
         AudioSheet, BatteryView, BluetoothList, BusSheet, CardSheet, DeviceList, DiagnosticsList,
         DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet, MicrophonesSheet, ProfilesSheet,
         ProgramSheet, RingMenu, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet,
-        ValueList, WirelessList,
+        ValueList, WifiSheet, WirelessList,
     },
 };
 use device_core::{
@@ -13,7 +13,7 @@ use device_core::{
     binding::{Page, Profile},
     diagnostics::{
         AudioCounters, BusAnswers, CardAnswer, LinkCounters, MicrophoneReading, ProgramReading,
-        Sheet, UsbCounters,
+        Sheet, UsbCounters, WifiReading,
     },
     power::Battery,
     settings::Settings,
@@ -43,6 +43,8 @@ pub struct Status {
     pub microphones: MicrophoneReading,
     /// The start of each part and the counters of the program that the core task read last.
     pub program: ProgramReading,
+    /// The link to the network and the last synchronization of the clock that the core task read last.
+    pub wifi: WifiReading,
     /// The board holds a radio, so the system list offers the wireless row.
     pub radio: bool,
 }
@@ -145,6 +147,10 @@ pub fn draw(
         .draw(canvas),
         View::Sheet(Sheet::Program) => ProgramSheet {
             reading: status.program,
+        }
+        .draw(canvas),
+        View::Sheet(Sheet::Wifi) => WifiSheet {
+            reading: status.wifi,
         }
         .draw(canvas),
         View::Wireless { chosen } => WirelessList { chosen }.draw(canvas),

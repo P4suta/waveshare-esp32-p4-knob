@@ -6,7 +6,7 @@ use device_core::{
     binding::{Name, Profile},
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, CodecPath, LinkCounters, MicrophoneReading,
-        PeakLevel, ProgramReading, Sheet, UsbCounters,
+        PeakLevel, ProgramReading, Sheet, TimeSync, UsbCounters, WifiReading,
     },
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
@@ -15,6 +15,7 @@ use device_core::{
     settings::{Haptics, Rotation, Setting, Settings, Sound},
     system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow},
     tools::{Focus, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
+    wifi::Station,
 };
 
 use crate::{
@@ -552,6 +553,7 @@ impl WirelessList {
                     icon: Icon::Bluetooth,
                     label: BluetoothList::TITLE,
                 },
+                WirelessRow::Wifi => page_entry(Sheet::Wifi),
             },
             value: "",
         });
@@ -1320,6 +1322,10 @@ const fn page_entry(sheet: Sheet) -> Entry<'static> {
             icon: Icon::Info,
             label: ProgramSheet::TITLE,
         },
+        Sheet::Wifi => Entry {
+            icon: Icon::Wifi,
+            label: WifiSheet::TITLE,
+        },
     }
 }
 
@@ -1773,6 +1779,55 @@ impl MicrophonesSheet {
             }),
             level("Left ", left),
             level("Right ", right),
+        ]
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        sheet(
+            canvas,
+            Self::TITLE,
+            &self.lines(),
+            &Self::ROWS,
+            &Self::WIDTHS,
+        );
+    }
+}
+
+/// The sheet of the link to the network of the kept credentials and of the last synchronization of the clock.
+///
+/// It names no byte of the network name, so the frame of the page holds no credential.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WifiSheet {
+    pub reading: WifiReading,
+}
+
+impl WifiSheet {
+    const TITLE: &'static str = "Wi-Fi";
+    /// The baselines of the lines, from the top.
+    const ROWS: [i32; 3] = [206, 256, 306];
+    /// The widths of the lines, with the most near the middle where the panel is widest.
+    const WIDTHS: [u16; 3] = [400, 420, 400];
+
+    /// The words of each line: the link, the failed joins in a row, and the last synchronization of the clock.
+    #[must_use]
+    pub fn lines(&self) -> [Line; 3] {
+        let WifiReading { station, time } = self.reading;
+        let (link, failures) = match station {
+            Station::Unset => ("No network", 0),
+            Station::Joining { failures } => ("Joining", failures),
+            Station::Waiting { failures } => ("Waiting to join", failures),
+            Station::Up => ("Joined", 0),
+        };
+        [
+            Line::new().text(link),
+            Line::new()
+                .text("Failed joins ")
+                .counter(u32::from(failures)),
+            Line::new().text(match time {
+                TimeSync::Unsynced => "Time not synced",
+                TimeSync::Synced => "Time synced",
+                TimeSync::Failed => "Time sync failed",
+            }),
         ]
     }
 

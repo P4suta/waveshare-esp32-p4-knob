@@ -203,11 +203,40 @@ cases = [
   "a_credentials_record_that_the_core_refuses_comes_back_refused_and_keeps_nothing",
   "a_store_that_refuses_answers_the_keep_and_the_forget_with_a_refusal_of_the_store",
   "a_forget_drops_the_kept_credentials_and_the_host_hears_that_they_are_forgotten",
+  "kept_credentials_join_their_network_at_the_start_and_the_wifi_page_shows_the_link",
+  "a_store_without_credentials_joins_no_network",
 ]
 simulator = { outputs = ["credentials"], options = ["--serial"] }
-diagnostics = { deferred = "wireless" }
+diagnostics = { pages = ["wifi"] }
 settings = { none = "A host hands the credentials over the host link, and no setting of the core holds them." }
 firmware = { adapter = "NvsCredentials" }
+
+[[peripheral]]
+name = "wifi radio"
+port = "WifiIo"
+fake = "FakeWifi"
+cases = [
+  "kept_credentials_join_their_network_at_the_start_and_the_wifi_page_shows_the_link",
+  "a_failed_join_joins_again_after_a_wait_that_doubles_with_each_failure",
+  "a_lost_link_joins_again_at_once_and_waits_after_a_failure",
+  "a_forget_leaves_the_network_and_joins_no_other",
+]
+simulator = { commands = ["network"], outputs = ["wifi"] }
+diagnostics = { pages = ["wifi"] }
+settings = { none = "The kept credentials name the network, and no setting of the core changes the radio." }
+firmware = { adapter = "RadioWifi" }
+
+[[peripheral]]
+name = "network time"
+port = "NetworkTime"
+fake = "FakeNetworkTime"
+cases = [
+  "a_joined_link_hands_the_network_time_to_the_clock_with_the_kept_offset",
+]
+simulator = { outputs = ["time"], options = ["--serial"] }
+diagnostics = { pages = ["wifi"] }
+settings = { none = "The time protocol client takes no setting of the core, and the clock keeps the offset of its last setting." }
+firmware = { adapter = "SntpTime" }
 
 [[peripheral]]
 name = "update slots"
@@ -496,7 +525,7 @@ wires = [
   "radio enable",
   "radio boot strap",
 ]
-deferred = "wireless"
+portless = "The Wi-Fi adapter holds the enable line, and the coprocessor component drives the link and the boot strap by the pin numbers of the settings files."
 
 [[peripheral]]
 name = "console"

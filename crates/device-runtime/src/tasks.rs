@@ -4,6 +4,7 @@ use crate::{
     bus::bus_task,
     display::display_task,
     motor::motor_task,
+    network::{NetworkPorts, network_task},
     ports::{
         BluetoothIo, CardIo, HidIo, KeysIo, KnobIo, MidiIo, ProgramIo, SettingsStore, Timebase,
         UsbWatch,
@@ -18,7 +19,7 @@ use device_core::{
     app::{App, Event, Transition, View},
     diagnostics::{
         AudioCounters, BusAnswers, CardAnswer, Counted, LinkCounters, MicrophoneReading,
-        ProgramReading, Sheet, UsbCounters, per_second,
+        ProgramReading, Sheet, UsbCounters, WifiReading, per_second,
     },
     hid::RELEASES,
     link::{Transport, carrier, handover},
@@ -29,10 +30,11 @@ use device_core::{
 };
 use device_ui::canvas::PIXELS;
 use embassy_futures::{
-    join::{join3, join4},
+    join::{join3, join4, join5},
     select::{Either, Either4, select, select4},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
+use pcf85063::Kept;
 
 /// How often the core task reads the counters of the USB port.
 const COUNT_PERIOD_US: u64 = 1_000_000;
@@ -67,6 +69,8 @@ pub async fn run<P: Ports>(
         serial,
         program,
         radio,
+        wifi,
+        network_time,
     } = board;
     let written = load(&mut store);
     let settings = written.unwrap_or(Settings::DEFAULT);
@@ -77,11 +81,17 @@ pub async fn run<P: Ports>(
         bus_task(system, &time, bus),
         tick_task(system, &time),
     );
-    let outputs = join4(
+    let network = NetworkPorts {
+        credentials: &credentials,
+        wifi,
+        time: network_time,
+    };
+    let outputs = join5(
         hid_task(system, hid, radio, settings.radio_host()),
         display_task(system, &time, panel, pixels, slots, settings),
         motor_task(system, &time, motor),
         audio_task(system, &time, audio, settings.sound()),
+        network_task(system, &time, network),
     );
     let ports = CorePorts {
         store,
@@ -94,7 +104,7 @@ pub async fn run<P: Ports>(
     let host_ports = HostPorts {
         serial,
         profiles,
-        credentials,
+        credentials: &credentials,
         update,
     };
     let host = serial_task(system, &time, host_ports, slots, memory);
@@ -152,6 +162,7 @@ struct Counters {
     audio: AudioCounters,
     microphones: MicrophoneReading,
     program: ProgramReading,
+    wifi: WifiReading,
 }
 
 /// What the panel has to show for the state of the core and the last status of each source.
@@ -177,6 +188,7 @@ fn scene(
         audio: counters.audio,
         microphones: counters.microphones,
         program: counters.program,
+        wifi: counters.wifi,
         radio: app.radio(),
         shift: app.shift(),
     }
@@ -218,6 +230,7 @@ async fn app_task(
         audio: AudioCounters::START,
         microphones: MicrophoneReading::START,
         program: ProgramReading::UNREAD,
+        wifi: WifiReading::START,
     };
     let mut next_count = Micros(0);
     // The reads of the sampler at the reading before, so the next reading divides their growth by the time between the two.
@@ -261,6 +274,7 @@ async fn app_task(
                             panel_starts: system.panel_starts.get(),
                             stack_free: kept.stack_free,
                         },
+                        wifi: system.wifi.get(),
                     };
                     let view = app.view();
                     let shown = (read.usb != counters.usb && view == View::Sheet(Sheet::Usb))
@@ -269,7 +283,8 @@ async fn app_task(
                         || (read.microphones != counters.microphones
                             && view == View::Sheet(Sheet::Microphones))
                         || (read.program != counters.program
-                            && view == View::Sheet(Sheet::Program));
+                            && view == View::Sheet(Sheet::Program))
+                        || (read.wifi != counters.wifi && view == View::Sheet(Sheet::Wifi));
                     counters = read;
                     if shown {
                         system.scene.signal(scene(
@@ -349,6 +364,14 @@ async fn app_task(
             Some(Cue::Signal) => system.sound_signal.signal(()),
             Some(Cue::Tick(loudness)) => system.sound_tick.signal(loudness),
             None => {}
+        }
+        if let Some(set) = effects.clock {
+            // A network time reaches the real-time clock as a host time does, with the instant of its arrival.
+            let kept = Kept {
+                seconds: set.seconds,
+                offset_minutes: set.offset_minutes,
+            };
+            system.clock_writes.signal((kept, set.at));
         }
         if let Some(kept) = effects.kept
             && written != Some(kept)

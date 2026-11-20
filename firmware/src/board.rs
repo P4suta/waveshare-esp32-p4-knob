@@ -6,6 +6,7 @@ use crate::{
     ffi::{guard::Guard, usb::UsbDevice},
     link::{UsbLink, UsbMidi, UsbWatcher},
     motor::Motor,
+    network_time::SntpTime,
     output::output,
     panel::Panel,
     program::Program,
@@ -14,10 +15,12 @@ use crate::{
     store::{NvsCredentials, NvsProfiles, NvsStore},
     time::SystemTime,
     update::OtaSlots,
+    wifi::{RadioParts, RadioWifi},
 };
 use device_core::diagnostics::ProgramStart;
 use device_runtime::board::{Board, Ports};
 use esp_idf_svc::{
+    eventloop::EspSystemEventLoop,
     hal::{
         gpio::{Output, PinDriver, Pull},
         i2c::{I2cConfig, I2cDriver},
@@ -62,11 +65,13 @@ impl Ports for Onboard {
     type Serial = SerialLink;
     type Program = Program;
     type Radio = NoRadio;
+    type Wifi = RadioWifi;
+    type NetworkTime = SntpTime;
 }
 
-/// The line that stays at its inactive level until its adapter exists.
+/// The enable line of the coprocessor, which stays at its inactive level until the first start of the coprocessor drives it.
 ///
-/// The coprocessor stays off, and the line returns to its reset state when this value drops.
+/// The radio thread holds the line, and the line returns to its reset state when this value drops.
 pub struct Resting {
     _line: PinDriver<'static, Output>,
 }
@@ -74,8 +79,6 @@ pub struct Resting {
 /// The board with its ports, its running sampler, and the key levels at its start.
 pub struct Started {
     pub board: Board<Onboard>,
-    /// The enable line that the program keeps inactive.
-    pub resting: Resting,
     /// The sampler, which reads the switches until it drops.
     pub sampler: Sampler,
     /// Whether the pin of the boot key read high at the start.
@@ -158,6 +161,19 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         .ok();
     let store = NvsStore::open(partition.clone());
     let credentials = NvsCredentials::open(partition.clone());
+    // The radio thread starts after the USB port, so a coprocessor that never answers holds up no part before it.
+    let events = EspSystemEventLoop::take()
+        .inspect_err(|error| {
+            log::warn!("system event loop failed to start, so the device joins no network: {error}")
+        })
+        .ok();
+    // The Bluetooth half waits for the wireless issues that add its adapter.
+    let (wifi_modem, _bluetooth_modem) = peripherals.modem.split();
+    let wifi = RadioWifi::start(events.map(|events| RadioParts {
+        modem: wifi_modem,
+        events,
+        enable: resting,
+    }));
     let profiles = NvsProfiles::open(partition);
     let store_opened = store.opened();
     let sampler = Sampler::start(Switches {
@@ -200,8 +216,9 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
                 stream: stream_started,
             }),
             radio: NoRadio,
+            wifi,
+            network_time: SntpTime,
         },
-        resting,
         sampler,
         boot_key_high,
         power_key_high,

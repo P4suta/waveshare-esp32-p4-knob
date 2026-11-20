@@ -301,22 +301,91 @@ pub trait ProfileStore {
 
 /// The store that keeps the credentials record of one Wi-Fi network across restarts.
 ///
+/// The serial task keeps and forgets a record, and the network task loads it, so both tasks share the store by reference.
 /// The serial task hands it a record only after the credentials decoder of the core accepted that record.
 /// The bytes hold the passphrase as given, so an adapter logs their length at most.
 pub trait CredentialsStore {
+    /// Reads the kept record into the buffer and returns its length.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store holds no record, the record outgrows the buffer, or the store gives none.
+    fn load(&self, record: &mut [u8]) -> Result<usize, StoreFault>;
+
     /// Writes the record in place of the one before.
     ///
     /// # Errors
     ///
     /// Returns a fault when the store takes no record.
-    fn keep(&mut self, record: &[u8]) -> Result<(), StoreFault>;
+    fn keep(&self, record: &[u8]) -> Result<(), StoreFault>;
 
     /// Drops the kept record, so the store holds no credentials.
     ///
     /// # Errors
     ///
     /// Returns a fault when the store can't drop the record.
-    fn forget(&mut self) -> Result<(), StoreFault>;
+    fn forget(&self) -> Result<(), StoreFault>;
+}
+
+impl<T: CredentialsStore> CredentialsStore for &T {
+    fn load(&self, record: &mut [u8]) -> Result<usize, StoreFault> {
+        (**self).load(record)
+    }
+
+    fn keep(&self, record: &[u8]) -> Result<(), StoreFault> {
+        (**self).keep(record)
+    }
+
+    fn forget(&self) -> Result<(), StoreFault> {
+        (**self).forget()
+    }
+}
+
+/// What the radio reports about the link to the network of its last join.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WifiChange {
+    /// The radio joined the network.
+    Joined,
+    /// The radio failed to join the network.
+    Failed,
+    /// The joined link dropped.
+    Lost,
+}
+
+/// The Wi-Fi radio of the coprocessor, which joins one network at a time.
+///
+/// A join and a leave return at once, so the tasks never wait for the radio.
+pub trait WifiIo {
+    /// Starts to join the network with the name and the passphrase, or without a passphrase for an open network.
+    ///
+    /// The radio leaves the network that it joined before.
+    /// [`WifiIo::changed`] reports the outcome, and from the return on it reports the link of this join alone, so a change that an earlier join left never counts.
+    /// An adapter logs the lengths of the name and the passphrase at most.
+    fn join(&mut self, ssid: &[u8], passphrase: Option<&[u8]>);
+
+    /// Leaves the network, and [`WifiIo::changed`] reports nothing from the return on until the next join.
+    fn leave(&mut self);
+
+    /// Completes with the next change of the link.
+    ///
+    /// Dropping the returned future loses no change.
+    fn changed(&mut self) -> impl Future<Output = WifiChange>;
+}
+
+/// The network gave no time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeFault;
+
+/// The client of the time protocol, which asks a joined network for the time.
+pub trait NetworkTime {
+    /// Asks the network for the time and completes with the seconds since the Unix epoch in universal time.
+    ///
+    /// Dropping the returned future abandons the ask.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the network gives no time within the wait of the adapter.
+    fn synchronize(&mut self) -> impl Future<Output = Result<u64, TimeFault>>;
 }
 
 /// The update slot opened no update, took no bytes, or refused the finished image.

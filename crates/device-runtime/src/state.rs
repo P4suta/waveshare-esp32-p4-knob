@@ -3,7 +3,7 @@ use device_core::{
     app::{Event, Light, View},
     diagnostics::{
         AudioCounters, BusAnswers, CardAnswer, CodecPath, LinkCounters, MicrophoneReading,
-        ProgramReading, UsbCounters,
+        ProgramReading, UsbCounters, WifiReading,
     },
     hid::Report,
     power::Battery,
@@ -57,6 +57,8 @@ pub struct Scene {
     pub microphones: MicrophoneReading,
     /// The start of each part and the counters of the program that the core task read last.
     pub program: ProgramReading,
+    /// The link to the network and the last synchronization of the clock that the core task read last.
+    pub wifi: WifiReading,
     /// The board holds a radio, so the system list offers the wireless row.
     pub radio: bool,
 }
@@ -131,6 +133,10 @@ pub struct System {
     pub radio_hosts: Signal<NoopRawMutex, RadioHost>,
     /// A key on the pair row asked the radio to pair, which the core task passes to the link task.
     pub pairings: Signal<NoopRawMutex, ()>,
+    /// The serial task kept or forgot the credentials, so the network task reads the store again.
+    pub credentials: Signal<NoopRawMutex, ()>,
+    /// The link to the network and the last synchronization of the clock, which the network task keeps and the core task reads once a second.
+    pub wifi: Cell<WifiReading>,
 }
 
 impl Default for System {
@@ -167,6 +173,8 @@ impl System {
             panel_starts: Cell::new(0),
             radio_hosts: Signal::new(),
             pairings: Signal::new(),
+            credentials: Signal::new(),
+            wifi: Cell::new(WifiReading::START),
         }
     }
 }

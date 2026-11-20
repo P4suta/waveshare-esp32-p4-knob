@@ -23,7 +23,7 @@ use device_core::{
     sound::{Cue, Loudness},
     system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow},
     time::Micros,
-    tools::{Alarm, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
+    tools::{Alarm, MinuteOfDay, Phase, Readout, TimeOfDay, Tool, WallTime},
 };
 
 const TUNING: Tuning = Tuning {
@@ -293,6 +293,8 @@ struct Bench {
     applied: Vec<Settings>,
     /// The settings that each keep named for the store.
     kept: Vec<Settings>,
+    /// The wall times that each transition named for the real-time clock.
+    clocks: Vec<WallTime>,
     in_flight: bool,
 }
 
@@ -319,6 +321,7 @@ impl Bench {
             cues: Vec::new(),
             applied: Vec::new(),
             kept: Vec::new(),
+            clocks: Vec::new(),
             in_flight: false,
         };
         bench.knob(false, false, KNOB_PERIOD);
@@ -392,8 +395,10 @@ impl Bench {
             card,
             cue,
             pair,
+            clock,
         } = transition.effects;
         self.cues.extend(cue);
+        self.clocks.extend(clock);
         let mut effects = Vec::new();
         if let Some(strength) = haptic {
             effects.push(Logged::Haptic);
@@ -3455,6 +3460,77 @@ fn a_host_time_sets_the_clock() {
 }
 
 #[test]
+fn a_network_time_keeps_the_offset_of_the_earlier_time_and_names_itself_for_the_real_time_clock() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Clock);
+    bench.dispatch(Event::Time {
+        seconds: 1_794_832_496,
+        offset_minutes: 540,
+        at: Micros(bench.at),
+    });
+    assert!(
+        bench.clocks.is_empty(),
+        "a host time writes the clock itself"
+    );
+    let at = Micros(bench.at);
+    bench.dispatch(Event::NetworkTime {
+        seconds: 1_794_836_096,
+        at,
+    });
+    assert!(
+        matches!(
+            bench.readout(),
+            Some(Readout::Clock(Some(TimeOfDay {
+                hour: 22,
+                minute: 34,
+                ..
+            })))
+        ),
+        "an hour later in the offset of Japan, not {:?}",
+        bench.readout()
+    );
+    assert_eq!(
+        bench.clocks,
+        [WallTime {
+            seconds: 1_794_836_096,
+            offset_minutes: 540,
+            at
+        }]
+    );
+}
+
+#[test]
+fn a_network_time_without_an_earlier_offset_shows_universal_time() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Clock);
+    let at = Micros(bench.at);
+    bench.dispatch(Event::NetworkTime {
+        seconds: 1_794_832_496,
+        at,
+    });
+    assert!(
+        matches!(
+            bench.readout(),
+            Some(Readout::Clock(Some(TimeOfDay {
+                hour: 12,
+                minute: 34,
+                ..
+            })))
+        ),
+        "12:34 in universal time, not {:?}",
+        bench.readout()
+    );
+    assert_eq!(
+        bench.clocks,
+        [WallTime {
+            seconds: 1_794_832_496,
+            offset_minutes: 0,
+            at
+        }]
+    );
+}
+
+#[test]
 fn a_countdown_that_ends_on_its_view_shows_its_end_until_an_input_that_does_nothing_else() {
     let mut bench = Bench::new();
     bench.open_tool(Tool::Countdown);
@@ -4541,9 +4617,50 @@ fn the_pages_after_the_card_page_follow_in_order_and_take_no_key_no_step_and_no_
             "profiles",
             "audio",
             "microphones",
-            "program"
+            "program",
+            "wifi"
         ],
         "every page has a name, with the pages of the diagnostics list first"
+    );
+}
+
+#[test]
+fn the_wifi_row_follows_the_bluetooth_row_and_opens_a_page_that_takes_no_key_no_step_and_no_tap() {
+    let mut bench = Bench::on_a_radio_board();
+    bench.key(POWER_KEY);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    let row = View::Wireless {
+        chosen: WirelessRow::Wifi,
+    };
+    assert_eq!(
+        bench.app.view(),
+        row,
+        "the Wi-Fi row follows the Bluetooth row"
+    );
+    bench.detent(true);
+    assert_eq!(bench.app.view(), row, "the list ends at the Wi-Fi row");
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Wifi));
+    let haptics = bench.haptics();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tap_at(CENTER);
+    assert_eq!(
+        bench.app.view(),
+        View::Sheet(Sheet::Wifi),
+        "the page takes nothing"
+    );
+    assert_eq!(bench.haptics(), haptics, "the page ticks nothing");
+    assert_eq!(bench.card_checks(), 0, "the page checks no card");
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        row,
+        "the PWR key returns to the row of the page"
     );
 }
 

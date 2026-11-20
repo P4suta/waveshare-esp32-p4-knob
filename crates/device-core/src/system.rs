@@ -23,11 +23,13 @@ pub enum SystemRow {
 pub enum WirelessRow {
     /// The Bluetooth list.
     Bluetooth,
+    /// The page of the Wi-Fi link and of the network time.
+    Wifi,
 }
 
 impl WirelessRow {
     /// The rows of the wireless list in their order, which hold the rows whose features work.
-    pub const ALL: [Self; 1] = [Self::Bluetooth];
+    pub const ALL: [Self; 2] = [Self::Bluetooth, Self::Wifi];
 }
 
 /// One row of the Bluetooth list.

@@ -60,7 +60,14 @@ The debug forms of the credentials show lengths alone, no display form exists, a
 `Credentials::reveal` hands the bytes to the radio adapter, and the record encoder is the only other way out.
 `Credentials::lengths` gives the octets of the name and the characters of the passphrase, which a log shows in place of the bytes.
 The core accepts a name that isn't UTF-8, which the `&str` name and password of the vendored `esp-idf-svc` can't carry.
-The radio adapter writes the bytes of `wifi_sta_config_t` itself for that reason.
+The radio adapter fails each join of such a name, and its log names the length of the name alone.
+The station of the Wi-Fi module decides from the events of the radio when to join, when to wait, and when the link counts as up or lost.
+It starts unset, kept credentials join at once from every state, and a forget leaves the network from every state but the unset one.
+A failed join waits 2 s after the first failure of a row and doubles the wait with each later failure up to 300 s.
+The end of a wait joins again.
+A joined link counts as up and asks for the clock once, and a lost link joins again at once without a counted failure.
+A report that the state no longer awaits changes nothing, so a late report of the radio moves no link.
+The station holds no instant, because the core names each wait as a length and the runtime reports its end.
 The update module checks the first 288 bytes of an app image before an over-the-air update writes it.
 It follows `esp_app_format.h` and `esp_app_desc.h` of release `v5.5.6`, and release `v6.1` keeps each field that it reads in its place.
 It refuses another magic, a chip other than `0x0012`, a chip revision outside the revisions of the image, and a segment count outside 1 to 16.
@@ -250,10 +257,20 @@ A pairing takes the same releases and counts the radio as lost until a new host 
 The radio adapter keeps the bond of the chosen host until a new host bonds, so a pairing that ends without a new host leaves the earlier host in place.
 The core forgets what was down on a lost link.
 A link that stops carrying while its host stays takes the releases of every report from the link task first.
-The firmware fills the radio port with a placeholder whose link never comes up, until the wireless issues start the coprocessor.
+The firmware fills the radio port with a placeholder whose link never comes up, until the Bluetooth issue drives the radio of the coprocessor.
 The firmware keeps the credentials record in the entry `credentials` of the namespace `knob` in the storage partition, and a forget removes that entry.
 A store whose partition failed to open refuses each keep and forget, and its logs name the error of the framework and never a byte of the record.
+It refuses each load too, and the network task counts a refused load or a missing entry as no credentials.
 The settings files turn on neither flash encryption nor storage encryption, so the partition holds the record as plain bytes.
+The Wi-Fi port takes `RadioWifi` of `wifi.rs`, which starts a thread of its own on the second core after the USB port started.
+The thread holds the enable line of the coprocessor, starts the coprocessor at the first join, and starts it again at each later join after a failed start.
+A failed start fails its join, so the waits of the station pace the starts and the program keeps running.
+The thread joins through the `EspWifi` of the vendored `esp-idf-svc`.
+The driver takes no storage partition, so the framework keeps no copy of the name and the passphrase that a forget would leave.
+The thread checks a joined link every 500 ms, and the port reads the changes of the thread every 50 ms and drops a change of an earlier join.
+The network time port takes `SntpTime` of `network_time.rs`, which starts the time protocol client of the framework for each ask.
+It waits up to 30 s for the answer on the thread of the device tasks.
+The `knob` program caps the log target `esp_idf_svc::wifi` at the information level and the tag `wifi` at the warning level, because their lower levels write the network name.
 The update port takes `OtaSlots` of `update.rs`, which writes the free one of the two update slots through the update API of the vendored `esp-idf-svc`.
 An update of the update API borrows its one instance, so a thread of the adapter keeps both in its frame.
 Each call of the port hands the thread one order and waits for its outcome, so the device tasks wait for each flash write.
@@ -265,6 +282,9 @@ The bus task owns the shared bus, starts the capacitive controller, and reads it
 Each later device of the bus joins that task between two readings, because the lint policy refuses shared interior mutability.
 The bus task reads the real-time clock once in each run, and a kept time reaches the core with the instant of the read.
 A host time reaches the core and the clock with the instant of its arrival.
+A network time reaches the core as an event of its own.
+The core keeps the offset of the last time that a host or the real-time clock gave, or takes universal time without one.
+The transition of a network time names that wall time, and the core task passes it to the bus task as the serial task passes a host time.
 The bus task writes it between two readings or after a restart pause, moved on by the whole seconds since then, and a refused write leaves without a retry.
 The bus task reads the power manager every two seconds between two readings and after each restart pause, so a dead controller leaves the battery reading alone.
 A refused transfer or a refused reading names no battery.
@@ -317,6 +337,7 @@ The [verification reference](verification.md) records the size of the future aft
 The `knob` program of the firmware takes the peripherals once and runs `run` with the built-in profile on the main task.
 Its board module binds each pin through `wire!` and builds the ports.
 The module keeps the enable line of the coprocessor at its inactive level until its adapter exists.
+The Wi-Fi adapter holds that line now, and the component drives it from the first start of the coprocessor on.
 It builds the amplifier line off ahead of the stream and hands that line to the bus adapter.
 The frame of the screens lives on the heap, so the main stack holds the future of the tasks alone.
 The clock of the firmware reads the framework's timer through the clock rule of the board crate, so it never moves backward.
@@ -408,8 +429,16 @@ The profile store port reads and writes the record of one slot, and the board re
 The serial task decodes the frames of the host serial port and answers a greeting, a selection, a read, and a write.
 It hands a credentials record that the credentials decoder of the core accepts to the `CredentialsStore` port, which keeps the bytes as given.
 It refuses a record that the decoder refuses as a record, and a keep or a forget that the store refuses as a store fault.
-The run goes on after a keep and after a forget, because no task reads the credentials yet.
+The run goes on after a keep and after a forget.
 The serial task decodes a credentials record inside its synchronous answer, so the decoded value lives across no wait of `run`.
+The serial task and the network task share the `CredentialsStore` port by reference, because the serial task keeps and forgets a record and the network task loads it.
+A keep or a forget wakes the network task, which reads the store again and counts a store without a valid record as one without credentials.
+The network task carries out each join, leave, wait, and ask for the clock of the station of the core through the `WifiIo` and `NetworkTime` ports.
+It loads and decodes the record for each join in a synchronous function, so no byte of the credentials lives across a wait of `run` or in the shared state.
+A join and a leave of the `WifiIo` port return at once, and its `changed` reports the outcome of the last join alone.
+The `NetworkTime` port asks the joined network for universal time, and the network task hands each answer to the core with the instant of its arrival.
+The network task keeps the link and the last synchronization in the shared state, and the core task reads them on its tick of one second.
+It signals a scene for a change only while the sheet `Wi-Fi` shows.
 The serial task drives the `UpdateIo` port through the transfer of the core, with the chip revision that the port reports.
 It begins the slot when a host opens an update, writes each chunk that the transfer took, and finishes the slot once the image is whole.
 The slot takes no byte of an image before its first bytes pass the update check.
@@ -496,6 +525,8 @@ An event script holds one command on each line, and a line that starts with `#` 
 The fake input channel carries the microphones while the input path runs and the frames that a stopped codec leaves otherwise, zero unless a case sets them.
 `fail` makes the `usb`, `guard`, `store`, or `stream` part of the program fail at its start, and `lose SAMPLES` adds lost samples.
 `radio` raises or drops the link of the chosen radio host with `up` or `down`, as `link` does for the USB link.
+`network` brings the access point of the Wi-Fi network up or takes it down with `up` or `down`, and a network that goes down drops the joined link.
+The network of the bench answers each join while its access point is up, and it holds no time server until a case sets one.
 The fake of the radio drops a change of a host other than the chosen one, as the port contract asks.
 The fake of the program reads at the period of the sampler and gives no free stack, because the host holds no main task to measure.
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
@@ -507,6 +538,8 @@ A `brightness` line holds the parameter byte of each brightness command that the
 A `pixels` line states that the panel turned its pixels off, or on again after they were off.
 A `store` line holds the bytes of each record that the store took.
 A `credentials` line holds the octets of the network name and the characters of the passphrase, or `open`, of each record that the credentials store kept, and it marks each forget.
+A `wifi` line holds the same two lengths, or `open`, of each join of the radio, and it marks each leave.
+A `time` line holds the seconds since the Unix epoch that the time server gave, or `none`.
 An `update` line names the length that an update opened, the bytes of each write, or the end of the update as `finished` or `abandoned`.
 Its word `boots` marks the ask to start a finished image, and the simulator starts nothing.
 No script command reaches the serial channel, so the `--serial` option and a program such as `knobctl` drive the credentials store.

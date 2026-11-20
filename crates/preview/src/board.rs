@@ -19,9 +19,9 @@ use device_runtime::{
     ports::{
         AudioIo, BluetoothIo, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault, ClockIo,
         ControllerFault, ControllerIo, CredentialsStore, Drive, HidIo, KeysIo, KnobIo, LinkLost,
-        MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo, PlaybackFault,
-        PlaybackIo, PowerFault, PowerIo, ProfileStore, ProgramIo, SettingsStore, StoreFault,
-        Timebase, UpdateFault, UpdateIo, UsbWatch,
+        MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, NetworkTime, PanelFault, PanelIo,
+        PlaybackFault, PlaybackIo, PowerFault, PowerIo, ProfileStore, ProgramIo, SettingsStore,
+        StoreFault, TimeFault, Timebase, UpdateFault, UpdateIo, UsbWatch, WifiChange, WifiIo,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -1365,7 +1365,16 @@ pub struct FakeCredentials<'a> {
 }
 
 impl CredentialsStore for FakeCredentials<'_> {
-    fn keep(&mut self, record: &[u8]) -> Result<(), StoreFault> {
+    fn load(&self, record: &mut [u8]) -> Result<usize, StoreFault> {
+        let kept = self.vault.record().ok_or(StoreFault)?;
+        record
+            .get_mut(..kept.len())
+            .ok_or(StoreFault)?
+            .copy_from_slice(&kept);
+        Ok(kept.len())
+    }
+
+    fn keep(&self, record: &[u8]) -> Result<(), StoreFault> {
         if self.vault.refuses.get() {
             return Err(StoreFault);
         }
@@ -1376,7 +1385,7 @@ impl CredentialsStore for FakeCredentials<'_> {
         Ok(())
     }
 
-    fn forget(&mut self) -> Result<(), StoreFault> {
+    fn forget(&self) -> Result<(), StoreFault> {
         if self.vault.refuses.get() {
             return Err(StoreFault);
         }
@@ -1384,6 +1393,128 @@ impl CredentialsStore for FakeCredentials<'_> {
         // A dropped bench needs no note.
         let _ = self.changes.send(Keeping::Forgotten);
         Ok(())
+    }
+}
+
+/// What the Wi-Fi radio took, with the lengths of a join in place of its bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WifiStep {
+    /// The radio started to join a network with a name and a passphrase of these lengths.
+    Join(Lengths),
+    /// The radio left its network.
+    Leave,
+}
+
+/// The network around a bench: whether its access point answers a join, and the time that its time server gives.
+pub struct Network {
+    reachable: Cell<bool>,
+    /// The radio holds a joined link, which a network that goes down drops.
+    joined: Cell<bool>,
+    /// The change of the link that the radio owes the network task.
+    owed: Cell<Option<WifiChange>>,
+    /// The seconds since the Unix epoch that the time server gives at the start of the bench clock, or none without a time server.
+    time: Cell<Option<u64>>,
+}
+
+impl Network {
+    /// A network whose access point answers and that holds no time server.
+    const fn new() -> Self {
+        Self {
+            reachable: Cell::new(true),
+            joined: Cell::new(false),
+            owed: Cell::new(None),
+            time: Cell::new(None),
+        }
+    }
+
+    /// Gives the network a time server whose clock reads these seconds since the Unix epoch at the start of the bench clock.
+    pub fn serve_time(&self, seconds: u64) {
+        self.time.set(Some(seconds));
+    }
+
+    /// Whether the radio holds a joined link.
+    #[must_use]
+    pub fn joined(&self) -> bool {
+        self.joined.get()
+    }
+
+    /// Makes the access point answer a join, or takes it away and drops the joined link.
+    pub fn set_reachable(&self, up: bool) {
+        self.reachable.set(up);
+        if up {
+            return;
+        }
+        // A join whose answer the task hasn't taken fails, and a joined link drops.
+        if self.owed.get() == Some(WifiChange::Joined) {
+            self.owed.set(Some(WifiChange::Failed));
+        } else if self.joined.get() {
+            self.owed.set(Some(WifiChange::Lost));
+        }
+        self.joined.set(false);
+    }
+}
+
+/// A Wi-Fi radio that answers each join from the network of the rig.
+///
+/// It notes the lengths of the name and the passphrase of a join, and no byte of either leaves it.
+pub struct FakeWifi<'a> {
+    network: &'a Network,
+    steps: Sender<WifiStep>,
+}
+
+impl WifiIo for FakeWifi<'_> {
+    fn join(&mut self, ssid: &[u8], passphrase: Option<&[u8]>) {
+        let reachable = self.network.reachable.get();
+        self.network.joined.set(reachable);
+        // A new join takes the place of the answer that an earlier join owed.
+        self.network.owed.set(Some(if reachable {
+            WifiChange::Joined
+        } else {
+            WifiChange::Failed
+        }));
+        let length = |bytes: &[u8]| u8::try_from(bytes.len()).unwrap_or(u8::MAX);
+        let lengths = Lengths {
+            ssid: length(ssid),
+            passphrase: passphrase.map(length),
+        };
+        // A dropped bench needs no note.
+        let _ = self.steps.send(WifiStep::Join(lengths));
+    }
+
+    fn leave(&mut self) {
+        self.network.joined.set(false);
+        self.network.owed.set(None);
+        // A dropped bench needs no note.
+        let _ = self.steps.send(WifiStep::Leave);
+    }
+
+    fn changed(&mut self) -> impl Future<Output = WifiChange> {
+        let network = self.network;
+        poll_fn(move |_| network.owed.take().map_or(Poll::Pending, Poll::Ready))
+    }
+}
+
+/// A client of the time protocol that asks the time server of the network of the rig, whose clock runs with the bench clock.
+///
+/// A radio without a joined link reaches no time server.
+pub struct FakeNetworkTime<'a> {
+    network: &'a Network,
+    clock: &'a Clock,
+    answers: Sender<(u64, Option<u64>)>,
+}
+
+impl NetworkTime for FakeNetworkTime<'_> {
+    async fn synchronize(&mut self) -> Result<u64, TimeFault> {
+        let now = self.clock.now().0;
+        let seconds = self
+            .network
+            .time
+            .get()
+            .filter(|_| self.network.joined.get())
+            .map(|start| start + now / 1_000_000);
+        // A dropped bench needs no note.
+        let _ = self.answers.send((now, seconds));
+        seconds.ok_or(TimeFault)
     }
 }
 
@@ -2048,6 +2179,7 @@ pub struct Rig {
     pub card: CardSlot,
     pub program: ProgramFacts,
     pub radio: RadioHosts,
+    pub network: Network,
     line: Line,
 }
 
@@ -2073,6 +2205,7 @@ impl Rig {
             card: CardSlot::new(),
             program: ProgramFacts::new(),
             radio: RadioHosts::new(),
+            network: Network::new(),
             line: Line::new(),
         }
     }
@@ -2209,6 +2342,8 @@ impl<'a> Ports for Fakes<'a> {
     type Serial = FakeSerial<'a>;
     type Program = FakeProgram<'a>;
     type Radio = FakeRadio<'a>;
+    type Wifi = FakeWifi<'a>;
+    type NetworkTime = FakeNetworkTime<'a>;
 }
 
 /// The bench side of every fake.
@@ -2228,6 +2363,8 @@ pub struct Wires {
     saves: Receiver<[u8; RECORD_BYTES]>,
     credentials: Receiver<Keeping>,
     updates: Receiver<UpdateStep>,
+    wifi: Receiver<WifiStep>,
+    times: Receiver<(u64, Option<u64>)>,
     midi: Receiver<(u64, [u8; 4])>,
     serial: Sender<Incoming>,
     written: Receiver<Vec<u8>>,
@@ -2250,6 +2387,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (stored, saves) = channel();
     let (credentials_changes, credentials) = channel();
     let (update_steps, updates) = channel();
+    let (wifi_steps, wifi) = channel();
+    let (time_answers, times) = channel();
     let (taken_packets, midi) = channel();
     let (serial, incoming) = channel();
     let (serial_writes, written) = channel();
@@ -2336,6 +2475,15 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 answers: radio_link_answers,
                 pairs: radio_paired,
             },
+            wifi: FakeWifi {
+                network: &rig.network,
+                steps: wifi_steps,
+            },
+            network_time: FakeNetworkTime {
+                network: &rig.network,
+                clock: &rig.clock,
+                answers: time_answers,
+            },
         },
         Wires {
             knob,
@@ -2353,6 +2501,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             saves,
             credentials,
             updates,
+            wifi,
+            times,
             midi,
             serial,
             written,
@@ -2426,6 +2576,10 @@ pub enum Output {
     CredentialsForgotten { at: u64 },
     /// The update slot took a step of an update.
     Update { at: u64, step: UpdateStep },
+    /// The Wi-Fi radio took a join, whose lengths stand in place of its bytes, or a leave.
+    Wifi { at: u64, step: WifiStep },
+    /// The time server answered an ask with the seconds since the Unix epoch, or with no time.
+    Time { at: u64, seconds: Option<u64> },
     /// The instrument interface took an event packet.
     Midi { at: u64, packet: [u8; 4] },
     /// The amplifier turned on or off.
@@ -2489,10 +2643,15 @@ pub struct Bench<'a> {
     pub amplifier: Vec<(u64, bool)>,
     /// Every start and stop of the input path with its time, in order.
     pub input: Vec<(u64, bool)>,
+    /// Every join and leave that the Wi-Fi radio took with its time, in order.
+    pub wifi: Vec<(u64, WifiStep)>,
+    /// Every answer of the time server with its time, in order.
+    pub times: Vec<(u64, Option<u64>)>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
     /// Every output with its time.
     /// One poll gives the stored records, the changes of the credentials store, and the steps of the update slot first.
+    /// The steps of the Wi-Fi radio and the answers of the time server follow them.
     /// The brightnesses, the switches of the pixels, the frames, the drives, and the reports follow in that order.
     pub outputs: Vec<Output>,
     /// Whether the pixels of the panel light, which a start turns on.
@@ -2530,6 +2689,8 @@ impl<'a> Bench<'a> {
             sounds: Vec::new(),
             amplifier: Vec::new(),
             input: Vec::new(),
+            wifi: Vec::new(),
+            times: Vec::new(),
             prompt: true,
             outputs: Vec::new(),
             lit: true,
@@ -2565,6 +2726,14 @@ impl<'a> Bench<'a> {
             }
             for step in self.wires.updates.try_iter() {
                 self.outputs.push(Output::Update { at: now, step });
+            }
+            for step in self.wires.wifi.try_iter() {
+                self.outputs.push(Output::Wifi { at: now, step });
+                self.wifi.push((now, step));
+            }
+            for (at, seconds) in self.wires.times.try_iter() {
+                self.outputs.push(Output::Time { at, seconds });
+                self.times.push((at, seconds));
             }
             for step in self.wires.panel_steps.try_iter() {
                 if let PanelStep::Write(opcode, parameters) = &step
@@ -2782,6 +2951,12 @@ impl<'a> Bench<'a> {
         &self.rig.program
     }
 
+    /// The network around the rig, whose access point and time server the next join and the next ask meet.
+    #[must_use]
+    pub const fn surroundings(&self) -> &Network {
+        &self.rig.network
+    }
+
     /// Changes the link without letting a task run.
     ///
     /// # Errors
@@ -2890,6 +3065,18 @@ impl<'a> Bench<'a> {
     /// Returns an error when the tasks never go quiet.
     pub fn radio(&mut self, up: bool) -> io::Result<()> {
         self.queue_radio(up)?;
+        self.settle()
+    }
+
+    /// Brings the access point of the network up or takes it down while the tasks run.
+    ///
+    /// A network that goes down drops the joined link, and each join fails until it comes up.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks never go quiet.
+    pub fn network(&mut self, up: bool) -> io::Result<()> {
+        self.rig.network.set_reachable(up);
         self.settle()
     }
 

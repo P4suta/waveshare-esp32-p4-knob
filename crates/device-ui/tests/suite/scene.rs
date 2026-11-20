@@ -4,7 +4,7 @@ use device_core::{
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
         MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, Sheet,
-        UsbCounters,
+        TimeSync, UsbCounters, WifiReading,
     },
     icon::Icon,
     layout::GRID_CELLS,
@@ -14,6 +14,7 @@ use device_core::{
     settings::{Setting, Settings},
     system::{BluetoothRow, SystemRows, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, Tool},
+    wifi::Station,
 };
 use device_ui::{
     scene::{self, Status},
@@ -44,6 +45,7 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
             audio: AudioCounters::START,
             microphones: MicrophoneReading::START,
             program: ProgramReading::UNREAD,
+            wifi: WifiReading::START,
             radio: true,
         },
     );
@@ -234,6 +236,12 @@ const WIDEST_PROGRAM: ProgramReading = ProgramReading {
     stack_free: Some(u32::MAX),
 };
 
+/// The reading of the Wi-Fi link with the widest words: a station that waits after the most failures and a synchronization that failed.
+const WIDEST_WIFI: WifiReading = WifiReading {
+    station: Station::Waiting { failures: u16::MAX },
+    time: TimeSync::Failed,
+};
+
 /// The shelf with the widest words: a profile with the longest name of wide letters in each slot.
 const WIDEST_SHELF: Shelf = Shelf {
     names: [Name::new("MMMMMMMMMMMM"); SLOTS],
@@ -280,6 +288,7 @@ fn cuts_with(profile: &Profile, view: View, settings: Settings, program: Program
             audio: WIDEST_AUDIO,
             microphones: WIDEST_MICROPHONES,
             program,
+            wifi: WIDEST_WIFI,
             radio: true,
         },
     );

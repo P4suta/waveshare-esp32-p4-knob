@@ -9,6 +9,7 @@ mod bus;
 mod capture;
 mod display;
 mod motor;
+mod network;
 mod pace;
 pub mod ports;
 mod serial;

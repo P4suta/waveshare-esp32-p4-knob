@@ -258,11 +258,11 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
     let built_in: Vec<&str> = OUTPUTS
         .iter()
         .copied()
-        .filter(|kind| !["midi", "credentials", "update"].contains(kind))
+        .filter(|kind| !["midi", "credentials", "update", "wifi", "time"].contains(kind))
         .collect();
     assert_eq!(
         kinds, built_in,
-        "the built-in profile binds no MIDI action, and no script reaches the serial channel that carries credentials and images"
+        "the built-in profile binds no MIDI action, and no script reaches the serial channel that carries credentials, their joins, and images"
     );
     let steps = parse("wait 600\nturn cw\n").map_err(io::Error::other)?;
     let mixed = replay(&mixer(), &steps)?.log();
@@ -496,6 +496,52 @@ fn a_credentials_line_shows_the_lengths_of_what_the_store_kept_and_never_its_byt
                 "credentials kept 13 open",
                 "credentials forgotten"
             ]
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_wifi_line_shows_the_lengths_of_each_join_and_never_its_bytes() -> io::Result<()> {
+    let passphrase = Passphrase::new(PASSPHRASE).map_err(faulted)?;
+    let protected = credentials_record(&Credentials::protected(
+        Ssid::new(NETWORK).map_err(faulted)?,
+        passphrase,
+    ))?;
+    session(&DESK, |bench| {
+        bench.surroundings().serve_time(1_794_832_496);
+        bench.host(Incoming::Arrive)?;
+        let record = CredentialsRecord::new(&protected)
+            .ok_or_else(|| io::Error::other("the record outgrows a message"))?;
+        bench.host_sends(&Message::Credentials { record })?;
+        play(
+            bench,
+            &parse("network down\nwait 2000\nnetwork up\nwait 4000\n").map_err(io::Error::other)?,
+        )?;
+        bench.host_sends(&Message::Forget)?;
+        let log = take(bench)?.lines.join("\n");
+        for secret in [NETWORK, PASSPHRASE] {
+            let text = String::from_utf8_lossy(secret).into_owned();
+            for shown in [text, hexadecimal(secret), decimal(secret)] {
+                assert!(!log.contains(&shown), "{log}");
+            }
+        }
+        assert_eq!(
+            untimed(&log, "wifi"),
+            [
+                "wifi join 13 18",
+                "wifi join 13 18",
+                "wifi join 13 18",
+                "wifi join 13 18",
+                "wifi leave"
+            ],
+            "the loss joins again at once, a failure waits, and the forget leaves"
+        );
+        let times = untimed(&log, "time");
+        assert_eq!(times.len(), 2, "each joined link asks for the time once");
+        assert!(
+            times.iter().all(|line| line.starts_with("time 179483")),
+            "{times:?}"
         );
         Ok(())
     })

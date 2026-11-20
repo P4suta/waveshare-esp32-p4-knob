@@ -125,7 +125,20 @@ impl NvsCredentials {
 }
 
 impl CredentialsStore for NvsCredentials {
-    fn keep(&mut self, record: &[u8]) -> Result<(), StoreFault> {
+    /// Reads the entry, and a missing entry counts as no credentials.
+    fn load(&self, record: &mut [u8]) -> Result<usize, StoreFault> {
+        let entries = self.entries.as_ref().ok_or(StoreFault)?;
+        match entries.get_blob(CREDENTIALS, record) {
+            Ok(Some(stored)) => Ok(stored.len()),
+            Ok(None) => Err(StoreFault),
+            Err(error) => {
+                log::warn!("credentials store gave no record: {error}");
+                Err(StoreFault)
+            }
+        }
+    }
+
+    fn keep(&self, record: &[u8]) -> Result<(), StoreFault> {
         let entries = self.entries.as_ref().ok_or(StoreFault)?;
         entries.set_blob(CREDENTIALS, record).map_err(|error| {
             log::warn!("credentials store took no record: {error}");
@@ -134,7 +147,7 @@ impl CredentialsStore for NvsCredentials {
     }
 
     /// Removes the entry, and a store without the entry has forgotten already.
-    fn forget(&mut self) -> Result<(), StoreFault> {
+    fn forget(&self) -> Result<(), StoreFault> {
         let entries = self.entries.as_ref().ok_or(StoreFault)?;
         entries.remove(CREDENTIALS).map(drop).map_err(|error| {
             log::warn!("credentials store kept its record: {error}");

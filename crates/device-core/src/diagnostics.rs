@@ -1,6 +1,6 @@
 //! The pages of answers that a device session reads, and the answers of the bus chips.
 
-use crate::time::Micros;
+use crate::{time::Micros, wifi::Station};
 
 /// One page of answers, which the diagnostics list or the device list opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,13 +21,15 @@ pub enum Sheet {
     Microphones,
     /// The start and the counters of the program, which the device list opens.
     Program,
+    /// The link to the network of the kept credentials and the last synchronization of the clock, which the wireless list opens.
+    Wifi,
 }
 
 impl Sheet {
     /// The pages of the diagnostics list in its order, which holds five rows or fewer like every list.
     pub const LISTED: [Self; 5] = [Self::Bus, Self::Usb, Self::Card, Self::Link, Self::Profiles];
     /// Every page, with the pages of the diagnostics list first.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Bus,
         Self::Usb,
         Self::Card,
@@ -36,6 +38,7 @@ impl Sheet {
         Self::Audio,
         Self::Microphones,
         Self::Program,
+        Self::Wifi,
     ];
 
     /// The name that the peripheral registry gives the page.
@@ -50,8 +53,35 @@ impl Sheet {
             Self::Audio => "audio",
             Self::Microphones => "microphones",
             Self::Program => "program",
+            Self::Wifi => "wifi",
         }
     }
+}
+
+/// How the last synchronization of the clock over the network ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeSync {
+    /// No synchronization ended since the start.
+    Unsynced,
+    /// The network gave the time, and the clock took it.
+    Synced,
+    /// The network gave no time.
+    Failed,
+}
+
+/// What the Wi-Fi page shows: the link of the station and the last synchronization of the clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WifiReading {
+    pub station: Station,
+    pub time: TimeSync,
+}
+
+impl WifiReading {
+    /// The reading at the start, before the store gave any credentials.
+    pub const START: Self = Self {
+        station: Station::Unset,
+        time: TimeSync::Unsynced,
+    };
 }
 
 /// The counters of the host link since the start, which the serial task keeps.

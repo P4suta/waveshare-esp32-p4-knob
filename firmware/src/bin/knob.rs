@@ -9,6 +9,7 @@ use esp_idf_svc::{
     sys::EspError,
 };
 use host_link::{FRAME_CAPACITY, message::PAYLOAD_CAPACITY};
+use log::LevelFilter;
 use p4knob_firmware::{
     board::{self, Started},
     ffi::chip,
@@ -84,7 +85,6 @@ fn load_slots(store: &mut NvsProfiles) -> Result<Vec<Option<Profile>>, EspError>
 fn start(frame: &mut [u8; PIXELS]) -> Result<Restart, EspError> {
     let Started {
         mut board,
-        resting: _resting,
         sampler: _sampler,
         boot_key_high,
         power_key_high,
@@ -115,9 +115,22 @@ fn start(frame: &mut [u8; PIXELS]) -> Result<Restart, EspError> {
     Ok(block_on(tasks))
 }
 
+/// The log targets that write a network name in their lines, with the most verbose level that leaves the name out.
+///
+/// The driver of the vendored crate writes its configuration in its debug lines, and the closed Wi-Fi library names the joined network in its information lines.
+const QUIET_TARGETS: [(&str, LevelFilter); 2] = [
+    ("esp_idf_svc::wifi", LevelFilter::Info),
+    ("wifi", LevelFilter::Warn),
+];
+
 fn main() {
     esp_idf_svc::sys::link_patches();
-    esp_idf_svc::log::EspLogger::initialize_default();
+    let logger = esp_idf_svc::log::init_from_esp_idf();
+    for (target, level) in QUIET_TARGETS {
+        if let Err(error) = logger.filter().set_target_level(target, level) {
+            log::warn!("log level of {target} stays as configured: {error}");
+        }
+    }
     // The frame of the screens lives on the heap, so the main stack holds the future of the tasks alone.
     let mut pixels = vec![0_u8; PIXELS].into_boxed_slice();
     match <&mut [u8; PIXELS]>::try_from(&mut *pixels) {

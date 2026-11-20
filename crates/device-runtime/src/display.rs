@@ -13,6 +13,7 @@ use device_core::{
     binding::Profile,
     diagnostics::{
         AudioCounters, BusAnswers, LinkCounters, MicrophoneReading, ProgramReading, UsbCounters,
+        WifiReading,
     },
     power::Battery,
     settings::Settings,
@@ -84,6 +85,7 @@ async fn show(
             audio: scene.audio,
             microphones: scene.microphones,
             program: scene.program,
+            wifi: scene.wifi,
             radio: scene.radio,
             shelf: Shelf {
                 names: core::array::from_fn(|index| {
@@ -184,6 +186,7 @@ pub async fn display_task(
         audio: AudioCounters::START,
         microphones: MicrophoneReading::START,
         program: ProgramReading::UNREAD,
+        wifi: WifiReading::START,
         radio: false,
     };
     loop {

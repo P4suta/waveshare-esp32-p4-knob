@@ -115,8 +115,11 @@ fn a_board_with_a_radio_ends_the_system_list_with_the_wireless_row() {
 }
 
 #[test]
-fn the_wireless_list_holds_the_bluetooth_row_and_the_bluetooth_list_holds_its_settings() {
-    assert_eq!(WirelessRow::ALL, [WirelessRow::Bluetooth]);
+fn the_wireless_list_holds_the_bluetooth_and_wifi_rows_and_the_bluetooth_list_holds_its_settings() {
+    assert_eq!(
+        WirelessRow::ALL.as_slice(),
+        [WirelessRow::Bluetooth, WirelessRow::Wifi].as_slice()
+    );
     assert_eq!(
         BluetoothRow::ALL.as_slice(),
         [
@@ -210,8 +213,13 @@ fn the_diagnostics_list_holds_five_pages_or_fewer_and_every_other_page_has_a_row
         .collect();
     assert_eq!(
         unlisted,
-        [Sheet::Audio, Sheet::Microphones, Sheet::Program],
-        "the device list opens those pages"
+        [
+            Sheet::Audio,
+            Sheet::Microphones,
+            Sheet::Program,
+            Sheet::Wifi
+        ],
+        "the device list opens the first three pages and the wireless list the last one"
     );
     assert!(Sheet::LISTED.iter().all(|page| Sheet::ALL.contains(page)));
 }

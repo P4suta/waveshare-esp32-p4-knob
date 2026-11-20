@@ -4,7 +4,8 @@ use device_core::{
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
-        MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, UsbCounters,
+        MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, TimeSync,
+        UsbCounters, WifiReading,
     },
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -24,13 +25,13 @@ use device_core::{
     system::{SettingsRow, SystemRow, SystemRows},
     tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
     update::{self, Revision},
-    wifi::{self, Credentials, Passphrase, Ssid},
+    wifi::{self, Credentials, Lengths, Passphrase, Ssid, Station},
 };
 use device_preview::{
     bench,
     board::{
         Bench, Burst, CodecTransfer, Incoming, Key, PanelStep, Part, PowerManager, Rig, Turn,
-        canvas, payload,
+        WifiStep, canvas, payload,
     },
 };
 use device_runtime::ports::{Drive, LinkLost};
@@ -40,7 +41,7 @@ use device_ui::{
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView,
         Level, LinkSheet, MicrophonesSheet, ProfilesSheet, ProgramSheet, RingMenu, SettingsList,
-        Shelf, SystemList, ToolView, UsbSheet, ValueList,
+        Shelf, SystemList, ToolView, UsbSheet, ValueList, WifiSheet,
     },
 };
 use host_link::{
@@ -2629,6 +2630,234 @@ fn a_forget_drops_the_kept_credentials_and_the_host_hears_that_they_are_forgotte
         "a store without credentials forgets nothing and answers alike"
     );
     assert!(!bench.restarted());
+    Ok(())
+}
+
+/// The lengths of the protected test credentials: the octets of the name and the characters of the passphrase.
+const PROTECTED_LENGTHS: Lengths = Lengths {
+    ssid: 13,
+    passphrase: Some(18),
+};
+
+/// The steps that the Wi-Fi radio took, without their times.
+fn wifi_steps(bench: &Bench<'_>) -> Vec<WifiStep> {
+    bench.wifi.iter().map(|(_, step)| *step).collect()
+}
+
+/// The times of the joins that the Wi-Fi radio took, in microseconds after the first one.
+fn join_times(bench: &Bench<'_>) -> Vec<u64> {
+    let joins: Vec<u64> = bench
+        .wifi
+        .iter()
+        .filter(|(_, step)| matches!(step, WifiStep::Join(_)))
+        .map(|(at, _)| *at)
+        .collect();
+    let first = joins.first().copied().unwrap_or_default();
+    joins.iter().map(|at| at - first).collect()
+}
+
+/// Opens the Wi-Fi page from the layer view of the built-in profile through the wireless list.
+fn open_wifi_page(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Wireless)?;
+    bench.press(Key::Boot)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    bench.press(Key::Boot)
+}
+
+/// The frame of the Wi-Fi sheet as the panel takes it.
+fn wifi_frame(reading: WifiReading) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    WifiSheet { reading }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+#[test]
+fn kept_credentials_join_their_network_at_the_start_and_the_wifi_page_shows_the_link()
+-> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig
+        .credentials
+        .put(&protected_record()));
+    assert_eq!(wifi_steps(&bench), [WifiStep::Join(PROTECTED_LENGTHS)]);
+    assert!(rig.network.joined(), "the radio holds the link");
+    assert_eq!(
+        bench.times.len(),
+        1,
+        "a joined link asks the network for the time once"
+    );
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_wifi_page(&mut bench)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last()
+            == Some(&wifi_frame(WifiReading {
+                station: Station::Up,
+                time: TimeSync::Failed,
+            })?),
+        "the page shows the joined link and a network without a time server"
+    );
+    assert_eq!(
+        wifi_steps(&bench),
+        [WifiStep::Join(PROTECTED_LENGTHS)],
+        "a joined link joins no more"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_store_without_credentials_joins_no_network() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(600_000_000)?;
+    assert_eq!(wifi_steps(&bench), []);
+    assert!(bench.times.is_empty(), "no link asks for the time");
+    assert!(!rig.network.joined());
+    Ok(())
+}
+
+#[test]
+fn a_failed_join_joins_again_after_a_wait_that_doubles_with_each_failure() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.credentials.put(&open_record());
+        rig.network.set_reachable(false);
+    });
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_wifi_page(&mut bench)?;
+    bench.advance_us(2_000_000)?;
+    assert_eq!(join_times(&bench), [0, 2_000_000]);
+    assert!(
+        bench.frames.last()
+            == Some(&wifi_frame(WifiReading {
+                station: Station::Waiting { failures: 2 },
+                time: TimeSync::Unsynced,
+            })?),
+        "the page counts the failed joins in a row"
+    );
+    bench.advance_us(10_000_000)?;
+    assert_eq!(
+        join_times(&bench),
+        [0, 2_000_000, 6_000_000],
+        "the third join waits four seconds"
+    );
+    bench.network(true)?;
+    bench.advance_us(8_000_000)?;
+    assert_eq!(join_times(&bench), [0, 2_000_000, 6_000_000, 14_000_000]);
+    assert!(rig.network.joined(), "the fourth join finds the network");
+    assert_eq!(
+        wifi_steps(&bench).last(),
+        Some(&WifiStep::Join(Lengths {
+            ssid: 13,
+            passphrase: None
+        }))
+    );
+    bench.advance_us(600_000_000)?;
+    assert_eq!(join_times(&bench).len(), 4, "a joined link joins no more");
+    Ok(())
+}
+
+#[test]
+fn a_lost_link_joins_again_at_once_and_waits_after_a_failure() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig
+        .credentials
+        .put(&protected_record()));
+    bench.advance_us(1_000_000)?;
+    let lost_at = bench.now_us();
+    bench.network(false)?;
+    assert!(!rig.network.joined());
+    let joins: Vec<u64> = bench.wifi.iter().map(|(at, _)| *at).collect();
+    assert_eq!(
+        joins.last(),
+        Some(&lost_at),
+        "the loss joins again in the same poll"
+    );
+    assert_eq!(joins.len(), 2);
+    bench.network(true)?;
+    bench.advance_us(1_900_000)?;
+    assert_eq!(bench.wifi.len(), 2, "the failed join waits two seconds");
+    bench.advance_us(100_000)?;
+    assert_eq!(bench.wifi.len(), 3);
+    assert!(rig.network.joined());
+    assert_eq!(
+        bench.times.len(),
+        2,
+        "each joined link asks for the time once"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_forget_leaves_the_network_and_joins_no_other() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig
+        .credentials
+        .put(&protected_record()));
+    assert!(rig.network.joined());
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Forget)?;
+    assert_eq!(bench.host_heard(), [payload(&Message::Forgotten)]);
+    assert_eq!(
+        wifi_steps(&bench),
+        [WifiStep::Join(PROTECTED_LENGTHS), WifiStep::Leave]
+    );
+    assert!(!rig.network.joined());
+    bench.advance_us(600_000_000)?;
+    assert_eq!(
+        wifi_steps(&bench).len(),
+        2,
+        "no credentials join no network"
+    );
+    bench.host_sends(&credentials_message(&open_record()))?;
+    assert_eq!(
+        wifi_steps(&bench).last(),
+        Some(&WifiStep::Join(Lengths {
+            ssid: 13,
+            passphrase: None
+        })),
+        "credentials that a host keeps join their network at once"
+    );
+    assert!(rig.network.joined());
+    Ok(())
+}
+
+#[test]
+fn a_joined_link_hands_the_network_time_to_the_clock_with_the_kept_offset() -> io::Result<()> {
+    assert_eq!(write(KEPT), Ok(KEPT_BYTES));
+    bench!(rig, bench, DESK, |rig| {
+        rig.calendar.keep(&KEPT_BYTES);
+        rig.credentials.put(&protected_record());
+        rig.network.serve_time(KEPT.seconds + 3_600);
+    });
+    assert_eq!(
+        bench
+            .times
+            .iter()
+            .map(|(_, seconds)| *seconds)
+            .collect::<Vec<_>>(),
+        [Some(KEPT.seconds + 3_600)]
+    );
+    bench.advance_us(100_000)?;
+    let kept = pcf85063::read(&rig.calendar.registers())
+        .map_err(|fault| io::Error::other(format!("{fault:?}")))?;
+    assert_eq!(
+        (kept.seconds, kept.offset_minutes),
+        (KEPT.seconds + 3_600, KEPT.offset_minutes),
+        "the real-time clock keeps the network time with the offset that it held"
+    );
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_clock(&mut bench)?;
+    let mut shown = false;
+    for second in 0..60 {
+        let at = tool_frame(Readout::Clock(Some(TimeOfDay {
+            hour: 22,
+            minute: 34,
+            second,
+        })))?;
+        shown |= bench.frames.last() == Some(&at);
+    }
+    assert!(
+        shown,
+        "the clock shows the network time an hour after the kept one"
+    );
     Ok(())
 }
 

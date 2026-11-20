@@ -15,7 +15,7 @@ use crate::{
     sound::Cue,
     system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow, beside},
     time::Micros,
-    tools::{Alarm, Readout, Tool, Tools},
+    tools::{Alarm, Readout, Tool, Tools, WallTime},
 };
 
 /// The spacing of two steps in one direction below which an accelerating layer sends more strokes.
@@ -68,6 +68,11 @@ pub enum Event {
     Time {
         seconds: u64,
         offset_minutes: i16,
+        at: Micros,
+    },
+    /// A network gave the seconds since the Unix epoch in universal time at an instant, without a local offset.
+    NetworkTime {
+        seconds: u64,
         at: Micros,
     },
     /// The device moved after a still period.
@@ -168,6 +173,8 @@ pub struct Effects {
     pub cue: Option<Cue>,
     /// The radio has to pair a new host in the place of the chosen one.
     pub pair: bool,
+    /// A network gave this wall time, so the real-time clock has to keep it as it keeps a host time.
+    pub clock: Option<WallTime>,
 }
 
 /// The next state with the effects of one event.
@@ -375,6 +382,7 @@ impl App {
             self.screen = Screen::Menu { chosen: self.layer };
         }
         self.repair(profile);
+        let mut clock = None;
         match event {
             Event::Knob(sample) => {
                 self.pass(sample.at);
@@ -478,6 +486,10 @@ impl App {
                 self.pass(at);
                 self.tools.set_time(seconds, offset_minutes, at);
             }
+            Event::NetworkTime { seconds, at } => {
+                self.pass(at);
+                clock = Some(self.tools.set_universal_time(seconds, at));
+            }
             Event::Motion(at) => {
                 self.pass(at);
                 self.stirred |= self.light == Light::Off;
@@ -532,6 +544,7 @@ impl App {
                 shift: (self.shift() != began_shift).then_some(self.shift()),
                 card: asked.card,
                 pair: asked.pair,
+                clock,
                 cue: if signal {
                     Some(Cue::Signal)
                 } else if asked.tick {
@@ -702,6 +715,9 @@ impl App {
             } => Destination::Screen(Screen::Bluetooth {
                 chosen: BluetoothRow::Setting(Setting::RadioHost),
             }),
+            Screen::Wireless {
+                chosen: WirelessRow::Wifi,
+            } => Destination::Screen(Screen::Sheet(Sheet::Wifi)),
             Screen::Bluetooth {
                 chosen: BluetoothRow::Pair,
             } => {
@@ -821,6 +837,9 @@ impl App {
             },
             Screen::Sheet(Sheet::Program) => Screen::Device {
                 chosen: DeviceRow::Program,
+            },
+            Screen::Sheet(Sheet::Wifi) => Screen::Wireless {
+                chosen: WirelessRow::Wifi,
             },
             Screen::Sheet(page) => Screen::Diagnostics { chosen: page },
         };

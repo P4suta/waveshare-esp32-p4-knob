@@ -8,7 +8,7 @@ use crate::{
         AudioSheet, BatteryView, BluetoothList, BusSheet, CardSheet, DeviceList, DiagnosticsList,
         DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet,
         ProfilesSheet, ProgramSheet, RingMenu, Row, Shelf, SystemList, ToolList, ToolView,
-        UsbSheet, WirelessList,
+        UsbSheet, WifiSheet, WirelessList,
     },
     text::{Align, TextStyle},
 };
@@ -17,12 +17,13 @@ use device_core::{
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
         MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, Sheet,
-        UsbCounters,
+        TimeSync, UsbCounters, WifiReading,
     },
     power::{Battery, Charge, StateOfCharge},
     settings::{RadioHost, Setting, Settings},
     system::{BluetoothRow, DeviceRow, SystemRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
+    wifi::Station,
 };
 
 /// One named frame.
@@ -33,7 +34,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 30] = [
+pub const SAMPLES: [Sample; 31] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -222,6 +223,18 @@ pub const SAMPLES: [Sample; 30] = [
                     repairs: 3,
                     panel_starts: 1,
                     stack_free: Some(49_112),
+                },
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "wifi-sheet",
+        draw: |canvas| {
+            WifiSheet {
+                reading: WifiReading {
+                    station: Station::Waiting { failures: 3 },
+                    time: TimeSync::Synced,
                 },
             }
             .draw(canvas);

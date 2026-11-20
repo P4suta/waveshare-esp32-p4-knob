@@ -196,11 +196,12 @@ The row `Device` opens the device list of `Battery`, `Diagnostics`, `Audio`, `Mi
 The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, `Card`, `Host link`, and `Profiles`.
 The rows `Audio`, `Microphones`, and `Program` open their sheets, because the diagnostics list holds five rows already.
 The [row decision record](../../../../docs/adr/spend-the-last-device-row-on-the-program-page.md) states where the wireless pages go once the device list is full.
-The row `Wireless` opens the wireless list, which holds the row `Bluetooth` until the Wi-Fi issues add their rows.
+The row `Wireless` opens the wireless list of the rows `Bluetooth` and `Wi-Fi`.
 The row `Bluetooth` opens the Bluetooth list, whose row `Host` shows the radio host that takes the reports of the radio.
 Its values list offers `Host 1`, `Host 2`, and `Host 3`, and a moving highlight switches no host before the `BOOT` key keeps one.
 A kept host moves the radio after the releases of the host that carries, and the radio counts as lost until the next host comes up.
 The row `Pair` asks the radio to forget the bond of the chosen host and to accept a new host in its place, after the same releases, and the list stays.
+The row `Wi-Fi` follows `Bluetooth` on the wireless list and opens the sheet `Wi-Fi`.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
@@ -318,6 +319,10 @@ Each counter shows up to 99,999 and a plus sign past that.
 The core task reads the port once a second, and a frame follows only while the sheet shows and a value changed.
 The key levels at the start and the clock waits stay on the console, because the flash already needs the console orientation.
 The sheet takes no key, no step, and no tap, and the `PWR` key returns to the device list with the row `Program` highlighted.
+The sheet `Wi-Fi` states the link on its first line: `No network`, `Joining`, `Waiting to join`, or `Joined`.
+The next line counts the failed joins in a row, and the last line states `Time not synced`, `Time synced`, or `Time sync failed` for the last synchronization of the clock.
+The core task reads the link once a second, and a frame follows only while the sheet shows and the link changed.
+The sheet names no byte of the network name, takes no key, no step, and no tap, and the `PWR` key returns to the wireless list with the row `Wi-Fi` highlighted.
 
 ## Battery view
 

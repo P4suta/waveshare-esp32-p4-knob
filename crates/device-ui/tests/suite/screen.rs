@@ -3,7 +3,7 @@ use device_core::{
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
         MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, Sheet,
-        UsbCounters,
+        TimeSync, UsbCounters, WifiReading,
     },
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
@@ -11,6 +11,7 @@ use device_core::{
     settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
     system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
+    wifi::Station,
 };
 use device_ui::{
     canvas::Canvas,
@@ -19,7 +20,7 @@ use device_ui::{
         AudioSheet, BatteryView, BluetoothList, BusSheet, CardSheet, DeviceList, DiagnosticsList,
         DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet,
         ProfilesSheet, ProgramSheet, RingMenu, Row, SettingsList, Shelf, SystemList, ToolList,
-        ToolView, UsbSheet, ValueList, WirelessList,
+        ToolView, UsbSheet, ValueList, WifiSheet, WirelessList,
     },
 };
 
@@ -421,14 +422,18 @@ fn a_system_list_with_a_radio_ends_with_the_wireless_row() {
 }
 
 #[test]
-fn the_wireless_list_holds_the_bluetooth_row_and_the_bluetooth_list_holds_the_host() {
-    let list = WirelessList {
-        chosen: WirelessRow::Bluetooth,
-    };
-    assert!(
-        drawn(|canvas| list.draw(canvas))
-            == listed("Wireless", &[(Icon::Bluetooth, "Bluetooth", "")], 0)
-    );
+fn the_wireless_list_holds_the_bluetooth_and_wifi_rows_and_the_bluetooth_list_holds_the_host() {
+    let wireless = [
+        (Icon::Bluetooth, "Bluetooth", ""),
+        (Icon::Wifi, "Wi-Fi", ""),
+    ];
+    for (index, chosen) in WirelessRow::ALL.into_iter().enumerate() {
+        let list = WirelessList { chosen };
+        assert!(
+            drawn(|canvas| list.draw(canvas)) == listed("Wireless", &wireless, index),
+            "{chosen:?}"
+        );
+    }
     for host in RadioHost::ALL {
         let value = format!("Host {}", host.number());
         let rows = [
@@ -1066,6 +1071,64 @@ fn the_link_sheet_states_each_counter_up_to_five_digits() {
             departures: u32::MAX,
         }),
         ["Frames 99999", "Refused 99999+", "Departures 99999+"]
+    );
+}
+
+#[test]
+fn the_wifi_sheet_states_the_link_the_failed_joins_and_the_network_time() {
+    let lines = |station, time| {
+        WifiSheet {
+            reading: WifiReading { station, time },
+        }
+        .lines()
+        .map(|line| line.as_str().to_owned())
+    };
+    assert_eq!(
+        WifiSheet {
+            reading: WifiReading::START
+        }
+        .lines()
+        .map(|line| line.as_str().to_owned()),
+        ["No network", "Failed joins 0", "Time not synced"]
+    );
+    for (station, words, failures) in [
+        (
+            Station::Joining { failures: 0 },
+            "Joining",
+            "Failed joins 0",
+        ),
+        (
+            Station::Joining { failures: 2 },
+            "Joining",
+            "Failed joins 2",
+        ),
+        (
+            Station::Waiting { failures: 3 },
+            "Waiting to join",
+            "Failed joins 3",
+        ),
+        (
+            Station::Waiting { failures: u16::MAX },
+            "Waiting to join",
+            "Failed joins 65535",
+        ),
+        (Station::Up, "Joined", "Failed joins 0"),
+    ] {
+        assert_eq!(
+            lines(station, TimeSync::Unsynced),
+            [words, failures, "Time not synced"],
+            "{station:?}"
+        );
+    }
+    assert_eq!(
+        lines(Station::Up, TimeSync::Synced)[2],
+        "Time synced",
+        "a synchronized clock"
+    );
+    assert_eq!(
+        lines(Station::Up, TimeSync::Failed)[2],
+        "Time sync failed",
+        "a network that gave no time"
     );
 }
 

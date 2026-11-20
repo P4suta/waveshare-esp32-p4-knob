@@ -137,24 +137,25 @@ impl<U: UpdateIo> Updating<U> {
     }
 }
 
-/// Decides the answer to one message under the slots and the active slot.
+/// Decides the answer to one message under the slots and the active slot of the shared state.
 ///
 /// A written record has to pass the profile decoder before the store takes it.
 /// A credentials record has to pass the credentials decoder before its store keeps it, and the decoded value stays inside this call.
+/// A kept or forgotten record wakes the network task, which reads the store again.
 /// An update writes each chunk that the transfer of the core took, in order.
 /// The slot takes no byte of an image before its first bytes pass the update check.
 fn answer<'r>(
     message: Message<'_>,
+    system: &System,
     slots: Slots<'_>,
-    active: u8,
     store: &mut impl ProfileStore,
-    credentials: &mut impl CredentialsStore,
+    credentials: &impl CredentialsStore,
     updating: &mut Updating<impl UpdateIo>,
     record: &'r mut [u8; RECORD_CAPACITY],
 ) -> Answer<'r> {
     match message {
         Message::Hello => Answer::Reply(Message::Welcome {
-            active: Slot::new(active).unwrap_or(Slot::FIRST),
+            active: Slot::new(system.active.get()).unwrap_or(Slot::FIRST),
             filled: slots.filled(),
             firmware: FIRMWARE,
         }),
@@ -197,6 +198,7 @@ fn answer<'r>(
             } else if credentials.keep(given.bytes()).is_err() {
                 refused(Kind::Credentials, Refusal::Store)
             } else {
+                system.credentials.signal(());
                 Answer::Reply(Message::Kept)
             }
         }
@@ -204,6 +206,7 @@ fn answer<'r>(
             if credentials.forget().is_err() {
                 refused(Kind::Forget, Refusal::Store)
             } else {
+                system.credentials.signal(());
                 Answer::Reply(Message::Forgotten)
             }
         }
@@ -263,7 +266,7 @@ pub async fn serial_task(
     let HostPorts {
         mut serial,
         profiles: mut store,
-        mut credentials,
+        credentials,
         update,
     } = ports;
     let mut updating = Updating {
@@ -317,10 +320,10 @@ pub async fn serial_task(
             let next = match decoded {
                 Ok(message) => answer(
                     message,
+                    system,
                     slots,
-                    system.active.get(),
                     &mut store,
-                    &mut credentials,
+                    &credentials,
                     &mut updating,
                     record,
                 ),

@@ -2,9 +2,10 @@ use device_core::{
     record::{CHECKSUM_BYTES, HEADER_BYTES, RecordFault, crc32},
     settings::{self, Settings},
     wifi::{
-        Credentials, FORMAT, KEY_DIGITS, LONGEST_PASSPHRASE, Lengths, MAGIC, Passphrase,
-        PassphraseFault, RECORD_CAPACITY, Revealed, SHORTEST_PASSPHRASE, SSID_CAPACITY, Ssid,
-        SsidFault, decode, encode,
+        Credentials, FIRST_WAIT_US, FORMAT, KEY_DIGITS, LONGEST_PASSPHRASE, LONGEST_WAIT_US,
+        Lengths, MAGIC, Passphrase, PassphraseFault, RECORD_CAPACITY, Revealed,
+        SHORTEST_PASSPHRASE, SSID_CAPACITY, Ssid, SsidFault, Station, StationAsk, StationEvent,
+        decode, encode, wait_after,
     },
 };
 
@@ -522,5 +523,136 @@ fn a_body_with_a_byte_after_its_fields_or_without_a_field_is_rejected() {
             Err(RecordFault::Truncated),
             "{body:?}"
         );
+    }
+}
+
+/// Every state of the station, with a count of failures in a row where the state holds one.
+const STATES: [Station; 6] = [
+    Station::Unset,
+    Station::Joining { failures: 0 },
+    Station::Joining { failures: 3 },
+    Station::Waiting { failures: 1 },
+    Station::Waiting { failures: 4 },
+    Station::Up,
+];
+
+#[test]
+fn a_station_without_credentials_joins_nothing_until_credentials_are_kept() {
+    for event in [
+        StationEvent::Forgotten,
+        StationEvent::Joined,
+        StationEvent::Failed,
+        StationEvent::Lost,
+        StationEvent::Waited,
+    ] {
+        assert_eq!(
+            Station::Unset.take(event),
+            (Station::Unset, None),
+            "{event:?}"
+        );
+    }
+    assert_eq!(
+        Station::Unset.take(StationEvent::Kept),
+        (Station::Joining { failures: 0 }, Some(StationAsk::Join))
+    );
+}
+
+#[test]
+fn kept_credentials_join_at_once_from_every_state() {
+    for state in STATES {
+        assert_eq!(
+            state.take(StationEvent::Kept),
+            (Station::Joining { failures: 0 }, Some(StationAsk::Join)),
+            "{state:?}"
+        );
+    }
+}
+
+#[test]
+fn forgotten_credentials_leave_the_network_from_every_state_but_unset() {
+    for state in STATES {
+        let ask = (state != Station::Unset).then_some(StationAsk::Leave);
+        assert_eq!(
+            state.take(StationEvent::Forgotten),
+            (Station::Unset, ask),
+            "{state:?}"
+        );
+    }
+}
+
+#[test]
+fn a_joined_link_counts_as_up_and_asks_for_the_clock_once() {
+    for failures in [0, 3, u16::MAX] {
+        assert_eq!(
+            Station::Joining { failures }.take(StationEvent::Joined),
+            (Station::Up, Some(StationAsk::Synchronize))
+        );
+    }
+    assert_eq!(
+        Station::Up.take(StationEvent::Joined),
+        (Station::Up, None),
+        "a link that is up asks for the clock no more"
+    );
+}
+
+#[test]
+fn a_failed_join_waits_longer_after_each_failure_up_to_the_longest_wait() {
+    let mut state = Station::Unset.take(StationEvent::Kept).0;
+    let mut waits = Vec::new();
+    for failures in 1..=10 {
+        let (waiting, ask) = state.take(StationEvent::Failed);
+        assert_eq!(waiting, Station::Waiting { failures });
+        let Some(StationAsk::Wait(wait)) = ask else {
+            unreachable!("a failed join asks for a wait, not {ask:?}")
+        };
+        waits.push(wait / 1_000_000);
+        let (joining, ask) = waiting.take(StationEvent::Waited);
+        assert_eq!(joining, Station::Joining { failures });
+        assert_eq!(ask, Some(StationAsk::Join), "the end of a wait joins");
+        state = joining;
+    }
+    assert_eq!(waits, [2, 4, 8, 16, 32, 64, 128, 256, 300, 300]);
+    assert_eq!(wait_after(1), FIRST_WAIT_US);
+    assert_eq!(wait_after(u16::MAX), LONGEST_WAIT_US);
+    assert_eq!(
+        Station::Joining { failures: u16::MAX }.take(StationEvent::Failed),
+        (
+            Station::Waiting { failures: u16::MAX },
+            Some(StationAsk::Wait(LONGEST_WAIT_US))
+        ),
+        "the count of failures stops at its largest value"
+    );
+}
+
+#[test]
+fn a_lost_link_joins_again_at_once_and_its_next_failure_waits_the_first_wait() {
+    let (joining, ask) = Station::Up.take(StationEvent::Lost);
+    assert_eq!(
+        (joining, ask),
+        (Station::Joining { failures: 0 }, Some(StationAsk::Join))
+    );
+    assert_eq!(
+        joining.take(StationEvent::Failed),
+        (
+            Station::Waiting { failures: 1 },
+            Some(StationAsk::Wait(FIRST_WAIT_US))
+        )
+    );
+}
+
+#[test]
+fn a_report_that_its_state_awaits_no_longer_changes_nothing() {
+    let joining = Station::Joining { failures: 3 };
+    let waiting = Station::Waiting { failures: 4 };
+    for (state, event) in [
+        (joining, StationEvent::Lost),
+        (joining, StationEvent::Waited),
+        (waiting, StationEvent::Joined),
+        (waiting, StationEvent::Failed),
+        (waiting, StationEvent::Lost),
+        (Station::Up, StationEvent::Failed),
+        (Station::Up, StationEvent::Waited),
+    ] {
+        assert_eq!(state.take(event), (state, None), "{state:?} {event:?}");
     }
 }

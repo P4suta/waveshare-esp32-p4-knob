@@ -1,0 +1,315 @@
+//! The Wi-Fi radio of the coprocessor behind the patched `EspWifi` of the vendored `esp-idf-svc`.
+
+use crate::{board::Resting, ffi::extconn::RadioLink};
+use core::future::pending;
+use device_runtime::ports::{WifiChange, WifiIo};
+use embassy_time::Timer;
+use esp_idf_svc::{
+    eventloop::EspSystemEventLoop,
+    hal::{cpu::Core, modem::WifiModem, task::thread::ThreadSpawnConfiguration},
+    sys::{ESP_ERR_INVALID_STATE, EspError},
+    wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
+};
+use std::{
+    sync::mpsc::{
+        Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError, sync_channel,
+    },
+    thread,
+    time::Duration,
+};
+
+/// The stack of the radio thread, which starts the coprocessor and waits for the driver of the framework.
+const STACK_BYTES: usize = 16_384;
+/// The orders and the changes that wait between the port and the radio thread at most.
+const QUEUE: usize = 4;
+/// The time between two reads of the changes of the radio thread, which bounds the delay of a change of the link.
+const POLL_MILLISECONDS: u64 = 50;
+/// The time between two checks of a joined link on the radio thread.
+const WATCH: Duration = Duration::from_millis(500);
+
+/// What the board hands the radio thread.
+pub struct RadioParts {
+    pub modem: WifiModem<'static>,
+    pub events: EspSystemEventLoop,
+    /// The enable line of the coprocessor, which the component drives by its number once the coprocessor starts.
+    pub enable: Resting,
+}
+
+/// One call of the port with the number of its join or its leave.
+///
+/// The configuration holds the passphrase, so the order has no debug form.
+enum Order {
+    Join {
+        number: u32,
+        client: ClientConfiguration,
+    },
+    Leave {
+        number: u32,
+    },
+}
+
+/// The Wi-Fi radio, which a thread of its own starts and drives.
+///
+/// The thread starts the coprocessor at the first join and starts it again at each later join after a failed start.
+/// A failed start fails its join, so the waits of the station of the core pace the starts too.
+/// Each change carries the number of its join, and the port drops a change of an earlier join or of a join before a leave.
+/// A port whose thread failed to start fails each join.
+pub struct RadioWifi {
+    orders: Option<SyncSender<Order>>,
+    changes: Option<Receiver<(u32, WifiChange)>>,
+    /// The number of the last join or leave.
+    number: u32,
+    /// A change that the port decided without the thread, such as a join that the thread can't take.
+    owed: Option<WifiChange>,
+}
+
+impl RadioWifi {
+    /// Starts the radio thread on the second core, away from the device tasks, or a port without a thread for missing parts.
+    ///
+    /// The coprocessor stays off until the first join, so a board without credentials keeps regulator channel 4 and the card host free.
+    #[must_use]
+    pub fn start(parts: Option<RadioParts>) -> Self {
+        let Some(parts) = parts else {
+            return Self {
+                orders: None,
+                changes: None,
+                number: 0,
+                owed: None,
+            };
+        };
+        let (orders, taken) = sync_channel(QUEUE);
+        let (reports, changes) = sync_channel(QUEUE);
+        let pinned = ThreadSpawnConfiguration {
+            pin_to_core: Some(Core::Core1),
+            stack_size: STACK_BYTES,
+            ..ThreadSpawnConfiguration::default()
+        }
+        .set();
+        let spawned = thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn(move || serve(parts, &taken, &reports));
+        if let Err(error) = pinned.and_then(|()| ThreadSpawnConfiguration::default().set()) {
+            log::warn!("radio thread takes the default spawn settings: {error}");
+        }
+        let started = match spawned {
+            Ok(_) => Some((orders, changes)),
+            Err(error) => {
+                log::warn!("radio thread failed to start, so the device joins no network: {error}");
+                None
+            }
+        };
+        let (orders, changes) = started.unzip();
+        Self {
+            orders,
+            changes,
+            number: 0,
+            owed: None,
+        }
+    }
+
+    /// Queues an order for the thread, and fails a join that the thread can't take.
+    fn order(&mut self, order: Order) {
+        let joins = matches!(order, Order::Join { .. });
+        let refused = match self.orders.as_ref().map(|orders| orders.try_send(order)) {
+            Some(Ok(())) => return,
+            Some(Err(TrySendError::Full(_))) => "the radio thread is busy",
+            Some(Err(TrySendError::Disconnected(_))) | None => "the radio thread is gone",
+        };
+        log::warn!("wifi order dropped: {refused}");
+        if joins {
+            self.owed = Some(WifiChange::Failed);
+        }
+    }
+}
+
+impl WifiIo for RadioWifi {
+    fn join(&mut self, ssid: &[u8], passphrase: Option<&[u8]>) {
+        self.number = self.number.wrapping_add(1);
+        self.owed = None;
+        let passphrase_length = passphrase.map_or(0, <[u8]>::len);
+        log::info!(
+            "wifi joins a network name of {} octets with a passphrase of {passphrase_length} characters",
+            ssid.len()
+        );
+        match client(ssid, passphrase) {
+            Some(client) => self.order(Order::Join {
+                number: self.number,
+                client,
+            }),
+            None => {
+                // The driver of the vendored crate holds the name as text, so it can't carry other octets.
+                log::warn!(
+                    "wifi can't carry a network name of {} octets that isn't UTF-8 text",
+                    ssid.len()
+                );
+                self.owed = Some(WifiChange::Failed);
+            }
+        }
+    }
+
+    fn leave(&mut self) {
+        self.number = self.number.wrapping_add(1);
+        self.owed = None;
+        self.order(Order::Leave {
+            number: self.number,
+        });
+    }
+
+    async fn changed(&mut self) -> WifiChange {
+        loop {
+            if let Some(change) = self.owed.take() {
+                return change;
+            }
+            let Some(changes) = self.changes.as_ref() else {
+                return pending().await;
+            };
+            match changes.try_recv() {
+                Ok((number, change)) if number == self.number => return change,
+                // A change of an earlier join or of a join before a leave never counts.
+                Ok(_) => {}
+                Err(TryRecvError::Empty) => Timer::after_millis(POLL_MILLISECONDS).await,
+                Err(TryRecvError::Disconnected) => return pending().await,
+            }
+        }
+    }
+}
+
+/// The configuration of a station for the network, or none for a name that isn't UTF-8 text.
+///
+/// The core accepts a passphrase of printable ASCII or of hexadecimal digits alone, so a passphrase always fits the text of the configuration.
+fn client(ssid: &[u8], passphrase: Option<&[u8]>) -> Option<ClientConfiguration> {
+    let name = core::str::from_utf8(ssid).ok()?;
+    let (auth_method, password) = match passphrase {
+        Some(bytes) => (
+            AuthMethod::WPA2Personal,
+            core::str::from_utf8(bytes).ok()?.try_into().ok()?,
+        ),
+        None => (AuthMethod::None, "".try_into().ok()?),
+    };
+    Some(ClientConfiguration {
+        ssid: name.try_into().ok()?,
+        auth_method,
+        password,
+        ..ClientConfiguration::default()
+    })
+}
+
+/// The coprocessor and the driver of the framework, which the radio thread keeps in its frame.
+struct Radio {
+    modem: Option<WifiModem<'static>>,
+    events: EspSystemEventLoop,
+    link: Option<RadioLink>,
+    driver: Option<BlockingWifi<EspWifi<'static>>>,
+}
+
+impl Radio {
+    /// Starts the coprocessor and the driver when either isn't running, and joins the network.
+    ///
+    /// A failed start of the coprocessor returns its error and hands its resources back, so the next join starts it again.
+    /// The modem goes into the driver at its creation, so a creation that fails leaves no driver until the program starts again.
+    fn join(&mut self, client: ClientConfiguration) -> Result<(), EspError> {
+        if self.link.is_none() {
+            self.link = Some(RadioLink::start()?);
+            log::info!("coprocessor started");
+        }
+        if self.driver.is_none() {
+            let modem = self
+                .modem
+                .take()
+                .ok_or_else(EspError::from_infallible::<ESP_ERR_INVALID_STATE>)?;
+            // A driver with a storage partition keeps the name and the passphrase in a namespace of its own, which a forget would leave.
+            let driver = EspWifi::new(modem, self.events.clone(), None)?;
+            self.driver = Some(BlockingWifi::wrap(driver, self.events.clone())?);
+        }
+        let driver = self
+            .driver
+            .as_mut()
+            .ok_or_else(EspError::from_infallible::<ESP_ERR_INVALID_STATE>)?;
+        if !driver.is_started()? {
+            driver.set_configuration(&Configuration::Client(ClientConfiguration::default()))?;
+            driver.start()?;
+        }
+        // A join leaves the network before, and a radio that joined none refuses the disconnect.
+        if driver.is_connected()? {
+            driver.disconnect()?;
+        }
+        driver.set_configuration(&Configuration::Client(client))?;
+        driver.connect()?;
+        driver.wait_netif_up()
+    }
+
+    /// Leaves the network that the radio joined.
+    fn leave(&mut self) {
+        if let Some(driver) = self.driver.as_mut()
+            && driver.is_connected().unwrap_or(false)
+            && let Err(error) = driver.disconnect()
+        {
+            log::warn!("wifi kept its link at a leave: {error}");
+        }
+    }
+
+    /// Whether the radio still holds a joined link.
+    fn holds(&self) -> bool {
+        self.driver
+            .as_ref()
+            .is_some_and(|driver| driver.is_connected().unwrap_or(false))
+    }
+}
+
+/// Carries out the orders of the port until the port drops, and reports a joined link that drops.
+fn serve(parts: RadioParts, orders: &Receiver<Order>, reports: &SyncSender<(u32, WifiChange)>) {
+    // The component drives the enable line by its number, and a dropped driver would reset the line under it.
+    let RadioParts {
+        modem,
+        events,
+        enable: _enable,
+    } = parts;
+    let mut radio = Radio {
+        modem: Some(modem),
+        events,
+        link: None,
+        driver: None,
+    };
+    // The number of the join whose link the thread watches.
+    let mut watched = None;
+    loop {
+        let order = match orders.recv_timeout(WATCH) {
+            Ok(order) => order,
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(number) = watched
+                    && !radio.holds()
+                {
+                    watched = None;
+                    report(reports, number, WifiChange::Lost);
+                }
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        watched = None;
+        match order {
+            Order::Join { number, client } => match radio.join(client) {
+                Ok(()) => {
+                    log::info!("wifi joined its network");
+                    watched = Some(number);
+                    report(reports, number, WifiChange::Joined);
+                }
+                Err(error) => {
+                    log::warn!("wifi failed to join its network: {error}");
+                    report(reports, number, WifiChange::Failed);
+                }
+            },
+            Order::Leave { number } => {
+                radio.leave();
+                log::info!("wifi left its network after order {number}");
+            }
+        }
+    }
+}
+
+/// Hands a change to the port, which reads it on the thread of the device tasks.
+fn report(reports: &SyncSender<(u32, WifiChange)>, number: u32, change: WifiChange) {
+    if reports.try_send((number, change)).is_err() {
+        log::warn!("wifi change dropped, because the port took none of the earlier ones");
+    }
+}

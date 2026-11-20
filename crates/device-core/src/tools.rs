@@ -260,6 +260,16 @@ pub struct TimeOfDay {
     pub second: u8,
 }
 
+/// A wall time with the instant of its setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WallTime {
+    /// The seconds since the Unix epoch in universal time.
+    pub seconds: u64,
+    /// The local offset in minutes.
+    pub offset_minutes: i16,
+    pub at: Micros,
+}
+
 /// The wall time that a host set, carried forward by the instants of the device.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WallClock {
@@ -276,6 +286,15 @@ impl WallClock {
     /// Takes the seconds since the Unix epoch and the local offset in minutes at an instant.
     pub const fn set(&mut self, seconds: u64, offset_minutes: i16, at: Micros) {
         self.set = Some((seconds, offset_minutes, at));
+    }
+
+    /// The local offset in minutes of the last setting, or none before a setting.
+    #[must_use]
+    pub const fn offset(&self) -> Option<i16> {
+        match self.set {
+            Some((_, offset_minutes, _)) => Some(offset_minutes),
+            None => None,
+        }
     }
 
     /// The local time of day at an instant, or none before a host gave the time.
@@ -554,6 +573,22 @@ impl Tools {
     /// Takes the wall time that a host gives at an instant.
     pub const fn set_time(&mut self, seconds: u64, offset_minutes: i16, at: Micros) {
         self.clock.set(seconds, offset_minutes, at);
+    }
+
+    /// Takes the universal time that a network gives at an instant and returns the wall time that the clock took.
+    ///
+    /// A network gives no local offset, so the clock keeps the offset of its last setting and takes universal time before any setting.
+    pub const fn set_universal_time(&mut self, seconds: u64, at: Micros) -> WallTime {
+        let offset_minutes = match self.clock.offset() {
+            Some(offset_minutes) => offset_minutes,
+            None => 0,
+        };
+        self.clock.set(seconds, offset_minutes, at);
+        WallTime {
+            seconds,
+            offset_minutes,
+            at,
+        }
     }
 
     /// Starts or pauses a tool, as the boot key does on its view.
