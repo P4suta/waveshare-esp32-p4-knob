@@ -516,6 +516,7 @@ A status statement without the free bytes of the main stack doesn't count among 
 The registry tests reject a port without a firmware facet and a firmware type that fills no port of its record in its place.
 They reject a placeholder without its deferral, a deferral that outlives its placeholder, and a firmware type that fills a port without a record.
 A credentials record that named a missing placeholder failed the registry gate.
+The record that named the storage adapter failed the gate while the board still used the placeholder.
 The stuffing tests compare the published examples of the Wikipedia article on consistent overhead byte stuffing and decode 92 generated payloads.
 The frame tests compare the check with its published value and decode frames byte by byte, back to back, after a damaged frame, and after an overlong one.
 They also decode a frame after a reset inside a partial frame and inside an overlong one, and a reset that keeps either state failed them.
@@ -848,7 +849,7 @@ No device has signaled a firing of `Alarm`, and no session has measured how far 
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
 No broker and no Home Assistant has taken a topic or a payload of the dial, so no session has seen an automation run at a detent.
 No radio has joined a network with the stored credentials.
-No device has kept credentials from `knobctl`, because the firmware fills the credentials store with a placeholder that refuses each keep.
+No device has kept credentials from `knobctl` in its storage partition.
 The refusal of a zero octet in a network name rests on the layout of the station configuration.
 No session has shown how the closed Wi-Fi library reads a name with a zero octet.
 No device has written an image over the air, and no device task or `knobctl` command calls the update check yet.
@@ -938,5 +939,7 @@ The releases of a handover brought the host size to 6,664 bytes and the emulated
 The radio host brought the host size to 6,840 bytes and the emulated size to 5,224 bytes.
 The pairing brought the host size to 6,928 bytes and the emulated size to 5,240 bytes.
 The credentials store brought the host size to 7,000 bytes, and the emulated size stayed at 5,240 bytes.
+The storage adapter of the credentials brought the emulated size to 5,264 bytes.
+The free main stack after the emulated run fell from 48,220 to 45,368 bytes with that adapter, and earlier runs varied by about 100 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

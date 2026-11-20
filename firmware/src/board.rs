@@ -1,5 +1,5 @@
 use crate::{
-    absent::{NoCredentialsStore, NoRadio},
+    absent::NoRadio,
     audio::{self, Stream},
     bus::Bus,
     card::SdCard,
@@ -11,7 +11,7 @@ use crate::{
     program::Program,
     sampler::{Keys, Knob, Sampler, Switches},
     serial::SerialLink,
-    store::{NvsProfiles, NvsStore},
+    store::{NvsCredentials, NvsProfiles, NvsStore},
     time::SystemTime,
 };
 use device_core::diagnostics::ProgramStart;
@@ -56,7 +56,7 @@ impl Ports for Onboard {
     type Usb = UsbWatcher;
     type Card = SdCard;
     type Profiles = NvsProfiles;
-    type Credentials = NoCredentialsStore;
+    type Credentials = NvsCredentials;
     type Serial = SerialLink;
     type Program = Program;
     type Radio = NoRadio;
@@ -155,6 +155,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         .inspect_err(|error| log::warn!("storage partition failed to open: {error}"))
         .ok();
     let store = NvsStore::open(partition.clone());
+    let credentials = NvsCredentials::open(partition.clone());
     let profiles = NvsProfiles::open(partition);
     let store_opened = store.opened();
     let sampler = Sampler::start(Switches {
@@ -187,7 +188,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
                 ],
             ),
             profiles,
-            credentials: NoCredentialsStore,
+            credentials,
             serial: SerialLink::new(usb),
             program: Program::new(ProgramStart {
                 usb: usb_started,

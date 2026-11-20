@@ -9,7 +9,7 @@
 
 [[deferral]]
 name = "wireless"
-reason = "The wireless issues add the coprocessor ports, the pairing, the console, and the store of the network credentials."
+reason = "The wireless issues add the coprocessor ports, the pairing, and the console."
 
 
 [[peripheral]]
@@ -207,7 +207,7 @@ cases = [
 simulator = { outputs = ["credentials"], options = ["--serial"] }
 diagnostics = { deferred = "wireless" }
 settings = { none = "A host hands the credentials over the host link, and no setting of the core holds them." }
-firmware = { placeholder = "NoCredentialsStore", deferred = "wireless" }
+firmware = { adapter = "NvsCredentials" }
 
 [[peripheral]]
 name = "shared bus"

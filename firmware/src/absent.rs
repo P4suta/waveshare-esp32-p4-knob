@@ -2,7 +2,7 @@
 
 use core::future::pending;
 use device_core::{hid::Report, settings::RadioHost};
-use device_runtime::ports::{BluetoothIo, CredentialsStore, HidIo, LinkLost, StoreFault};
+use device_runtime::ports::{BluetoothIo, HidIo, LinkLost};
 
 /// The radio before the wireless issues start the coprocessor.
 ///
@@ -27,19 +27,4 @@ impl BluetoothIo for NoRadio {
     fn choose(&mut self, _host: RadioHost) {}
 
     fn pair(&mut self) {}
-}
-
-/// The store of the Wi-Fi credentials before the wireless issues add its adapter.
-///
-/// It has no storage, so each call faults, and the host hears a refusal of the store.
-pub struct NoCredentialsStore;
-
-impl CredentialsStore for NoCredentialsStore {
-    fn keep(&mut self, _record: &[u8]) -> Result<(), StoreFault> {
-        Err(StoreFault)
-    }
-
-    fn forget(&mut self) -> Result<(), StoreFault> {
-        Err(StoreFault)
-    }
 }

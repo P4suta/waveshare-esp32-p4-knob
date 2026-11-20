@@ -1,5 +1,5 @@
 use device_core::settings::RECORD_BYTES;
-use device_runtime::ports::{ProfileStore, SettingsStore, StoreFault};
+use device_runtime::ports::{CredentialsStore, ProfileStore, SettingsStore, StoreFault};
 use esp_idf_svc::nvs::{EspDefaultNvs, EspDefaultNvsPartition};
 
 /// The namespace of the device entries in the storage partition.
@@ -8,6 +8,8 @@ const NAMESPACE: &str = "knob";
 const SETTINGS: &str = "settings";
 /// The entries that hold the profile record of each slot.
 const PROFILES: [&str; 4] = ["profile0", "profile1", "profile2", "profile3"];
+/// The entry that holds the credentials record of one Wi-Fi network.
+const CREDENTIALS: &str = "credentials";
 
 /// The settings record in the non-volatile storage partition of the framework.
 ///
@@ -96,6 +98,46 @@ impl ProfileStore for NvsProfiles {
         let key = PROFILES.get(usize::from(slot)).ok_or(StoreFault)?;
         entries.set_blob(key, record).map_err(|error| {
             log::warn!("profile store took no record for slot {slot}: {error}");
+            StoreFault
+        })
+    }
+}
+
+/// The credentials record of one Wi-Fi network in the non-volatile storage partition of the framework.
+///
+/// A store whose partition failed to open counts each keep and forget as failed.
+/// Its logs name the error of the framework and never a byte of the record.
+pub struct NvsCredentials {
+    entries: Option<EspDefaultNvs>,
+}
+
+impl NvsCredentials {
+    /// Opens the namespace of the device in the default partition.
+    #[must_use]
+    pub fn open(partition: Option<EspDefaultNvsPartition>) -> Self {
+        let entries = partition.and_then(|partition| {
+            EspDefaultNvs::new(partition, NAMESPACE, true)
+                .inspect_err(|error| log::warn!("credentials store failed to open: {error}"))
+                .ok()
+        });
+        Self { entries }
+    }
+}
+
+impl CredentialsStore for NvsCredentials {
+    fn keep(&mut self, record: &[u8]) -> Result<(), StoreFault> {
+        let entries = self.entries.as_ref().ok_or(StoreFault)?;
+        entries.set_blob(CREDENTIALS, record).map_err(|error| {
+            log::warn!("credentials store took no record: {error}");
+            StoreFault
+        })
+    }
+
+    /// Removes the entry, and a store without the entry has forgotten already.
+    fn forget(&mut self) -> Result<(), StoreFault> {
+        let entries = self.entries.as_ref().ok_or(StoreFault)?;
+        entries.remove(CREDENTIALS).map(drop).map_err(|error| {
+            log::warn!("credentials store kept its record: {error}");
             StoreFault
         })
     }

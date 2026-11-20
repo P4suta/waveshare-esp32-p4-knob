@@ -237,7 +237,9 @@ A pairing takes the same releases and counts the radio as lost until a new host 
 The core forgets what was down on a lost link.
 A link that stops carrying while its host stays takes the releases of every report from the link task first.
 The firmware fills the radio port with a placeholder whose link never comes up, until the wireless issues start the coprocessor.
-The firmware fills the credentials store with the placeholder `NoCredentialsStore`, which faults at each call, until the wireless issues add its adapter.
+The firmware keeps the credentials record in the entry `credentials` of the namespace `knob` in the storage partition, and a forget removes that entry.
+A store whose partition failed to open refuses each keep and forget, and its logs name the error of the framework and never a byte of the record.
+The settings files turn on neither flash encryption nor storage encryption, so the partition holds the record as plain bytes.
 The [link decision record](../../../../docs/adr/carry-the-reports-over-the-usb-link-first-and-the-radio-link-otherwise.md) states why the USB link comes first.
 The bus task owns the shared bus, starts the capacitive controller, and reads it every 10 ms.
 Each later device of the bus joins that task between two readings, because the lint policy refuses shared interior mutability.
