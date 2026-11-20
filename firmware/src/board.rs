@@ -1,5 +1,5 @@
 use crate::{
-    absent::NoRadio,
+    absent::{NoCredentialsStore, NoRadio},
     audio::{self, Stream},
     bus::Bus,
     card::SdCard,
@@ -56,6 +56,7 @@ impl Ports for Onboard {
     type Usb = UsbWatcher;
     type Card = SdCard;
     type Profiles = NvsProfiles;
+    type Credentials = NoCredentialsStore;
     type Serial = SerialLink;
     type Program = Program;
     type Radio = NoRadio;
@@ -186,6 +187,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
                 ],
             ),
             profiles,
+            credentials: NoCredentialsStore,
             serial: SerialLink::new(usb),
             program: Program::new(ProgramStart {
                 usb: usb_started,

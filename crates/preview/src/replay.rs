@@ -11,9 +11,10 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 12] = [
+pub const OUTPUTS: [&str; 13] = [
     "amplifier",
     "brightness",
+    "credentials",
     "frame",
     "input",
     "midi",
@@ -66,6 +67,8 @@ impl Recording {
     /// A `report` line ends with the report identifier and the payload bytes that the host took.
     /// A `radio` line names the number of the radio host before the same words.
     /// A `pair` line names the number of the radio host whose bond the radio forgot.
+    /// A `credentials` line names the octets of the network name and the characters of the passphrase, or `open`, of a kept record.
+    /// It shows no byte of either, and it states each forget of the store.
     #[must_use]
     pub fn log(&self) -> String {
         self.lines.iter().map(|line| format!("{line}\n")).collect()
@@ -205,6 +208,13 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
                 let bytes: String = record.iter().map(|byte| format!("{byte:02x}")).collect();
                 format!("{at} store {bytes}")
             }
+            Output::CredentialsKept { at, lengths } => {
+                let passphrase = lengths
+                    .passphrase
+                    .map_or_else(|| "open".to_owned(), |length| length.to_string());
+                format!("{at} credentials kept {} {passphrase}", lengths.ssid)
+            }
+            Output::CredentialsForgotten { at } => format!("{at} credentials forgotten"),
             Output::Midi { at, packet } => {
                 let bytes: String = packet.iter().map(|byte| format!("{byte:02x}")).collect();
                 format!("{at} midi {bytes}")

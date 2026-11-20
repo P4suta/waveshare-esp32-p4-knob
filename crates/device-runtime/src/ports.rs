@@ -298,6 +298,26 @@ pub trait ProfileStore {
     fn save(&mut self, slot: u8, record: &[u8]) -> Result<(), StoreFault>;
 }
 
+/// The store that keeps the credentials record of one Wi-Fi network across restarts.
+///
+/// The serial task hands it a record only after the credentials decoder of the core accepted that record.
+/// The bytes hold the passphrase as given, so an adapter logs their length at most.
+pub trait CredentialsStore {
+    /// Writes the record in place of the one before.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store takes no record.
+    fn keep(&mut self, record: &[u8]) -> Result<(), StoreFault>;
+
+    /// Drops the kept record, so the store holds no credentials.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store can't drop the record.
+    fn forget(&mut self) -> Result<(), StoreFault>;
+}
+
 /// The link dropped before the host took a report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkLost;
@@ -378,7 +398,8 @@ pub trait ProgramIo {
 pub trait CardIo {
     /// Checks the slot and answers what it holds.
     ///
-    /// A check can take as long as the card needs to answer, so the core asks for one only when the card sheet opens or a key on it asks again.
+    /// A check can take as long as the card needs to answer.
+    /// The core asks for one only when the card sheet opens or a key on it asks again.
     fn check(&mut self) -> CardAnswer;
 }
 

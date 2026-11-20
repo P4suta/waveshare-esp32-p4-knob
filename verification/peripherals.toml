@@ -9,7 +9,7 @@
 
 [[deferral]]
 name = "wireless"
-reason = "The wireless issues add the coprocessor ports, the pairing, and the console."
+reason = "The wireless issues add the coprocessor ports, the pairing, the console, and the store of the network credentials."
 
 
 [[peripheral]]
@@ -193,6 +193,21 @@ simulator = { options = ["--serial"] }
 diagnostics = { pages = ["profiles"] }
 settings = { none = "The profile store takes no setting of the core." }
 firmware = { adapter = "NvsProfiles" }
+
+[[peripheral]]
+name = "credentials store"
+port = "CredentialsStore"
+fake = "FakeCredentials"
+cases = [
+  "credentials_from_the_host_reach_the_store_and_the_host_hears_that_they_are_kept",
+  "a_credentials_record_that_the_core_refuses_comes_back_refused_and_keeps_nothing",
+  "a_store_that_refuses_answers_the_keep_and_the_forget_with_a_refusal_of_the_store",
+  "a_forget_drops_the_kept_credentials_and_the_host_hears_that_they_are_forgotten",
+]
+simulator = { outputs = ["credentials"], options = ["--serial"] }
+diagnostics = { deferred = "wireless" }
+settings = { none = "A host hands the credentials over the host link, and no setting of the core holds them." }
+firmware = { placeholder = "NoCredentialsStore", deferred = "wireless" }
 
 [[peripheral]]
 name = "shared bus"

@@ -14,6 +14,7 @@ use device_core::{
     layout,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     power::{Battery, Charge, StateOfCharge},
+    record::{RecordFault, crc32},
     registry::DESK,
     settings::{
         Haptics, Home, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound,
@@ -22,6 +23,7 @@ use device_core::{
     sound::{Loudness, Voice},
     system::{SettingsRow, SystemRow, SystemRows},
     tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
+    wifi::{self, Credentials, Passphrase, Ssid},
 };
 use device_preview::{
     bench,
@@ -42,7 +44,7 @@ use device_ui::{
 };
 use host_link::{
     FRAME_CAPACITY, frame,
-    message::{Kind, Level as HostLevel, Message, Offset, Refusal, Slot},
+    message::{CredentialsRecord, Kind, Level as HostLevel, Message, Offset, Refusal, Slot},
 };
 use p4knob_bsp::{
     audio::{SAMPLE_HZ, SIGNAL, SIGNAL_LOUDNESS, STREAM_LAG_MS, TICK, peak},
@@ -2471,6 +2473,161 @@ fn a_profile_that_fails_its_decoder_or_the_store_never_ends_the_run() -> io::Res
     Ok(())
 }
 
+/// A network name that exists in these tests alone.
+const NETWORK: &[u8] = b"synthetic-net";
+/// A passphrase that exists in these tests alone.
+const PASSPHRASE: &[u8] = b"synthetic horse 9!";
+
+fn network() -> Ssid {
+    Ssid::new(NETWORK).unwrap_or_else(|fault| unreachable!("the test name is valid: {fault:?}"))
+}
+
+fn credentials_record(credentials: &Credentials) -> Vec<u8> {
+    let mut record = vec![0; wifi::RECORD_CAPACITY];
+    let length = wifi::encode(credentials, &mut record).unwrap_or_default();
+    record.truncate(length);
+    record
+}
+
+fn protected_record() -> Vec<u8> {
+    let passphrase = Passphrase::new(PASSPHRASE)
+        .unwrap_or_else(|fault| unreachable!("the test passphrase is valid: {fault:?}"));
+    credentials_record(&Credentials::protected(network(), passphrase))
+}
+
+fn open_record() -> Vec<u8> {
+    credentials_record(&Credentials::open(network()))
+}
+
+/// Wraps the parts of a body into a credentials record with a valid envelope.
+fn sealed_credentials(parts: &[&[u8]]) -> Vec<u8> {
+    let body = parts.concat();
+    let mut record = Vec::from(wifi::MAGIC);
+    record.push(wifi::FORMAT);
+    record.extend(u16::try_from(body.len()).unwrap_or(u16::MAX).to_le_bytes());
+    record.extend(body);
+    let check = crc32(record.get(wifi::MAGIC.len()..).unwrap_or_default());
+    record.extend(check.to_le_bytes());
+    record
+}
+
+fn credentials_message(record: &[u8]) -> Message<'_> {
+    Message::Credentials {
+        record: CredentialsRecord::new(record)
+            .unwrap_or_else(|| unreachable!("test records fit the limit")),
+    }
+}
+
+#[test]
+fn credentials_from_the_host_reach_the_store_and_the_host_hears_that_they_are_kept()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let protected = protected_record();
+    bench.host_sends(&credentials_message(&protected))?;
+    assert_eq!(bench.host_heard(), [payload(&Message::Kept)]);
+    assert_eq!(rig.credentials.record(), Some(protected));
+    let open = open_record();
+    bench.host_sends(&credentials_message(&open))?;
+    assert_eq!(
+        rig.credentials.record(),
+        Some(open),
+        "a later record takes the place of the one before"
+    );
+    bench.host_sends(&Message::Hello)?;
+    assert_eq!(
+        bench.host_heard(),
+        [
+            payload(&Message::Kept),
+            payload(&Message::Kept),
+            welcome(0, [true, false, false, false])
+        ]
+    );
+    assert!(!bench.restarted(), "the run goes on after a keep");
+    Ok(())
+}
+
+#[test]
+fn a_credentials_record_that_the_core_refuses_comes_back_refused_and_keeps_nothing()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let kept = open_record();
+    rig.credentials.put(&kept);
+    let mut damaged = protected_record();
+    if let Some(byte) = damaged.get_mut(10) {
+        *byte ^= 0x01;
+    }
+    let short = sealed_credentials(&[&[13], NETWORK, &[1, 7], b"seven!!"]);
+    assert_eq!(
+        wifi::decode(&short).err(),
+        Some(RecordFault::Capacity),
+        "the envelope holds, so the field rules refuse the record"
+    );
+    let mut settings = [0; device_core::settings::RECORD_BYTES];
+    let length = device_core::settings::encode(&Settings::DEFAULT, &mut settings).unwrap_or(0);
+    let records: [&[u8]; 4] = [
+        &[],
+        &damaged,
+        &short,
+        settings.get(..length).unwrap_or_default(),
+    ];
+    for record in records {
+        bench.host_sends(&credentials_message(record))?;
+    }
+    assert_eq!(
+        bench.host_heard(),
+        vec![refused(Kind::Credentials, Refusal::Record); records.len()]
+    );
+    assert_eq!(
+        rig.credentials.record(),
+        Some(kept),
+        "a refused record leaves the kept one"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_store_that_refuses_answers_the_keep_and_the_forget_with_a_refusal_of_the_store()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let kept = open_record();
+    rig.credentials.put(&kept);
+    rig.credentials.break_writes(true);
+    bench.host_sends(&credentials_message(&protected_record()))?;
+    bench.host_sends(&Message::Forget)?;
+    assert_eq!(
+        bench.host_heard(),
+        [
+            refused(Kind::Credentials, Refusal::Store),
+            refused(Kind::Forget, Refusal::Store)
+        ]
+    );
+    assert_eq!(rig.credentials.record(), Some(kept));
+    assert!(!bench.restarted());
+    Ok(())
+}
+
+#[test]
+fn a_forget_drops_the_kept_credentials_and_the_host_hears_that_they_are_forgotten() -> io::Result<()>
+{
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    rig.credentials.put(&protected_record());
+    bench.host_sends(&Message::Forget)?;
+    assert_eq!(bench.host_heard(), [payload(&Message::Forgotten)]);
+    assert_eq!(rig.credentials.record(), None);
+    bench.host_sends(&Message::Forget)?;
+    assert_eq!(
+        bench.host_heard(),
+        [payload(&Message::Forgotten), payload(&Message::Forgotten)],
+        "a store without credentials forgets nothing and answers alike"
+    );
+    assert!(!bench.restarted());
+    Ok(())
+}
+
 #[test]
 fn a_host_action_reaches_the_host_and_never_a_later_one() -> io::Result<()> {
     bench!(rig, bench, hosting());
@@ -3255,7 +3412,7 @@ fn minute_of_day(hour: u8, minute: u8) -> io::Result<MinuteOfDay> {
     MinuteOfDay::at(hour, minute).ok_or_else(|| io::Error::other("the minute is valid"))
 }
 
-/// The default settings with the alarm armed at a minute of the day.
+/// The default settings with the tool `Alarm` armed at a minute of the day.
 const fn armed_at(minute: u16) -> Settings {
     match MinuteOfDay::new(minute) {
         Some(at) => Settings::DEFAULT.with_alarm(Alarm { at, armed: true }),
@@ -3263,12 +3420,12 @@ const fn armed_at(minute: u16) -> Settings {
     }
 }
 
-/// The alarm armed one minute after the kept time of the clock, 21:34:56.
+/// The tool `Alarm` armed one minute after the kept time of the clock, 21:34:56.
 const ARMED_AT_21_35: Settings = armed_at(21 * 60 + 35);
-/// The alarm armed at 06:55, one step before its default time.
+/// The tool `Alarm` armed at 06:55, one step before its default time.
 const ARMED_AT_06_55: Settings = armed_at(6 * 60 + 55);
 
-/// Opens the alarm tool, the last row of the tool list, from the layer view of the built-in profile.
+/// Opens the tool `Alarm`, the last row of the tool list, from the layer view of the built-in profile.
 fn open_alarm(bench: &mut Bench<'_>) -> io::Result<()> {
     open_row(bench, SystemRow::Tools)?;
     bench.press(Key::Boot)?;

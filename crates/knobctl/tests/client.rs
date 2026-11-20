@@ -3,6 +3,7 @@ use device_core::{
     hid::ConsumerUsage,
     profile::{RECORD_CAPACITY, decode, encode},
     registry::DESK,
+    wifi::{self, Credentials, Passphrase, Ssid},
 };
 use device_preview::board::payload;
 use device_preview::{
@@ -11,7 +12,7 @@ use device_preview::{
 };
 use host_link::{
     FRAME_CAPACITY, frame,
-    message::{Message, Refusal, Slot},
+    message::{Kind, Message, Refusal, Slot},
 };
 use knobctl::{
     apply::{ApplyFault, apply},
@@ -150,6 +151,96 @@ fn the_client_greets_selects_reads_and_writes_through_the_tasks() -> io::Result<
     assert!(bench.restarted());
     assert_eq!(rig.profiles.record(2), Some(record_of(&second())));
     Ok(())
+}
+
+/// A network name that exists in these tests alone.
+const NETWORK: &[u8] = b"synthetic-net";
+/// A passphrase that exists in these tests alone.
+const PASSPHRASE: &[u8] = b"synthetic horse 9!";
+
+fn protected() -> Credentials {
+    let ssid = Ssid::new(NETWORK)
+        .unwrap_or_else(|fault| unreachable!("the test name is valid: {fault:?}"));
+    let passphrase = Passphrase::new(PASSPHRASE)
+        .unwrap_or_else(|fault| unreachable!("the test passphrase is valid: {fault:?}"));
+    Credentials::protected(ssid, passphrase)
+}
+
+fn credentials_record(credentials: &Credentials) -> Vec<u8> {
+    let mut record = vec![0; wifi::RECORD_CAPACITY];
+    let length = wifi::encode(credentials, &mut record).unwrap_or_default();
+    record.truncate(length);
+    record
+}
+
+#[test]
+fn the_client_hands_credentials_to_the_tasks_and_asks_them_to_forget() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let mut client = Client::new(OnBoard {
+        bench: &mut bench,
+        read: 0,
+    });
+    assert_eq!(client.keep_credentials(&protected()), Ok(()));
+    assert_eq!(
+        rig.credentials.record(),
+        Some(credentials_record(&protected()))
+    );
+    assert_eq!(client.forget_credentials(), Ok(()));
+    assert_eq!(rig.credentials.record(), None);
+    rig.credentials.break_writes(true);
+    assert_eq!(
+        client.keep_credentials(&protected()),
+        Err(ClientFault::Refused(Refusal::Store))
+    );
+    assert_eq!(
+        client.forget_credentials(),
+        Err(ClientFault::Refused(Refusal::Store))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_credentials_request_takes_its_own_answer_or_refusal_alone() {
+    let refused = scripted(Vec::from([framed(&Message::Refused {
+        kind: Kind::Credentials,
+        reason: Refusal::Record,
+    })]));
+    let mut client = refused;
+    assert_eq!(
+        client.keep_credentials(&protected()),
+        Err(ClientFault::Refused(Refusal::Record))
+    );
+    for (reply, keeps) in [
+        (framed(&Message::Forgotten), true),
+        (
+            framed(&Message::Refused {
+                kind: Kind::Forget,
+                reason: Refusal::Store,
+            }),
+            true,
+        ),
+        (framed(&Message::Kept), false),
+        (
+            framed(&Message::Refused {
+                kind: Kind::Credentials,
+                reason: Refusal::Store,
+            }),
+            false,
+        ),
+    ] {
+        let mut client = scripted(Vec::from([reply]));
+        let answered = if keeps {
+            client.keep_credentials(&protected())
+        } else {
+            client.forget_credentials()
+        };
+        assert_eq!(
+            answered,
+            Err(ClientFault::Silent),
+            "an answer of another request"
+        );
+    }
 }
 
 #[test]

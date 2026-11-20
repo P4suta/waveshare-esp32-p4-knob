@@ -2,9 +2,9 @@ use device_core::{
     record::{CHECKSUM_BYTES, HEADER_BYTES, RecordFault, crc32},
     settings::{self, Settings},
     wifi::{
-        Credentials, FORMAT, KEY_DIGITS, LONGEST_PASSPHRASE, MAGIC, Passphrase, PassphraseFault,
-        RECORD_CAPACITY, Revealed, SHORTEST_PASSPHRASE, SSID_CAPACITY, Ssid, SsidFault, decode,
-        encode,
+        Credentials, FORMAT, KEY_DIGITS, LONGEST_PASSPHRASE, Lengths, MAGIC, Passphrase,
+        PassphraseFault, RECORD_CAPACITY, Revealed, SHORTEST_PASSPHRASE, SSID_CAPACITY, Ssid,
+        SsidFault, decode, encode,
     },
 };
 
@@ -228,6 +228,31 @@ fn credentials_cover_an_open_network_and_reveal_their_bytes_to_the_radio() {
     assert_eq!(
         revealed(&Credentials::protected(ssid(NETWORK), passphrase(KEY))),
         (NETWORK.to_vec(), Some(KEY.to_vec()))
+    );
+}
+
+#[test]
+fn the_lengths_count_the_octets_of_the_name_and_the_characters_of_the_passphrase() {
+    assert_eq!(
+        Credentials::protected(ssid(NETWORK), passphrase(PASSPHRASE)).lengths(),
+        Lengths {
+            ssid: 13,
+            passphrase: Some(18)
+        }
+    );
+    assert_eq!(
+        Credentials::protected(ssid(b"n"), passphrase(KEY)).lengths(),
+        Lengths {
+            ssid: 1,
+            passphrase: Some(64)
+        }
+    );
+    assert_eq!(
+        Credentials::open(ssid(&[b'n'; SSID_CAPACITY])).lengths(),
+        Lengths {
+            ssid: 32,
+            passphrase: None
+        }
     );
 }
 

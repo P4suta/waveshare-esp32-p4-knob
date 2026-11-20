@@ -6,9 +6,10 @@ use device_core::{
     registry::DESK,
     settings::{Home, RECORD_BYTES, Setting, Settings, encode},
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
+    wifi::{self, Credentials, Passphrase, Ssid},
 };
 use device_preview::{
-    board::{FRAME_BYTES, canvas},
+    board::{FRAME_BYTES, Incoming, canvas},
     replay::{NoFrame, OUTPUTS, Recording, digest, play, replay, session, take},
     script::parse,
 };
@@ -16,6 +17,7 @@ use device_ui::{
     canvas::{Canvas, PIXELS},
     screen::{BatteryView, ProgramSheet},
 };
+use host_link::message::{CredentialsRecord, Message};
 use p4knob_bsp::timing::KNOB_SAMPLE_US;
 use std::io;
 
@@ -255,9 +257,12 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
     let built_in: Vec<&str> = OUTPUTS
         .iter()
         .copied()
-        .filter(|kind| *kind != "midi")
+        .filter(|kind| *kind != "midi" && *kind != "credentials")
         .collect();
-    assert_eq!(kinds, built_in, "the built-in profile binds no MIDI action");
+    assert_eq!(
+        kinds, built_in,
+        "the built-in profile binds no MIDI action, and no script reaches the serial channel that carries credentials"
+    );
     let steps = parse("wait 600\nturn cw\n").map_err(io::Error::other)?;
     let mixed = replay(&mixer(), &steps)?.log();
     let packets = lines(&mixed, "midi");
@@ -433,6 +438,66 @@ fn fail_and_lose_lines_set_what_the_program_page_shows() -> io::Result<()> {
         "the simulator reads at the period of the sampler and holds no stack to measure"
     );
     Ok(())
+}
+
+/// A network name that exists in these tests alone.
+const NETWORK: &[u8] = b"synthetic-net";
+/// A passphrase that exists in these tests alone.
+const PASSPHRASE: &[u8] = b"synthetic horse 9!";
+
+fn faulted(fault: impl std::fmt::Debug) -> io::Error {
+    io::Error::other(format!("{fault:?}"))
+}
+
+fn credentials_record(credentials: &Credentials) -> io::Result<Vec<u8>> {
+    let mut record = vec![0; wifi::RECORD_CAPACITY];
+    let length = wifi::encode(credentials, &mut record).map_err(faulted)?;
+    record.truncate(length);
+    Ok(record)
+}
+
+/// The decimal list that a derived debug form of the bytes would show.
+fn decimal(bytes: &[u8]) -> String {
+    let numbers: Vec<String> = bytes.iter().map(u8::to_string).collect();
+    numbers.join(", ")
+}
+
+fn hexadecimal(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[test]
+fn a_credentials_line_shows_the_lengths_of_what_the_store_kept_and_never_its_bytes()
+-> io::Result<()> {
+    let ssid = || Ssid::new(NETWORK).map_err(faulted);
+    let passphrase = Passphrase::new(PASSPHRASE).map_err(faulted)?;
+    let protected = credentials_record(&Credentials::protected(ssid()?, passphrase))?;
+    let open = credentials_record(&Credentials::open(ssid()?))?;
+    session(&DESK, |bench| {
+        bench.host(Incoming::Arrive)?;
+        for record in [&protected, &open] {
+            let record = CredentialsRecord::new(record)
+                .ok_or_else(|| io::Error::other("the record outgrows a message"))?;
+            bench.host_sends(&Message::Credentials { record })?;
+        }
+        bench.host_sends(&Message::Forget)?;
+        let log = take(bench)?.lines.join("\n");
+        for secret in [NETWORK, PASSPHRASE] {
+            let text = String::from_utf8_lossy(secret).into_owned();
+            for shown in [text, hexadecimal(secret), decimal(secret)] {
+                assert!(!log.contains(&shown), "{log}");
+            }
+        }
+        assert_eq!(
+            untimed(&log, "credentials"),
+            [
+                "credentials kept 13 18",
+                "credentials kept 13 open",
+                "credentials forgotten"
+            ]
+        );
+        Ok(())
+    })
 }
 
 #[test]

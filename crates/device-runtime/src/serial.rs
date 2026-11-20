@@ -1,7 +1,7 @@
 //! The task that answers the messages of a program on the host.
 
 use crate::{
-    ports::{ByteLink, LinkLost, ProfileStore, Timebase},
+    ports::{ByteLink, CredentialsStore, LinkLost, ProfileStore, Timebase},
     slots::{LinkMemory, Restart, Slots},
     state::System,
 };
@@ -9,13 +9,19 @@ use device_core::{
     app::Event,
     diagnostics::LinkCounters,
     profile::{self, RECORD_CAPACITY},
+    wifi,
 };
 use embassy_futures::select::{Either, select};
 use host_link::{
     frame::{self, Decoder, Feed},
-    message::{self, Kind, Message, MessageFault, Refusal, Slot},
+    message::{self, CREDENTIALS_LIMIT, Kind, Message, MessageFault, Refusal, Slot},
 };
 use pcf85063::Kept;
+
+const _: () = assert!(
+    wifi::RECORD_CAPACITY <= CREDENTIALS_LIMIT,
+    "a host message has to carry the longest credentials record"
+);
 
 /// Changes the counters of the host link that the shared state keeps.
 fn tally(system: &System, change: impl FnOnce(&mut LinkCounters)) {
@@ -53,11 +59,13 @@ const fn refused(kind: Kind, reason: Refusal) -> Answer<'static> {
 /// Decides the answer to one message under the slots and the active slot.
 ///
 /// A written record has to pass the profile decoder before the store takes it.
+/// A credentials record has to pass the credentials decoder before its store keeps it, and the decoded value stays inside this call.
 fn answer<'r>(
     message: Message<'_>,
     slots: Slots<'_>,
     active: u8,
     store: &mut impl ProfileStore,
+    credentials: &mut impl CredentialsStore,
     record: &'r mut [u8; RECORD_CAPACITY],
 ) -> Answer<'r> {
     match message {
@@ -99,11 +107,29 @@ fn answer<'r>(
             seconds,
             offset_minutes: offset.minutes(),
         },
+        Message::Credentials { record: given } => {
+            if wifi::decode(given.bytes()).is_err() {
+                refused(Kind::Credentials, Refusal::Record)
+            } else if credentials.keep(given.bytes()).is_err() {
+                refused(Kind::Credentials, Refusal::Store)
+            } else {
+                Answer::Reply(Message::Kept)
+            }
+        }
+        Message::Forget => {
+            if credentials.forget().is_err() {
+                refused(Kind::Forget, Refusal::Store)
+            } else {
+                Answer::Reply(Message::Forgotten)
+            }
+        }
         Message::Welcome { .. }
         | Message::Record { .. }
         | Message::Action { .. }
         | Message::Written { .. }
-        | Message::Refused { .. } => refused(message.kind(), Refusal::Unexpected),
+        | Message::Refused { .. }
+        | Message::Kept
+        | Message::Forgotten => refused(message.kind(), Refusal::Unexpected),
     }
 }
 
@@ -133,6 +159,7 @@ pub async fn serial_task(
     time: &impl Timebase,
     mut serial: impl ByteLink,
     mut store: impl ProfileStore,
+    mut credentials: impl CredentialsStore,
     slots: Slots<'_>,
     memory: LinkMemory<'_>,
 ) -> Restart {
@@ -180,7 +207,14 @@ pub async fn serial_task(
                 });
             }
             let next = match decoded {
-                Ok(message) => answer(message, slots, system.active.get(), &mut store, record),
+                Ok(message) => answer(
+                    message,
+                    slots,
+                    system.active.get(),
+                    &mut store,
+                    &mut credentials,
+                    record,
+                ),
                 Err(MessageFault::Format(_)) => refused(Kind::Hello, Refusal::Format),
                 Err(
                     MessageFault::Empty

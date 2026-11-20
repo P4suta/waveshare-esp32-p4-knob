@@ -61,6 +61,7 @@ pub async fn run<P: Ports>(
         usb,
         card,
         profiles,
+        credentials,
         serial,
         program,
         radio,
@@ -89,7 +90,7 @@ pub async fn run<P: Ports>(
         program,
     };
     let core = app_task(&system, slots, settings, ports, written, radio_present);
-    let host = serial_task(&system, &time, serial, profiles, slots, memory);
+    let host = serial_task(&system, &time, serial, profiles, credentials, slots, memory);
     match select(join3(inputs, core, outputs), host).await {
         Either::First(((never, ..), ..)) => match never {},
         Either::Second(restart) => restart,

@@ -1,11 +1,47 @@
 use host_link::message::{
-    FORMAT, Kind, Level, Message, MessageFault, Offset, PAYLOAD_CAPACITY, RECORD_LIMIT, Refusal,
-    Slot, decode,
+    CREDENTIALS_LIMIT, CredentialsRecord, FORMAT, Kind, Level, Message, MessageFault, Offset,
+    PAYLOAD_CAPACITY, RECORD_LIMIT, Refusal, Slot, decode,
 };
+
+/// A passphrase that exists in these tests alone.
+const PASSPHRASE: &[u8] = b"synthetic horse 9!";
 
 fn slot(index: u8) -> Slot {
     Slot::new(index).unwrap_or(Slot::FIRST)
 }
+
+/// Bytes in the place of a credentials record, which hold the synthetic passphrase as a record holds it.
+fn credentials_bytes() -> Vec<u8> {
+    let parts: [&[u8]; 3] = [
+        b"P4KW\x01\x22\x00\x0dsynthetic-net\x01\x12",
+        PASSPHRASE,
+        &[0; 4],
+    ];
+    parts.concat()
+}
+
+fn credentials(bytes: &[u8]) -> CredentialsRecord<'_> {
+    CredentialsRecord::new(bytes).unwrap_or_else(|| unreachable!("test records fit the limit"))
+}
+
+/// The kinds that this format holds, in the order of their codes.
+const KINDS: [Kind; 15] = [
+    Kind::Hello,
+    Kind::Select,
+    Kind::Write,
+    Kind::Read,
+    Kind::Volume,
+    Kind::Time,
+    Kind::Credentials,
+    Kind::Forget,
+    Kind::Welcome,
+    Kind::Record,
+    Kind::Action,
+    Kind::Written,
+    Kind::Refused,
+    Kind::Kept,
+    Kind::Forgotten,
+];
 
 fn encoded(message: &Message<'_>) -> Vec<u8> {
     let mut out = vec![0; PAYLOAD_CAPACITY];
@@ -17,6 +53,7 @@ fn encoded(message: &Message<'_>) -> Vec<u8> {
 #[test]
 fn every_message_kind_decodes_to_what_it_encoded() {
     let record = [0x50, 0x34, 0x4B, 0x50, 0x01, 0x00, 0x7F];
+    let held = credentials_bytes();
     let messages = [
         Message::Hello,
         Message::Select { slot: slot(3) },
@@ -48,12 +85,95 @@ fn every_message_kind_decodes_to_what_it_encoded() {
             kind: Kind::Write,
             reason: Refusal::Record,
         },
+        Message::Credentials {
+            record: credentials(&held),
+        },
+        Message::Credentials {
+            record: credentials(&[]),
+        },
+        Message::Forget,
+        Message::Kept,
+        Message::Forgotten,
+        Message::Refused {
+            kind: Kind::Credentials,
+            reason: Refusal::Record,
+        },
+        Message::Refused {
+            kind: Kind::Forget,
+            reason: Refusal::Store,
+        },
     ];
     for message in messages {
         let bytes = encoded(&message);
         assert_eq!(bytes.first(), Some(&FORMAT), "{message:?}");
         assert_eq!(decode(&bytes), Ok(message), "{message:?}");
     }
+}
+
+#[test]
+fn each_kind_has_a_code_of_its_own() {
+    for kind in KINDS {
+        assert_eq!(Kind::from_code(kind.code()), Some(kind), "{kind:?}");
+    }
+    let codes: Vec<u8> = KINDS.iter().map(|kind| kind.code()).collect();
+    assert_eq!(
+        codes,
+        [
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86,
+            0x87
+        ]
+    );
+}
+
+#[test]
+fn a_credentials_message_carries_a_record_of_up_to_128_bytes_as_given() {
+    assert!(CredentialsRecord::new(&[0x11; CREDENTIALS_LIMIT + 1]).is_none());
+    let longest = [0x11; CREDENTIALS_LIMIT];
+    let records: [&[u8]; 3] = [&[], b"P4KW", &longest];
+    for bytes in records {
+        let message = Message::Credentials {
+            record: credentials(bytes),
+        };
+        let payload = encoded(&message);
+        assert_eq!(payload, [&[FORMAT, 0x07][..], bytes].concat());
+        let Ok(Message::Credentials { record }) = decode(&payload) else {
+            unreachable!("the payload holds a credentials message");
+        };
+        assert_eq!(record.bytes(), bytes);
+    }
+    let long = [Vec::from([FORMAT, 0x07]), vec![0x11; CREDENTIALS_LIMIT + 1]].concat();
+    assert_eq!(decode(&long), Err(MessageFault::Length { kind: 0x07 }));
+}
+
+/// The decimal list that a derived debug form of the bytes would show.
+fn decimal(bytes: &[u8]) -> String {
+    let numbers: Vec<String> = bytes.iter().map(u8::to_string).collect();
+    numbers.join(", ")
+}
+
+fn hexadecimal(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[test]
+fn the_debug_form_of_a_credentials_message_shows_the_length_of_its_record_alone() {
+    let held = credentials_bytes();
+    let message = Message::Credentials {
+        record: credentials(&held),
+    };
+    let shown = format!("{message:?} {:?}", credentials(&held));
+    let text = String::from_utf8_lossy(PASSPHRASE);
+    for secret in [
+        text.to_string(),
+        hexadecimal(PASSPHRASE),
+        decimal(PASSPHRASE),
+    ] {
+        assert!(!shown.contains(&secret), "{shown}");
+    }
+    assert!(
+        shown.contains(&format!("length: {}", held.len())),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -81,6 +201,15 @@ fn the_layouts_put_each_field_in_its_place() {
         encoded(&Message::Action { id: 0x1234 }),
         [FORMAT, 0x83, 0x34, 0x12]
     );
+    assert_eq!(
+        encoded(&Message::Credentials {
+            record: credentials(&[0x50, 0x34])
+        }),
+        [FORMAT, 0x07, 0x50, 0x34]
+    );
+    assert_eq!(encoded(&Message::Forget), [FORMAT, 0x08]);
+    assert_eq!(encoded(&Message::Kept), [FORMAT, 0x86]);
+    assert_eq!(encoded(&Message::Forgotten), [FORMAT, 0x87]);
 }
 
 #[test]
@@ -93,16 +222,19 @@ fn a_foreign_format_an_unknown_kind_or_a_short_payload_is_refused() {
 
 #[test]
 fn a_payload_of_the_wrong_length_is_refused() {
-    let cases: [&[u8]; 9] = [
+    let cases: [&[u8]; 12] = [
         &[FORMAT, 0x01, 0],
         &[FORMAT, 0x02],
         &[FORMAT, 0x02, 0, 0],
         &[FORMAT, 0x03, 0],
         &[FORMAT, 0x05, 50],
         &[FORMAT, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        &[FORMAT, 0x08, 0],
         &[FORMAT, 0x83, 0x34],
         &[FORMAT, 0x84],
         &[FORMAT, 0x85, 0x03],
+        &[FORMAT, 0x86, 0],
+        &[FORMAT, 0x87, 0],
     ];
     for bytes in cases {
         assert_eq!(
@@ -178,5 +310,17 @@ fn an_output_without_room_refuses_the_encoding() {
         .encode(&mut [0; 8]),
         Err(host_link::Room),
         "an empty record has no layout"
+    );
+    let longest = [0x11; CREDENTIALS_LIMIT];
+    let message = Message::Credentials {
+        record: credentials(&longest),
+    };
+    assert_eq!(
+        message.encode(&mut [0; CREDENTIALS_LIMIT + 1]),
+        Err(host_link::Room)
+    );
+    assert_eq!(
+        message.encode(&mut [0; CREDENTIALS_LIMIT + 2]),
+        Ok(CREDENTIALS_LIMIT + 2)
     );
 }

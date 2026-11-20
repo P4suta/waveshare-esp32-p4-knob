@@ -1,9 +1,10 @@
 //! The host side of the host link: one request at a time, and the answer that belongs to it.
 
+use device_core::wifi::{self, Credentials};
 use host_link::{
     FRAME_CAPACITY,
     frame::{self, Decoder, Feed},
-    message::{self, Kind, Message, PAYLOAD_CAPACITY, Refusal, Slot},
+    message::{self, CredentialsRecord, Kind, Message, PAYLOAD_CAPACITY, Refusal, Slot},
 };
 use std::{collections::VecDeque, fmt, io, time::Duration};
 
@@ -46,6 +47,10 @@ pub enum Answer {
         kind: Kind,
         reason: Refusal,
     },
+    /// The device keeps the credentials that the host handed it.
+    Kept,
+    /// The device keeps no credentials.
+    Forgotten,
 }
 
 /// Why a request got no answer that it expects.
@@ -127,12 +132,16 @@ fn owned(message: Message<'_>) -> Answer {
         Message::Action { id } => Answer::Action { id },
         Message::Written { slot } => Answer::Written { slot: slot.index() },
         Message::Refused { kind, reason } => Answer::Refused { kind, reason },
+        Message::Kept => Answer::Kept,
+        Message::Forgotten => Answer::Forgotten,
         Message::Hello
         | Message::Select { .. }
         | Message::Write { .. }
         | Message::Read { .. }
         | Message::Volume { .. }
-        | Message::Time { .. } => Answer::Refused {
+        | Message::Time { .. }
+        | Message::Credentials { .. }
+        | Message::Forget => Answer::Refused {
             kind: message.kind(),
             reason: Refusal::Unexpected,
         },
@@ -238,11 +247,17 @@ impl<T: Transport> Client<T> {
                 Some(answer @ Answer::Written { .. }) if request == Kind::Write => {
                     return Ok(answer);
                 }
+                Some(Answer::Kept) if request == Kind::Credentials => return Ok(Answer::Kept),
+                Some(Answer::Forgotten) if request == Kind::Forget => {
+                    return Ok(Answer::Forgotten);
+                }
                 Some(
                     Answer::Welcome { .. }
                     | Answer::Record { .. }
                     | Answer::Written { .. }
-                    | Answer::Refused { .. },
+                    | Answer::Refused { .. }
+                    | Answer::Kept
+                    | Answer::Forgotten,
                 ) => {}
             }
         }
@@ -274,7 +289,9 @@ impl<T: Transport> Client<T> {
             Answer::Record { .. }
             | Answer::Action { .. }
             | Answer::Written { .. }
-            | Answer::Refused { .. } => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Refused { .. }
+            | Answer::Kept
+            | Answer::Forgotten => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -301,7 +318,12 @@ impl<T: Transport> Client<T> {
                         None => Err(ClientFault::Refused(Refusal::Slot)),
                     };
                 }
-                Some(Answer::Record { .. } | Answer::Written { .. }) => {}
+                Some(
+                    Answer::Record { .. }
+                    | Answer::Written { .. }
+                    | Answer::Kept
+                    | Answer::Forgotten,
+                ) => {}
             }
         }
     }
@@ -329,7 +351,9 @@ impl<T: Transport> Client<T> {
             Answer::Welcome { .. }
             | Answer::Action { .. }
             | Answer::Written { .. }
-            | Answer::Refused { .. } => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Refused { .. }
+            | Answer::Kept
+            | Answer::Forgotten => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -347,7 +371,55 @@ impl<T: Transport> Client<T> {
             Answer::Welcome { .. }
             | Answer::Record { .. }
             | Answer::Action { .. }
-            | Answer::Refused { .. } => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Refused { .. }
+            | Answer::Kept
+            | Answer::Forgotten => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+
+    /// Hands the device the credentials of one Wi-Fi network, which it keeps in place of the ones before.
+    ///
+    /// The record holds the passphrase as given, so it lives in this call and no answer or fault holds it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault for credentials that the device refuses and for a missing confirmation.
+    pub fn keep_credentials(&mut self, credentials: &Credentials) -> Result<(), ClientFault> {
+        let mut record = [0; wifi::RECORD_CAPACITY];
+        let length = wifi::encode(credentials, &mut record).map_err(|_| ClientFault::Record)?;
+        let record = record
+            .get(..length)
+            .and_then(CredentialsRecord::new)
+            .ok_or(ClientFault::Record)?;
+        self.forget_stale();
+        self.send(&Message::Credentials { record })?;
+        match self.answer(Kind::Credentials)? {
+            Answer::Kept => Ok(()),
+            Answer::Welcome { .. }
+            | Answer::Record { .. }
+            | Answer::Action { .. }
+            | Answer::Written { .. }
+            | Answer::Refused { .. }
+            | Answer::Forgotten => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+
+    /// Asks the device to forget the credentials that it keeps.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the device refuses and for a missing confirmation.
+    pub fn forget_credentials(&mut self) -> Result<(), ClientFault> {
+        self.forget_stale();
+        self.send(&Message::Forget)?;
+        match self.answer(Kind::Forget)? {
+            Answer::Forgotten => Ok(()),
+            Answer::Welcome { .. }
+            | Answer::Record { .. }
+            | Answer::Action { .. }
+            | Answer::Written { .. }
+            | Answer::Refused { .. }
+            | Answer::Kept => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 }

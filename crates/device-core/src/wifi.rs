@@ -190,6 +190,24 @@ impl Credentials {
             passphrase: self.passphrase.as_ref().map(Passphrase::bytes),
         }
     }
+
+    /// The lengths of the name and the passphrase, which a log shows in place of their bytes.
+    #[must_use]
+    pub fn lengths(&self) -> Lengths {
+        Lengths {
+            ssid: self.ssid.length,
+            passphrase: self.passphrase.as_ref().map(|passphrase| passphrase.length),
+        }
+    }
+}
+
+/// The lengths of credentials without their bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lengths {
+    /// The octets of the network name.
+    pub ssid: u8,
+    /// The characters of the passphrase or the digits of the key, or none for an open network.
+    pub passphrase: Option<u8>,
 }
 
 impl fmt::Debug for Credentials {

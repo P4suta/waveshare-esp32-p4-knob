@@ -1,11 +1,14 @@
 //! The messages of the link, each with the format byte, a kind byte, and the fields of its kind in little-endian order.
 
 use crate::Room;
+use core::fmt;
 
 /// The layout that this code writes and reads, which starts every message.
 pub const FORMAT: u8 = 1;
 /// The longest profile record that a message carries.
 pub const RECORD_LIMIT: usize = 2048;
+/// The longest credentials record that a message carries.
+pub const CREDENTIALS_LIMIT: usize = 128;
 /// The longest firmware name in a greeting.
 pub const FIRMWARE_LIMIT: usize = 32;
 /// The length of the longest message.
@@ -85,6 +88,38 @@ impl Offset {
     }
 }
 
+/// The bytes of a credentials record, at most [`CREDENTIALS_LIMIT`] of them, which hold a passphrase as given.
+///
+/// The link carries every length up to the limit, so the decoder of the core judges an empty record too.
+/// The debug form shows the length alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct CredentialsRecord<'a>(&'a [u8]);
+
+impl<'a> CredentialsRecord<'a> {
+    #[must_use]
+    pub const fn new(bytes: &'a [u8]) -> Option<Self> {
+        if bytes.len() <= CREDENTIALS_LIMIT {
+            Some(Self(bytes))
+        } else {
+            None
+        }
+    }
+
+    #[must_use]
+    pub const fn bytes(self) -> &'a [u8] {
+        self.0
+    }
+}
+
+impl fmt::Debug for CredentialsRecord<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CredentialsRecord")
+            .field("length", &self.0.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// What a message carries, which its second byte names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -94,11 +129,15 @@ pub enum Kind {
     Read,
     Volume,
     Time,
+    Credentials,
+    Forget,
     Welcome,
     Record,
     Action,
     Written,
     Refused,
+    Kept,
+    Forgotten,
 }
 
 impl Kind {
@@ -111,11 +150,15 @@ impl Kind {
             Self::Read => 0x04,
             Self::Volume => 0x05,
             Self::Time => 0x06,
+            Self::Credentials => 0x07,
+            Self::Forget => 0x08,
             Self::Welcome => 0x81,
             Self::Record => 0x82,
             Self::Action => 0x83,
             Self::Written => 0x84,
             Self::Refused => 0x85,
+            Self::Kept => 0x86,
+            Self::Forgotten => 0x87,
         }
     }
 
@@ -128,11 +171,15 @@ impl Kind {
             0x04 => Self::Read,
             0x05 => Self::Volume,
             0x06 => Self::Time,
+            0x07 => Self::Credentials,
+            0x08 => Self::Forget,
             0x81 => Self::Welcome,
             0x82 => Self::Record,
             0x83 => Self::Action,
             0x84 => Self::Written,
             0x85 => Self::Refused,
+            0x86 => Self::Kept,
+            0x87 => Self::Forgotten,
             _ => return None,
         })
     }
@@ -145,9 +192,9 @@ pub enum Refusal {
     Format,
     /// The slot holds no profile.
     Slot,
-    /// The record fails the profile decoder.
+    /// The record fails the profile decoder or the credentials decoder of the core.
     Record,
-    /// The store failed to take the record.
+    /// The store failed to take the record or to forget the credentials.
     Store,
     /// The device takes no message of that kind from a host.
     Unexpected,
@@ -191,6 +238,10 @@ pub enum Message<'a> {
     Volume { level: Level, muted: bool },
     /// A host sets the clock to seconds since the Unix epoch and a local offset.
     Time { seconds: u64, offset: Offset },
+    /// A host hands the device the credentials record of one Wi-Fi network.
+    Credentials { record: CredentialsRecord<'a> },
+    /// A host asks the device to forget the credentials that it keeps.
+    Forget,
     /// The device answers a greeting with its active slot, its filled slots, and its firmware name.
     Welcome {
         active: Slot,
@@ -205,6 +256,10 @@ pub enum Message<'a> {
     Written { slot: Slot },
     /// The device refused a message of a kind.
     Refused { kind: Kind, reason: Refusal },
+    /// The device keeps the credentials of the record in place of the ones before.
+    Kept,
+    /// The device keeps no credentials.
+    Forgotten,
 }
 
 /// Why a payload holds no message.
@@ -254,11 +309,15 @@ impl Message<'_> {
             Self::Read { .. } => Kind::Read,
             Self::Volume { .. } => Kind::Volume,
             Self::Time { .. } => Kind::Time,
+            Self::Credentials { .. } => Kind::Credentials,
+            Self::Forget => Kind::Forget,
             Self::Welcome { .. } => Kind::Welcome,
             Self::Record { .. } => Kind::Record,
             Self::Action { .. } => Kind::Action,
             Self::Written { .. } => Kind::Written,
             Self::Refused { .. } => Kind::Refused,
+            Self::Kept => Kind::Kept,
+            Self::Forgotten => Kind::Forgotten,
         }
     }
 
@@ -272,7 +331,8 @@ impl Message<'_> {
         writer.byte(FORMAT)?;
         writer.byte(self.kind().code())?;
         match *self {
-            Self::Hello => {}
+            Self::Hello | Self::Forget | Self::Kept | Self::Forgotten => {}
+            Self::Credentials { record } => writer.bytes(record.0)?,
             Self::Select { slot } | Self::Read { slot } | Self::Written { slot } => {
                 writer.byte(slot.0)?;
             }
@@ -349,6 +409,12 @@ pub fn decode(payload: &[u8]) -> Result<Message<'_>, MessageFault> {
     let slot = |index: u8| Slot::new(index).ok_or(field);
     Ok(match (kind, fields) {
         (Kind::Hello, []) => Message::Hello,
+        (Kind::Forget, []) => Message::Forget,
+        (Kind::Kept, []) => Message::Kept,
+        (Kind::Forgotten, []) => Message::Forgotten,
+        (Kind::Credentials, record) => Message::Credentials {
+            record: CredentialsRecord::new(record).ok_or(length)?,
+        },
         (Kind::Select, [index]) => Message::Select {
             slot: slot(*index)?,
         },
@@ -409,7 +475,10 @@ pub fn decode(payload: &[u8]) -> Result<Message<'_>, MessageFault> {
             | Kind::Time
             | Kind::Welcome
             | Kind::Action
-            | Kind::Refused,
+            | Kind::Refused
+            | Kind::Forget
+            | Kind::Kept
+            | Kind::Forgotten,
             _,
         ) => return Err(length),
     })

@@ -308,6 +308,8 @@ They reject 7 and 65 characters and the characters 0, 31, 127, 128, and 255 at b
 They accept 64 digits of either case and take 63 digits as a passphrase.
 They reject 64 characters with a neighbor of a digit range, such as `/`, `:`, `@`, `G`, `` ` ``, or `g`.
 They reject a debug form that shows more than the lengths, and debug forms that differ between two credentials of equal lengths.
+The length tests count the octets of the name and the characters of the passphrase or the digits of a key.
+A first accessor that gave zero lengths failed them, and so did a passphrase length taken from the name and every name length taken as the capacity.
 The record tests of the credentials reject every truncated prefix, each envelope fault, each field outside its rule, an unknown kind, and bytes left over.
 They reject a settings record as another magic, and every accepted record encodes back to the same bytes.
 A first module with derived debug forms and constructors that accepted every value failed all 14 tests on an assertion.
@@ -513,11 +515,16 @@ They reject fewer than three status statements, a read count that stands still, 
 A status statement without the free bytes of the main stack doesn't count among the three.
 The registry tests reject a port without a firmware facet and a firmware type that fills no port of its record in its place.
 They reject a placeholder without its deferral, a deferral that outlives its placeholder, and a firmware type that fills a port without a record.
+A credentials record that named a missing placeholder failed the registry gate.
 The stuffing tests compare the published examples of the Wikipedia article on consistent overhead byte stuffing and decode 92 generated payloads.
 The frame tests compare the check with its published value and decode frames byte by byte, back to back, after a damaged frame, and after an overlong one.
 They also decode a frame after a reset inside a partial frame and inside an overlong one, and a reset that keeps either state failed them.
 The message tests decode every kind to what it encoded and refuse each layout fault and each field outside its range.
 Five temporary changes failed those tests: an eager block after a full block, a skipped check, an overlong frame that keeps its bytes, and two unbounded fields.
+The message tests also carry a credentials record of 0 to 128 bytes as given and refuse a longer one.
+They reject a debug form of a credentials message that shows the passphrase as text, in hexadecimal, or as a list of numbers.
+The derived debug form of the first record type showed the passphrase as a list of numbers and failed that test.
+Four temporary changes failed them: a record at the limit refused, a debug form with the bytes, the code of `Kept` on `Forgotten`, and an encoder that drops the record.
 The link tests reject a rule that merges a down and an up into no change or reports a change twice.
 They reject a lost report that leaves the link up, and one that shows a change on a link that stays down.
 They reject a delivery that completes without a taken report, or that ends as lost after the host took the report.
@@ -674,11 +681,27 @@ They also run a host action before and after a departure, a burst of host action
 Six temporary changes failed them, starting with a decoder that keeps a cut frame and a selection without a new scene.
 The others were a selection of an empty slot, a write without the profile decoder, a run that ends only after a confirmation, and a welcome at the first slot.
 The burst case shows that the fake drains the queue, and no case shows a core that waits on a full queue, because the fake refuses each write at once.
+The credentials cases keep a protected record and then an open one, and the open one takes the place of the first.
+They refuse an empty, a damaged, a short-passphrase, and a settings record as records, and the record that the store kept stays.
+They refuse a keep and a forget of a failing store as store faults, forget the kept record twice, and find no restart after any of them.
+The fake of the credentials store reads each record through the decoder of the core for its lengths.
+A serial task that skips the decoder hears a refusal of the store for that reason.
+Three temporary changes failed them: a serial task without the decoder, a forget answered as a keep, and a store fault answered as a refused record.
 The text tests turn the built-in profile into text and back unchanged, build a written profile, and refuse an unknown usage, trigger, and home layer.
 The client tests greet, select, read, and write through the production tasks on the host board, and they refuse an empty slot and a damaged record.
 A scripted channel shows that a late answer of an earlier request falls on no later request.
+The client tests also hand credentials to the tasks, ask the tasks to forget them, and refuse both requests on a failing store.
+A scripted channel shows that a keep and a forget each take their own answer and drop the answer or the refusal of the other.
+Two temporary changes failed them: a keep that takes the answer of a forget and a forget that sends a greeting.
 The socket test greets the tasks through a local socket and shows that a new program hears nothing of the earlier one.
 Three temporary changes failed those tests: a shifted letter usage, a socket that passes the earlier bytes, and a client that takes any answer.
+The `wifi` tests of `knobctl` read the passphrase from a first line that ends with a line feed, with a carriage return and a line feed, or with the input.
+They keep the spaces at both ends of the passphrase and leave the input unread for an open network and a forget.
+They refuse a name that the core refuses before they read the input.
+They refuse each form of words outside the three.
+They reject a fault or a request whose text or debug form shows the synthetic passphrase as text, in hexadecimal, or as a list of numbers.
+A first fault that kept the line failed that test.
+Three temporary changes failed the others: a kept carriage return, an option word taken as a network name, and a line that loses its trailing spaces.
 The daemon tests select once for each change of app, fall back to the default slot, send each change of volume once, and run only mapped commands.
 They fall back to the default slot for a slot that the welcome names as empty or that the device refuses.
 A reconnected daemon selects nothing that the welcome names as active.
@@ -727,6 +750,10 @@ Thirteen temporary changes failed those tests.
 Among them were a run that writes its receipt after a change, a digest in the order of path components, and an interpreter that covers an unnamed test.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
 They reject a log without the brightness commands of the panel or without a stored record.
+They reject a `credentials` line with other lengths than the kept records.
+They reject a log that shows the synthetic name or passphrase as text, in hexadecimal, or as a list of numbers.
+A first fake that logged the record in hexadecimal failed that test.
+Three temporary changes failed it too: every kept record logged as open, a line without the name length, and a forget that the fake never notes.
 They reject an image from a replay that showed no frame.
 The plan tests reject an unknown option, a missing value, a repeated option, a file to write without a script, and a frame count without a window.
 The input tests reject a turn from a wheel movement that holds no number and a panel point from a position past the panel.
@@ -787,6 +814,7 @@ The update target joined the suite later on 2026-11-20, and the suite ran its fi
 The update target reached 33 coverage points, so its runs from an empty corpus stay in the checks of the image header.
 The random test of the core reaches each class of verdict, and a corpus with the first bytes of a built image would carry the target past the header.
 Before that pass, the update target ran once with a check that read past the header, and it stopped on the read.
+The suite ran again after the credentials kinds joined the host link, and the frame target reached 288 coverage points without a crash.
 The profile target first stayed green under the flipped home byte for 100,000 runs, because no input reached an accepted record.
 Its coverage count still grew, and no target had run under a defect before.
 It now also edits the body of the built-in desk profile, and it then caught a channel write that changes only channels from 3 upward.
@@ -817,6 +845,7 @@ No device has signaled a firing of `Alarm`, and no session has measured how far 
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
 No broker and no Home Assistant has taken a topic or a payload of the dial, so no session has seen an automation run at a detent.
 No radio has joined a network with the stored credentials.
+No device has kept credentials from `knobctl`, because the firmware fills the credentials store with a placeholder that refuses each keep.
 The refusal of a zero octet in a network name rests on the layout of the station configuration.
 No session has shown how the closed Wi-Fi library reads a name with a zero octet.
 No device has written an image over the air, and no device task or `knobctl` command calls the update check yet.
@@ -905,5 +934,6 @@ The radio link brought the host size to 6,600 bytes and the emulated size to 5,1
 The releases of a handover brought the host size to 6,664 bytes and the emulated size to 5,192 bytes.
 The radio host brought the host size to 6,840 bytes and the emulated size to 5,224 bytes.
 The pairing brought the host size to 6,928 bytes and the emulated size to 5,240 bytes.
+The credentials store brought the host size to 7,000 bytes, and the emulated size stayed at 5,240 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

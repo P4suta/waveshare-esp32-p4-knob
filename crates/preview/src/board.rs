@@ -10,14 +10,16 @@ use device_core::{
     profile::{self, RECORD_CAPACITY},
     settings::{RECORD_BYTES, RadioHost, Settings, decode, encode},
     time::Micros,
+    wifi::{self, Lengths},
 };
 use device_runtime::{
     board::{Board, Ports},
     ports::{
         AudioIo, BluetoothIo, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault, ClockIo,
-        ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo, LinkLost, MidiIo, MidiRefused,
-        MotionFault, MotionIo, MotorIo, PanelFault, PanelIo, PlaybackFault, PlaybackIo, PowerFault,
-        PowerIo, ProfileStore, ProgramIo, SettingsStore, StoreFault, Timebase, UsbWatch,
+        ControllerFault, ControllerIo, CredentialsStore, Drive, HidIo, KeysIo, KnobIo, LinkLost,
+        MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo, PlaybackFault,
+        PlaybackIo, PowerFault, PowerIo, ProfileStore, ProgramIo, SettingsStore, StoreFault,
+        Timebase, UsbWatch,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -1313,6 +1315,77 @@ impl ProfileStore for FakeProfiles<'_> {
     }
 }
 
+/// The credentials store behind its port, with the record that the bench keeps there.
+pub struct Vault {
+    record: Cell<Option<Vec<u8>>>,
+    refuses: Cell<bool>,
+}
+
+impl Vault {
+    const fn new() -> Self {
+        Self {
+            record: Cell::new(None),
+            refuses: Cell::new(false),
+        }
+    }
+
+    /// The credentials record that the store keeps.
+    pub fn record(&self) -> Option<Vec<u8>> {
+        let record = self.record.take();
+        self.record.set(record.clone());
+        record
+    }
+
+    /// Keeps a record, as an earlier run of the device left it.
+    pub fn put(&self, record: &[u8]) {
+        self.record.set(Some(record.to_vec()));
+    }
+
+    /// Makes the store take no record and forget nothing, or lets it do both again.
+    pub fn break_writes(&self, broken: bool) {
+        self.refuses.set(broken);
+    }
+}
+
+/// What the credentials store took, with the lengths of a kept record in place of its bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keeping {
+    Kept(Lengths),
+    Forgotten,
+}
+
+/// A credentials store that keeps its record in the vault of the rig and notes the lengths of each change.
+///
+/// It reads a record through the decoder of the core for its lengths alone, so it refuses a record that the decoder refuses.
+/// A serial task that skips the decoder then hears a refusal of the store.
+pub struct FakeCredentials<'a> {
+    vault: &'a Vault,
+    changes: Sender<Keeping>,
+}
+
+impl CredentialsStore for FakeCredentials<'_> {
+    fn keep(&mut self, record: &[u8]) -> Result<(), StoreFault> {
+        if self.vault.refuses.get() {
+            return Err(StoreFault);
+        }
+        let lengths = wifi::decode(record).map_err(|_| StoreFault)?.lengths();
+        self.vault.put(record);
+        // A dropped bench needs no note.
+        let _ = self.changes.send(Keeping::Kept(lengths));
+        Ok(())
+    }
+
+    fn forget(&mut self) -> Result<(), StoreFault> {
+        if self.vault.refuses.get() {
+            return Err(StoreFault);
+        }
+        self.vault.record.set(None);
+        // A dropped bench needs no note.
+        let _ = self.changes.send(Keeping::Forgotten);
+        Ok(())
+    }
+}
+
 /// The serial channel to a program on the host.
 pub struct Line {
     up: Cell<bool>,
@@ -1830,6 +1903,7 @@ pub struct Rig {
     pub panel: Panel,
     pub store: Store,
     pub profiles: Shelf,
+    pub credentials: Vault,
     pub midi: Instrument,
     pub usb: UsbPort,
     pub card: CardSlot,
@@ -1853,6 +1927,7 @@ impl Rig {
             panel: Panel::new(),
             store: Store::new(),
             profiles: Shelf::new(),
+            credentials: Vault::new(),
             midi: Instrument::new(),
             usb: UsbPort::new(),
             card: CardSlot::new(),
@@ -1987,6 +2062,7 @@ impl<'a> Ports for Fakes<'a> {
     type Usb = FakeUsbWatch<'a>;
     type Card = FakeCard<'a>;
     type Profiles = FakeProfiles<'a>;
+    type Credentials = FakeCredentials<'a>;
     type Serial = FakeSerial<'a>;
     type Program = FakeProgram<'a>;
     type Radio = FakeRadio<'a>;
@@ -2007,6 +2083,7 @@ pub struct Wires {
     frames: Receiver<Vec<u8>>,
     drives: Receiver<(u64, Drive)>,
     saves: Receiver<[u8; RECORD_BYTES]>,
+    credentials: Receiver<Keeping>,
     midi: Receiver<(u64, [u8; 4])>,
     serial: Sender<Incoming>,
     written: Receiver<Vec<u8>>,
@@ -2027,6 +2104,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (shown_frames, frames) = channel();
     let (motor_drives, drives) = channel();
     let (stored, saves) = channel();
+    let (credentials_changes, credentials) = channel();
     let (taken_packets, midi) = channel();
     let (serial, incoming) = channel();
     let (serial_writes, written) = channel();
@@ -2088,6 +2166,10 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 shelf: &rig.profiles,
                 line: &rig.line,
             },
+            credentials: FakeCredentials {
+                vault: &rig.credentials,
+                changes: credentials_changes,
+            },
             serial: FakeSerial {
                 line: &rig.line,
                 incoming,
@@ -2120,6 +2202,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             frames,
             drives,
             saves,
+            credentials,
             midi,
             serial,
             written,
@@ -2187,6 +2270,10 @@ pub enum Output {
     Pixels { at: u64, lit: bool },
     /// The store took a settings record.
     Store { at: u64, record: [u8; RECORD_BYTES] },
+    /// The credentials store kept a record, whose lengths stand in place of its bytes.
+    CredentialsKept { at: u64, lengths: Lengths },
+    /// The credentials store forgot its record.
+    CredentialsForgotten { at: u64 },
     /// The instrument interface took an event packet.
     Midi { at: u64, packet: [u8; 4] },
     /// The amplifier turned on or off.
@@ -2252,7 +2339,7 @@ pub struct Bench<'a> {
     pub input: Vec<(u64, bool)>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
-    /// Every stored record, brightness, switch of the pixels, frame, drive, and report with its time, in that order within one poll.
+    /// Every stored record, change of the credentials store, brightness, switch of the pixels, frame, drive, and report with its time, in that order within one poll.
     pub outputs: Vec<Output>,
     /// Whether the pixels of the panel light, which a start turns on.
     lit: bool,
@@ -2315,6 +2402,12 @@ impl<'a> Bench<'a> {
             let now = self.rig.clock.now().0;
             for record in self.wires.saves.try_iter() {
                 self.outputs.push(Output::Store { at: now, record });
+            }
+            for change in self.wires.credentials.try_iter() {
+                self.outputs.push(match change {
+                    Keeping::Kept(lengths) => Output::CredentialsKept { at: now, lengths },
+                    Keeping::Forgotten => Output::CredentialsForgotten { at: now },
+                });
             }
             for step in self.wires.panel_steps.try_iter() {
                 if let PanelStep::Write(opcode, parameters) = &step

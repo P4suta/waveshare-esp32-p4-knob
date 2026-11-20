@@ -8,6 +8,7 @@ use knobctl::{
     },
     text::{TextFault, from_text, to_text},
     transport::{Serial, Socket},
+    wifi::{Request, WifiFault, request},
 };
 use std::{
     env, fmt, fs, io,
@@ -26,6 +27,9 @@ Commands:
   export SLOT [FILE] write the profile of a slot as text to a file or the output
   apply FILE SLOT    write the profile of a text file into a slot and read it back
   daemon CONFIG      follow the frontmost app, show the volume, and run host actions
+  wifi SSID          keep the credentials of a network, with its passphrase on the first line of the input
+  wifi --open SSID   keep the credentials of an open network
+  wifi --forget      forget the kept credentials
 
 The device starts again after an apply, and knobctl waits for it to return.";
 
@@ -43,6 +47,7 @@ enum Fault {
     File(PathBuf, io::Error),
     Record,
     Apply(ApplyFault),
+    Wifi(WifiFault),
 }
 
 impl fmt::Display for Fault {
@@ -56,6 +61,7 @@ impl fmt::Display for Fault {
             Self::File(path, error) => write!(formatter, "{}: {error}", path.display()),
             Self::Record => formatter.write_str("the device gave a record that no profile decodes"),
             Self::Apply(fault) => fault.fmt(formatter),
+            Self::Wifi(fault) => fault.fmt(formatter),
         }
     }
 }
@@ -232,6 +238,31 @@ fn daemon(channel: &Channel, path: &Path) -> Result<(), Fault> {
     }
 }
 
+/// Hands the device the credentials that the words and the first line of the input name, or asks it to forget them.
+///
+/// The words and the input pass the checks of the core before the channel opens, and neither the output nor a fault shows the passphrase.
+fn wifi(channel: &Channel, words: &[&str]) -> Result<(), Fault> {
+    let request = request(words, io::stdin().lock()).map_err(|fault| match fault {
+        WifiFault::Usage => Fault::Usage(fault.to_string()),
+        WifiFault::Ssid(_)
+        | WifiFault::NoPassphrase
+        | WifiFault::Input(_)
+        | WifiFault::Passphrase { .. } => Fault::Wifi(fault),
+    })?;
+    let mut client = Client::new(channel.open()?);
+    match request {
+        Request::Keep(credentials) => {
+            client.keep_credentials(&credentials)?;
+            println!("the device keeps the credentials");
+        }
+        Request::Forget => {
+            client.forget_credentials()?;
+            println!("the device keeps no credentials");
+        }
+    }
+    Ok(())
+}
+
 fn returned(channel: &Channel) -> Result<(Client<Opened>, Welcome), Fault> {
     let deadline = Instant::now() + RETURN_WAIT;
     loop {
@@ -266,8 +297,11 @@ fn run(arguments: &[String]) -> Result<(), Fault> {
             ));
         }
     };
-    let mut client = Client::new(channel.open()?);
     let command: Vec<&str> = rest.iter().map(String::as_str).collect();
+    if let ["wifi", words @ ..] = command.as_slice() {
+        return wifi(&channel, words);
+    }
+    let mut client = Client::new(channel.open()?);
     match command.as_slice() {
         ["status"] => print_welcome(&client.hello()?),
         ["select", index] => {

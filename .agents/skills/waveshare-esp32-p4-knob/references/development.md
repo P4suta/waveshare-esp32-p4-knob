@@ -58,6 +58,7 @@ The core reaches no network of WPA3-Personal Only Mode whose password fits neith
 Section 2.3 of the [deployment guide](https://www.wi-fi.org/system/files/WPA3%20and%20Wi-Fi%20Enhanced%20Open%20Deployment%20Guide%20v1.1.pdf) uses a raw key with WPA2-Personal alone.
 The debug forms of the credentials show lengths alone, no display form exists, and a fault names no byte of a name or a passphrase.
 `Credentials::reveal` hands the bytes to the radio adapter, and the record encoder is the only other way out.
+`Credentials::lengths` gives the octets of the name and the characters of the passphrase, which a log shows in place of the bytes.
 The core accepts a name that isn't UTF-8, which the `&str` name and password of the vendored `esp-idf-svc` can't carry.
 The radio adapter writes the bytes of `wifi_sta_config_t` itself for that reason.
 The update module checks the first 288 bytes of an app image before an over-the-air update writes it.
@@ -110,6 +111,7 @@ The credentials decoder reads each field through the constructor of its type, so
 A length outside its rule gives the capacity fault, and an octet or a character outside its rule gives the text fault.
 It also rejects an unknown kind and bytes left over, and an accepted credentials record encodes back to the same bytes.
 The replay log writes each stored settings record in hexadecimal, so a store of the credentials has to log their lengths alone.
+The `credentials` line of the replay log names those two lengths, or `open` in place of a passphrase, and no byte of either.
 
 ## Interface crate
 
@@ -184,9 +186,14 @@ The decoder fills a buffer that its owner provides, drops a frame that outgrows 
 A reset of the decoder drops a partial frame and the rest of an overlong one, so a host that leaves inside a frame leaves nothing for the next frame.
 Each message starts with the format byte and a kind byte, and the fields of the kind follow in little-endian order.
 A host sends a greeting, a selection, a write, a read, its volume, and the time.
+A host also hands over the record of the credentials of one Wi-Fi network as kind `0x07` and asks the device to forget its credentials as kind `0x08`.
 The device sends a welcome, a record, a host action number, a write confirmation, and a refusal with its reason.
+The device confirms a keep of the credentials as kind `0x86` and a forget as kind `0x87`, and neither confirmation holds a field.
 The decoder refuses another format, an unknown kind, a payload of another length than the layout of its kind, and a field outside its range.
+A credentials message carries its record whole, from 0 to 128 bytes, so the credentials decoder of the core judges an empty record too.
+The new kinds keep format 1, because every earlier kind keeps its layout and an earlier decoder refuses an unknown kind.
 A slot, a volume level, and a local offset have types that hold their range, so an encoder never writes a message that the decoder refuses.
+A credentials record has such a type too, and its debug form shows its length alone, because the record holds the passphrase as given.
 
 `crates/co5300` and `crates/cst9217` are `no_std` crates without dependencies that hold the sequences of the panel and of the capacitive controller.
 A reset sequence holds line levels and waits, and every other sequence holds waits with commands or bus transfers.
@@ -230,6 +237,7 @@ A pairing takes the same releases and counts the radio as lost until a new host 
 The core forgets what was down on a lost link.
 A link that stops carrying while its host stays takes the releases of every report from the link task first.
 The firmware fills the radio port with a placeholder whose link never comes up, until the wireless issues start the coprocessor.
+The firmware fills the credentials store with the placeholder `NoCredentialsStore`, which faults at each call, until the wireless issues add its adapter.
 The [link decision record](../../../../docs/adr/carry-the-reports-over-the-usb-link-first-and-the-radio-link-otherwise.md) states why the USB link comes first.
 The bus task owns the shared bus, starts the capacitive controller, and reads it every 10 ms.
 Each later device of the bus joins that task between two readings, because the lint policy refuses shared interior mutability.
@@ -375,6 +383,10 @@ The settings store port reads and writes one record, and a write blocks the thre
 The profile store port reads and writes the record of one slot, and the board reads all four slots before the run.
 `run` takes the slots read only and the buffers of the host link from the board, and it ends with `Restart` once the profile store took a written profile.
 The serial task decodes the frames of the host serial port and answers a greeting, a selection, a read, and a write.
+It hands a credentials record that the credentials decoder of the core accepts to the `CredentialsStore` port, which keeps the bytes as given.
+It refuses a record that the decoder refuses as a record, and a keep or a forget that the store refuses as a store fault.
+The run goes on after a keep and after a forget, because no task reads the credentials yet.
+The serial task decodes a credentials record inside its synchronous answer, so the decoded value lives across no wait of `run`.
 It passes a volume and a wall time of the host to the core task without a reply.
 A selection of a filled slot reaches the core task, which takes the profile of that slot from the next event and shows the slot in each scene.
 The core task drops a host action when the queue of four host actions is full, so no wait for the host holds the core.
@@ -406,6 +418,11 @@ A departure of the program resets the frame decoder, and a reply or a host actio
 `--port PATH` opens the serial port of the device in raw mode, and `--simulator PATH` connects to the socket of the simulator.
 `status` prints the active slot, the filled slots, and the firmware, and `select SLOT` selects a slot.
 `export SLOT` writes the profile of a slot as text, and `apply FILE SLOT` writes the profile of a text file into a slot.
+`wifi SSID` hands the device the credentials of a network with the passphrase from the first line of standard input.
+`wifi --open SSID` hands it an open network, and `wifi --forget` asks it to forget its credentials.
+The line ends at its first line feed, a carriage return before that feed leaves with it, and every other byte belongs to the passphrase.
+The command checks the name and the passphrase with the constructors of the core before it opens the channel, and neither its output nor its faults show the passphrase.
+The program takes its arguments as UTF-8 text, so it passes no network name that isn't UTF-8, though the core accepts one.
 A layer of the text takes a `channel` from 1 to 16 and leaves it out for the first channel.
 A binding or a soft key takes a `midi` action, such as `{ midi = { relative = { controller = 16, encoding = "binary_offset" } } }`.
 A note takes `note` and `velocity`, a control change takes `controller` and `value`, and a program change takes its number.
@@ -456,6 +473,8 @@ A `pair` line names the number of the radio host whose bond the radio forgot.
 A `brightness` line holds the parameter byte of each brightness command that the panel took, the one of its start included.
 A `pixels` line states that the panel turned its pixels off, or on again after they were off.
 A `store` line holds the bytes of each record that the store took.
+A `credentials` line holds the octets of the network name and the characters of the passphrase, or `open`, of each record that the credentials store kept, and it marks each forget.
+No script command reaches the serial channel, so the `--serial` option and a program such as `knobctl` drive the credentials store.
 An `amplifier` line states each switch of the amplifier.
 A `sound` line marks the first sample that enters the empty stream of the speaker, and the end of that row of samples.
 An `input` line marks each start and stop of the input path, as the end and the return of the silence of the inputs of the fake codec show them.
