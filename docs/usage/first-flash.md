@@ -1,6 +1,7 @@
 # First device session
 
 The session writes the `knob` program to the delivered device, reads its console, and then uses the device as a USB knob on a Mac.
+The later steps update the device over the cable and walk through the radio, the broker dial, and the programs of the Mac.
 Each step below names the open device checks that it can settle, and the [completion section of the verification reference](../../.agents/skills/waveshare-esp32-p4-knob/references/verification.md#completion-before-device-delivery) lists every open check.
 Record each observation in the [device record](../acceptance/device-measurements.toml) with its command, the commit of the firmware, and its verdict.
 
@@ -57,6 +58,7 @@ The program prints a start line with the levels of both keys and the start of th
 The level of the `PWR` key at rest settles its open polarity, and the `BOOT` key reads high at rest.
 Three status lines follow at intervals of 1.5 s with the counts of switch reads, clock waits, panel resets, and lost samples.
 Each status line also gives the fewest free bytes of the main stack so far, and the device record keeps the last one.
+The line `knob image state=unknown confirmed=no` follows them, because a write over the console leaves no slot state for the running image.
 The growth of the read count between two status lines gives the period of the sampler callback, which the program sets to 500 µs.
 
 Type `help` and a line end in the window of `espflash monitor`, and check that a line that starts with `console commands` follows.
@@ -177,3 +179,89 @@ Insert a card without a FAT file system, press `BOOT`, and check that the page s
 Open `Device`, `Diagnostics`, and `Host link`, and run `knobctl status` three times on the Mac.
 Each run sends one frame and leaves once, so write how far `Frames` and `Departures` grow.
 Write a profile to the second slot with `knobctl apply`, open `Profiles` after the restart, and check that the page names that profile on its second slot line.
+
+## Update over the cable
+
+Commit a change and run the firmware gate again, so the new image names another version than the written one.
+The gate writes `target/firmware/knob-radio-a-update.bin`, the app image that an update sends.
+In the USB orientation, find the port of the device with `mise x -- espflash list-ports`, and run the update.
+
+```sh
+mise x -- just knobctl --port PORT update target/firmware/knob-radio-a-update.bin
+```
+
+The program prints `the device took the image and starts it`, and the device starts the new image 300 ms later.
+Write how long the update took.
+The new image confirms itself about 4.5 s after its tasks start, and a reset before that returns the device to the image before.
+Wait ten seconds and flip the plug to the console side.
+The boot log of the framework names the `App version` and the `ELF file SHA256` of the running image.
+Write both, and the line `knob image` that follows the status statements, which reads `state=valid confirmed=no` after a confirmed update.
+A version of the image before points at a rollback, and the device record keeps the boot log for that case.
+
+## Network credentials from the Mac
+
+In the USB orientation, hand the device the credentials of a network.
+
+```sh
+mise x -- just knobctl --port PORT wifi NAME
+```
+
+Type the passphrase and a line end, and check that `the device keeps the credentials` follows.
+The terminal echoes the passphrase, so keep the screen to yourself.
+Open `Wireless` and `Wi-Fi` from the system list, and write the first two lines of the sheet after a minute.
+A sheet that states `Joined` shows a join over the coprocessor, and a count of failed joins shows how often the radio tried before.
+`mise x -- just knobctl --port PORT wifi --forget` removes the credentials again.
+
+## Network time
+
+The sheet `Wi-Fi` states `Time synced` on its third line once the time server answered after a join.
+Write how long after `Joined` the line changed.
+Open `Tools` and `Clock` without the daemon, and write how far its minute lies from the clock of the Mac.
+The network time keeps the local offset that a host gave last, so a device that never met the daemon shows universal time.
+
+## Broker dial
+
+Pick a broker that Home Assistant uses on the same network, with a user for the knob.
+
+```sh
+mise x -- just knobctl --port PORT broker HOST:1883 --user USER
+```
+
+Type the password and a line end, and check that `the device keeps the broker` follows.
+The fourth line of the sheet `Wi-Fi` turns to `Broker connected`, and Home Assistant lists the device `P4 knob` with six digits and its entity `Dial`.
+Write the time from the keep to `Broker connected` and the name of the entity.
+Write a profile with a layer that binds `{ assistant = "clockwise" }`, `{ assistant = "counterclockwise" }`, and `{ assistant = "tap" }` through `knobctl apply`.
+Turn the knob on that layer, tap the panel, and write the events that the logbook of the entity shows.
+Restart Home Assistant, and check that the entity comes back without a restart of the device.
+Pull the plug, and write how long Home Assistant takes to mark the entity unavailable.
+The client of the framework keeps the connection alive every 120 s, so the broker can take up to 180 s to publish `offline`.
+
+## Bluetooth hosts
+
+Flip the plug to the console side, which leaves the USB link down, so the reports take the radio.
+Open `Wireless`, `Bluetooth`, and `Host`, and check that `Host 1` is the kept host.
+Pair `P4 knob` in the Bluetooth settings of the Mac, and turn the knob to check that the volume changes.
+Write whether the pairing asked for a code and how long the first report took after the pairing.
+Keep `Host 2`, pair a second host, and then keep `Host 1` again.
+Write whether the first Mac reconnects and how long its first report takes.
+Choose `Pair` on `Host 1`, and check that the first Mac stays out until it pairs again.
+Flip the plug back to the USB side, and check that the reports return to the cable.
+
+## Dial of a host
+
+In the USB orientation, show a dial from the Mac.
+
+```sh
+mise x -- just knobctl --port PORT dial --label Volume --min 0 --max 10 --value 5
+```
+
+Turn the knob both ways and tap the panel, and check that a line such as `turn +1 6` or `tap 6` follows each input.
+Write the delay between a detent and its line, and whether a step at a bound keeps the value.
+Press `PWR`, and check that the dial closes and the program ends.
+
+## Gauges
+
+Run `knobctl daemon` with a configuration, and open `Tools` and `Gauges` on the device.
+The sheet shows `Load` and `Memory` with their percentages after the first welcome, and every 2 s after it by default.
+Write both values beside what `Activity Monitor` shows for the load and the memory pressure.
+End the daemon, and check that the sheet states `Host left` over the last gauges.
