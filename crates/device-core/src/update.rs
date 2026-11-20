@@ -321,6 +321,30 @@ impl Transfer {
     }
 }
 
+/// The counts of a running program at one status statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// The reads of the knob sampler since the start.
+    pub reads: u32,
+    /// The waits of the thread that polls the tasks since the start.
+    pub waits: u32,
+}
+
+/// The status statements that a running image needs before it confirms itself.
+pub const PROOF_STATEMENTS: usize = 3;
+
+/// Whether the status statements show a running program, so the image confirms itself and no reset returns to the image before it.
+///
+/// The reads have to grow from each statement to the next and the waits from the first statement to the last, as the emulator probe requires of a run.
+#[must_use]
+pub fn proven(statements: &[Progress; PROOF_STATEMENTS]) -> bool {
+    let reads_grow = statements
+        .windows(2)
+        .all(|pair| matches!(pair, [earlier, later] if later.reads > earlier.reads));
+    let [first, .., last] = statements;
+    reads_grow && last.waits > first.waits
+}
+
 /// Reads the characters before the first zero byte of a text field.
 fn text(bytes: &[u8], field: Field) -> Result<&str, ImageFault> {
     let length = bytes

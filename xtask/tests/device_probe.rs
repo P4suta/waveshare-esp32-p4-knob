@@ -13,6 +13,7 @@ knob future bytes=2104
 knob status reads=2950 waits=2 lost=0 main_stack_free=31200
 knob status reads=4950 waits=3 lost=0 main_stack_free=30800
 knob status reads=6950 waits=4 lost=0 main_stack_free=30776
+knob image state=factory confirmed=no
 console wifi kept name=12 passphrase=21
 console wifi state=waiting failures=1 time=unsynced
 console wifi forgot
@@ -45,7 +46,35 @@ fn a_complete_transcript_yields_the_observation() {
             guard_started: true,
             store_opened: true,
             radio: RadioStart::Failed("ESP_ERR_TIMEOUT".to_owned()),
+            image: "factory".to_owned(),
         })
+    );
+}
+
+#[test]
+fn the_program_states_the_slot_state_of_its_image_after_the_statuses() {
+    assert_eq!(
+        device_verdict(
+            &without("knob image state=factory confirmed=no"),
+            FUTURE_BOUND
+        ),
+        Err(DeviceFault::NoImageState)
+    );
+    assert_eq!(
+        device_verdict(&replacing(" confirmed=no", ""), FUTURE_BOUND),
+        Err(DeviceFault::NoImageState),
+        "the statement has to state whether the program confirmed the image"
+    );
+    assert_eq!(
+        device_verdict(
+            &replacing(
+                "state=factory confirmed=no",
+                "state=unverified confirmed=yes"
+            ),
+            FUTURE_BOUND
+        )
+        .map(|observation| observation.image),
+        Ok("unverified".to_owned())
     );
 }
 

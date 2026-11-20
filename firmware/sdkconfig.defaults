@@ -10,6 +10,9 @@ CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 # Delivered units carry revision 3.0 or newer silicon.
 CONFIG_ESP32P4_REV_MIN_300=y
 
+# An updated image that resets before it confirms itself gives way to the image before it.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
 # Rust tasks need more stack than the framework defaults.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=65536
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096

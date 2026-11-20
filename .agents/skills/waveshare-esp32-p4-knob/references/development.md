@@ -104,6 +104,8 @@ The transfer of the update module takes the chunks of an image in order up to th
 It refuses an opened length below the 288 checked bytes, so each whole image has passed the check.
 It refuses a chunk elsewhere than at the end of the bytes so far, then a chunk past the opened length, then a first chunk that fails the check.
 The first chunk has to carry the 288 checked bytes, the check takes the revision of the chip, and a later chunk meets no check.
+The update module also judges when a running image counts as good, so no later reset returns to the image before it.
+Three status statements have to show reads of the sampler that grow at each statement and waits of the tasks that grow from the first to the last.
 A finish of fewer bytes than the opened length fails, and a refusal changes nothing, so a host can send the right chunk next.
 The host module holds the dial of a host with a label, two bounds, and a value between them.
 The label follows the rule of a profile name, and the lowest bound lies below the highest one.
@@ -358,6 +360,8 @@ Each call of the port hands the thread one order and waits for its outcome, so t
 The adapter opens each update for sequential writes, so the framework erases each sector of the slot when the writes reach it.
 It reads the chip revision from the chip report of the framework, which counts the major revision times 100 plus the minor revision, as the update check does.
 A finished update restarts the chip 300 ms after its confirmation, so the bootloader starts the new image.
+The framework refuses an update while the running image waits for its confirmation, so the adapter confirms such an image before it opens an update.
+A `Confirmer` of the adapter hands the thread a confirmation from another thread and waits up to 2 s for its answer.
 The [link decision record](../../../../docs/adr/carry-the-reports-over-the-usb-link-first-and-the-radio-link-otherwise.md) states why the USB link comes first.
 The bus task owns the shared bus, starts the capacitive controller, and reads it every 10 ms.
 Each later device of the bus joins that task between two readings, because the lint policy refuses shared interior mutability.
@@ -787,6 +791,11 @@ On the emulated chip, a start without an answer kept its core busy for about 26 
 The program prints its start with both raw side key levels and the outcome of each start: the USB port, the timer guard, the store, and the stream.
 It also prints the size of the future of `run` and three status statements 1.5 seconds apart.
 A status statement counts the reads of the sampler, the waits of the tasks, the drives of the panel reset line, and the lost samples.
+After the third status statement, the program confirms its image when the rule of the update module holds.
+It prints `knob image` with the slot state before the confirmation and `confirmed=yes`, `no`, or `failed`.
+It also confirms its image before a restart after a profile write, because the host link carried that write.
+The boot settings turn app rollback on, so the bootloader returns to the image before an update that resets before its confirmation.
+The [rollback decision record](../../../../docs/adr/confirm-an-updated-image-once-its-tasks-run.md) states why the program confirms at those points.
 The `Program` adapter takes the outcomes that the start line prints, and it reads the counters of the sampler and the guard on each call.
 It reads the stack of the task that calls it, the main task that runs the device tasks, so it looks no task up by name.
 The console counts each drive of the reset line, three for a start that passes the reset steps, and a failed drive ends a start.

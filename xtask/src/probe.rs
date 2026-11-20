@@ -348,6 +348,8 @@ pub struct DeviceObservation {
     pub store_opened: bool,
     /// What the start of the radio did, which a status statement after it shows the program survive.
     pub radio: RadioStart,
+    /// The slot state of the running image before the program confirmed it.
+    pub image: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,6 +382,8 @@ pub enum DeviceFault {
     NoRadioOutcome,
     /// No status statement after the outcome of the radio shows a wait count that grew, so the tasks stopped.
     NoStatusAfterRadio,
+    /// The program stated no slot state of its image and no outcome of its confirmation.
+    NoImageState,
 }
 
 impl fmt::Display for DeviceFault {
@@ -418,6 +422,9 @@ impl fmt::Display for DeviceFault {
             }
             Self::NoStatusAfterRadio => formatter.write_str(
                 "no status after the outcome of the radio shows a wait count that grew",
+            ),
+            Self::NoImageState => formatter.write_str(
+                "device program stated no slot state of its image and no outcome of its confirmation",
             ),
         }
     }
@@ -597,6 +604,13 @@ pub fn device_verdict(
     if later_waits(transcript).is_none_or(|waits| waits <= last.waits) {
         return Err(DeviceFault::NoStatusAfterRadio);
     }
+    let image = device_statements(transcript)
+        .filter_map(|statement| statement.strip_prefix("image "))
+        .find_map(|fields| {
+            field::<String>(fields, "confirmed")?;
+            field::<String>(fields, "state")
+        })
+        .ok_or(DeviceFault::NoImageState)?;
     Ok(DeviceObservation {
         future_bytes,
         reads: last.reads,
@@ -608,6 +622,7 @@ pub fn device_verdict(
         guard_started,
         store_opened,
         radio,
+        image,
     })
 }
 

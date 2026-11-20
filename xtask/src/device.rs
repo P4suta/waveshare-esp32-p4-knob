@@ -97,7 +97,7 @@ const WRAPPED_SYMBOLS: [&str; 4] = [
     "__wrap_esp_extconn_fw_init",
 ];
 /// The settings that the generated configuration has to carry, beside the pins that the board crate owns.
-const REQUIRED_SETTINGS: [(&str, &str); 17] = [
+const REQUIRED_SETTINGS: [(&str, &str); 18] = [
     ("CONFIG_BT_BLE_SMP_ENABLE", "y"),
     ("CONFIG_BT_CLASSIC_ENABLED", "y"),
     ("CONFIG_BT_HID_DEVICE_ENABLED", "y"),
@@ -115,6 +115,7 @@ const REQUIRED_SETTINGS: [(&str, &str); 17] = [
     ("CONFIG_ESP_EXT_CONN_BT_ENABLE", "y"),
     ("CONFIG_ESP_EXT_CONN_VIA_SDIO", "y"),
     ("CONFIG_ESP_EXT_CONN_SDIO_SLOT", "1"),
+    ("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE", "y"),
 ];
 
 fn toolchain() -> Result<String, TaskError> {
@@ -659,6 +660,7 @@ pub fn probe() -> Result<(), TaskError> {
         }
         RadioStart::Waiting => println!("phase=probe program={PROGRAM} radio=waiting"),
     }
+    println!("phase=probe program={PROGRAM} image={}", device.image);
     Ok(())
 }
 

@@ -1,5 +1,9 @@
 use device_core::{
-    binding::Profile, console::LineBuffer, profile::RECORD_CAPACITY, registry::DESK,
+    binding::Profile,
+    console::LineBuffer,
+    profile::RECORD_CAPACITY,
+    registry::DESK,
+    update::{self, PROOF_STATEMENTS, Progress},
 };
 use device_runtime::{
     System,
@@ -22,14 +26,13 @@ use p4knob_firmware::{
     sampler::Sampler,
     store::NvsProfiles,
     time,
+    update::{Confirmation, Confirmed, Confirmer},
 };
 use std::{
     thread,
     time::{Duration, Instant},
 };
 
-/// The status statements that follow the start, which the emulator probe reads.
-const STATUSES: u32 = 3;
 /// The time between two status statements, which holds more than one pause of a task that starts again.
 const STATUS_PERIOD: Duration = Duration::from_millis(1500);
 const STATUS_STACK_BYTES: usize = 4096;
@@ -41,24 +44,53 @@ fn main_stack_free() -> String {
     chip::main_stack_free().map_or_else(|| "unknown".to_owned(), |bytes| bytes.to_string())
 }
 
+/// Prints the slot state of the running image and whether the update API confirmed it.
+fn report_confirmation(outcome: Confirmed) {
+    match outcome {
+        Ok(Confirmation { state, confirmed }) => println!(
+            "knob image state={state} confirmed={}",
+            if confirmed { "yes" } else { "no" }
+        ),
+        Err(error) => println!("knob image state=unread confirmed=failed error=\"{error}\""),
+    }
+}
+
+/// Confirms the running image once the status statements show a running program, as the rule of the core judges.
+fn settle_image(confirmer: Option<&Confirmer>, statements: &[Progress; PROOF_STATEMENTS]) {
+    if !update::proven(statements) {
+        println!("knob image state=unproven confirmed=no");
+        return;
+    }
+    match confirmer {
+        Some(confirmer) => report_confirmation(confirmer.confirm()),
+        None => println!("knob image state=unread confirmed=no"),
+    }
+}
+
 /// Prints how often the sampler read, how often the display task began a start, and the fewest free bytes of the main stack.
 ///
-/// Both counts grow while the timer callback and the tasks run.
-fn report_status() {
+/// Both counts grow while the timer callback and the tasks run, and the image confirms itself once they did.
+fn report_status(confirmer: Option<Confirmer>) {
     let printed = thread::Builder::new()
         .stack_size(STATUS_STACK_BYTES)
-        .spawn(|| {
-            for _ in 0..STATUSES {
+        .spawn(move || {
+            let mut statements = [Progress { reads: 0, waits: 0 }; PROOF_STATEMENTS];
+            for statement in &mut statements {
                 thread::sleep(STATUS_PERIOD);
+                *statement = Progress {
+                    reads: Sampler::reads(),
+                    waits: time::waits(),
+                };
                 println!(
                     "knob status reads={} waits={} panel_resets={} lost={} main_stack_free={}",
-                    Sampler::reads(),
-                    time::waits(),
+                    statement.reads,
+                    statement.waits,
                     Panel::resets(),
                     Sampler::lost(),
                     main_stack_free()
                 );
             }
+            settle_image(confirmer.as_ref(), &statements);
             // One more statement after the first start of the radio shows that the tasks outlive its outcome.
             let waited = Instant::now();
             while !radio::settled() && waited.elapsed() < RADIO_LIMIT {
@@ -137,10 +169,16 @@ fn start(frame: &mut [u8; PIXELS]) -> Result<Restart, EspError> {
     };
     // The shared state of the tasks lives in this frame beside their future, which borrows it.
     let system = System::new();
+    let confirmer = board.update.confirmer();
     let tasks = run(board, &system, slots, frame, memory);
     println!("knob future bytes={}", size_of_val(&tasks));
-    report_status();
-    Ok(block_on(tasks))
+    report_status(confirmer.clone());
+    let restart = block_on(tasks);
+    // The host link carried the profile write, so the image counts as good before the restart.
+    if let Some(confirmer) = &confirmer {
+        report_confirmation(confirmer.confirm());
+    }
+    Ok(restart)
 }
 
 /// The log targets that write a network name in their lines, with the most verbose level that leaves the name out.

@@ -187,6 +187,8 @@ Before that image, the gate wrote merged images alone, so no command gave the fi
 The violated contract was the update over the host link, which takes an app image of the program that the gate builds.
 The client tests and the bench send synthetic app images, and no gate read a built image as an update, so no check noticed the absent file.
 Three image tests failed on their assertions with a stub of the check before the check existed.
+The gate also requires the app rollback setting of the bootloader in the generated configuration.
+A build without that setting failed the gate with `generated sdkconfig lacks CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`.
 Run `mise x -- just firmware-clippy` for strict Clippy on the firmware of every variant.
 A cross-compile and a link don't verify electrical behavior or radio connectivity.
 The [toolchain record](../../../../docs/verification/toolchain-spike.md) states what the spike observed.
@@ -235,6 +237,9 @@ Stubs of the radio checks failed their tests on an assertion before the run took
 It types a join after the first status statement, `wifi status` after the kept reply, and `wifi forget` after the status reply.
 It fails unless the transcript holds the kept reply with the lengths of the typed credentials, a status reply, and the forgotten reply.
 It also fails when a line of the transcript shows the typed passphrase.
+It requires the statement `knob image` with a slot state and an outcome of the confirmation after the status statements.
+The test of the confirmation rule and two probe tests failed on their assertions with stubs before the rule and the check of the statement existed.
+The emulated flash holds a factory app and no update slot, so the statement read `state=factory confirmed=no` there.
 Stubs of the plan, the settle rule, and the checks failed their tests on an assertion before the run took them.
 The emulated pins hold one level, so the run shows no sample of a turning knob and no key press.
 The emulated chip gave 3,096 bytes for the future with the serial adapter and the host volume.
@@ -1090,6 +1095,7 @@ The emulator variant holds no update slot, so an update there fails at its openi
 The refusal of a zero octet in a network name rests on the layout of the station configuration.
 No session has shown how the closed Wi-Fi library reads a name with a zero octet.
 No device has written an image over the air.
+No device has confirmed an updated image, and no device has returned to the image before an update.
 The descriptor of every built image names the project `libespidf`, so the check can't tell the `knob` program from the bring-up program.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
@@ -1209,5 +1215,6 @@ The broker task brought the host size of the future to 6,760 bytes and the share
 The core task had kept the effects of a transition of 128 bytes across its wait on the outbox, and they end before that wait since then.
 The host size of the future fell to 6,632 bytes, so the two take 8,120 of the 8,192 bytes of the bound.
 The emulated size rose to 5,008 bytes, and the free main stack read 47,292 bytes.
+The confirmation of the image kept the emulated size at 5,008 bytes, and the free main stack read 46,876 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

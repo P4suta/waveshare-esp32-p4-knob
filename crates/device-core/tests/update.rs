@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use device_core::update::{
-    App, Field, ImageFault, PREFIX_BYTES, Part, Revision, Revisions, Transfer, TransferFault, check,
+    App, Field, ImageFault, PREFIX_BYTES, Part, Progress, Revision, Revisions, Transfer,
+    TransferFault, check, proven,
 };
 
 /// The header, the header of the first segment, and the descriptor: 24, 8, and 256 bytes.
@@ -792,4 +793,38 @@ fn an_image_finishes_once_it_holds_its_opened_length() -> Result<(), TransferFau
     );
     assert_eq!(first.take(300, &image[300..], CHIP)?.finish(), Ok(()));
     Ok(())
+}
+
+#[test]
+fn a_running_image_shows_reads_that_grow_at_each_statement_and_waits_that_grow() {
+    let at = |reads, waits| Progress { reads, waits };
+    assert!(proven(&[at(3000, 150), at(6000, 300), at(9000, 450)]));
+    assert!(
+        proven(&[at(3000, 150), at(6000, 150), at(9000, 151)]),
+        "waits that grow from the first statement to the last"
+    );
+    for (statements, why) in [
+        (
+            [at(3000, 150), at(3000, 300), at(9000, 450)],
+            "reads that stand still between the first two statements",
+        ),
+        (
+            [at(3000, 150), at(6000, 300), at(6000, 450)],
+            "reads that stand still between the last two statements",
+        ),
+        (
+            [at(9000, 150), at(6000, 300), at(9500, 450)],
+            "reads that fall",
+        ),
+        (
+            [at(3000, 150), at(6000, 300), at(9000, 150)],
+            "waits that stand still from the first statement to the last",
+        ),
+        (
+            [at(0, 0), at(0, 0), at(0, 0)],
+            "a program whose counts never moved",
+        ),
+    ] {
+        assert!(!proven(&statements), "{why}");
+    }
 }
