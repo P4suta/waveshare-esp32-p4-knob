@@ -22,6 +22,8 @@ fn verdict(image: &[u8]) {
 }
 
 /// The input after a header, a segment header, and a descriptor magic that pass the checks, so the texts meet the input.
+///
+/// Zero bytes fill the image up to the bytes that the check reads, so a short input ends each text and reaches the accepting path.
 fn sealed(body: &[u8]) -> Vec<u8> {
     let mut image = vec![0; HEADER_BYTES + SEGMENT_HEADER_BYTES];
     image[0] = IMAGE_MAGIC;
@@ -32,6 +34,9 @@ fn sealed(body: &[u8]) -> Vec<u8> {
     image[at..at + 4].copy_from_slice(&length.to_le_bytes());
     image.extend(DESCRIPTOR_MAGIC.to_le_bytes());
     image.extend(body);
+    if image.len() < PREFIX_BYTES {
+        image.resize(PREFIX_BYTES, 0);
+    }
     image
 }
 

@@ -425,7 +425,7 @@ A departure of the program resets the frame decoder, and a reply or a host actio
 The line ends at its first line feed, a carriage return before that feed leaves with it, and every other byte belongs to the passphrase.
 The command checks the name and the passphrase with the constructors of the core before it opens the channel, and neither its output nor its faults show the passphrase.
 The program takes its words as UTF-8 text and refuses a word that isn't with a usage fault, though the core accepts such a name.
-Through `mise x`, a word that isn't UTF-8 reaches the program with the replacement character `U+FFFD` in place of each such byte, so the program can't refuse it there.
+A run through `mise x -- cargo run` handed the program the replacement character `U+FFFD` in place of such a byte, so the program couldn't refuse the word on that path.
 The terminal echoes a passphrase typed at the prompt, because the program reads standard input without turning the echo off.
 A layer of the text takes a `channel` from 1 to 16 and leaves it out for the first channel.
 A binding or a soft key takes a `midi` action, such as `{ midi = { relative = { controller = 16, encoding = "binary_offset" } } }`.

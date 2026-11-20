@@ -822,10 +822,14 @@ The suite ran again after the credentials kinds joined the host link, and the fr
 The update target then also placed each input after a header, a segment header, and a descriptor magic that pass the checks.
 The texts of the descriptor met fuzzed bytes, and the target reached 164 coverage points in place of 33.
 It stopped on a descriptor read past the end of the descriptor, which a passing header alone reaches.
-A check that took the character 127 as printable survived 100,000 runs of the target, and the core tests catch that change.
-Two runs under a temporary change compiled a cut copy of the changed source and failed on an unclosed delimiter.
+A check that took the character 127 as printable survived 100,000 runs of that target, because a sealed input reached the accepting path only with three ended texts.
+The target now fills each sealed image with zero bytes up to 288 bytes, so a short input ends each text.
+It then stopped on that check on its printable assertion, and its pass in the suite reached 170 coverage points.
+Two runs under a temporary change failed in the container on an unclosed delimiter, while the same source compiled on the host.
 Each container had started within seconds of an edit that changed the length of the file, and the same run compiled the edit after 90 seconds.
-Each container of a suite now compares the covered files that it reads with the digest of the host, so such a view fails the run before any tool runs.
+A stale view of the mounted file is the inferred cause, and two later probes that read the file right after such an edit saw the new bytes.
+Each container of a suite now compares the covered files that it reads with the digest of the host before its tool runs.
+The container builds `xtask` before that comparison, so a stale view that this build meets fails the build instead.
 The receipt tests reject a run whose containers receive no digest or another digest than the receipt, and a comparison that accepts a changed covered file.
 A command test runs the container step with a wrong digest and finds the refusal before any tool runs.
 The fuzz suite ran with the comparison on 2026-11-20, and each of its five containers read the covered files that the host hashed.
