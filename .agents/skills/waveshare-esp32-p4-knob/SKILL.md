@@ -15,6 +15,8 @@ Read [verification](references/verification.md) when changing a contract or repo
 Read [interaction](references/interaction.md) before changing knob steps, gestures, bindings, reports, targets, text, or screens.
 The [source inventory](references/sources.toml) identifies source versions, licenses, dates, model scope, and open physical assumptions.
 Use the [preserved source catalog](references/source-catalog.md) to find the saved publisher files.
+The [private copy manifest](references/private-copies.toml) names the digest and the private place of each source whose terms keep its bytes out of the repository.
+Read the [part facts](references/parts.md) for the pins, addresses, registers, timings, and limits of each part and the record of each source.
 Read the saved edition before following a publisher address.
 Keep saved source bytes intact and record interpretations in the authored references.
 

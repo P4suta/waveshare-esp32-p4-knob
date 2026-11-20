@@ -457,6 +457,27 @@ fn absent_and_altered_unsaved_files_are_planned_for_retrieval() -> Result<(), In
     Ok(())
 }
 
+#[test]
+fn a_snapshot_names_an_existing_internet_archive_capture() -> Result<(), InventoryFault> {
+    let snapshot = "https://web.archive.org/web/20260101000000/https://example.com/board.h";
+    let inventory = Inventory::parse(&with(&[("snapshot", snapshot)]))?;
+    assert_eq!(inventory.sources().len(), 1);
+    for malformed in [
+        "",
+        "https://example.com/board.h",
+        "http://web.archive.org/web/20260101000000/https://example.com/board.h",
+        "https://web.archive.org/web/2026/https://example.com/board.h",
+        "https://web.archive.org/web/20260101000000/",
+    ] {
+        assert_eq!(
+            Inventory::parse(&with(&[("snapshot", malformed)])).err(),
+            Some(InventoryFault::MalformedSnapshot { record: 0 }),
+            "{malformed}"
+        );
+    }
+    Ok(())
+}
+
 const ASSET: [(&str, &str); 5] = [
     ("url", "https://example.com/font.ttf"),
     ("retrieved", "2026-11-16"),

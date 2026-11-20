@@ -544,7 +544,7 @@ It also runs the pin binding check, the peripheral registry gate, the simulator 
 `mise x -- just sim-arguments` runs the simulator argument check alone.
 `mise x -- just traces` writes the driver traces again after a driver record, a stub, or a harness changes.
 `mise x -- just peripherals` runs the peripheral registry gate alone.
-`mise x -- just docs` checks the references, the source inventory, the preserved files, and the decision records.
+`mise x -- just docs` checks the references, the source inventory, the preserved files, the private copy manifest, and the decision records.
 `mise x -- just dependencies` checks advisories, licenses, bans, package sources, and secrets.
 `mise x -- just sources` retrieves preserved files that are absent or altered and refuses bytes whose digest differs from the inventory.
 It retrieves the unsaved files of the inventory into `target/unsaved-sources` under the same rule.
@@ -663,6 +663,15 @@ A record with `unsaved_file` names the `sha256` of a file that a gate compiles a
 Such a file lives under `target/unsaved-sources`, and a record names one of the two places at most.
 Use `unsaved_file` for a source whose license limits where its bytes may go, as the codec device component's license does.
 State what the delivered unit still has to confirm in the `unverified` field.
+A record may name in `snapshot` an existing Internet Archive capture of its address, and the gate requires the form `https://web.archive.org/web/<14 digits>/<address>`.
+
+Keep a source whose terms keep its bytes out of the repository in `references/private-copies.toml` instead of the inventory.
+Its `[archive]` table names the `root` below the home directory that holds one directory for each copy.
+Each `[[copy]]` record names the inventory fields with `title` and `publisher`, and it adds the `private_path` and the `sha256` of the copy.
+The documentation gate requires each field, an `https` address, a digest of 64 lowercase hexadecimal digits, and a path of one file in its own directory below the root.
+It rejects two records with one directory or one address, a malformed snapshot, and a source that the inventory describes too.
+The gate reads no copy, because a checkout on another machine holds none, so compare a copy with its digest on the machine that keeps it.
+Save each download alone in a new directory, and look up a capture without submitting one.
 
 ## Decision records
 

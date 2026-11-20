@@ -37,6 +37,19 @@ The preserved framework files come from release `v5.5.6` of the [Espressif frame
 Copyright 2015-2026 `Espressif Systems (Shanghai) CO LTD`.
 The framework uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp-idf/LICENSE).
 Each preserved driver and framework file keeps the copyright line of its header.
+The preserved page sources of the framework documentation come from the same release, whose [copyrights page](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp-idf/docs/en/COPYRIGHT.rst) places its original sources under the same license.
+The preserved tick conversion comes from the scheduler kernel of that release.
+Copyright 2021 Amazon.com, Inc. or its affiliates.
+The kernel uses the [`MIT` license](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp-idf/components/freertos/FreeRTOS-Kernel/LICENSE.md).
+
+The preserved boot mode page source comes from release `v5.6.0` of the [Espressif flashing tool](https://github.com/espressif/esptool/tree/e970488de2c8f1906ca9b08de681b3f9dc58b2d5), which Espressif Systems publishes.
+Its [readme](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esptool/README.md) releases the readme and the attached source code under the [`GPL-2.0-or-later` license](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esptool/LICENSE), and this project takes the page source as part of that code.
+
+The preserved errata pages come from the [Espressif chip errata repository](https://github.com/espressif/esp-chip-errata/tree/6701c0562a072244ac4a7908ef9fab3b6265e4af), which Espressif Systems publishes.
+Its documentation uses the [Creative Commons Attribution Share Alike 4.0 license](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp-chip-errata/LICENSE-CC-BY-SA), and the saved tree keeps the publisher's disclaimer and copyright notice.
+
+The preserved readme of the coprocessor link component comes from release 0.4.0 of the [Espressif component repository](https://github.com/espressif/esp-extconn/tree/bb907db96c389b31c4a1c28ac5dedc2a7154af84).
+The component uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp-extconn/LICENSE.txt).
 
 The driver traces and the register steps of both codecs derive from release 2.0.0-beta5 of the `esp_codec_dev` component in the [Espressif audio device repository](https://github.com/espressif/esp-audio-dev/tree/4462f991e28c0ed41db0dda735e1291db4252ff5/esp_codec_dev).
 Copyright 2023-2026 `Espressif Systems (Shanghai) CO., LTD`.

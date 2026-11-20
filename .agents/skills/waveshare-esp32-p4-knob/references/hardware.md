@@ -99,7 +99,8 @@ No device session has shown the charge mode or the percentage of an attached bat
 
 The saved motion sensor example reads the identity at `00h` and expects `05h` before it writes three control registers.
 It writes `40h` to Control 1 at `02h`, so addresses advance on each byte and samples come low byte first.
-It writes `23h` to Control 2 at `03h`, which selects ±8 g at 250 Hz, and `01h` to Control 7 at `08h`, which turns the accelerometer on.
+It writes `23h` to Control 2 at `03h`, which it names ±8 g at 250 Hz and the [QMI8658C data sheet](https://files.waveshare.com/wiki/common/QMI8658C.pdf) maps to ±8 g at 1000 Hz.
+It writes `01h` to Control 7 at `08h`, which turns the accelerometer on.
 It reads six bytes from `35h` every 25 ms, the X, Y, and Z axes in that order, and takes 4,096 counts as one standard gravity.
 Each read writes the register and reads after a repeated start, and each write sends the register and its value in one transfer.
 The example reads the levels of both interrupt lines and writes no other register.

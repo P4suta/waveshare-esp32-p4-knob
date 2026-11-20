@@ -24,6 +24,7 @@ use xtask::{
         FlashFault, Selection, swapped_buses, swapped_streams, unbound_pins, unhelped_outputs,
     },
     foreign,
+    private_copies::PrivateCopies,
     registry::{self, Board, Simulator, Sources},
     screens,
     sources::{Inventory, ObservedFile, PRESERVED_DIRECTORY},
@@ -36,6 +37,8 @@ mod verify;
 
 const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, check-assurance, fresh-check [revision], verify-container <proofs|mutations|fuzz|miri> <index>";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
+/// The manifest of the copies that one machine keeps because their terms keep the bytes out of the repository.
+const PRIVATE_COPIES: &str = "private-copies.toml";
 const ASSETS: &str = "crates/device-ui/assets";
 const FONT: &str = "upstream/roboto/Roboto.ttf";
 const ICONS: &str = "upstream/material-symbols";
@@ -194,11 +197,12 @@ const HARNESSES: [Harness; 4] = [
 ];
 const DECISIONS: &str = "docs/adr";
 const VENDORED: &str = "vendor";
-const REQUIRED_DOCUMENTS: [&str; 10] = [
+const REQUIRED_DOCUMENTS: [&str; 11] = [
     "AGENTS.md",
     "NOTICE",
     ".agents/skills/waveshare-esp32-p4-knob/SKILL.md",
     ".agents/skills/waveshare-esp32-p4-knob/references/hardware.md",
+    ".agents/skills/waveshare-esp32-p4-knob/references/parts.md",
     ".agents/skills/waveshare-esp32-p4-knob/references/interaction.md",
     ".agents/skills/waveshare-esp32-p4-knob/references/development.md",
     ".agents/skills/waveshare-esp32-p4-knob/references/verification.md",
@@ -456,6 +460,7 @@ fn docs() -> Result<(), TaskError> {
             .map_err(|fault| at(directory, fault))?;
         sources += inventory.sources().len();
     }
+    let copies = private_copies()?;
     let directory = Path::new(DECISIONS);
     let mut records: Vec<PathBuf> = fs::read_dir(directory)
         .map_err(|error| at(directory, error))?
@@ -473,10 +478,24 @@ fn docs() -> Result<(), TaskError> {
     }
     let vendored = vendored()?;
     println!(
-        "Development references, {sources} sources, {} decision records, and {vendored} vendored trees passed",
+        "Development references, {sources} sources, {copies} private copies, {} decision records, and {vendored} vendored trees passed",
         records.len()
     );
     Ok(())
+}
+
+/// Reads the manifest of private copies, requires that the hardware inventory describes none of its sources, and returns the count of copies.
+///
+/// The gate reads no copy, because a checkout on another machine holds none.
+fn private_copies() -> Result<usize, TaskError> {
+    let references = Path::new(REFERENCES);
+    let path = references.join(PRIVATE_COPIES);
+    let text = fs::read_to_string(&path).map_err(|error| at(&path, error))?;
+    let copies = PrivateCopies::parse(&text).map_err(|fault| at(&path, fault))?;
+    copies
+        .check_apart(&inventory(references, Records::Hardware)?)
+        .map_err(|shared| at(&path, shared))?;
+    Ok(copies.copies().len())
 }
 
 fn archive_entries(path: &Path) -> Result<Vec<Entry>, TaskError> {

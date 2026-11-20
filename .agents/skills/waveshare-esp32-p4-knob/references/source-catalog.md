@@ -15,11 +15,26 @@ The audio codec component uses a license that limits it to Espressif products, s
 The inventory names the files of release 2.0.0-beta5 that both codec traces compile, each under `unsaved_file` with its digest.
 Those files come from commit `4462f991e28c0ed41db0dda735e1291db4252ff5` of the Espressif audio device repository, and they equal the files of the registry archive of that release.
 The trace command retrieves them into `target/unsaved-sources`, which the repository ignores, and that tree includes the license text.
-The inventory cites the device layer and the bus control of that component without bytes, and each revision names the digest of the read file.
-The publisher's documentation site states no reuse license, so the inventory cites its pages without saved bytes.
-The inventory cites the boot mode page of the esptool documentation without saved bytes too, because the session page relies on it for the download mode of the chip.
-It cites the data sheets of both variants of the real-time clock without saved bytes, because their publisher states no reuse license.
-Each of those revisions names the digest of the read file.
+
+The framework tree also holds the sources of the framework pages of the drivers that the firmware uses, under `docs/en`.
+Its copyrights page places the original sources of the repository under the Apache License 2.0, and the catalog takes the page sources as such sources.
+The tree holds the interface of the input device component that the firmware calls.
+It holds the scheduler settings and the tick conversion of the scheduler kernel, which carries its own license text under the `MIT` identifier.
+The source of the boot mode page of the flashing tool lives under [upstream/esptool](upstream/esptool) at release `v5.6.0`.
+The readme of that repository releases the readme and the attached source code under `GPL-2.0-or-later`.
+The catalog takes the documentation sources as part of that source code, and the saved tree keeps the readme and the license text.
+Pages of the chip errata of the ESP32-P4 and the ESP32 live under [upstream/esp-chip-errata](upstream/esp-chip-errata).
+They come from commit `6701c0562a072244ac4a7908ef9fab3b6265e4af`, whose readme places the documentation under the Creative Commons Attribution Share Alike 4.0 license.
+That tree keeps the license text, the readme, and the disclaimer and copyright notice of the publisher.
+It keeps the revision identification of both chips, the summary of the ESP32-P4, and the one description that the part facts cite.
+The other description pages that the summary links stay unsaved.
+The readme and the license text of release 0.4.0 of the coprocessor link component live under [upstream/esp-extconn](upstream/esp-extconn).
+
+The [private copy manifest](private-copies.toml) lists each source whose terms keep its bytes out of the repository.
+Those sources are the publisher's store and documentation pages, the data sheets of the parts, and the read files and the registry archive of the codec component.
+Each record names the address, the license or terms, the digest, and the place of one copy on the development machine.
+It also names the Internet Archive capture of its address when one existed on 2026-11-20.
+The [part facts](parts.md) restate the facts of each part and link the record of each source.
 
 The pin configuration, the peripheral and device definitions, and the transport configuration establish pin ownership.
 The knob and vibration services establish switch timing and motor control.
@@ -37,3 +52,8 @@ The playback codec driver establishes the open, format, start, and stop sequence
 The input codec driver establishes the open, format, start, and stop sequences of the input path and the register that its start writes back.
 The label parser of the component establishes which inputs the labels of the saved device definition select.
 The device layer of the codec component establishes the order of those calls, and its bus control establishes the address form and the framing of a transfer.
+The framework pages establish the bus speeds, the stream formats, the card host slots, the regulator channels, and the storage limits.
+The scheduler settings and the tick conversion establish how long a short wait lasts.
+The boot mode page and the data sheet of the chip establish the levels that select download mode.
+The errata pages establish how to read the chip revision and which errata each revision carries.
+The part data sheets establish the addresses, registers, and limits that the part facts restate.

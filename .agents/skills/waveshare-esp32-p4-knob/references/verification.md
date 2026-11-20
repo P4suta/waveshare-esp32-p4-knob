@@ -234,6 +234,10 @@ The inventory tests reject an unsaved file without a digest, a record that names
 The unsaved file tests reject an absent file, a digest mismatch, and a file without a record, and they plan a retrieval for each absent or altered file.
 They check each place without the files of the other one, so a component file under the preserved directory stays a file without a record.
 They reject an unsaved file in the asset inventory, whose unsaved files no command retrieves.
+They reject a snapshot that names no Internet Archive capture.
+The private copy manifest tests reject a record without a digest and each other missing required field while the other fields hold.
+They reject a malformed digest, an address without `https`, a path outside its own directory below the archive root, and a root outside the home directory.
+They reject two records with one directory or one address, a malformed snapshot, a manifest without records, and a source that the inventory also describes.
 The decision record tests reject a missing date, a malformed date, a missing title, a missing or misplaced section, and an empty section.
 The command tests reject an unknown command, a missing command, a surplus argument, and a probe run without an emulator.
 The image tests reject a wrong size for the expected flash part, a wrong chip, a wrong revision, a wrong framework release, a missing partition table, and an overlapping bootloader.
@@ -981,7 +985,8 @@ The storage adapter of the credentials brought the emulated size to 5,264 bytes.
 The free main stack after the emulated run fell from 48,220 to 45,368 bytes with that adapter, and earlier runs varied by about 100 bytes.
 The update slots brought the host size to 7,088 bytes and the emulated size to 5,344 bytes, and the free main stack read 47,852 bytes.
 The shared state of the tasks, 1,208 bytes on the host, then left the run future, which the caller now lends it to.
-The host size of the future fell to 5,888 bytes and the emulated size to 4,392 bytes, and the size test bounds the future and the shared state together at 8,192 bytes.
+The host size of the future fell to 5,888 bytes and the emulated size to 4,392 bytes.
+The size test bounds the future and the shared state together at 8,192 bytes.
 The test failed with 7,096 and 1,208 bytes while `run` still built its own shared state.
 The `knob` program keeps the shared state in the frame beside the future, so the main stack holds both as before.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.

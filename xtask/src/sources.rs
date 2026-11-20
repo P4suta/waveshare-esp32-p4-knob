@@ -11,6 +11,10 @@ pub const REQUIRED_FIELDS: [&str; 6] = [
 /// The fields of a record in the inventory of fonts and icons.
 pub const ASSET_FIELDS: [&str; 5] = ["url", "retrieved", "revision", "license", "role"];
 pub const PRESERVED_DIRECTORY: &str = "upstream";
+/// The start of the address of an Internet Archive capture, which a timestamp and the captured address follow.
+pub const SNAPSHOT_PREFIX: &str = "https://web.archive.org/web/";
+/// The digits of a capture time, from the year down to the second.
+const SNAPSHOT_TIMESTAMP_DIGITS: usize = 14;
 const SHA256_HEX_DIGITS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +105,7 @@ pub enum InventoryFault {
     TwoPlaces { record: usize },
     UnsavedAsset { record: usize },
     DuplicateFile { record: usize },
+    MalformedSnapshot { record: usize },
 }
 
 impl fmt::Display for InventoryFault {
@@ -148,6 +153,10 @@ impl fmt::Display for InventoryFault {
             Self::DuplicateFile { record } => {
                 write!(formatter, "source record {record} repeats an earlier file")
             }
+            Self::MalformedSnapshot { record } => write!(
+                formatter,
+                "source record {record} needs a snapshot of the form {SNAPSHOT_PREFIX}<14 digits>/<address>"
+            ),
         }
     }
 }
@@ -301,6 +310,12 @@ impl Inventory {
                     })
                 }
             };
+            if value
+                .get("snapshot")
+                .is_some_and(|snapshot| !snapshot.as_str().is_some_and(is_snapshot))
+            {
+                return Err(InventoryFault::MalformedSnapshot { record });
+            }
             sources.push(Source {
                 url: url.to_owned(),
                 bytes,
@@ -405,22 +420,34 @@ impl Inventory {
     }
 }
 
-fn text_field<'a>(record: &'a toml::Value, field: &str) -> Option<&'a str> {
+pub(crate) fn text_field<'a>(record: &'a toml::Value, field: &str) -> Option<&'a str> {
     record
         .get(field)
         .and_then(toml::Value::as_str)
         .filter(|text| !text.is_empty())
 }
 
-fn is_sha256(digest: &str) -> bool {
+pub(crate) fn is_sha256(digest: &str) -> bool {
     digest.len() == SHA256_HEX_DIGITS
         && digest
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+/// Reports whether an address names an Internet Archive capture by its time and the captured address.
+pub(crate) fn is_snapshot(address: &str) -> bool {
+    address
+        .strip_prefix(SNAPSHOT_PREFIX)
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(timestamp, captured)| {
+            timestamp.len() == SNAPSHOT_TIMESTAMP_DIGITS
+                && timestamp.bytes().all(|byte| byte.is_ascii_digit())
+                && (captured.starts_with("https://") || captured.starts_with("http://"))
+        })
+}
+
 /// Reports whether a path names a file by steps that each go one directory down.
-fn is_descending_path(path: &str) -> bool {
+pub(crate) fn is_descending_path(path: &str) -> bool {
     !path.contains('\\')
         && path
             .split('/')

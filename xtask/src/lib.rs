@@ -5,6 +5,7 @@ pub mod decisions;
 pub mod firmware;
 pub mod foreign;
 pub mod image;
+pub mod private_copies;
 pub mod probe;
 pub mod receipts;
 pub mod registry;
