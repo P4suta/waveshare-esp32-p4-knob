@@ -264,7 +264,7 @@ The wait runs on the thread of the device tasks, so every task waits for each co
 The link has one frame, so the copier writes into the frame that the stream reads.
 The framework sends a command and a read over the command channel at low power speed.
 A command waits for room in the command queue of the link without a time limit, and that path checks nothing about the stream.
-The module `absent.rs` holds the placeholder of the input codec port, which refuses each transfer until the issue of its transfers.
+No placeholder remains, so the module `absent.rs` left the firmware again.
 The controller port takes the adapter of `bus.rs`, which holds the shared bus and the reset line of the capacitive controller.
 Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.
 The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.
@@ -278,6 +278,7 @@ It loads them in a frame of its own, because the frame that holds the future can
 It restarts the chip when the run ends after a profile write.
 A placeholder faults at each call, and its issue replaces it with an adapter.
 The playback codec port takes the bus adapter too, which holds the amplifier line.
+The input codec port takes the bus adapter as well, at the address of the input codec in the board crate.
 The stream adapter also reads the frames of the microphones without a wait, one buffer of the ring at most in each call.
 It writes and reads one register in one transfer at the address of the codec in the board crate.
 The stream port takes the adapter of `audio.rs`, which holds both channels of the stream driver.

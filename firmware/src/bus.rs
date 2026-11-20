@@ -1,6 +1,6 @@
 use device_runtime::ports::{
-    ClockFault, ClockIo, ControllerFault, ControllerIo, MotionFault, MotionIo, PlaybackFault,
-    PlaybackIo, PowerFault, PowerIo,
+    CaptureFault, CaptureIo, ClockFault, ClockIo, ControllerFault, ControllerIo, MotionFault,
+    MotionIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo,
 };
 use esp_idf_svc::hal::{
     delay::TickType,
@@ -8,7 +8,7 @@ use esp_idf_svc::hal::{
     i2c::I2cDriver,
 };
 use p4knob_bsp::{
-    bus::{AUDIO_OUTPUT, CAPACITIVE_CONTROLLER, CLOCK, MOTION_SENSOR, POWER},
+    bus::{AUDIO_INPUT, AUDIO_OUTPUT, CAPACITIVE_CONTROLLER, CLOCK, MOTION_SENSOR, POWER},
     pins::{AMPLIFIER_ENABLED, CONTROLLER_IN_RESET},
 };
 
@@ -28,7 +28,7 @@ impl Bus {
     /// Takes the shared bus, the reset line of the capacitive controller, and the amplifier line.
     ///
     /// The output helper built the reset line in reset and the amplifier line off.
-    /// Without stream clocks, the adapter refuses each transfer of the playback codec and keeps the amplifier off.
+    /// Without stream clocks, the adapter refuses each transfer of either codec and keeps the amplifier off.
     #[must_use]
     pub const fn new(
         bus: I2cDriver<'static>,
@@ -106,6 +106,39 @@ impl PowerIo for Bus {
                 TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
             )
             .map_err(|_| PowerFault)?;
+        let [read] = value;
+        Ok(read)
+    }
+}
+
+/// The input codec, which follows the stream clocks as the playback codec does.
+impl CaptureIo for Bus {
+    fn write(&mut self, register: u8, value: u8) -> Result<(), CaptureFault> {
+        if !self.clocked {
+            return Err(CaptureFault);
+        }
+        self.bus
+            .write(
+                AUDIO_INPUT.address.value(),
+                &[register, value],
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| CaptureFault)
+    }
+
+    fn read(&mut self, register: u8) -> Result<u8, CaptureFault> {
+        if !self.clocked {
+            return Err(CaptureFault);
+        }
+        let mut value = [0];
+        self.bus
+            .write_read(
+                AUDIO_INPUT.address.value(),
+                &[register],
+                &mut value,
+                TickType::new_millis(TRANSFER_TIMEOUT_MS).0,
+            )
+            .map_err(|_| CaptureFault)?;
         let [read] = value;
         Ok(read)
     }

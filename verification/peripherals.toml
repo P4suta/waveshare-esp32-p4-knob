@@ -375,7 +375,7 @@ cases = [
 simulator = { outputs = ["input"] }
 diagnostics = { pages = ["microphones"] }
 settings = { none = "The input codec takes no setting of the core." }
-firmware = { placeholder = "Bus", deferred = "desk tools" }
+firmware = { adapter = "Bus" }
 
 [[peripheral]]
 name = "card"

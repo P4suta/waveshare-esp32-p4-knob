@@ -714,7 +714,7 @@ No device has shown the card page or mounted a card through the card component, 
 No device has shown the host link page or the profiles page, so no session has compared their lines with what `knobctl` sent and wrote.
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
-The firmware bus adapter refuses every transfer of the input codec until the issue of its transfers, so a device shows a failed input path.
+No device has taken a step of the input codec, so no session has seen the input path run.
 No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
