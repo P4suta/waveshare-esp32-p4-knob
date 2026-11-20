@@ -12,18 +12,23 @@ use device_core::{
     profile::SLOTS,
     registry::DESK,
     settings::{Setting, Settings},
-    system::{BluetoothRow, SystemRows, WirelessRow},
+    system::{BluetoothRow, Radios, SystemRows, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, Tool},
     wifi::Station,
 };
 use device_ui::{
     scene::{self, Status},
-    screen::{Entry, LayerView, Level, Shelf},
+    screen::{Entry, LayerView, Level, ListView, Row, Shelf},
 };
 
 use crate::support::Frame;
 
 fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
+    pixels_on(profile, view, volume, Radios::BOTH)
+}
+
+/// The panel pixels of a view on a board with these radio parts.
+fn pixels_on(profile: &Profile, view: View, volume: Option<u8>, radios: Radios) -> Vec<u16> {
     let mut frame = Frame::new();
     let mut canvas = frame.canvas();
     scene::draw(
@@ -46,10 +51,44 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
             microphones: MicrophoneReading::START,
             program: ProgramReading::UNREAD,
             wifi: WifiReading::START,
-            radio: true,
+            radios,
         },
     );
     canvas.panel_pixels().collect()
+}
+
+#[test]
+fn the_wireless_list_shows_the_rows_of_the_radio_parts_that_the_board_holds() {
+    let wifi_alone = Radios {
+        bluetooth: false,
+        wifi: true,
+    };
+    let view = View::Wireless {
+        chosen: WirelessRow::Wifi,
+    };
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    ListView {
+        title: "Wireless",
+        rows: &[Row {
+            entry: Entry {
+                icon: Icon::Wifi,
+                label: "Wi-Fi",
+            },
+            value: "",
+        }],
+        chosen: 0,
+    }
+    .draw(&mut canvas);
+    let one_row: Vec<u16> = canvas.panel_pixels().collect();
+    assert!(
+        pixels_on(&DESK, view, None, wifi_alone) == one_row,
+        "a board with Wi-Fi alone shows the row Wi-Fi alone"
+    );
+    assert!(
+        pixels_on(&DESK, view, None, Radios::BOTH) != one_row,
+        "a board with both parts shows the row Bluetooth above it"
+    );
 }
 
 fn layer_view(profile: &Profile, layer: u8, level: Option<Level>) -> Vec<u16> {
@@ -98,7 +137,7 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
     for setting in Setting::ALL {
         for chosen in 0..setting.choices() {
             let settings = setting.with(Settings::DEFAULT, chosen);
-            for row in SystemRows::of(profile, true).as_slice() {
+            for row in SystemRows::of(profile, Radios::BOTH).as_slice() {
                 views.push((View::System { chosen: *row }, settings));
             }
             for chosen in Setting::DISPLAY {
@@ -289,7 +328,7 @@ fn cuts_with(profile: &Profile, view: View, settings: Settings, program: Program
             microphones: WIDEST_MICROPHONES,
             program,
             wifi: WIDEST_WIFI,
-            radio: true,
+            radios: Radios::BOTH,
         },
     );
     canvas.cut()

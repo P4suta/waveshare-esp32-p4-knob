@@ -356,6 +356,9 @@ pub enum WifiChange {
 ///
 /// A join and a leave return at once, so the tasks never wait for the radio.
 pub trait WifiIo {
+    /// Whether the board holds the Wi-Fi part of the radio, so the wireless list offers the row `Wi-Fi`.
+    fn present(&self) -> bool;
+
     /// Starts to join the network with the name and the passphrase, or without a passphrase for an open network.
     ///
     /// The radio leaves the network that it joined before.
@@ -474,7 +477,7 @@ pub trait HidIo {
 
 /// The radio of the coprocessor, which keeps three hosts and carries the reports to one of them.
 pub trait BluetoothIo {
-    /// Whether the board holds a radio, so the system list offers the wireless row.
+    /// Whether the board holds the Bluetooth part of the radio, so the wireless list offers the row `Bluetooth`.
     fn present(&self) -> bool;
 
     /// Moves the radio to a host.

@@ -188,7 +188,7 @@ The built-in profile holds no temporary layer, so the host link issue has to add
 
 The `PWR` key opens the system list on the layer view, with its first row highlighted.
 The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Settings`, `Tools`, and `Device`, which show no value.
-A board with a radio adds the row `Wireless` at the end, so a profile with soft keys fills all five places.
+A board with either radio part adds the row `Wireless` at the end, so a profile with soft keys fills all five places.
 The row `Settings` opens the settings list of `Display`, `Vibration`, and `Sound` with `Display` highlighted.
 The chosen row `Vibration` or `Sound` shows its present value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
@@ -196,13 +196,15 @@ The row `Device` opens the device list of `Battery`, `Diagnostics`, `Audio`, `Mi
 The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, `Card`, `Host link`, and `Profiles`.
 The rows `Audio`, `Microphones`, and `Program` open their sheets, because the diagnostics list holds five rows already.
 The [row decision record](../../../../docs/adr/spend-the-last-device-row-on-the-program-page.md) states where the wireless pages go once the device list is full.
-The row `Wireless` opens the wireless list of the rows `Bluetooth` and `Wi-Fi`.
+The row `Wireless` opens the wireless list with its first row highlighted.
+The list holds the row `Bluetooth` on a board with the Bluetooth part and then the row `Wi-Fi` on a board with the Wi-Fi part.
 The row `Bluetooth` opens the Bluetooth list, whose row `Host` shows the radio host that takes the reports of the radio.
 Its values list offers `Host 1`, `Host 2`, and `Host 3`, and a moving highlight switches no host before the `BOOT` key keeps one.
 A kept host moves the radio after the releases of the host that carries, and the radio counts as lost until the next host comes up.
 The row `Pair` asks the radio to forget the bond of the chosen host and to accept a new host in its place, after the same releases, and the list stays.
-The row `Wi-Fi` follows `Bluetooth` on the wireless list and opens the sheet `Wi-Fi`.
+The row `Wi-Fi` follows `Bluetooth` on a board with both parts and opens the sheet `Wi-Fi`.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
+A board with one radio part shows a wireless list of that row alone, where a step or a tap beside the row moves nothing.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
 A knob step moves the highlight by one row and stops at both ends.
@@ -321,7 +323,11 @@ The key levels at the start and the clock waits stay on the console, because the
 The sheet takes no key, no step, and no tap, and the `PWR` key returns to the device list with the row `Program` highlighted.
 The sheet `Wi-Fi` states the link on its first line: `No network`, `Joining`, `Waiting to join`, or `Joined`.
 The next line counts the failed joins in a row, and the last line states `Time not synced`, `Time synced`, or `Time sync failed` for the last synchronization of the clock.
-The core task reads the link once a second, and a frame follows only while the sheet shows and the link changed.
+A joined link asks for the time at once and asks again an hour after an answer.
+A failed ask waits 2 s before the next ask and twice as long after each later failure up to 300 s.
+The last line states the answer of the last ask.
+The core task reads the link once a second, and a frame follows only while the sheet shows and the reading changed.
+A failed synchronization changes the reading but no word of the sheet, so it can repeat the same frame.
 The sheet names no byte of the network name, takes no key, no step, and no tap, and the `PWR` key returns to the wireless list with the row `Wi-Fi` highlighted.
 
 ## Battery view

@@ -1407,6 +1407,8 @@ pub enum WifiStep {
 
 /// The network around a bench: whether its access point answers a join, and the time that its time server gives.
 pub struct Network {
+    /// The board holds the Wi-Fi radio that reaches the network.
+    radio: Cell<bool>,
     reachable: Cell<bool>,
     /// The radio holds a joined link, which a network that goes down drops.
     joined: Cell<bool>,
@@ -1417,14 +1419,20 @@ pub struct Network {
 }
 
 impl Network {
-    /// A network whose access point answers and that holds no time server.
+    /// A network whose access point answers and that holds no time server, reached by a board that holds the Wi-Fi radio.
     const fn new() -> Self {
         Self {
+            radio: Cell::new(true),
             reachable: Cell::new(true),
             joined: Cell::new(false),
             owed: Cell::new(None),
             time: Cell::new(None),
         }
+    }
+
+    /// Takes the Wi-Fi radio off the board, so the wireless list offers no row `Wi-Fi`.
+    pub fn remove_radio(&self) {
+        self.radio.set(false);
     }
 
     /// Gives the network a time server whose clock reads these seconds since the Unix epoch at the start of the bench clock.
@@ -1463,6 +1471,10 @@ pub struct FakeWifi<'a> {
 }
 
 impl WifiIo for FakeWifi<'_> {
+    fn present(&self) -> bool {
+        self.network.radio.get()
+    }
+
     fn join(&mut self, ssid: &[u8], passphrase: Option<&[u8]>) {
         let reachable = self.network.reachable.get();
         self.network.joined.set(reachable);
@@ -1857,7 +1869,7 @@ impl RadioHosts {
         }
     }
 
-    /// Takes the radio off the board, so the system list offers no wireless row.
+    /// Takes the Bluetooth radio off the board, so the wireless list offers no row `Bluetooth`.
     pub fn remove(&self) {
         self.present.set(false);
     }

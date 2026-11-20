@@ -5,7 +5,7 @@ use device_core::{
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{Home, RECORD_BYTES, Setting, Settings, encode},
-    system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
+    system::{DeviceRow, Radios, SettingsRow, SystemRow, SystemRows},
     update,
     wifi::{self, Credentials, Passphrase, Ssid},
 };
@@ -102,7 +102,7 @@ fn open_values(setting: Setting) -> io::Result<String> {
     } else {
         SettingsRow::Setting(setting)
     };
-    let place = SystemRows::of(&DESK, true)
+    let place = SystemRows::of(&DESK, Radios::BOTH)
         .position(SystemRow::Settings)
         .ok_or_else(|| io::Error::other("the profile lacks the settings row"))?;
     let listed = SettingsRow::ALL
@@ -216,7 +216,7 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
         ["on", "off"]
     );
     // The radio link carries the reports while no USB host holds the device, and the pair row of the Bluetooth list pairs.
-    let wireless = SystemRows::of(&DESK, true)
+    let wireless = SystemRows::of(&DESK, Radios::BOTH)
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("the built-in profile lists the wireless row"))?;
     let radioed = record(&format!(
@@ -377,7 +377,7 @@ fn battery_frame(battery: Battery) -> io::Result<Vec<u8>> {
 
 #[test]
 fn a_battery_line_sets_what_the_battery_view_shows() -> io::Result<()> {
-    let steps = SystemRows::of(&DESK, true)
+    let steps = SystemRows::of(&DESK, Radios::BOTH)
         .position(SystemRow::Device)
         .ok_or_else(|| io::Error::other("the built-in profile lists the device row"))?;
     let open = format!(
@@ -413,7 +413,7 @@ fn program_frame(reading: ProgramReading) -> io::Result<Vec<u8>> {
 
 #[test]
 fn fail_and_lose_lines_set_what_the_program_page_shows() -> io::Result<()> {
-    let steps = SystemRows::of(&DESK, true)
+    let steps = SystemRows::of(&DESK, Radios::BOTH)
         .position(SystemRow::Device)
         .ok_or_else(|| io::Error::other("the built-in profile lists the device row"))?;
     let rows = DeviceRow::ALL
@@ -538,7 +538,7 @@ fn a_wifi_line_shows_the_lengths_of_each_join_and_never_its_bytes() -> io::Resul
             "the loss joins again at once, a failure waits, and the forget leaves"
         );
         let times = untimed(&log, "time");
-        assert_eq!(times.len(), 2, "each joined link asks for the time once");
+        assert_eq!(times.len(), 2, "each joined link asks for the time at once");
         assert!(
             times.iter().all(|line| line.starts_with("time 179483")),
             "{times:?}"

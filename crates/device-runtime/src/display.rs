@@ -18,6 +18,7 @@ use device_core::{
     power::Battery,
     settings::Settings,
     shift::Shift,
+    system::Radios,
 };
 use device_ui::{
     canvas::{Canvas, PIXELS},
@@ -86,7 +87,7 @@ async fn show(
             microphones: scene.microphones,
             program: scene.program,
             wifi: scene.wifi,
-            radio: scene.radio,
+            radios: scene.radios,
             shelf: Shelf {
                 names: core::array::from_fn(|index| {
                     u8::try_from(index)
@@ -187,7 +188,7 @@ pub async fn display_task(
         microphones: MicrophoneReading::START,
         program: ProgramReading::UNREAD,
         wifi: WifiReading::START,
-        radio: false,
+        radios: Radios::NONE,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

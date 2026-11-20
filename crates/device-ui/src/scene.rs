@@ -17,7 +17,7 @@ use device_core::{
     },
     power::Battery,
     settings::Settings,
-    system::SystemRows,
+    system::{Radios, SystemRows, WirelessRows},
 };
 
 /// What the device reads from outside its profile and its settings.
@@ -45,8 +45,8 @@ pub struct Status {
     pub program: ProgramReading,
     /// The link to the network and the last synchronization of the clock that the core task read last.
     pub wifi: WifiReading,
-    /// The board holds a radio, so the system list offers the wireless row.
-    pub radio: bool,
+    /// The radio parts that the board holds, which the system list and the wireless list follow.
+    pub radios: Radios,
 }
 
 /// Draws the screen of one view of a profile, with the settings in effect and the status of the device.
@@ -105,7 +105,7 @@ pub fn draw(
         }
         View::System { chosen } => {
             SystemList {
-                rows: SystemRows::of(profile, status.radio).as_slice(),
+                rows: SystemRows::of(profile, status.radios).as_slice(),
                 chosen,
             }
             .draw(canvas);
@@ -153,7 +153,11 @@ pub fn draw(
             reading: status.wifi,
         }
         .draw(canvas),
-        View::Wireless { chosen } => WirelessList { chosen }.draw(canvas),
+        View::Wireless { chosen } => WirelessList {
+            rows: WirelessRows::of(status.radios).as_slice(),
+            chosen,
+        }
+        .draw(canvas),
         View::Bluetooth { chosen } => BluetoothList { chosen, settings }.draw(canvas),
         View::Display { chosen } => DisplayList { chosen, settings }.draw(canvas),
         View::Values { setting, chosen } => ValueList { setting, chosen }.draw(canvas),

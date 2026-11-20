@@ -288,10 +288,14 @@ const fn passphrase_fault(fault: PassphraseFault) -> RecordFault {
     }
 }
 
-/// The wait after the first failed join of a row, in microseconds.
+/// The wait after the first failure of a row, in microseconds.
 pub const FIRST_WAIT_US: u64 = 2_000_000;
-/// The longest wait between two joins, in microseconds.
+/// The longest wait after a failure, in microseconds.
 pub const LONGEST_WAIT_US: u64 = 300_000_000;
+/// The wait after a synchronization that gave the time, in microseconds.
+///
+/// The time protocol client of the framework waits as long by default, the 3,600,000 ms of `LWIP_SNTP_UPDATE_DELAY` in release `v5.5.6`.
+pub const SYNCHRONIZED_WAIT_US: u64 = 3_600_000_000;
 
 /// What reached the station of the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,6 +312,10 @@ pub enum StationEvent {
     Lost,
     /// The wait that the station asked for ended.
     Waited,
+    /// The network gave the time, and the clock took it.
+    Synchronized,
+    /// The network gave no time for the last ask for the clock.
+    Unsynchronized,
 }
 
 /// What the runtime does for the station after an event.
@@ -319,7 +327,7 @@ pub enum StationAsk {
     Leave,
     /// Wait this many microseconds and then report [`StationEvent::Waited`].
     Wait(u64),
-    /// Synchronize the clock over the joined network.
+    /// Synchronize the clock over the joined network and then report [`StationEvent::Synchronized`] or [`StationEvent::Unsynchronized`].
     Synchronize,
 }
 
@@ -332,8 +340,8 @@ pub enum Station {
     Joining { failures: u16 },
     /// The station waits before its next join after this many failed joins in a row.
     Waiting { failures: u16 },
-    /// The radio joined the network, so the link counts as up.
-    Up,
+    /// The radio joined the network, so the link counts as up, after this many failed synchronizations in a row.
+    Up { failures: u16 },
 }
 
 impl Station {
@@ -341,20 +349,37 @@ impl Station {
     ///
     /// Kept credentials join at once from every state, and a forget leaves the network from every state but [`Station::Unset`].
     /// A failed join waits for [`wait_after`] its count of failures in a row, and the end of that wait joins again.
-    /// A joined link asks for the clock once, and a lost link joins again at once with no failure counted.
-    /// A report that the state no longer awaits changes nothing, so a late report of the radio moves no link.
+    /// A joined link asks for the clock at once, and a lost link joins again at once with no failure counted.
+    /// A synchronization that gave the time waits [`SYNCHRONIZED_WAIT_US`], and a failed one waits for [`wait_after`] its count of failed synchronizations in a row.
+    /// The end of either wait asks for the clock again.
+    /// A report that the state no longer awaits changes nothing, so a late report of the radio or of the clock moves no link.
     #[must_use]
     pub const fn take(self, event: StationEvent) -> (Self, Option<StationAsk>) {
         match (self, event) {
-            (_, StationEvent::Kept) | (Self::Up, StationEvent::Lost) => {
+            (_, StationEvent::Kept) | (Self::Up { .. }, StationEvent::Lost) => {
                 (Self::Joining { failures: 0 }, Some(StationAsk::Join))
             }
             (Self::Unset, StationEvent::Forgotten) => (Self::Unset, None),
-            (Self::Joining { .. } | Self::Waiting { .. } | Self::Up, StationEvent::Forgotten) => {
-                (Self::Unset, Some(StationAsk::Leave))
-            }
+            (
+                Self::Joining { .. } | Self::Waiting { .. } | Self::Up { .. },
+                StationEvent::Forgotten,
+            ) => (Self::Unset, Some(StationAsk::Leave)),
             (Self::Joining { .. }, StationEvent::Joined) => {
-                (Self::Up, Some(StationAsk::Synchronize))
+                (Self::Up { failures: 0 }, Some(StationAsk::Synchronize))
+            }
+            (Self::Up { .. }, StationEvent::Synchronized) => (
+                Self::Up { failures: 0 },
+                Some(StationAsk::Wait(SYNCHRONIZED_WAIT_US)),
+            ),
+            (Self::Up { failures }, StationEvent::Unsynchronized) => {
+                let failures = failures.saturating_add(1);
+                (
+                    Self::Up { failures },
+                    Some(StationAsk::Wait(wait_after(failures))),
+                )
+            }
+            (Self::Up { failures }, StationEvent::Waited) => {
+                (Self::Up { failures }, Some(StationAsk::Synchronize))
             }
             (Self::Joining { failures }, StationEvent::Failed) => {
                 let failures = failures.saturating_add(1);
@@ -371,21 +396,31 @@ impl Station {
                 StationEvent::Joined
                 | StationEvent::Failed
                 | StationEvent::Lost
-                | StationEvent::Waited,
+                | StationEvent::Waited
+                | StationEvent::Synchronized
+                | StationEvent::Unsynchronized,
             )
-            | (Self::Joining { .. }, StationEvent::Lost | StationEvent::Waited)
+            | (
+                Self::Joining { .. },
+                StationEvent::Lost
+                | StationEvent::Waited
+                | StationEvent::Synchronized
+                | StationEvent::Unsynchronized,
+            )
             | (
                 Self::Waiting { .. },
-                StationEvent::Joined | StationEvent::Failed | StationEvent::Lost,
+                StationEvent::Joined
+                | StationEvent::Failed
+                | StationEvent::Lost
+                | StationEvent::Synchronized
+                | StationEvent::Unsynchronized,
             )
-            | (Self::Up, StationEvent::Joined | StationEvent::Failed | StationEvent::Waited) => {
-                (self, None)
-            }
+            | (Self::Up { .. }, StationEvent::Joined | StationEvent::Failed) => (self, None),
         }
     }
 }
 
-/// The wait after a count of failed joins in a row.
+/// The wait after a count of failed joins or failed synchronizations in a row.
 ///
 /// The first failure waits [`FIRST_WAIT_US`], each later one doubles the wait, and no wait passes [`LONGEST_WAIT_US`].
 #[must_use]

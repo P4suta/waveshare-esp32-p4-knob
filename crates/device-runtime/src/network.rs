@@ -64,12 +64,13 @@ enum Woke {
     Time(Result<u64, TimeFault>),
 }
 
-/// Joins the network of the kept credentials, follows its link, and synchronizes the clock once the link is up.
+/// Joins the network of the kept credentials, follows its link, and synchronizes the clock while the link is up.
 ///
 /// The station of the core decides each join, leave, wait, and synchronization, and this task carries them out.
 /// The store gives the credentials again for each join, so their bytes never wait in the task.
 /// A store that gives no valid credentials for a join counts as forgotten.
 /// A keep or a forget of the serial task reads the store again, and a network time reaches the core as a network time event.
+/// Each answer of the clock reaches the station, which decides when to ask again.
 pub async fn network_task(
     system: &System,
     time: &impl Timebase,
@@ -81,7 +82,7 @@ pub async fn network_task(
         time: mut clock,
     } = ports;
     let mut reading = WifiReading::START;
-    // The end of the wait of a waiting station, and whether a joined link owes the clock an ask for the time.
+    // The end of the wait that the station asked for, and whether a joined link owes the clock an ask for the time.
     let mut due = None;
     let mut owed = false;
     let mut event = kept(credentials).map(|_| StationEvent::Kept);
@@ -129,18 +130,25 @@ pub async fn network_task(
             } else {
                 StationEvent::Forgotten
             }),
-            Woke::Due => Some(StationEvent::Waited),
+            Woke::Due => {
+                // A station that keeps its state after the wait would otherwise wake at the same instant again.
+                due = None;
+                Some(StationEvent::Waited)
+            }
             Woke::Time(answer) => {
                 owed = false;
-                reading.time = match answer {
+                Some(match answer {
                     Ok(seconds) => {
                         let at = time.now();
                         system.events.send(Event::NetworkTime { seconds, at }).await;
-                        TimeSync::Synced
+                        reading.time = TimeSync::Synced;
+                        StationEvent::Synchronized
                     }
-                    Err(TimeFault) => TimeSync::Failed,
-                };
-                None
+                    Err(TimeFault) => {
+                        reading.time = TimeSync::Failed;
+                        StationEvent::Unsynchronized
+                    }
+                })
             }
         };
     }

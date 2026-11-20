@@ -103,6 +103,7 @@ pub const SAMPLES: [Sample; 31] = [
         name: "wireless-list",
         draw: |canvas| {
             WirelessList {
+                rows: &WirelessRow::ALL,
                 chosen: WirelessRow::Bluetooth,
             }
             .draw(canvas);

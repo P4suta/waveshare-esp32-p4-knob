@@ -6,7 +6,7 @@ use device_runtime::ports::{BluetoothIo, HidIo, LinkLost};
 
 /// The radio before the wireless issues start the coprocessor.
 ///
-/// The link never comes up, so the USB link carries every report, and the board offers no wireless row.
+/// The link never comes up, so the USB link carries every report, and the wireless list offers no row `Bluetooth`.
 pub struct NoRadio;
 
 impl HidIo for NoRadio {

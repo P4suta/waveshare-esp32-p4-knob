@@ -428,7 +428,10 @@ fn the_wireless_list_holds_the_bluetooth_and_wifi_rows_and_the_bluetooth_list_ho
         (Icon::Wifi, "Wi-Fi", ""),
     ];
     for (index, chosen) in WirelessRow::ALL.into_iter().enumerate() {
-        let list = WirelessList { chosen };
+        let list = WirelessList {
+            rows: &WirelessRow::ALL,
+            chosen,
+        };
         assert!(
             drawn(|canvas| list.draw(canvas)) == listed("Wireless", &wireless, index),
             "{chosen:?}"
@@ -450,6 +453,23 @@ fn the_wireless_list_holds_the_bluetooth_and_wifi_rows_and_the_bluetooth_list_ho
                 "{host:?} {chosen:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_wireless_list_of_one_part_shows_the_row_of_that_part_alone() {
+    for (row, entry) in [
+        (WirelessRow::Bluetooth, (Icon::Bluetooth, "Bluetooth", "")),
+        (WirelessRow::Wifi, (Icon::Wifi, "Wi-Fi", "")),
+    ] {
+        let list = WirelessList {
+            rows: &[row],
+            chosen: row,
+        };
+        assert!(
+            drawn(|canvas| list.draw(canvas)) == listed("Wireless", &[entry], 0),
+            "{row:?}"
+        );
     }
 }
 
@@ -1112,7 +1132,8 @@ fn the_wifi_sheet_states_the_link_the_failed_joins_and_the_network_time() {
             "Waiting to join",
             "Failed joins 65535",
         ),
-        (Station::Up, "Joined", "Failed joins 0"),
+        (Station::Up { failures: 0 }, "Joined", "Failed joins 0"),
+        (Station::Up { failures: 4 }, "Joined", "Failed joins 0"),
     ] {
         assert_eq!(
             lines(station, TimeSync::Unsynced),
@@ -1121,12 +1142,12 @@ fn the_wifi_sheet_states_the_link_the_failed_joins_and_the_network_time() {
         );
     }
     assert_eq!(
-        lines(Station::Up, TimeSync::Synced)[2],
+        lines(Station::Up { failures: 0 }, TimeSync::Synced)[2],
         "Time synced",
         "a synchronized clock"
     );
     assert_eq!(
-        lines(Station::Up, TimeSync::Failed)[2],
+        lines(Station::Up { failures: 1 }, TimeSync::Failed)[2],
         "Time sync failed",
         "a network that gave no time"
     );

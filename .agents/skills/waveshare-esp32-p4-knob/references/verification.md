@@ -355,6 +355,21 @@ The cross-link cases came from the single-link cases, whose old link had lost it
 The settings tests reject a record without the radio host, a radio host outside the three, and a record of format 3.
 The system tests reject a wireless row on a board without a radio.
 They reject a system list that drops a row when the key row and the wireless row fill all five places.
+They take the system list and the wireless list for a board with each set of radio parts.
+They reject a wireless row on a board with neither part and a missing one on a board with one part.
+They also reject a wireless list that shows the row of a part that the board lacks.
+The core tests open the row `Wi-Fi` from a wireless list of one row and reject a step or a tap that leaves it.
+They reject a row `Wi-Fi` on a board with the Bluetooth part alone.
+A stub that read the Bluetooth part alone for the wireless row and listed both rows for every board failed both system tests and both core tests on an assertion.
+The core test of Wi-Fi alone then failed until the list opened at its first row.
+The screen test draws a wireless list of one row for each part, and the scene test draws the list from the parts that the status names.
+A list that drew both rows whatever its rows failed both on an assertion.
+The end-to-end cases show the row `Wireless` and a wireless list of one row on a board with Wi-Fi alone.
+They hide the row on a board with neither part.
+A runtime that read the Bluetooth part for both parts failed the case of Wi-Fi alone on an assertion.
+A runtime that took the Wi-Fi part as held failed the case of neither part.
+No case covered a board with one part before, because the bench held both parts and no case removed the radio of the bench.
+The hidden row of the firmware passed every check for that reason.
 The core tests reject a highlight that switches the radio host and a kept host that returns elsewhere than its row.
 The radio host cases reject a stored host that reaches the radio after a change of a link and a move that skips the releases of the host that carries.
 They reject a radio that counts as held after a move and a change from the previous host that raises the link of the next one.
@@ -711,12 +726,21 @@ They reject a wait that passes 300 s or skips a doubling, a late report that mov
 A stub that kept every state failed six of the seven tests on an assertion, and a late join report that lifted a waiting station failed the seventh.
 A cap four times too long failed the test of the waits, and a failure count that stays failed it and the test of a lost link.
 A joined link without an ask for the clock failed the station test and the end-to-end case of the network time.
+The station tests also take a synchronization that gave the time, ten failed synchronizations in a row, and each answer in each state that awaits none.
+They reject a wait after a time other than 3,600 s and a late answer that moves the station.
+They also reject a wait after a failed synchronization that skips a doubling or passes 300 s.
+A stub that kept the state after each answer failed the tests of both waits on an assertion.
+A time answer that lifted every state failed the two tests of the late answers.
 The network time tests of the core reject a network time that drops the kept offset and a transition that names no time for the real-time clock.
 The Wi-Fi cases join the network of kept credentials at the start and join again after 2 s and 4 s of failure.
 They join again at once after a loss and leave at a forget.
 They hand a network time to the real-time clock and the clock tool with the offset of the kept time, and they join nothing without credentials.
 A stub task failed five of the six cases on an assertion, and a task that joins without reading the store failed the sixth.
 Two more temporary changes failed them: a forget that wakes no task and a core task that drops the time for the real-time clock.
+The synchronization cases ask for the clock again 2 s after a failed ask and 4 s after the next one.
+A link that stays up asks again after 3,600 s and hands the second answer to the real-time clock.
+A network task that dropped each answer failed both on an assertion.
+A network task that kept the instant of an ended wait never yielded, so the case of the failed ask hung until a limit of 60 s ended it.
 The `wifi` line test rejects a log that shows the synthetic name or passphrase as text, in hexadecimal, or as a list of numbers.
 A log that names every join `open` failed it.
 Its lines came before the test, and a parser that swaps `up` and `down` of `network` failed it and the script test.
@@ -908,6 +932,7 @@ No device has sent an instrument message, and no host has matched the three enco
 No broker and no Home Assistant has taken a topic or a payload of the dial, so no session has seen an automation run at a detent.
 No radio has joined a network with the stored credentials.
 No coprocessor has started under the `knob` program, so no session has seen a join, a lost link, or an answer of the time protocol client.
+No session has seen the ask an hour after an answer or the ask 2 s after a failed one.
 No session has seen which lines of the closed Wi-Fi library name the network, or whether the stack of 16 KiB holds the radio thread.
 No session has joined a network whose name isn't UTF-8 text, or seen how long the driver takes to report a left network.
 No device has kept credentials from `knobctl` in its storage partition.
@@ -925,7 +950,8 @@ No device has shown the audio page, so no session has compared its path and its 
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
 No radio link has come up, because the firmware fills its port with a placeholder, so no host has taken a report over the radio.
-The placeholder holds no radio, so no device offers the wireless row, and no host has bonded to the device.
+The placeholder holds no Bluetooth part, so the wireless list of a device holds the row `Wi-Fi` alone.
+No device has shown that list, and no host has bonded to the device.
 No case covers a previous host that never answers the releases of a move, so a move waits for those answers as each send of the link task does.
 No device has taken a step of the input codec, so no session has seen the input path run.
 No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
@@ -1013,5 +1039,8 @@ The `knob` program keeps the shared state in the frame beside the future, so the
 The network task and its ports brought the host size of the future to 6,296 bytes and the shared state to 1,248 bytes.
 The two take 7,544 of the 8,192 bytes of the bound.
 The emulated size rose to 4,712 bytes, and the free main stack read 48,236 bytes.
+The radio parts brought the host size of the future to 6,320 bytes, and the shared state stayed at 1,248 bytes.
+The two take 7,568 of the 8,192 bytes of the bound.
+The emulated size rose to 4,744 bytes, and the free main stack read 48,172 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

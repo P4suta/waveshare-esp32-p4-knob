@@ -61,13 +61,18 @@ The debug forms of the credentials show lengths alone, no display form exists, a
 `Credentials::lengths` gives the octets of the name and the characters of the passphrase, which a log shows in place of the bytes.
 The core accepts a name that isn't UTF-8, which the `&str` name and password of the vendored `esp-idf-svc` can't carry.
 The radio adapter writes the octets of the name and the passphrase into the station configuration of the framework through `ffi/station.rs` for that reason.
-The station of the Wi-Fi module decides from the events of the radio when to join, when to wait, and when the link counts as up or lost.
+The station of the Wi-Fi module reads the events of the radio and the answers of the clock.
+It decides when to join, when to wait, and when to ask for the time.
+It also decides when the link counts as up or lost.
 It starts unset, kept credentials join at once from every state, and a forget leaves the network from every state but the unset one.
 A failed join waits 2 s after the first failure of a row and doubles the wait with each later failure up to 300 s.
 The end of a wait joins again.
-A joined link counts as up and asks for the clock once, and a lost link joins again at once without a counted failure.
-A report that the state no longer awaits changes nothing, so a late report of the radio moves no link.
+A joined link counts as up and asks for the clock at once, and a lost link joins again at once without a counted failure.
+A report that the state no longer awaits changes nothing, so a late report of the radio or a late answer of the clock moves no link.
 The station holds no instant, because the core names each wait as a length and the runtime reports its end.
+A synchronization that gave the time waits 3,600 s, the default 3,600,000 ms of `LWIP_SNTP_UPDATE_DELAY` in release `v5.5.6`, and then asks for the clock again.
+A failed synchronization waits as a failed join does, and the end of the wait asks again.
+The link counts its failed synchronizations in a row while it stays up, and a loss or a forget drops the count with the link.
 The update module checks the first 288 bytes of an app image before an over-the-air update writes it.
 It follows `esp_app_format.h` and `esp_app_desc.h` of release `v5.5.6`, and release `v6.1` keeps each field that it reads in its place.
 It refuses another magic, a chip other than `0x0012`, a chip revision outside the revisions of the image, and a segment count outside 1 to 16.
@@ -249,7 +254,7 @@ The link task holds two `HidIo` ports, the USB link and the radio link, and a fu
 The USB link carries them while a host holds it, and the radio link carries them otherwise.
 A change of the carrying link reaches the core as a loss and a new link, so the guard of the link changes holds across both links.
 A change of the other link reaches the core as nothing.
-The radio port also fills `BluetoothIo`, which states whether the board holds a radio and moves the radio to a host.
+The radio port also fills `BluetoothIo`, which states whether the board holds the Bluetooth part of the radio and moves the radio to a host.
 The link task passes the stored host to the radio before it watches a link, and later each host that a key keeps.
 It sends the releases to a radio host that carries before the move, and it counts the radio as lost until the next host comes up.
 After a move, the adapter reports the link of the chosen host alone, so a change that the earlier host left never counts.
@@ -258,11 +263,14 @@ The radio adapter keeps the bond of the chosen host until a new host bonds, so a
 The core forgets what was down on a lost link.
 A link that stops carrying while its host stays takes the releases of every report from the link task first.
 The firmware fills the radio port with a placeholder whose link never comes up, until the Bluetooth issue drives the radio of the coprocessor.
+The placeholder states that the board holds no Bluetooth part, so the wireless list of the firmware holds the row `Wi-Fi` alone.
 The firmware keeps the credentials record in the entry `credentials` of the namespace `knob` in the storage partition, and a forget removes that entry.
 A store whose partition failed to open refuses each keep and forget, and its logs name the error of the framework and never a byte of the record.
 It refuses each load too, and the network task counts a refused load or a missing entry as no credentials.
 The settings files turn on neither flash encryption nor storage encryption, so the partition holds the record as plain bytes.
 The Wi-Fi port takes `RadioWifi` of `wifi.rs`, which starts a thread of its own on the second core after the USB port started.
+The port states that the board holds the Wi-Fi part once that thread started with the radio parts.
+A missing system event loop or a failed spawn leaves the row `Wi-Fi` off the wireless list.
 The thread holds the enable line of the coprocessor, starts the coprocessor at the first join, and starts it again at each later join after a failed start.
 A failed start fails its join, so the waits of the station pace the starts and the program keeps running.
 The thread starts the `EspWifi` of the vendored `esp-idf-svc` and joins with the station settings of `ffi/station.rs`.
@@ -371,7 +379,7 @@ The wait runs on the thread of the device tasks, so every task waits for each co
 The link has one frame, so the copier writes into the frame that the stream reads.
 The framework sends a command and a read over the command channel at low power speed.
 A command waits for room in the command queue of the link without a time limit, and that path checks nothing about the stream.
-No placeholder remains, so the module `absent.rs` left the firmware again.
+The module `absent.rs` holds the placeholder `NoRadio` of the Bluetooth part until the Bluetooth issue replaces it.
 The controller port takes the adapter of `bus.rs`, which holds the shared bus and the reset line of the capacitive controller.
 Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.
 The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.
@@ -439,6 +447,8 @@ The network task carries out each join, leave, wait, and ask for the clock of th
 It loads and decodes the record for each join in a synchronous function, so no byte of the credentials lives across a wait of `run` or in the shared state.
 A join and a leave of the `WifiIo` port return at once, and its `changed` reports the outcome of the last join alone.
 The `NetworkTime` port asks the joined network for universal time, and the network task hands each answer to the core with the instant of its arrival.
+The network task hands each answer, a time or none, to the station as well, which decides when to ask again.
+The end of each wait clears its instant, because a station that keeps its state after the wait would otherwise wake the task at that instant again.
 The network task keeps the link and the last synchronization in the shared state, and the core task reads them on its tick of one second.
 It signals a scene for a change only while the sheet `Wi-Fi` shows.
 The serial task drives the `UpdateIo` port through the transfer of the core, with the chip revision that the port reports.
@@ -538,6 +548,8 @@ The fake input channel carries the microphones while the input path runs and the
 `radio` raises or drops the link of the chosen radio host with `up` or `down`, as `link` does for the USB link.
 `network` brings the access point of the Wi-Fi network up or takes it down with `up` or `down`, and a network that goes down drops the joined link.
 The network of the bench answers each join while its access point is up, and it holds no time server until a case sets one.
+The bench holds both radio parts.
+The preparation of a case takes the Bluetooth part off with `RadioHosts::remove` or the Wi-Fi part with `Network::remove_radio`.
 The fake of the radio drops a change of a host other than the chosen one, as the port contract asks.
 The fake of the program reads at the period of the sampler and gives no free stack, because the host holds no main task to measure.
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.

@@ -13,7 +13,10 @@ use crate::{
     settings::{Haptics, Home, Percent, Setting, Settings},
     shift::Shift,
     sound::Cue,
-    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow, beside},
+    system::{
+        BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, WirelessRow,
+        WirelessRows, beside,
+    },
     time::Micros,
     tools::{Alarm, Readout, Tool, Tools, WallTime},
 };
@@ -315,8 +318,8 @@ pub struct App {
     stirred: bool,
     /// The time that passed forward since the start, which names the offset of the frame.
     forward_us: u64,
-    /// The board holds a radio, so the system list offers the wireless row.
-    radio: bool,
+    /// The radio parts that the board holds, which the system list and the wireless list follow.
+    radios: Radios,
 }
 
 impl App {
@@ -347,20 +350,20 @@ impl App {
             waking: false,
             stirred: false,
             forward_us: 0,
-            radio: false,
+            radios: Radios::NONE,
         }
     }
 
-    /// The same state on a board that holds a radio or none.
+    /// The same state on a board that holds these radio parts.
     #[must_use]
-    pub const fn with_radio(self, radio: bool) -> Self {
-        Self { radio, ..self }
+    pub const fn with_radios(self, radios: Radios) -> Self {
+        Self { radios, ..self }
     }
 
-    /// Whether the board holds a radio, which the system list follows.
+    /// The radio parts that the board holds, which the system list and the wireless list follow.
     #[must_use]
-    pub const fn radio(self) -> bool {
-        self.radio
+    pub const fn radios(self) -> Radios {
+        self.radios
     }
 
     /// Takes one event under the given profile.
@@ -707,9 +710,10 @@ impl App {
             }),
             Screen::System {
                 chosen: SystemRow::Wireless,
-            } => Destination::Screen(Screen::Wireless {
-                chosen: WirelessRow::Bluetooth,
-            }),
+            } => match WirelessRows::of(self.radios).as_slice().first() {
+                Some(first) => Destination::Screen(Screen::Wireless { chosen: *first }),
+                None => return asked,
+            },
             Screen::Wireless {
                 chosen: WirelessRow::Bluetooth,
             } => Destination::Screen(Screen::Bluetooth {
@@ -795,7 +799,7 @@ impl App {
     /// The layer view leads to the system list, whose first row the list highlights each time.
     fn back(&mut self, profile: &Profile) {
         let to = match self.screen {
-            Screen::Layer => match SystemRows::of(profile, self.radio).as_slice().first() {
+            Screen::Layer => match SystemRows::of(profile, self.radios).as_slice().first() {
                 Some(first) => Screen::System { chosen: *first },
                 None => Screen::Layer,
             },
@@ -865,7 +869,7 @@ impl App {
         self.last_step = None;
         let to =
             match self.screen {
-                Screen::System { chosen } => SystemRows::of(profile, self.radio)
+                Screen::System { chosen } => SystemRows::of(profile, self.radios)
                     .beside(chosen, forward)
                     .map(|chosen| Screen::System { chosen }),
                 Screen::Display { chosen } => {
@@ -915,7 +919,8 @@ impl App {
                 Screen::Device { chosen } => {
                     beside(&DeviceRow::ALL, chosen, forward).map(|chosen| Screen::Device { chosen })
                 }
-                Screen::Wireless { chosen } => beside(&WirelessRow::ALL, chosen, forward)
+                Screen::Wireless { chosen } => WirelessRows::of(self.radios)
+                    .beside(chosen, forward)
                     .map(|chosen| Screen::Wireless { chosen }),
                 Screen::Bluetooth { chosen } => beside(&BluetoothRow::ALL, chosen, forward)
                     .map(|chosen| Screen::Bluetooth { chosen }),
@@ -1012,7 +1017,7 @@ impl App {
     fn repair(&mut self, profile: &Profile) {
         let to = match self.screen {
             Screen::System { chosen } => {
-                let rows = SystemRows::of(profile, self.radio);
+                let rows = SystemRows::of(profile, self.radios);
                 match rows.as_slice().first() {
                     Some(first) if rows.position(chosen).is_none() => {
                         Screen::System { chosen: *first }
@@ -1025,7 +1030,7 @@ impl App {
                 let holds = |held: &Page| chosen < held.key_count() || (chosen == MORE && more);
                 match (
                     profile.page(page),
-                    SystemRows::of(profile, self.radio).as_slice().first(),
+                    SystemRows::of(profile, self.radios).as_slice().first(),
                 ) {
                     (Some(held), _) if holds(held) => return,
                     (Some(_), _) => Screen::Keys { page, chosen: 0 },
@@ -1168,7 +1173,7 @@ impl App {
                 Asked::default()
             }
             Screen::System { chosen } => {
-                let rows = SystemRows::of(profile, self.radio);
+                let rows = SystemRows::of(profile, self.radios);
                 let row = rows.position(chosen).unwrap_or(0);
                 self.touch(profile, gesture, rows.as_slice().len(), row)
             }
@@ -1223,11 +1228,9 @@ impl App {
                 self.touch(profile, gesture, DeviceRow::ALL.len(), place)
             }
             Screen::Wireless { chosen } => {
-                let place = WirelessRow::ALL
-                    .iter()
-                    .position(|row| *row == chosen)
-                    .unwrap_or(0);
-                self.touch(profile, gesture, WirelessRow::ALL.len(), place)
+                let rows = WirelessRows::of(self.radios);
+                let row = rows.position(chosen).unwrap_or(0);
+                self.touch(profile, gesture, rows.as_slice().len(), row)
             }
             Screen::Bluetooth { chosen } => {
                 let place = BluetoothRow::ALL

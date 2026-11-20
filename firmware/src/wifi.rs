@@ -130,6 +130,11 @@ impl RadioWifi {
 }
 
 impl WifiIo for RadioWifi {
+    fn present(&self) -> bool {
+        // The orders exist once the thread started with the radio parts, and a missing part or a failed spawn leaves none.
+        self.orders.is_some()
+    }
+
     fn join(&mut self, ssid: &[u8], passphrase: Option<&[u8]>) {
         self.number = self.number.wrapping_add(1);
         self.owed = None;

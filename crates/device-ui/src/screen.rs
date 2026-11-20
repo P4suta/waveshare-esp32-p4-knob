@@ -537,33 +537,45 @@ pub struct SettingsList {
     pub settings: Settings,
 }
 
-/// The wireless list of the rows whose features work.
+/// The wireless list of the rows of the radio parts that the board holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WirelessList {
+pub struct WirelessList<'a> {
+    /// The rows of the parts that the board holds, in their order.
+    pub rows: &'a [WirelessRow],
     pub chosen: WirelessRow,
 }
 
-impl WirelessList {
+impl WirelessList<'_> {
     const TITLE: &'static str = "Wireless";
 
-    pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let rows = WirelessRow::ALL.map(|listed| Row {
-            entry: match listed {
-                WirelessRow::Bluetooth => Entry {
-                    icon: Icon::Bluetooth,
-                    label: BluetoothList::TITLE,
-                },
-                WirelessRow::Wifi => page_entry(Sheet::Wifi),
+    /// The icon and the words that name a row of the wireless list.
+    const fn entry(row: WirelessRow) -> Entry<'static> {
+        match row {
+            WirelessRow::Bluetooth => Entry {
+                icon: Icon::Bluetooth,
+                label: BluetoothList::TITLE,
             },
+            WirelessRow::Wifi => page_entry(Sheet::Wifi),
+        }
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let mut rows = WirelessRow::ALL.map(|listed| Row {
+            entry: Self::entry(listed),
             value: "",
         });
-        let chosen = WirelessRow::ALL
+        for (row, listed) in rows.iter_mut().zip(self.rows) {
+            row.entry = Self::entry(*listed);
+        }
+        let count = self.rows.len().min(WirelessRow::ALL.len());
+        let chosen = self
+            .rows
             .iter()
             .position(|listed| *listed == self.chosen)
             .unwrap_or(0);
         ListView {
             title: Self::TITLE,
-            rows: &rows,
+            rows: rows.get(..count).unwrap_or(&rows),
             chosen,
         }
         .draw(canvas);
@@ -1816,7 +1828,7 @@ impl WifiSheet {
             Station::Unset => ("No network", 0),
             Station::Joining { failures } => ("Joining", failures),
             Station::Waiting { failures } => ("Waiting to join", failures),
-            Station::Up => ("Joined", 0),
+            Station::Up { .. } => ("Joined", 0),
         };
         [
             Line::new().text(link),

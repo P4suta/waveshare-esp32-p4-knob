@@ -7,7 +7,7 @@ use crate::{
     network::{NetworkPorts, network_task},
     ports::{
         BluetoothIo, CardIo, HidIo, KeysIo, KnobIo, MidiIo, ProgramIo, SettingsStore, Timebase,
-        UsbWatch,
+        UsbWatch, WifiIo,
     },
     serial::{HostPorts, serial_task},
     slots::{LinkMemory, Restart, Slots},
@@ -26,6 +26,7 @@ use device_core::{
     power::Battery,
     settings::{RadioHost, Settings},
     sound::Cue,
+    system::Radios,
     time::Micros,
 };
 use device_ui::canvas::PIXELS;
@@ -74,7 +75,10 @@ pub async fn run<P: Ports>(
     } = board;
     let written = load(&mut store);
     let settings = written.unwrap_or(Settings::DEFAULT);
-    let radio_present = radio.present();
+    let radios = Radios {
+        bluetooth: radio.present(),
+        wifi: wifi.present(),
+    };
     let inputs = join4(
         knob_task(system, knob),
         keys_task(system, keys),
@@ -100,7 +104,7 @@ pub async fn run<P: Ports>(
         card,
         program,
     };
-    let core = app_task(system, slots, settings, ports, written, radio_present);
+    let core = app_task(system, slots, settings, ports, written, radios);
     let host_ports = HostPorts {
         serial,
         profiles,
@@ -189,7 +193,7 @@ fn scene(
         microphones: counters.microphones,
         program: counters.program,
         wifi: counters.wifi,
-        radio: app.radio(),
+        radios: app.radios(),
         shift: app.shift(),
     }
 }
@@ -204,7 +208,7 @@ async fn app_task(
     settings: Settings,
     ports: CorePorts<impl SettingsStore, impl MidiIo, impl UsbWatch, impl CardIo, impl ProgramIo>,
     mut written: Option<Settings>,
-    radio: bool,
+    radios: Radios,
 ) -> Infallible {
     let CorePorts {
         mut store,
@@ -215,7 +219,7 @@ async fn app_task(
     } = ports;
     let mut card_answer = None;
     let mut sound = settings.sound();
-    let mut app = App::new(TUNING, slots.first().home(), settings).with_radio(radio);
+    let mut app = App::new(TUNING, slots.first().home(), settings).with_radios(radios);
     let mut radio_host = settings.radio_host();
     let mut link_changes = 0_u32;
     let mut active = 0;

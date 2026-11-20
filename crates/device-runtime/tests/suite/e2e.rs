@@ -22,10 +22,12 @@ use device_core::{
     },
     shift::Shift,
     sound::{Loudness, Voice},
-    system::{SettingsRow, SystemRow, SystemRows},
+    system::{Radios, SettingsRow, SystemRow, SystemRows, WirelessRow, WirelessRows},
     tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
     update::{self, Revision},
-    wifi::{self, Credentials, Lengths, Passphrase, Ssid, Station},
+    wifi::{
+        self, Credentials, FIRST_WAIT_US, Lengths, Passphrase, SYNCHRONIZED_WAIT_US, Ssid, Station,
+    },
 };
 use device_preview::{
     bench,
@@ -41,7 +43,7 @@ use device_ui::{
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView,
         Level, LinkSheet, MicrophonesSheet, ProfilesSheet, ProgramSheet, RingMenu, SettingsList,
-        Shelf, SystemList, ToolView, UsbSheet, ValueList, WifiSheet,
+        Shelf, SystemList, ToolView, UsbSheet, ValueList, WifiSheet, WirelessList,
     },
 };
 use host_link::{
@@ -137,10 +139,27 @@ const BENCH_BATTERY: Battery = present(82, Charge::Discharging);
 
 /// The frame of the system list of a profile as the panel takes it, with one row highlighted.
 fn system_frame_of(profile: &Profile, chosen: SystemRow) -> io::Result<Vec<u8>> {
+    system_frame_on(profile, Radios::BOTH, chosen)
+}
+
+/// The frame of the system list of a profile on a board with these radio parts, with one row highlighted.
+fn system_frame_on(profile: &Profile, radios: Radios, chosen: SystemRow) -> io::Result<Vec<u8>> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(canvas(&mut pixels)?);
     SystemList {
-        rows: SystemRows::of(profile, true).as_slice(),
+        rows: SystemRows::of(profile, radios).as_slice(),
+        chosen,
+    }
+    .draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The frame of the wireless list of a board with these radio parts as the panel takes it, with one row highlighted.
+fn wireless_frame(radios: Radios, chosen: WirelessRow) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    WirelessList {
+        rows: WirelessRows::of(radios).as_slice(),
         chosen,
     }
     .draw(&mut canvas);
@@ -279,7 +298,7 @@ fn open_row(bench: &mut Bench<'_>, row: SystemRow) -> io::Result<()> {
 
 /// Opens the system list and highlights a row of the list of a profile.
 fn open_row_in(bench: &mut Bench<'_>, profile: &Profile, row: SystemRow) -> io::Result<()> {
-    let place = SystemRows::of(profile, true)
+    let place = SystemRows::of(profile, Radios::BOTH)
         .position(row)
         .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
     bench.press(Key::Power)?;
@@ -292,7 +311,7 @@ fn open_row_in(bench: &mut Bench<'_>, profile: &Profile, row: SystemRow) -> io::
 
 /// The frames of the system list that the way to a row of the built-in profile shows.
 fn way_to(row: SystemRow) -> io::Result<Vec<Vec<u8>>> {
-    let rows = SystemRows::of(&DESK, true);
+    let rows = SystemRows::of(&DESK, Radios::BOTH);
     let place = rows
         .position(row)
         .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
@@ -767,7 +786,7 @@ fn keep_radio_host(
     from: RadioHost,
     to: RadioHost,
 ) -> io::Result<()> {
-    let place = SystemRows::of(profile, true)
+    let place = SystemRows::of(profile, Radios::BOTH)
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("a board with a radio offers the wireless row"))?;
     bench.press(Key::Power)?;
@@ -928,7 +947,7 @@ fn a_radio_host_chosen_under_the_usb_link_reaches_no_host() -> io::Result<()> {
 fn a_moving_highlight_over_the_radio_hosts_moves_no_radio() -> io::Result<()> {
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    let place = SystemRows::of(&DESK, true)
+    let place = SystemRows::of(&DESK, Radios::BOTH)
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("a board with a radio offers the wireless row"))?;
     bench.press(Key::Power)?;
@@ -956,7 +975,7 @@ fn a_moving_highlight_over_the_radio_hosts_moves_no_radio() -> io::Result<()> {
 
 /// Asks the radio to pair from the Bluetooth list, from the layer view of a profile, and returns to the layer view.
 fn pair_radio_host(bench: &mut Bench<'_>, profile: &Profile) -> io::Result<()> {
-    let place = SystemRows::of(profile, true)
+    let place = SystemRows::of(profile, Radios::BOTH)
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("a board with a radio offers the wireless row"))?;
     bench.press(Key::Power)?;
@@ -1152,7 +1171,7 @@ fn the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight() -> io:
     bench!(_rig, bench, DESK);
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    let rows = SystemRows::of(&DESK, true);
+    let rows = SystemRows::of(&DESK, Radios::BOTH);
     let [first, second, ..] = rows.as_slice() else {
         return Err(io::Error::other(
             "the system list holds fewer than two rows",
@@ -2067,7 +2086,7 @@ fn the_highlighted_strength_shapes_the_tick_of_the_vibration_values() -> io::Res
         bench.detent(turn)?;
         bench.advance_us(200_000)?;
     }
-    let steps_to_the_row = SystemRows::of(&DESK, true)
+    let steps_to_the_row = SystemRows::of(&DESK, Radios::BOTH)
         .position(SystemRow::Settings)
         .ok_or_else(|| io::Error::other("the profile lacks the row"))?
         + settings_place(row(Setting::Haptics))?;
@@ -2684,7 +2703,7 @@ fn kept_credentials_join_their_network_at_the_start_and_the_wifi_page_shows_the_
     assert_eq!(
         bench.times.len(),
         1,
-        "a joined link asks the network for the time once"
+        "a joined link asks the network for the time at once"
     );
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     open_wifi_page(&mut bench)?;
@@ -2692,7 +2711,7 @@ fn kept_credentials_join_their_network_at_the_start_and_the_wifi_page_shows_the_
     assert!(
         bench.frames.last()
             == Some(&wifi_frame(WifiReading {
-                station: Station::Up,
+                station: Station::Up { failures: 0 },
                 time: TimeSync::Failed,
             })?),
         "the page shows the joined link and a network without a time server"
@@ -2702,6 +2721,67 @@ fn kept_credentials_join_their_network_at_the_start_and_the_wifi_page_shows_the_
         [WifiStep::Join(PROTECTED_LENGTHS)],
         "a joined link joins no more"
     );
+    Ok(())
+}
+
+#[test]
+fn a_board_with_wifi_alone_shows_the_wireless_row_and_opens_wifi_from_a_list_of_one_row()
+-> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.radio.remove());
+    let wifi_alone = Radios {
+        bluetooth: false,
+        wifi: true,
+    };
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_row(&mut bench, SystemRow::Wireless)?;
+    assert!(
+        bench.frames.last() == Some(&system_frame_on(&DESK, wifi_alone, SystemRow::Wireless)?),
+        "a board with Wi-Fi alone shows the wireless row"
+    );
+    bench.press(Key::Boot)?;
+    let listed = wireless_frame(wifi_alone, WirelessRow::Wifi)?;
+    assert!(
+        bench.frames.last() == Some(&listed),
+        "the wireless list holds the row Wi-Fi alone and highlights it"
+    );
+    assert!(listed != wireless_frame(Radios::BOTH, WirelessRow::Wifi)?);
+    bench.detent(Turn::Counterclockwise)?;
+    bench.advance_us(200_000)?;
+    assert!(
+        bench.frames.last() == Some(&listed),
+        "a step finds no row above it"
+    );
+    bench.press(Key::Boot)?;
+    assert!(
+        bench.frames.last() == Some(&wifi_frame(WifiReading::START)?),
+        "the row opens the sheet Wi-Fi"
+    );
+    bench.press(Key::Power)?;
+    assert!(
+        bench.frames.last() == Some(&listed),
+        "the PWR key returns to the row Wi-Fi"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_board_with_neither_radio_part_hides_the_wireless_row() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| {
+        rig.radio.remove();
+        rig.network.remove_radio();
+    });
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let rows = SystemRows::of(&DESK, Radios::NONE);
+    bench.press(Key::Power)?;
+    for _ in 0..rows.as_slice().len() {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    assert!(
+        bench.frames.last() == Some(&system_frame_on(&DESK, Radios::NONE, SystemRow::Device)?),
+        "the system list ends at the device row"
+    );
+    assert_eq!(rows.position(SystemRow::Wireless), None);
     Ok(())
 }
 
@@ -2780,7 +2860,7 @@ fn a_lost_link_joins_again_at_once_and_waits_after_a_failure() -> io::Result<()>
     assert_eq!(
         bench.times.len(),
         2,
-        "each joined link asks for the time once"
+        "each joined link asks for the time at once"
     );
     Ok(())
 }
@@ -2857,6 +2937,100 @@ fn a_joined_link_hands_the_network_time_to_the_clock_with_the_kept_offset() -> i
     assert!(
         shown,
         "the clock shows the network time an hour after the kept one"
+    );
+    Ok(())
+}
+
+/// The seconds since the Unix epoch that the time server of the synchronization cases gives at the start of the bench clock.
+const SERVED: u64 = 1_794_832_496;
+
+/// Each ask for the clock in microseconds after the first one, with the seconds that its answer gave.
+fn asks(bench: &Bench<'_>) -> Vec<(u64, Option<u64>)> {
+    let first = bench.times.first().map_or(0, |(at, _)| *at);
+    bench
+        .times
+        .iter()
+        .map(|(at, seconds)| (at - first, *seconds))
+        .collect()
+}
+
+#[test]
+fn a_failed_synchronization_asks_for_the_clock_again_after_two_seconds() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig
+        .credentials
+        .put(&protected_record()));
+    assert_eq!(
+        asks(&bench),
+        [(0, None)],
+        "the network holds no time server, so the ask of the join fails"
+    );
+    bench.advance_us(FIRST_WAIT_US - 500)?;
+    assert_eq!(bench.times.len(), 1, "the failed ask waits two seconds");
+    bench.advance_us(500)?;
+    assert_eq!(
+        asks(&bench),
+        [(0, None), (FIRST_WAIT_US, None)],
+        "the end of the wait asks again"
+    );
+    rig.network.serve_time(SERVED);
+    bench.advance_us(2 * FIRST_WAIT_US)?;
+    assert_eq!(
+        asks(&bench),
+        [
+            (0, None),
+            (FIRST_WAIT_US, None),
+            (3 * FIRST_WAIT_US, Some(SERVED + 6))
+        ],
+        "the second failure waits four seconds, and the next ask finds the time server"
+    );
+    assert_eq!(
+        wifi_steps(&bench),
+        [WifiStep::Join(PROTECTED_LENGTHS)],
+        "no failed ask moved the link"
+    );
+    open_wifi_page(&mut bench)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last()
+            == Some(&wifi_frame(WifiReading {
+                station: Station::Up { failures: 0 },
+                time: TimeSync::Synced,
+            })?),
+        "the page states the answer of the last ask"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_link_that_stays_up_synchronizes_the_clock_again_after_an_hour() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.credentials.put(&protected_record());
+        rig.network.serve_time(SERVED);
+    });
+    assert_eq!(asks(&bench), [(0, Some(SERVED))]);
+    bench.advance_us(SYNCHRONIZED_WAIT_US - 500)?;
+    assert_eq!(bench.times.len(), 1, "a synchronized clock waits an hour");
+    bench.advance_us(500)?;
+    assert_eq!(
+        asks(&bench),
+        [
+            (0, Some(SERVED)),
+            (SYNCHRONIZED_WAIT_US, Some(SERVED + 3_600))
+        ],
+        "the link asks again after an hour"
+    );
+    assert_eq!(
+        wifi_steps(&bench),
+        [WifiStep::Join(PROTECTED_LENGTHS)],
+        "the link stayed up for the hour"
+    );
+    bench.advance_us(100_000)?;
+    let kept = pcf85063::read(&rig.calendar.registers())
+        .map_err(|fault| io::Error::other(format!("{fault:?}")))?;
+    assert_eq!(
+        kept.seconds,
+        SERVED + 3_600,
+        "the real-time clock keeps the time of the second answer"
     );
     Ok(())
 }

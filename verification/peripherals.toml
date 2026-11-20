@@ -120,6 +120,7 @@ cases = [
   "a_moving_highlight_over_the_radio_hosts_moves_no_radio",
   "a_pairing_frees_the_chosen_host_after_its_releases",
   "a_pairing_under_the_usb_link_reaches_no_host",
+  "a_board_with_neither_radio_part_hides_the_wireless_row",
 ]
 simulator = { commands = ["radio"], outputs = ["radio", "pair"] }
 diagnostics = { deferred = "wireless" }
@@ -220,6 +221,8 @@ cases = [
   "a_failed_join_joins_again_after_a_wait_that_doubles_with_each_failure",
   "a_lost_link_joins_again_at_once_and_waits_after_a_failure",
   "a_forget_leaves_the_network_and_joins_no_other",
+  "a_board_with_wifi_alone_shows_the_wireless_row_and_opens_wifi_from_a_list_of_one_row",
+  "a_board_with_neither_radio_part_hides_the_wireless_row",
 ]
 simulator = { commands = ["network"], outputs = ["wifi"] }
 diagnostics = { pages = ["wifi"] }
@@ -232,6 +235,8 @@ port = "NetworkTime"
 fake = "FakeNetworkTime"
 cases = [
   "a_joined_link_hands_the_network_time_to_the_clock_with_the_kept_offset",
+  "a_failed_synchronization_asks_for_the_clock_again_after_two_seconds",
+  "a_link_that_stays_up_synchronizes_the_clock_again_after_an_hour",
 ]
 simulator = { outputs = ["time"], options = ["--serial"] }
 diagnostics = { pages = ["wifi"] }

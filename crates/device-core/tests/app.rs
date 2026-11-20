@@ -21,7 +21,7 @@ use device_core::{
     settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
     shift::Shift,
     sound::{Cue, Loudness},
-    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow},
+    system::{BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, WirelessRow},
     time::Micros,
     tools::{Alarm, MinuteOfDay, Phase, Readout, TimeOfDay, Tool, WallTime},
 };
@@ -347,10 +347,15 @@ impl Bench {
         Self::in_layer(VOLUME)
     }
 
-    /// Starts in the volume layer on a board with a radio and a link whose first releases already left.
+    /// Starts in the volume layer on a board with both radio parts and a link whose first releases already left.
     fn on_a_radio_board() -> Self {
+        Self::on_a_board_with(Radios::BOTH)
+    }
+
+    /// Starts in the volume layer on a board with these radio parts and a link whose first releases already left.
+    fn on_a_board_with(radios: Radios) -> Self {
         let mut bench = Self::new();
-        bench.app = bench.app.with_radio(true);
+        bench.app = bench.app.with_radios(radios);
         bench
     }
 
@@ -3253,7 +3258,7 @@ impl Bench {
     /// Opens a tool from the layer view through the system list and the tool list.
     fn open_tool(&mut self, tool: Tool) {
         self.key(POWER_KEY);
-        let steps = SystemRows::of(&self.profile, self.app.radio())
+        let steps = SystemRows::of(&self.profile, self.app.radios())
             .position(SystemRow::Tools)
             .unwrap_or(0);
         for _ in 0..steps {
@@ -4849,6 +4854,90 @@ fn the_pair_row_asks_the_radio_to_pair_and_stays_on_its_list() {
     assert!(bench.kept.is_empty(), "a pairing keeps no setting");
     bench.key(BOOT_KEY);
     assert_eq!(bench.pairings(), 2, "each press asks again");
+}
+
+#[test]
+fn a_board_with_wifi_alone_opens_the_wifi_row_from_a_wireless_list_of_one_row() {
+    let mut bench = Bench::on_a_board_with(Radios {
+        bluetooth: false,
+        wifi: true,
+    });
+    bench.key(POWER_KEY);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    assert_eq!(
+        bench.app.view(),
+        View::System {
+            chosen: SystemRow::Wireless
+        },
+        "a board with Wi-Fi alone offers the wireless row"
+    );
+    bench.key(BOOT_KEY);
+    let listed = View::Wireless {
+        chosen: WirelessRow::Wifi,
+    };
+    assert_eq!(bench.app.view(), listed, "the list opens at its first row");
+    let haptics = bench.haptics();
+    bench.detent(false);
+    bench.detent(true);
+    bench.tap_at(row(0));
+    bench.tap_at(row(2));
+    assert_eq!(
+        bench.app.view(),
+        listed,
+        "a list of one row keeps its highlight"
+    );
+    assert_eq!(bench.haptics(), haptics, "no step and no tap moved it");
+    bench.tap_at(row(1));
+    assert_eq!(
+        bench.app.view(),
+        View::Sheet(Sheet::Wifi),
+        "a tap on the row opens its sheet"
+    );
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        listed,
+        "the PWR key returns to the row of the sheet"
+    );
+}
+
+#[test]
+fn a_board_with_bluetooth_alone_lists_no_wifi_row() {
+    let mut bench = Bench::on_a_board_with(Radios {
+        bluetooth: true,
+        wifi: false,
+    });
+    bench.key(POWER_KEY);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    bench.key(BOOT_KEY);
+    let listed = View::Wireless {
+        chosen: WirelessRow::Bluetooth,
+    };
+    assert_eq!(bench.app.view(), listed);
+    bench.detent(true);
+    bench.tap_at(row(2));
+    assert_eq!(
+        bench.app.view(),
+        listed,
+        "no Wi-Fi row follows the Bluetooth row"
+    );
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Bluetooth {
+            chosen: BluetoothRow::Setting(Setting::RadioHost)
+        }
+    );
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        listed,
+        "the PWR key returns to the Bluetooth row"
+    );
 }
 
 #[test]

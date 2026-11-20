@@ -4,7 +4,10 @@ use device_core::{
     icon::Icon,
     registry::DESK,
     settings::{Home, Setting},
-    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow},
+    system::{
+        BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, WirelessRow,
+        WirelessRows,
+    },
     tools::Tool,
 };
 
@@ -18,7 +21,7 @@ fn the_system_list_holds_the_settings_the_tools_and_the_device_in_that_order() {
     let plain = plain();
     assert!(plain.is_some());
     let Some(plain) = plain else { return };
-    let rows = SystemRows::of(&plain, false);
+    let rows = SystemRows::of(&plain, Radios::NONE);
     assert_eq!(
         rows.as_slice(),
         [SystemRow::Settings, SystemRow::Tools, SystemRow::Device]
@@ -30,7 +33,7 @@ fn the_system_list_holds_the_settings_the_tools_and_the_device_in_that_order() {
 #[test]
 fn the_system_list_of_the_built_in_profile_starts_with_the_key_row() {
     assert_eq!(
-        SystemRows::of(&DESK, false).as_slice(),
+        SystemRows::of(&DESK, Radios::NONE).as_slice(),
         [
             SystemRow::Keys,
             SystemRow::Settings,
@@ -59,7 +62,7 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
     let paged = paged();
     assert!(paged.is_some());
     let Some(paged) = paged else { return };
-    let rows = SystemRows::of(&paged, false);
+    let rows = SystemRows::of(&paged, Radios::NONE);
     assert_eq!(rows.position(SystemRow::Keys), Some(0));
     assert_eq!(
         rows.beside(SystemRow::Keys, true),
@@ -74,7 +77,7 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
     let plain = plain();
     assert!(plain.is_some());
     let Some(plain) = plain else { return };
-    let rows = SystemRows::of(&plain, false);
+    let rows = SystemRows::of(&plain, Radios::NONE);
     assert_eq!(rows.position(SystemRow::Keys), None);
     assert_eq!(rows.beside(SystemRow::Keys, true), None);
 }
@@ -88,7 +91,7 @@ fn a_board_with_a_radio_ends_the_system_list_with_the_wireless_row() {
         return;
     };
     assert_eq!(
-        SystemRows::of(&plain, true).as_slice(),
+        SystemRows::of(&plain, Radios::BOTH).as_slice(),
         [
             SystemRow::Settings,
             SystemRow::Tools,
@@ -97,7 +100,7 @@ fn a_board_with_a_radio_ends_the_system_list_with_the_wireless_row() {
         ]
     );
     assert_eq!(
-        SystemRows::of(&paged, true).as_slice(),
+        SystemRows::of(&paged, Radios::BOTH).as_slice(),
         [
             SystemRow::Keys,
             SystemRow::Settings,
@@ -108,10 +111,73 @@ fn a_board_with_a_radio_ends_the_system_list_with_the_wireless_row() {
         "the key row and the wireless row fill all five places"
     );
     assert_eq!(
-        SystemRows::of(&paged, false).position(SystemRow::Wireless),
+        SystemRows::of(&paged, Radios::NONE).position(SystemRow::Wireless),
         None,
         "a board without a radio offers no wireless row"
     );
+}
+
+/// A board with the Bluetooth part of the radio alone.
+const BLUETOOTH_ALONE: Radios = Radios {
+    bluetooth: true,
+    wifi: false,
+};
+/// A board with the Wi-Fi part of the radio alone.
+const WIFI_ALONE: Radios = Radios {
+    bluetooth: false,
+    wifi: true,
+};
+
+#[test]
+fn a_board_with_either_radio_part_ends_the_system_list_with_the_wireless_row() {
+    let paged = paged();
+    assert!(paged.is_some());
+    let Some(paged) = paged else { return };
+    for (radios, wireless) in [
+        (Radios::NONE, None),
+        (BLUETOOTH_ALONE, Some(4)),
+        (WIFI_ALONE, Some(4)),
+        (Radios::BOTH, Some(4)),
+    ] {
+        assert_eq!(
+            SystemRows::of(&paged, radios).position(SystemRow::Wireless),
+            wireless,
+            "{radios:?}"
+        );
+    }
+}
+
+#[test]
+fn the_wireless_list_holds_the_row_of_each_radio_part_that_the_board_holds_in_order() {
+    for (radios, rows) in [
+        (Radios::NONE, &[][..]),
+        (BLUETOOTH_ALONE, &[WirelessRow::Bluetooth][..]),
+        (WIFI_ALONE, &[WirelessRow::Wifi][..]),
+        (
+            Radios::BOTH,
+            &[WirelessRow::Bluetooth, WirelessRow::Wifi][..],
+        ),
+    ] {
+        assert_eq!(WirelessRows::of(radios).as_slice(), rows, "{radios:?}");
+    }
+    let alone = WirelessRows::of(WIFI_ALONE);
+    assert_eq!(alone.position(WirelessRow::Wifi), Some(0));
+    assert_eq!(alone.position(WirelessRow::Bluetooth), None);
+    assert_eq!(
+        [true, false].map(|forward| alone.beside(WirelessRow::Wifi, forward)),
+        [None, None],
+        "a list of one row ends on both sides of it"
+    );
+    let both = WirelessRows::of(Radios::BOTH);
+    assert_eq!(
+        both.beside(WirelessRow::Bluetooth, true),
+        Some(WirelessRow::Wifi)
+    );
+    assert_eq!(
+        both.beside(WirelessRow::Wifi, false),
+        Some(WirelessRow::Bluetooth)
+    );
+    assert_eq!(both.beside(WirelessRow::Wifi, true), None);
 }
 
 #[test]
@@ -142,7 +208,7 @@ fn a_row_names_its_place_and_its_neighbors_up_to_both_ends() {
     let plain = plain();
     assert!(plain.is_some());
     let Some(plain) = plain else { return };
-    let rows = SystemRows::of(&plain, false);
+    let rows = SystemRows::of(&plain, Radios::NONE);
     assert_eq!(
         [SystemRow::Settings, SystemRow::Tools, SystemRow::Device].map(|row| rows.position(row)),
         [Some(0), Some(1), Some(2)]

@@ -14,8 +14,36 @@ pub enum SystemRow {
     Tools,
     /// The pages about the device.
     Device,
-    /// The wireless list, which a board with a radio offers.
+    /// The wireless list, which a board with either radio part offers.
     Wireless,
+}
+
+/// The parts of the radio that a board holds, kept apart because a board can hold one without the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Radios {
+    /// The board holds the Bluetooth part, so the wireless list offers the row `Bluetooth`.
+    pub bluetooth: bool,
+    /// The board holds the Wi-Fi part, so the wireless list offers the row `Wi-Fi`.
+    pub wifi: bool,
+}
+
+impl Radios {
+    /// A board without either part.
+    pub const NONE: Self = Self {
+        bluetooth: false,
+        wifi: false,
+    };
+    /// A board with both parts.
+    pub const BOTH: Self = Self {
+        bluetooth: true,
+        wifi: true,
+    };
+
+    /// Whether the board holds either part, so the system list offers the wireless row.
+    #[must_use]
+    pub const fn any(self) -> bool {
+        self.bluetooth || self.wifi
+    }
 }
 
 /// One row of the wireless list.
@@ -28,8 +56,50 @@ pub enum WirelessRow {
 }
 
 impl WirelessRow {
-    /// The rows of the wireless list in their order, which hold the rows whose features work.
+    /// The rows of the wireless list in their order, of which a board shows those of the parts that it holds.
     pub const ALL: [Self; 2] = [Self::Bluetooth, Self::Wifi];
+}
+
+/// The rows that the wireless list of a board shows, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WirelessRows {
+    rows: [WirelessRow; WirelessRow::ALL.len()],
+    count: usize,
+}
+
+impl WirelessRows {
+    /// The rows of the parts that a board holds, the row `Bluetooth` before the row `Wi-Fi`.
+    #[must_use]
+    pub fn of(radios: Radios) -> Self {
+        let listed = WirelessRow::ALL.into_iter().filter(|row| match row {
+            WirelessRow::Bluetooth => radios.bluetooth,
+            WirelessRow::Wifi => radios.wifi,
+        });
+        let mut rows = WirelessRow::ALL;
+        let mut count = 0;
+        for (row, listed) in rows.iter_mut().zip(listed) {
+            *row = listed;
+            count += 1;
+        }
+        Self { rows, count }
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[WirelessRow] {
+        self.rows.get(..self.count).unwrap_or(&self.rows)
+    }
+
+    /// The place of a row in the list, from the top.
+    #[must_use]
+    pub fn position(&self, row: WirelessRow) -> Option<usize> {
+        self.as_slice().iter().position(|listed| *listed == row)
+    }
+
+    /// The row one place from another, or none past an end of the list.
+    #[must_use]
+    pub fn beside(&self, row: WirelessRow, forward: bool) -> Option<WirelessRow> {
+        beside(self.as_slice(), row, forward)
+    }
 }
 
 /// One row of the Bluetooth list.
@@ -112,14 +182,14 @@ impl SystemRows {
     /// The most rows that a list holds.
     pub const MOST: usize = 5;
 
-    /// The rows for a profile in their order.
+    /// The rows for a profile on a board in their order.
     ///
     /// The key row comes first when the profile holds a page of soft keys.
-    /// The settings row, the tools row, and the device row follow, and the wireless row ends the list of a board with a radio.
+    /// The settings row, the tools row, and the device row follow, and the wireless row ends the list of a board with either radio part.
     #[must_use]
-    pub fn of(profile: &Profile, radio: bool) -> Self {
+    pub fn of(profile: &Profile, radios: Radios) -> Self {
         let keys = (profile.page_count() > 0).then_some(SystemRow::Keys);
-        let wireless = radio.then_some(SystemRow::Wireless);
+        let wireless = radios.any().then_some(SystemRow::Wireless);
         let listed = keys
             .into_iter()
             .chain([SystemRow::Settings, SystemRow::Tools, SystemRow::Device])

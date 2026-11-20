@@ -10,6 +10,7 @@ use device_core::{
     settings::{Haptics, RadioHost, Settings, Sound},
     shift::Shift,
     sound::Loudness,
+    system::Radios,
     time::Micros,
 };
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, channel::Channel, signal::Signal};
@@ -59,8 +60,8 @@ pub struct Scene {
     pub program: ProgramReading,
     /// The link to the network and the last synchronization of the clock that the core task read last.
     pub wifi: WifiReading,
-    /// The board holds a radio, so the system list offers the wireless row.
-    pub radio: bool,
+    /// The radio parts that the board holds, which the system list and the wireless list follow.
+    pub radios: Radios,
 }
 
 /// What the bus task passes to the core task once in each power period when it changed.
