@@ -31,11 +31,12 @@ use xtask::{
     vendor::{Content, Entry, RECORD_FILE, Record, check_tree},
 };
 
+mod assistant;
 mod dependencies;
 mod device;
 mod verify;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, emulator, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, check-assurance, fresh-check [revision], verify-container <proofs|mutations|fuzz|miri> <index>";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, emulator, assistant-session, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, check-assurance, fresh-check [revision], verify-container <proofs|mutations|fuzz|miri> <index>";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 /// The manifest of the copies that one machine keeps because their terms keep the bytes out of the repository.
 const PRIVATE_COPIES: &str = "private-copies.toml";
@@ -244,6 +245,7 @@ enum Task {
     FirmwareProbe,
     /// Downloads and unpacks the pinned emulator for this host.
     Emulator,
+    AssistantSession,
     VerificationImage,
     Bounded(Suite),
     /// Compares the receipt of each bounded suite with the checkout.
@@ -293,6 +295,7 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
         }
         Some("firmware-probe") => Task::FirmwareProbe,
         Some("emulator") => Task::Emulator,
+        Some("assistant-session") => Task::AssistantSession,
         Some("verification-image") => Task::VerificationImage,
         Some("check-assurance") => Task::CheckAssurance,
         Some("fresh-check") => Task::FreshCheck(arguments.next().unwrap_or("HEAD").to_owned()),
@@ -1379,6 +1382,9 @@ fn main() -> ExitCode {
         Task::CheckAssurance => verify::check_assurance(),
         Task::FreshCheck(revision) => fresh_check(&revision),
         Task::Emulator => install_emulator(),
+        Task::AssistantSession => {
+            assistant::session().map_err(|error| TaskError(format!("assistant session: {error}")))
+        }
         Task::VerifyContainer(suite, index) => verify::inside(suite, index),
     });
     match outcome {

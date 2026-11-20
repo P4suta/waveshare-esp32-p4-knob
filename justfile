@@ -50,6 +50,9 @@ firmware-probe:
 emulator:
     cargo run --locked --target-dir target/xtask -p xtask -- emulator
 
+assistant-session:
+    cargo run --locked --target-dir target/xtask -p xtask -- assistant-session
+
 # Builds the image of the bounded verification and records its identity under target.
 verification-image:
     cargo run --locked --target-dir target/xtask -p xtask -- verification-image

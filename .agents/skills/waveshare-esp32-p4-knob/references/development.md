@@ -791,6 +791,21 @@ It reads the stack of the task that calls it, the main task that runs the device
 The console counts each drive of the reset line, three for a start that passes the reset steps, and a failed drive ends a start.
 The sheet `Program` counts the starts.
 
+## Assistant session
+
+`mise x -- just assistant-session` runs the production tasks on the bench beside a broker and Home Assistant in local containers.
+The containers take Eclipse Mosquitto 2.1.4 and Home Assistant 2026.11.2 by their digests and publish their ports on the loopback address alone.
+The broker takes the synthetic users of the knob and of Home Assistant, and no anonymous client.
+A relay stands for the client of the framework and connects to the kept broker with the fields of each start of the fake client.
+Its connect asks the broker to publish a retained `offline` at quality of service 1 when the connection ends without a word.
+It forwards each publish, and it reports each connection and each status of Home Assistant to the broker host of the rig.
+The relay writes the packets of version 3.1.1 itself, so the session checks the runtime, the broker, and Home Assistant together, and not the client of the framework.
+The session makes the first user of a fresh Home Assistant through its onboarding interface.
+It adds the broker integration through the configuration flow, whose broker step in release 2026.11.2 refuses a form without the section `other_settings`.
+The section holds `set_client_cert`, `set_ca_cert`, and `transport`.
+The session then adds an automation through the configuration interface and waits for each state that it checks.
+At its end, the session removes both containers and their network, and a failed session keeps their logs under `target/assistant-session`.
+
 ## Vendored sources
 
 `vendor/esp-idf-hal` and `vendor/esp-idf-svc` hold the crates.io archives of both crates with the changes that `UPSTREAM.toml` names.

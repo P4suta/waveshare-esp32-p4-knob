@@ -47,7 +47,7 @@ use p4knob_bsp::{
 };
 use std::{
     cell::Cell,
-    fs,
+    fmt, fs,
     future::{Future, poll_fn},
     io,
     marker::PhantomData,
@@ -1626,6 +1626,35 @@ pub struct BrokerHost {
     owed: Cell<Vec<BrokerChange>>,
     /// What the broker took, which the bench reads.
     steps: Cell<Vec<MqttStep>>,
+    /// The fields of the last start, which a relay to a real broker connects with and no output shows.
+    started_with: Cell<Option<StartedWith>>,
+}
+
+/// The fields that the last start handed the fake client, without a debug form of the host, the user, or the password.
+#[derive(Clone)]
+pub struct StartedWith {
+    pub host: String,
+    pub port: u16,
+    pub user: Option<String>,
+    pub password: Option<String>,
+    pub client: String,
+    pub will: String,
+    pub status: String,
+}
+
+impl fmt::Debug for StartedWith {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("StartedWith")
+            .field("host", &self.host.len())
+            .field("port", &self.port)
+            .field("user", &self.user.as_ref().map(String::len))
+            .field("password", &self.password.as_ref().map(String::len))
+            .field("client", &self.client)
+            .field("will", &self.will)
+            .field("status", &self.status)
+            .finish()
+    }
 }
 
 impl BrokerHost {
@@ -1637,7 +1666,15 @@ impl BrokerHost {
             connected: Cell::new(false),
             owed: Cell::new(Vec::new()),
             steps: Cell::new(Vec::new()),
+            started_with: Cell::new(None),
         }
+    }
+
+    /// The fields of the last start, for a relay that stands for the client of the framework before a real broker.
+    pub fn started_with(&self) -> Option<StartedWith> {
+        let started = self.started_with.take();
+        self.started_with.set(started.clone());
+        started
     }
 
     /// The address of the chip of the board, which names the node of the knob.
@@ -1742,6 +1779,15 @@ impl BrokerIo for FakeBroker<'_> {
         host.connected.set(false);
         let length = |text: &str| u8::try_from(text.len()).unwrap_or(u8::MAX);
         let fields = &connection.broker;
+        host.started_with.set(Some(StartedWith {
+            host: fields.host.to_owned(),
+            port: fields.port,
+            user: fields.user.map(str::to_owned),
+            password: fields.password.map(str::to_owned),
+            client: connection.client.to_owned(),
+            will: connection.will.to_owned(),
+            status: connection.status.to_owned(),
+        }));
         host.note(MqttStep::Started {
             lengths: broker::Lengths {
                 host: length(fields.host),

@@ -241,6 +241,24 @@ The emulator models no USB controller, so the stack failed to start there, and t
 Both channels of the stream started on the emulated chip, and the framework logged that the output channel follows.
 That chip sends no buffer, and each write of a trial build found no room there.
 
+## Assistant session
+
+Run `mise x -- just assistant-session` to check the dial of Home Assistant with the production tasks, a real broker, and a real Home Assistant.
+The command needs Docker, and its first run pulls both images by their digests.
+It fails unless the knob connects to the broker before Home Assistant takes the broker.
+It fails unless Home Assistant lists an event entity with the event types `clockwise`, `counterclockwise`, and `tap` after the broker integration starts.
+The broker keeps no discovery payload, so a listed entity shows that the status `online` of Home Assistant asked the knob for the announcement again.
+It fails unless Home Assistant turns on the automation of the session, which counts each clockwise event of the entity.
+After three clockwise detents and one counterclockwise detent, the entity has to hold the counterclockwise event and the count has to read three.
+It fails unless the entity turns `unavailable` after the relay ends its connection without a word.
+That state comes from the retained `offline` that the connect of the knob asks the broker to publish.
+The session passed its last two runs.
+With the start of Home Assistant ignored in the broker task, the session failed because Home Assistant never showed the dial.
+The first run failed at the broker step of the configuration flow, because the session sent no section `other_settings`.
+That failure lay in the session alone, and the runtime and its payloads needed no change.
+The relay stands for the client of the framework, so the session checks neither the client of the framework nor a radio.
+No device has connected to a broker yet.
+
 ## Contracts
 
 The source inventory tests reject each missing required field while the other fields hold.
@@ -1051,7 +1069,8 @@ Its window found no display there, so the window stays untried on Linux.
 No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.
 No device has signaled a firing of `Alarm`, and no session has measured how far the set minute lies from the minute of a host clock.
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
-No broker and no Home Assistant has taken a topic or a payload of the dial, so no session has seen an automation run at a detent.
+The assistant session gave the topics and the payloads of the dial from the bench to a broker and a Home Assistant in local containers.
+An automation there ran at each clockwise detent, and no device has published the dial yet.
 No radio has joined a network with the stored credentials.
 No coprocessor has started under the `knob` program, so no session has seen a join, a lost link, or an answer of the time protocol client.
 No session has seen the ask an hour after an answer or the ask 2 s after a failed one.

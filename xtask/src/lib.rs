@@ -1,10 +1,12 @@
 pub mod assets;
 pub mod assurance;
+pub mod broker_wire;
 pub mod components;
 pub mod decisions;
 pub mod emulator;
 pub mod firmware;
 pub mod foreign;
+pub mod http;
 pub mod image;
 pub mod private_copies;
 pub mod probe;
