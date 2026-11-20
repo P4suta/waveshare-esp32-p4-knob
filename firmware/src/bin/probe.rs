@@ -10,7 +10,7 @@ use esp_idf_svc::{
 };
 use p4knob_firmware::{
     display::link_config,
-    ffi::{chip::ChipReport, hid::parsed_reports},
+    ffi::{chip::ChipReport, extconn::RadioLink, hid::parsed_reports},
 };
 use std::{
     sync::mpsc::{RecvTimeoutError, sync_channel},
@@ -21,6 +21,36 @@ use std::{
 const TIMER_MILLISECONDS: u64 = 100;
 const LINK_STACK_BYTES: usize = 8192;
 const LINK_WAIT: Duration = Duration::from_millis(300);
+const RADIO_STACK_BYTES: usize = 8192;
+/// How long the probe waits for the start of the coprocessor before it reports a start that still waits.
+///
+/// Without a coprocessor, the component retries the slave ten times and fails after about 26 seconds on the emulated chip.
+const RADIO_WAIT: Duration = Duration::from_secs(40);
+
+/// Starts the coprocessor on a thread of its own and reports what the start did within its wait.
+///
+/// The emulated chip holds no coprocessor, so the outcome shows whether a failed start returns, waits, or stops the program.
+fn radio_start() {
+    let (outcome, observed) = sync_channel(1);
+    let started = thread::Builder::new()
+        .stack_size(RADIO_STACK_BYTES)
+        .spawn(move || {
+            let result = RadioLink::start().map(drop);
+            if outcome.send(result).is_err() {
+                println!("probe radio outcome was dropped");
+            }
+        });
+    if let Err(error) = started {
+        println!("probe radio thread failed: {error}");
+        return;
+    }
+    match observed.recv_timeout(RADIO_WAIT) {
+        Ok(Ok(())) => println!("probe radio started"),
+        Ok(Err(error)) => println!("probe radio failed: {error}"),
+        Err(RecvTimeoutError::Timeout) => println!("probe radio waiting"),
+        Err(RecvTimeoutError::Disconnected) => println!("probe radio thread stopped"),
+    }
+}
 
 /// Starts the display link on the second core and reports whether the driver took the clock source.
 ///
@@ -79,5 +109,6 @@ fn main() {
         }
         None => println!("probe report map rejected"),
     }
+    radio_start();
     println!("probe finished");
 }

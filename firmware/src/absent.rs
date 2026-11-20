@@ -7,9 +7,9 @@ use device_runtime::ports::{BluetoothIo, HidIo, LinkLost};
 /// The radio before the wireless issues start the coprocessor.
 ///
 /// The link never comes up, so the USB link carries every report, and the board offers no wireless row.
-pub struct RadioLink;
+pub struct NoRadio;
 
-impl HidIo for RadioLink {
+impl HidIo for NoRadio {
     async fn changed(&mut self) -> bool {
         pending().await
     }
@@ -19,7 +19,7 @@ impl HidIo for RadioLink {
     }
 }
 
-impl BluetoothIo for RadioLink {
+impl BluetoothIo for NoRadio {
     fn present(&self) -> bool {
         false
     }

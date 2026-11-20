@@ -1,6 +1,6 @@
 use xtask::probe::{
-    Direction, Observation, ProbeFault, Report, TIMER_SLACK_MILLISECONDS, emulated_fuses,
-    emulator_arguments, required_reports, settled, verdict,
+    Direction, Observation, ProbeFault, RadioStart, Report, TIMER_SLACK_MILLISECONDS,
+    emulated_fuses, emulator_arguments, required_reports, settled, verdict,
 };
 
 const LOWEST_REVISION: u16 = 300;
@@ -19,6 +19,7 @@ probe report id=1 type=2 protocol=1 bytes=1
 probe report id=2 type=1 protocol=1 bytes=2
 probe report id=3 type=1 protocol=1 bytes=5
 probe report id=3 type=3 protocol=1 bytes=1
+probe radio failed: ESP_ERR_TIMEOUT (error code 263)
 probe finished
 I (512) main_task: Returned from app_main()
 ";
@@ -44,7 +45,46 @@ fn a_complete_transcript_yields_the_observation() {
             revision: 301,
             elapsed_ms: 103,
             reports: Vec::from(required_reports()),
+            radio: RadioStart::Failed("ESP_ERR_TIMEOUT (error code 263)".to_owned()),
         })
+    );
+}
+
+#[test]
+fn each_outcome_of_the_radio_start_reaches_the_observation() {
+    for (line, radio) in [
+        ("probe radio started", RadioStart::Started),
+        ("probe radio waiting", RadioStart::Waiting),
+        (
+            "probe radio failed: ESP_FAIL (error code -1)",
+            RadioStart::Failed("ESP_FAIL (error code -1)".to_owned()),
+        ),
+    ] {
+        let transcript = replacing("probe radio failed: ESP_ERR_TIMEOUT (error code 263)", line);
+        assert_eq!(
+            verdict(&transcript, LOWEST_REVISION).map(|observation| observation.radio),
+            Ok(radio),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_radio_start_that_stops_the_program_fails_the_probe() {
+    let stopped = replacing(
+        "probe radio failed: ESP_ERR_TIMEOUT (error code 263)\nprobe finished",
+        "abort() was called at PC 0x4ff0a2b6 on core 0",
+    );
+    assert!(matches!(
+        verdict(&stopped, LOWEST_REVISION),
+        Err(ProbeFault::Crashed(_))
+    ));
+    assert_eq!(
+        verdict(
+            &without("probe radio failed: ESP_ERR_TIMEOUT (error code 263)"),
+            LOWEST_REVISION
+        ),
+        Err(ProbeFault::NoRadioOutcome)
     );
 }
 

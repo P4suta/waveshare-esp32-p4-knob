@@ -14,7 +14,10 @@ use xtask::{
         forbidden_symbol, manifest_file_name, missing_symbols, pin_settings, unmet_setting,
     },
     image::{self, Expectation},
-    probe::{device_settled, device_verdict, emulated_fuses, emulator_arguments, settled, verdict},
+    probe::{
+        RadioStart, device_settled, device_verdict, emulated_fuses, emulator_arguments, settled,
+        verdict,
+    },
 };
 
 /// One flash part that a merged image has to fill.
@@ -465,14 +468,22 @@ pub fn probe() -> Result<(), TaskError> {
     let fuses = Path::new(IMAGES).join("probe-fuses.bin");
     let seen = emulate(&emulator, &image, &fuses, &transcript, settled)?;
     let observation = verdict(&seen, LOWEST_REVISION).map_err(|fault| at(&transcript, fault))?;
+    let radio = match &observation.radio {
+        RadioStart::Started => "started",
+        RadioStart::Failed(_) => "failed",
+        RadioStart::Waiting => "waiting",
+    };
     println!(
-        "phase=probe cores={} revision={} timer_ms={} reports={} transcript={} verdict=passed",
+        "phase=probe cores={} revision={} timer_ms={} reports={} radio={radio} transcript={} verdict=passed",
         observation.cores,
         observation.revision,
         observation.elapsed_ms,
         observation.reports.len(),
         transcript.display()
     );
+    if let RadioStart::Failed(error) = &observation.radio {
+        println!("phase=probe radio_error=\"{error}\"");
+    }
     let release = cargo(variant, &toolchain, &["build", "--bin", PROGRAM])?
         .join(TARGET)
         .join("release");

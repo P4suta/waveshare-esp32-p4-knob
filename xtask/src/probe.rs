@@ -15,6 +15,8 @@ const STARTED: &str = "started";
 const FINISHED: &str = "finished";
 const REJECTED_MAP: &str = "report map rejected";
 const DISPLAY_CLOCK: &str = "display clock accepted";
+/// The start of each statement about the start of the coprocessor.
+const RADIO: &str = "radio ";
 const REPORT_PROTOCOL: u64 = 1;
 const CRASH_MARKERS: [&str; 4] = [
     "Guru Meditation Error",
@@ -54,12 +56,23 @@ pub fn required_reports() -> [Report; LAYOUTS.len()] {
     })
 }
 
+/// What the start of the coprocessor did on the emulated chip, which holds no coprocessor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RadioStart {
+    Started,
+    /// The start returned the error with these words.
+    Failed(String),
+    /// The start still waited when the probe stopped waiting for it.
+    Waiting,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Observation {
     pub cores: u8,
     pub revision: u16,
     pub elapsed_ms: u64,
     pub reports: Vec<Report>,
+    pub radio: RadioStart,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +86,7 @@ pub enum ProbeFault {
     NoDisplayClock,
     ReportMapRejected,
     MissingReport(Report),
+    NoRadioOutcome,
     Unfinished,
 }
 
@@ -105,6 +119,9 @@ impl fmt::Display for ProbeFault {
                 "framework parser found no {:?} report {} with {} bytes",
                 report.direction, report.identifier, report.bytes
             ),
+            Self::NoRadioOutcome => {
+                formatter.write_str("probe reported no outcome of the start of the coprocessor")
+            }
             Self::Unfinished => formatter.write_str("probe never finished"),
         }
     }
@@ -199,6 +216,16 @@ pub fn verdict(transcript: &str, lowest_revision: u16) -> Result<Observation, Pr
     {
         return Err(ProbeFault::MissingReport(missing));
     }
+    let radio = statements(transcript)
+        .filter_map(|statement| statement.strip_prefix(RADIO))
+        .find_map(|outcome| match outcome {
+            "started" => Some(RadioStart::Started),
+            "waiting" => Some(RadioStart::Waiting),
+            failed => failed
+                .strip_prefix("failed: ")
+                .map(|error| RadioStart::Failed(error.to_owned())),
+        })
+        .ok_or(ProbeFault::NoRadioOutcome)?;
     if !statements(transcript).any(|statement| statement == FINISHED) {
         return Err(ProbeFault::Unfinished);
     }
@@ -207,6 +234,7 @@ pub fn verdict(transcript: &str, lowest_revision: u16) -> Result<Observation, Pr
         revision,
         elapsed_ms,
         reports,
+        radio,
     })
 }
 

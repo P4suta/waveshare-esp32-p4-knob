@@ -86,6 +86,18 @@ The image fills 8 MB, because the emulator's 16 MB flash part needs a vendor dri
 The fuse image marks block version 1, because startup otherwise calibrates the analog converter, which the emulator doesn't model.
 The emulator models no radio, USB port, or display link, so the bring-up console itself hasn't run.
 
+## Coprocessor start without a coprocessor
+
+The probe program starts the coprocessor on a thread of its own and waits up to 40 seconds for the outcome.
+The emulated chip holds no coprocessor, so each attempt of the component to start the slave timed out with `0x107`.
+The component tried the slave ten times, with two bus waits of one second and a pause of half a second in each try.
+It then sent the reset command of the bus without an answer and returned `ESP_ERR_TIMEOUT` after about 26 seconds.
+The program went on to its end, so a failed start returns its error and stops nothing.
+The start kept the second core busy for that time, so the task watchdog reported the idle task of that core every five seconds.
+The watchdog of the configuration only reports, so the reports stopped nothing.
+The component stops the program when the bus host or its slot fails to start, through `ESP_ERROR_CHECK`, and the emulated chip passed both.
+The regulator driver warned that the voltage of channel 4 was 0 when the component claimed it, and no device has shown what that warning means.
+
 ## Limits
 
 The component lock file changes with every variant, so `.gitignore` excludes it and the manifests pin exact component releases.

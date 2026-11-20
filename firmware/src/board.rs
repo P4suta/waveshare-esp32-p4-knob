@@ -1,5 +1,5 @@
 use crate::{
-    absent::RadioLink,
+    absent::NoRadio,
     audio::{self, Stream},
     bus::Bus,
     card::SdCard,
@@ -58,7 +58,7 @@ impl Ports for Onboard {
     type Profiles = NvsProfiles;
     type Serial = SerialLink;
     type Program = Program;
-    type Radio = RadioLink;
+    type Radio = NoRadio;
 }
 
 /// The line that stays at its inactive level until its adapter exists.
@@ -193,7 +193,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
                 store: store_opened,
                 stream: stream_started,
             }),
-            radio: RadioLink,
+            radio: NoRadio,
         },
         resting,
         sampler,

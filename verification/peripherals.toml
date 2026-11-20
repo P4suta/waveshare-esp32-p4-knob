@@ -104,7 +104,7 @@ cases = [
 simulator = { commands = ["radio"], outputs = ["radio"] }
 diagnostics = { deferred = "wireless" }
 settings = { none = "The record of the radio hosts names the setting that chooses the host of the link." }
-firmware = { placeholder = "RadioLink", deferred = "wireless" }
+firmware = { placeholder = "NoRadio", deferred = "wireless" }
 
 [[peripheral]]
 name = "radio hosts"
@@ -124,7 +124,7 @@ cases = [
 simulator = { commands = ["radio"], outputs = ["radio", "pair"] }
 diagnostics = { deferred = "wireless" }
 settings = { items = ["radio_host"] }
-firmware = { placeholder = "RadioLink", deferred = "wireless" }
+firmware = { placeholder = "NoRadio", deferred = "wireless" }
 
 [[peripheral]]
 name = "usb counters"

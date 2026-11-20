@@ -183,6 +183,8 @@ The command fails unless the transcript shows a chip of revision 3.0 or newer an
 It also fails unless the 100 ms timer fires within 100 ms of its deadline.
 It also requires the framework's report map parser to find the keyboard input and output, consumer control, and pointer reports of the shared report descriptor.
 It requires the display link to take the board's reference clock source, because the framework stops the program on a source that the chip revision lacks.
+It requires an outcome of the start of the coprocessor and records it on its result line, and a start that stops the program fails the run.
+The emulated chip holds no coprocessor, so its start fails with `ESP_ERR_TIMEOUT` after about 26 seconds, as the [toolchain record](../../../../docs/verification/toolchain-spike.md#coprocessor-start-without-a-coprocessor) states.
 A crash line or a bootloader error fails the run with that line.
 The emulated chip models no radio, USB port, display link, or external RAM.
 The probe covers startup, timers, and code that runs before a peripheral has to answer.
