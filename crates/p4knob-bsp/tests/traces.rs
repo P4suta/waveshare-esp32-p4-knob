@@ -8,12 +8,13 @@ use p4knob_bsp::{
     },
 };
 use std::io;
-use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, PLAYBACK_SECTIONS, Trace};
+use vendor_trace::{CODEC_SECTIONS, CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace};
 
 const PANEL_TRACE: &str = include_str!("../../../verification/vendor-trace/traces/co5300.trace");
 const CONTROLLER_TRACE: &str =
     include_str!("../../../verification/vendor-trace/traces/cst9217.trace");
 const PLAYBACK_TRACE: &str = include_str!("../../../verification/vendor-trace/traces/es8389.trace");
+const INPUT_TRACE: &str = include_str!("../../../verification/vendor-trace/traces/es7210.trace");
 const LAST: u16 = PANEL.diameter - 1;
 
 fn section(text: &'static str, required: &[&str], name: &str) -> io::Result<Vec<&'static str>> {
@@ -93,7 +94,7 @@ fn the_controller_lines_and_the_bus_follow_the_publisher_trace() -> io::Result<(
 #[test]
 fn the_playback_codec_address_and_the_amplifier_line_follow_the_publisher_trace() -> io::Result<()>
 {
-    let channel = section(PLAYBACK_TRACE, &PLAYBACK_SECTIONS, "channel")?;
+    let channel = section(PLAYBACK_TRACE, &CODEC_SECTIONS, "channel")?;
     assert_eq!(
         channel.first(),
         Some(
@@ -109,7 +110,7 @@ fn the_playback_codec_address_and_the_amplifier_line_follow_the_publisher_trace(
     for state in ["clear", "set"] {
         let open = section(
             PLAYBACK_TRACE,
-            &PLAYBACK_SECTIONS,
+            &CODEC_SECTIONS,
             &format!("open over {state} registers"),
         )?;
         assert_eq!(
@@ -123,7 +124,7 @@ fn the_playback_codec_address_and_the_amplifier_line_follow_the_publisher_trace(
         let switches = |name: &str| -> io::Result<Vec<&str>> {
             Ok(section(
                 PLAYBACK_TRACE,
-                &PLAYBACK_SECTIONS,
+                &CODEC_SECTIONS,
                 &format!("{name} over {state} registers"),
             )?
             .into_iter()
@@ -142,6 +143,37 @@ fn the_playback_codec_address_and_the_amplifier_line_follow_the_publisher_trace(
                 level(AMPLIFIER_ENABLED.when(false))
             )],
             "{state}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_input_codec_address_and_the_bus_rate_follow_the_publisher_trace() -> io::Result<()> {
+    let channel = section(INPUT_TRACE, &CODEC_SECTIONS, "channel")?;
+    assert_eq!(
+        channel,
+        [
+            format!(
+                "device {:02x} {}",
+                bus::AUDIO_INPUT.address.value(),
+                bus::HERTZ
+            ),
+            "result ok".to_owned(),
+        ]
+    );
+    for state in ["clear", "set"] {
+        let open = section(
+            INPUT_TRACE,
+            &CODEC_SECTIONS,
+            &format!("open over {state} registers"),
+        )?;
+        let address = format!("{:02x}", bus::AUDIO_INPUT.address.value());
+        assert!(
+            open.iter()
+                .filter(|line| *line != &"result ok")
+                .all(|line| line.split(' ').nth(1) == Some(address.as_str())),
+            "{state}: every transfer goes to the input codec"
         );
     }
     Ok(())

@@ -1,6 +1,6 @@
 use es8389::{FORMAT, OPEN, START, STOP, Step, updated};
 use std::io;
-use vendor_trace::{PLAYBACK_SECTIONS, Trace};
+use vendor_trace::{CODEC_SECTIONS, Trace};
 
 const TRACE: &str = include_str!("../../../verification/vendor-trace/traces/es8389.trace");
 /// The line that makes the amplifier pin an output before the first step.
@@ -16,9 +16,7 @@ const SEQUENCES: [(&str, &[Step]); 4] = [
 
 fn section(name: &str) -> io::Result<Vec<&'static str>> {
     let trace = Trace::parse(TRACE).map_err(io::Error::other)?;
-    trace
-        .require(&PLAYBACK_SECTIONS)
-        .map_err(io::Error::other)?;
+    trace.require(&CODEC_SECTIONS).map_err(io::Error::other)?;
     Ok(trace.section(name).map_err(io::Error::other)?.to_vec())
 }
 

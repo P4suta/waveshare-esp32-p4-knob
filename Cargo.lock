@@ -283,6 +283,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "es7210"
+version = "0.1.0"
+dependencies = [
+ "vendor-trace",
+]
+
+[[package]]
 name = "es8389"
 version = "0.1.0"
 dependencies = [

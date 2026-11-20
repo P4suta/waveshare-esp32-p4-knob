@@ -38,7 +38,7 @@ Copyright 2015-2026 `Espressif Systems (Shanghai) CO LTD`.
 The framework uses the [Apache License 2.0](.agents/skills/waveshare-esp32-p4-knob/references/upstream/esp-idf/LICENSE).
 Each preserved driver and framework file keeps the copyright line of its header.
 
-The driver trace and the register steps of the playback codec derive from release 2.0.0-beta5 of the `esp_codec_dev` component in the [Espressif audio device repository](https://github.com/espressif/esp-audio-dev/tree/4462f991e28c0ed41db0dda735e1291db4252ff5/esp_codec_dev).
+The driver traces and the register steps of both codecs derive from release 2.0.0-beta5 of the `esp_codec_dev` component in the [Espressif audio device repository](https://github.com/espressif/esp-audio-dev/tree/4462f991e28c0ed41db0dda735e1291db4252ff5/esp_codec_dev).
 Copyright 2023-2026 `Espressif Systems (Shanghai) CO., LTD`.
 The component uses the license `LicenseRef-Espressif-Modified-MIT`, which limits its use to Espressif products.
 This repository saves none of the component's files, and the trace command retrieves the files that it compiles by their digests.

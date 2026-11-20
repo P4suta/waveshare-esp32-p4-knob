@@ -1,0 +1,221 @@
+[channel]
+device 40 400000
+result ok
+
+[open over clear registers]
+write 40 00 ff
+write 40 00 41
+write 40 01 3f
+write 40 09 30
+write 40 0a 30
+write 40 23 2a
+write 40 22 0a
+write 40 20 0a
+write 40 21 2a
+write-read 40 08 then 1 = 00
+write 40 08 00
+write 40 40 43
+write 40 41 70
+write 40 42 70
+write 40 07 20
+write 40 02 c1
+write-read 40 43 then 1 = 00
+write 40 43 00
+write-read 40 44 then 1 = 00
+write 40 44 00
+write-read 40 45 then 1 = 00
+write 40 45 00
+write-read 40 46 then 1 = 00
+write 40 46 00
+write 40 4b ff
+write 40 4c ff
+write-read 40 01 then 1 = 00
+write 40 01 00
+write 40 4b 00
+write-read 40 43 then 1 = 00
+write 40 43 10
+write-read 40 01 then 1 = 00
+write 40 01 00
+write 40 4b 00
+write-read 40 44 then 1 = 00
+write 40 44 10
+write-read 40 43 then 1 = 00
+write 40 43 0a
+write-read 40 44 then 1 = 00
+write 40 44 0a
+write-read 40 45 then 1 = 00
+write 40 45 0a
+write-read 40 46 then 1 = 00
+write 40 46 0a
+write 40 12 02
+write-read 40 01 then 1 = 00
+result ok
+
+[format over clear registers]
+write-read 40 11 then 1 = 00
+write 40 11 60
+write-read 40 11 then 1 = 00
+write 40 11 00
+result ok
+
+[start over clear registers]
+write 40 01 00
+write 40 06 00
+write 40 40 43
+write 40 47 08
+write 40 48 08
+write 40 49 08
+write 40 4a 08
+write-read 40 43 then 1 = 00
+write 40 43 00
+write-read 40 44 then 1 = 00
+write 40 44 00
+write-read 40 45 then 1 = 00
+write 40 45 00
+write-read 40 46 then 1 = 00
+write 40 46 00
+write 40 4b ff
+write 40 4c ff
+write-read 40 01 then 1 = 00
+write 40 01 00
+write 40 4b 00
+write-read 40 43 then 1 = 00
+write 40 43 10
+write-read 40 01 then 1 = 00
+write 40 01 00
+write 40 4b 00
+write-read 40 44 then 1 = 00
+write 40 44 10
+write 40 40 43
+write 40 00 71
+write 40 00 41
+write-read 40 15 then 1 = 00
+write 40 15 00
+write-read 40 14 then 1 = 00
+write 40 14 00
+result ok
+
+[stop over clear registers]
+write-read 40 15 then 1 = 00
+write 40 15 03
+write-read 40 14 then 1 = 00
+write 40 14 03
+write 40 47 ff
+write 40 48 ff
+write 40 49 ff
+write 40 4a ff
+write 40 4b ff
+write 40 4c ff
+write 40 40 c0
+write 40 01 7f
+write 40 06 07
+result ok
+
+[open over set registers]
+write 40 00 ff
+write 40 00 41
+write 40 01 3f
+write 40 09 30
+write 40 0a 30
+write 40 23 2a
+write 40 22 0a
+write 40 20 0a
+write 40 21 2a
+write-read 40 08 then 1 = ff
+write 40 08 fe
+write 40 40 43
+write 40 41 70
+write 40 42 70
+write 40 07 20
+write 40 02 c1
+write-read 40 43 then 1 = ff
+write 40 43 ef
+write-read 40 44 then 1 = ff
+write 40 44 ef
+write-read 40 45 then 1 = ff
+write 40 45 ef
+write-read 40 46 then 1 = ff
+write 40 46 ef
+write 40 4b ff
+write 40 4c ff
+write-read 40 01 then 1 = ff
+write 40 01 f4
+write 40 4b 00
+write-read 40 43 then 1 = ff
+write 40 43 ff
+write-read 40 01 then 1 = ff
+write 40 01 f4
+write 40 4b 00
+write-read 40 44 then 1 = ff
+write 40 44 ff
+write-read 40 43 then 1 = ff
+write 40 43 fa
+write-read 40 44 then 1 = ff
+write 40 44 fa
+write-read 40 45 then 1 = ff
+write 40 45 fa
+write-read 40 46 then 1 = ff
+write 40 46 fa
+write 40 12 02
+write-read 40 01 then 1 = ff
+result ok
+
+[format over set registers]
+write-read 40 11 then 1 = ff
+write 40 11 7f
+write-read 40 11 then 1 = ff
+write 40 11 fc
+result ok
+
+[start over set registers]
+write 40 01 ff
+write 40 06 00
+write 40 40 43
+write 40 47 08
+write 40 48 08
+write 40 49 08
+write 40 4a 08
+write-read 40 43 then 1 = ff
+write 40 43 ef
+write-read 40 44 then 1 = ff
+write 40 44 ef
+write-read 40 45 then 1 = ff
+write 40 45 ef
+write-read 40 46 then 1 = ff
+write 40 46 ef
+write 40 4b ff
+write 40 4c ff
+write-read 40 01 then 1 = ff
+write 40 01 f4
+write 40 4b 00
+write-read 40 43 then 1 = ff
+write 40 43 ff
+write-read 40 01 then 1 = ff
+write 40 01 f4
+write 40 4b 00
+write-read 40 44 then 1 = ff
+write 40 44 ff
+write 40 40 43
+write 40 00 71
+write 40 00 41
+write-read 40 15 then 1 = ff
+write 40 15 fc
+write-read 40 14 then 1 = ff
+write 40 14 fc
+result ok
+
+[stop over set registers]
+write-read 40 15 then 1 = ff
+write 40 15 ff
+write-read 40 14 then 1 = ff
+write 40 14 ff
+write 40 47 ff
+write 40 48 ff
+write 40 49 ff
+write 40 4a ff
+write 40 4b ff
+write 40 4c ff
+write 40 40 c0
+write 40 01 7f
+write 40 06 07
+result ok

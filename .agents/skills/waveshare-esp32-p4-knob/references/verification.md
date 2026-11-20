@@ -12,7 +12,7 @@ Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and
 ## Driver traces
 
 `verification/vendor-trace` holds one harness for the preserved panel driver and one for the preserved controller driver.
-A third harness runs the playback codec driver, whose files the catalog names by digest and never saves.
+Two more harnesses run the playback codec driver and the input codec driver, whose files the catalog names by digest and never saves.
 `mise x -- just traces` compiles each driver on the host, runs it, and writes what it did under `verification/vendor-trace/traces`.
 `mise x -- just traces check` compares the committed traces with a new run, and the fast gate runs that comparison.
 A trace holds pin levels, waits in milliseconds, commands, and bus transfers in the order of the driver's calls.
@@ -34,13 +34,17 @@ It rejects a trace that lacks a section, holds a section out of place, or differ
 The codec tests write each step in the format of the trace and compare both line by line.
 A trace shows what the publisher's source does on a host compiler, and it shows nothing about the delivered chips.
 The driver writes the controller's identity answers to its log alone, so the identity reading follows the source without a trace.
-The playback codec harness stands in for the component's bus control, its pin interface, and its count of the codecs on one control.
+Each codec harness stands in for the component's bus control.
+The playback codec harness also stands in for the pin interface of the component and its count of the codecs on one control.
 The component's own bus control needs the newer bus driver of the framework, which the firmware gate forbids.
 The harness frames a transfer as that control does, with the upper seven bits of the definition's address.
 It calls the driver in the order of the component's device layer: create, format, start, and stop.
 It runs that life over registers that all read as zeros and again over registers that all read as ones.
 The two runs state the mask and the value of each register update, where one run would leave the mask open.
 The harness scripts the count of reads in each part, so a driver that reads once more or once less stops the run.
+The input codec harness gives the driver the labels of the saved device definition, and the component's own parser turns them into the selected inputs.
+It gives both processing modules of the driver no operation, because no step of the life runs them.
+Its open sequence ends with a read whose value the start sequence writes back, and the two runs show the written value follow the read one.
 
 ## Component cases
 
@@ -263,6 +267,10 @@ They reject a signal that the sound setting silences.
 The playback codec tests reject a register, a value, a mask, or an amplifier switch that differs from the trace over either register state.
 They reject an update whose value leaves its mask and an amplifier that turns on before the start sequence.
 They reject a start that ends the silence of the output before the amplifier turns on and a stop that turns the amplifier off first.
+The input codec tests reject a register, a value, a mask, or a kept value that differs from the trace over either register state.
+They reject a keep outside the open sequence, a restore outside the start sequence, and a restore of another register than the kept one.
+They reject a start that ends the silence of the inputs before its last two steps and a stop that silences them after its first two.
+The board tests reject an input codec address or a bus rate that differs from the input trace.
 The board tests reject two wires on one pin, two devices at one bus address, and a wire or level that differs from the hardware reference.
 They reject a reset pin, a reset level, an interrupt edge, a bus address, or a bus rate that differs from the traces.
 They reject a playback codec address, an amplifier pin, or an amplifier level that differs from the playback trace.

@@ -155,6 +155,10 @@ The controller crate reads ten report bytes as a contact, a release, or a fault 
 A step writes a register, updates the bits of a register inside a mask, or switches the amplifier.
 Its open, format, start, and stop sequences follow the publisher's driver for a codec that follows the stream clocks.
 The open sequence leaves both output levels at register value 191, and no sequence changes them.
+`crates/es7210` holds the register steps of the input codec in the same form.
+Its steps also keep the value of a read register and restore that value later, because the driver writes back at its start what it read at its open.
+The runtime that walks those steps has to hold the kept value from the open sequence to the start sequence.
+The open sequence leaves the gain of each input at 30 dB, and no sequence changes it.
 `crates/vendor-trace` reads the driver traces that the [verification reference](verification.md) describes.
 
 ## Runtime

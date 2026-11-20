@@ -221,6 +221,24 @@ The ring holds eight buffers of 160 frames, which play in 80 ms, inside the lag 
 The checkout of framework release `v6.1` states the same clock rule, write rule, and follower rule, and the catalog saves no file of that release.
 No device has played a buffer, so a device session has to confirm the clocks, the frame format at the codec, and the lag.
 
+## Input codec
+
+The saved device definition runs the ES7210 as a follower of the stream clocks with the master clock of the chip.
+It states the bus address as `0x80`, which the bus control shifts to `0x40`, and a bus rate of 400 kHz.
+Its comment wires the two microphones to the first two inputs and says that only the first data output of the codec reaches the chip.
+Its labels `FL` and `FR` select those two inputs, because the component's parser turns each label into the input at its place.
+The publisher's driver reads no identity, so a silent bus shows as a failed write and nothing else.
+Its open sequence makes 33 steps without a wait, and it gives each input the gain of 30 dB, which its table places at register value 10.
+It turns the time division frame on with register `0x12`, and the saved peripheral definition runs a standard stereo stream.
+It ends with a read of the clock gate register `0x01`, and the start sequence writes that value back first.
+The format sequence sets the sample width of 16 bits and the standard frame format.
+The driver computes clock dividers only as the clock leader, so the follower takes none.
+The start sequence powers the input path, selects both microphones again, and ends the silence of every input last.
+The stop sequence silences every input first and powers the input path down.
+The device layer of the component applies its stored input gain after an open, and that gain starts at 0 dB until an app sets one.
+The firmware keeps the 30 dB of the open sequence instead, so a device session has to judge whether that gain clips a voice at the desk.
+A device session has to confirm each sequence, the gain, and which slots of the stream carry the two microphones.
+
 ## Knob
 
 The saved peripheral definition describes two independent direction switches with internal pull-ups.

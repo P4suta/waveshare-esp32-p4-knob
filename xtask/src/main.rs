@@ -15,7 +15,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
-use vendor_trace::{CONTROLLER_SECTIONS, PANEL_SECTIONS, PLAYBACK_SECTIONS, Trace, compare};
+use vendor_trace::{CODEC_SECTIONS, CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace, compare};
 use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     assurance::Suite,
@@ -113,7 +113,7 @@ struct Harness {
     libraries: &'static [&'static str],
 }
 
-const HARNESSES: [Harness; 3] = [
+const HARNESSES: [Harness; 4] = [
     Harness {
         name: "co5300",
         sections: &PANEL_SECTIONS,
@@ -152,7 +152,7 @@ const HARNESSES: [Harness; 3] = [
     },
     Harness {
         name: "es8389",
-        sections: &PLAYBACK_SECTIONS,
+        sections: &CODEC_SECTIONS,
         includes: &[],
         sources: &[],
         unsaved_includes: &[
@@ -168,6 +168,28 @@ const HARNESSES: [Harness; 3] = [
         ],
         options: &["-DESP_CODEC_DEV_VERSION=\"2.0.0-beta5\""],
         libraries: &["-lm"],
+    },
+    Harness {
+        name: "es7210",
+        sections: &CODEC_SECTIONS,
+        includes: &[],
+        sources: &[],
+        unsaved_includes: &[
+            "esp_codec_dev/include",
+            "esp_codec_dev/include/codec",
+            "esp_codec_dev/include/hw_proc",
+            "esp_codec_dev/interface",
+            "esp_codec_dev/private_inc",
+            "esp_codec_dev/device/include",
+            "esp_codec_dev/device/private_inc",
+            "esp_codec_dev/device/es7210",
+        ],
+        unsaved_sources: &[
+            "esp_codec_dev/device/es7210/es7210.c",
+            "esp_codec_dev/src/codec_dev_map.c",
+        ],
+        options: &["-DESP_CODEC_DEV_VERSION=\"2.0.0-beta5\""],
+        libraries: &[],
     },
 ];
 const DECISIONS: &str = "docs/adr";
