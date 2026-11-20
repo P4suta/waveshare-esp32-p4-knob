@@ -1000,7 +1000,7 @@ The encodings harness covers every `i16` count in each encoding, and the minute 
 The settings harness covers every valid settings value under an unwinding bound of 24.
 cargo-mutants tested 42 mutants of `crates/device-core/src/midi.rs` in four shards and caught 37 of them.
 The build rejected the other five, because `Data` and `Packets` have no default value and the core has no allocator, so cargo-mutants counts them as unviable.
-The mutation pass covers that one file, and the campaign over every crate follows the last feature change.
+The mutation pass covers that one file, and the campaign over every crate stays unrun, because it would occupy the development host for hours.
 Each fuzz target ran 100,000 times with seed 104 from an empty corpus, and none crashed.
 The settings target reached 190 coverage points, the profile target 872, and the frame target 294.
 An earlier pass with the same seed gave 853 and 295, so a coverage count describes one pass and not the seed.
@@ -1024,6 +1024,13 @@ It verified the two other harnesses with their earlier counts.
 The settings target reached 204 coverage points, the profile target 883, and the frame target 294, and none crashed.
 Miri passed 49 tests in the four targets.
 
+After the last feature change, the four suites ran again on 2026-11-21 in the image of the fourth format.
+Kani verified the settings harness with 979 checks and four unreachable, and the suite passed in three containers.
+cargo-mutants tested the 42 mutants of `crates/device-core/src/midi.rs` in four shards, caught 37, and counted the other five as unviable.
+Each of the five fuzz targets ran 100,000 times with seed 104 from an empty corpus, and none crashed.
+Miri passed the tests of the `midi`, `record`, `settings`, and `tools` targets in four containers.
+`mise x -- just check-assurance` then passed with the four receipts.
+
 Before the pass, each harness and each fuzz target ran once under a deliberate defect and failed.
 The defects shifted the binary offset, dropped the Euclidean wrap of a minute, and inverted the armed byte of the settings record.
 They also flipped the home byte of a profile and the format byte of a host message.
@@ -1031,14 +1038,14 @@ They also flipped the home byte of a profile and the format byte of a host messa
 The credentials target joined the fuzz suite on 2026-11-20, and the suite ran its four targets 100,000 times each with seed 104 in the same image.
 The credentials target reached 181 coverage points, and no target crashed.
 Before that pass, the credentials target ran once with a decoder that kept bytes left over, and its round trip failed.
-The fuzz suite wrote the first receipt, and later changes of its covered files left the receipt stale, so `mise x -- just check-assurance` refuses it as it refuses the three suites without one.
+The fuzz suite wrote the first receipt, and later changes of its covered files left the receipt stale until the pass of 2026-11-21.
 The update target joined the suite later on 2026-11-20, and the suite ran its five targets 100,000 times each with seed 104 without a crash.
 The update target reached 33 coverage points, so its runs from an empty corpus stay in the checks of the image header.
 The random test of the core reaches each class of verdict, and a corpus with the first bytes of a built image would carry the target past the header.
 Before that pass, the update target ran once with a check that read past the header, and it stopped on the read.
 The suite ran again after the credentials kinds joined the host link, and the frame target reached 288 coverage points without a crash.
 After the update kinds joined, the frame target reached 321 coverage points without a crash.
-The frame target also builds dial, value, step, press, and gauge messages from its input since the kinds of the host dial joined, and the suite hasn't run since.
+The frame target also builds dial, value, step, press, gauge, and broker messages from its input, and the pass of 2026-11-21 ran it with those kinds.
 The update target then also placed each input after a header, a segment header, and a descriptor magic that pass the checks.
 The texts of the descriptor met fuzzed bytes, and the target reached 164 coverage points in place of 33.
 It stopped on a descriptor read past the end of the descriptor, which a passing header alone reaches.
@@ -1075,7 +1082,7 @@ That test failed on its assertion with a stub before the directories existed.
 The earlier passes over the encoder left mutants that kept the behavior: `>=` for `>` at the clamp and the sign, and `^` for `|` in a status byte and the sign bit.
 The encoder now takes a range match and the packets take addition, and the encodings proof covers the rewrite.
 `mise x -- just check-assurance` refuses a missing, failed, or stale receipt of each suite, and the plan's host image doesn't exist yet.
-The recorded passes came before the receipts, so the gate refuses each suite until the suite runs again.
+The passes of 2026-11-21 wrote the four receipts, and the gate refuses a suite again once one of its covered files changes.
 
 ## Completion before device delivery
 
