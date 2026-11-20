@@ -4,7 +4,7 @@ use device_core::{
     midi::{Channel, Controller, Encoding, MidiAction},
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
-    settings::{RECORD_BYTES, Setting, Settings, encode},
+    settings::{Home, RECORD_BYTES, Setting, Settings, encode},
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
 };
 use device_preview::{
@@ -59,11 +59,11 @@ fn the_log_holds_each_report_that_the_radio_took_and_none_for_the_absent_usb_lin
     assert_eq!(
         lines(&log, "radio"),
         [
-            "0 radio 1 0000000000000000",
-            "0 radio 2 0000",
-            "0 radio 3 0000000000",
-            "602000 radio 2 e900",
-            "602000 radio 2 0000",
+            "0 radio 1 1 0000000000000000",
+            "0 radio 1 2 0000",
+            "0 radio 1 3 0000000000",
+            "602000 radio 1 2 e900",
+            "602000 radio 1 2 0000",
         ]
     );
     assert_eq!(lines(&log, "report"), Vec::<&str>::new());
@@ -94,12 +94,12 @@ fn open_values(setting: Setting) -> io::Result<String> {
             format!("turn cw {place}\n")
         }
     };
-    let row = if setting.on_display() {
+    let row = if setting.home() == Home::Display {
         SettingsRow::Display
     } else {
         SettingsRow::Setting(setting)
     };
-    let place = SystemRows::of(&DESK)
+    let place = SystemRows::of(&DESK, true)
         .position(SystemRow::Settings)
         .ok_or_else(|| io::Error::other("the profile lacks the settings row"))?;
     let listed = SettingsRow::ALL
@@ -111,7 +111,7 @@ fn open_values(setting: Setting) -> io::Result<String> {
         turns(place),
         turns(listed)
     );
-    if setting.on_display() {
+    if setting.home() == Home::Display {
         let listed = Setting::DISPLAY
             .iter()
             .position(|listed| *listed == setting)
@@ -364,7 +364,7 @@ fn battery_frame(battery: Battery) -> io::Result<Vec<u8>> {
 
 #[test]
 fn a_battery_line_sets_what_the_battery_view_shows() -> io::Result<()> {
-    let steps = SystemRows::of(&DESK)
+    let steps = SystemRows::of(&DESK, true)
         .position(SystemRow::Device)
         .ok_or_else(|| io::Error::other("the built-in profile lists the device row"))?;
     let open = format!(
@@ -400,7 +400,7 @@ fn program_frame(reading: ProgramReading) -> io::Result<Vec<u8>> {
 
 #[test]
 fn fail_and_lose_lines_set_what_the_program_page_shows() -> io::Result<()> {
-    let steps = SystemRows::of(&DESK)
+    let steps = SystemRows::of(&DESK, true)
         .position(SystemRow::Device)
         .ok_or_else(|| io::Error::other("the built-in profile lists the device row"))?;
     let rows = DeviceRow::ALL

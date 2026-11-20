@@ -8,18 +8,18 @@ use device_core::{
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
     power::{Battery, Charge, StateOfCharge},
-    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings, Sound},
-    system::{DeviceRow, SettingsRow, SystemRow},
+    settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
+    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
 use device_ui::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
-        Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet, ProfilesSheet,
-        ProgramSheet, RingMenu, Row, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet,
-        ValueList,
+        AudioSheet, BatteryView, BluetoothList, BusSheet, CardSheet, DeviceList, DiagnosticsList,
+        DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet,
+        ProfilesSheet, ProgramSheet, RingMenu, Row, SettingsList, Shelf, SystemList, ToolList,
+        ToolView, UsbSheet, ValueList, WirelessList,
     },
 };
 
@@ -398,6 +398,52 @@ fn the_system_list_names_each_group_with_its_icon_and_no_value() {
 }
 
 #[test]
+fn a_system_list_with_a_radio_ends_with_the_wireless_row() {
+    let system_rows = [
+        SystemRow::Keys,
+        SystemRow::Settings,
+        SystemRow::Tools,
+        SystemRow::Device,
+        SystemRow::Wireless,
+    ];
+    let rows = [
+        (Icon::Apps, "Keys", ""),
+        (Icon::Settings, "Settings", ""),
+        (Icon::Build, "Tools", ""),
+        (Icon::Info, "Device", ""),
+        (Icon::Wifi, "Wireless", ""),
+    ];
+    let list = SystemList {
+        rows: &system_rows,
+        chosen: SystemRow::Wireless,
+    };
+    assert!(drawn(|canvas| list.draw(canvas)) == listed("System", &rows, 4));
+}
+
+#[test]
+fn the_wireless_list_holds_the_bluetooth_row_and_the_bluetooth_list_holds_the_host() {
+    let list = WirelessList {
+        chosen: WirelessRow::Bluetooth,
+    };
+    assert!(
+        drawn(|canvas| list.draw(canvas))
+            == listed("Wireless", &[(Icon::Bluetooth, "Bluetooth", "")], 0)
+    );
+    for host in RadioHost::ALL {
+        let list = BluetoothList {
+            chosen: BluetoothRow::Setting(Setting::RadioHost),
+            settings: Settings::DEFAULT.with_radio_host(host),
+        };
+        let value = format!("Host {}", host.number());
+        assert!(
+            drawn(|canvas| list.draw(canvas))
+                == listed("Bluetooth", &[(Icon::Bluetooth, "Host", value.as_str())], 0),
+            "{host:?}"
+        );
+    }
+}
+
+#[test]
 fn the_values_of_a_setting_show_in_their_order_under_its_name() {
     let brightness = ["20%", "40%", "60%", "80%", "100%"];
     let strengths = ["Off", "Light", "Medium", "Strong"];
@@ -405,6 +451,7 @@ fn the_values_of_a_setting_show_in_their_order_under_its_name() {
     let rotations = ["0 deg", "90 deg", "180 deg", "270 deg"];
     let dims = ["Never", "10 s", "20 s", "30 s", "45 s"];
     let sleeps = ["Never", "1 min", "2 min", "5 min", "10 min"];
+    let hosts = ["Host 1", "Host 2", "Host 3"];
     for (setting, icon, title, labels) in [
         (
             Setting::Brightness,
@@ -432,6 +479,7 @@ fn the_values_of_a_setting_show_in_their_order_under_its_name() {
             "Rotation",
             &rotations[..],
         ),
+        (Setting::RadioHost, Icon::Bluetooth, "Host", &hosts[..]),
     ] {
         let rows: Vec<(Icon, &str, &str)> = labels.iter().map(|label| (icon, *label, "")).collect();
         for (index, chosen) in (0..setting.choices()).enumerate() {

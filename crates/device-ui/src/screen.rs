@@ -13,7 +13,7 @@ use device_core::{
     power::{Battery, Charge},
     profile::SLOTS,
     settings::{Haptics, Rotation, Setting, Settings, Sound},
-    system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
+    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow},
     tools::{Focus, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
 
@@ -536,6 +536,78 @@ pub struct SettingsList {
     pub settings: Settings,
 }
 
+/// The wireless list of the rows whose features work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WirelessList {
+    pub chosen: WirelessRow,
+}
+
+impl WirelessList {
+    const TITLE: &'static str = "Wireless";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let rows = WirelessRow::ALL.map(|listed| Row {
+            entry: match listed {
+                WirelessRow::Bluetooth => Entry {
+                    icon: Icon::Bluetooth,
+                    label: BluetoothList::TITLE,
+                },
+            },
+            value: "",
+        });
+        let chosen = WirelessRow::ALL
+            .iter()
+            .position(|listed| *listed == self.chosen)
+            .unwrap_or(0);
+        ListView {
+            title: Self::TITLE,
+            rows: &rows,
+            chosen,
+        }
+        .draw(canvas);
+    }
+}
+
+/// The Bluetooth list, whose chosen setting shows its present value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BluetoothList {
+    pub chosen: BluetoothRow,
+    /// The settings in effect.
+    pub settings: Settings,
+}
+
+impl BluetoothList {
+    const TITLE: &'static str = "Bluetooth";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let words = BluetoothRow::ALL.map(|listed| match listed {
+            BluetoothRow::Setting(setting) => Words::of(setting, self.settings),
+        });
+        let mut rows = [Row {
+            entry: named(Setting::RadioHost),
+            value: "",
+        }; BluetoothRow::ALL.len()];
+        for ((row, listed), words) in rows.iter_mut().zip(BluetoothRow::ALL).zip(&words) {
+            *row = Row {
+                entry: match listed {
+                    BluetoothRow::Setting(setting) => named(setting),
+                },
+                value: words.as_str(),
+            };
+        }
+        let chosen = BluetoothRow::ALL
+            .iter()
+            .position(|listed| *listed == self.chosen)
+            .unwrap_or(0);
+        ListView {
+            title: Self::TITLE,
+            rows: &rows,
+            chosen,
+        }
+        .draw(canvas);
+    }
+}
+
 /// The device list, whose chosen battery row shows the percentage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeviceList {
@@ -627,6 +699,12 @@ impl Words {
                 Rotation::Half => "180 deg",
                 Rotation::ThreeQuarter => "270 deg",
             }),
+            Setting::RadioHost => Self::built(
+                b"Host "
+                    .iter()
+                    .copied()
+                    .chain([b'0' + settings.radio_host().number()]),
+            ),
         }
     }
 
@@ -650,6 +728,7 @@ const fn named(setting: Setting) -> Entry<'static> {
         Setting::Haptics => (Icon::Vibration, "Vibration"),
         Setting::Sound => (Icon::VolumeUp, "Sound"),
         Setting::Rotation => (Icon::ScreenRotation, "Rotation"),
+        Setting::RadioHost => (Icon::Bluetooth, "Host"),
     };
     Entry { icon, label }
 }
@@ -675,6 +754,10 @@ impl SystemList<'_> {
             SystemRow::Device => Entry {
                 icon: Icon::Info,
                 label: DeviceList::TITLE,
+            },
+            SystemRow::Wireless => Entry {
+                icon: Icon::Wifi,
+                label: WirelessList::TITLE,
             },
         }
     }

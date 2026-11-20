@@ -18,7 +18,7 @@ The start and the counters of the program show on the console alone, which the U
 
 The fifth row of the device list opens the program page, one sheet of five lines.
 The free row of the system list opens the wireless group of `Bluetooth`, `Wi-Fi`, `Broker`, and `Update`.
-`Bluetooth` opens the three host slots and the pairing.
+`Bluetooth` opens the radio host and the pairing.
 
 ## Alternatives
 

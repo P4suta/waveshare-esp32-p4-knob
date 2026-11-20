@@ -188,6 +188,7 @@ The built-in profile holds no temporary layer, so the host link issue has to add
 
 The `PWR` key opens the system list on the layer view, with its first row highlighted.
 The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Settings`, `Tools`, and `Device`, which show no value.
+A board with a radio adds the row `Wireless` at the end, so a profile with soft keys fills all five places.
 The row `Settings` opens the settings list of `Display`, `Vibration`, and `Sound` with `Display` highlighted.
 The chosen row `Vibration` or `Sound` shows its present value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
@@ -195,6 +196,10 @@ The row `Device` opens the device list of `Battery`, `Diagnostics`, `Audio`, `Mi
 The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, `Card`, `Host link`, and `Profiles`.
 The rows `Audio`, `Microphones`, and `Program` open their sheets, because the diagnostics list holds five rows already.
 The [row decision record](../../../../docs/adr/spend-the-last-device-row-on-the-program-page.md) states where the wireless pages go once the device list is full.
+The row `Wireless` opens the wireless list, which holds the row `Bluetooth` until the Wi-Fi issues add their rows.
+The row `Bluetooth` opens the Bluetooth list, whose row `Host` shows the radio host that takes the reports of the radio.
+Its values list offers `Host 1`, `Host 2`, and `Host 3`, and a moving highlight switches no host before the `BOOT` key keeps one.
+A kept host moves the radio after the releases of the host that carries, and the radio counts as lost until the next host comes up.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.

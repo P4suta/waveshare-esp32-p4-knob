@@ -8,16 +8,16 @@ use device_core::{
     midi::Packets,
     power::Charge,
     profile::{self, RECORD_CAPACITY},
-    settings::{RECORD_BYTES, Settings, decode, encode},
+    settings::{RECORD_BYTES, RadioHost, Settings, decode, encode},
     time::Micros,
 };
 use device_runtime::{
     board::{Board, Ports},
     ports::{
-        AudioIo, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault, ClockIo, ControllerFault,
-        ControllerIo, Drive, HidIo, KeysIo, KnobIo, LinkLost, MidiIo, MidiRefused, MotionFault,
-        MotionIo, MotorIo, PanelFault, PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo,
-        ProfileStore, ProgramIo, SettingsStore, StoreFault, Timebase, UsbWatch,
+        AudioIo, BluetoothIo, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault, ClockIo,
+        ControllerFault, ControllerIo, Drive, HidIo, KeysIo, KnobIo, LinkLost, MidiIo, MidiRefused,
+        MotionFault, MotionIo, MotorIo, PanelFault, PanelIo, PlaybackFault, PlaybackIo, PowerFault,
+        PowerIo, ProfileStore, ProgramIo, SettingsStore, StoreFault, Timebase, UsbWatch,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -1499,6 +1499,81 @@ impl UsbWatch for FakeUsbWatch<'_> {
     }
 }
 
+/// The radio of a bench, which keeps three hosts and carries the reports to the one that the link task chose.
+pub struct RadioHosts {
+    present: Cell<bool>,
+    chosen: Cell<RadioHost>,
+    choices: Cell<u32>,
+}
+
+impl RadioHosts {
+    const fn new() -> Self {
+        Self {
+            present: Cell::new(true),
+            chosen: Cell::new(RadioHost::First),
+            choices: Cell::new(0),
+        }
+    }
+
+    /// Takes the radio off the board, so the system list offers no wireless row.
+    pub fn remove(&self) {
+        self.present.set(false);
+    }
+
+    /// The host that the link task chose last.
+    #[must_use]
+    pub fn chosen(&self) -> RadioHost {
+        self.chosen.get()
+    }
+
+    /// How often the link task chose a host.
+    #[must_use]
+    pub fn choices(&self) -> u32 {
+        self.choices.get()
+    }
+}
+
+/// A radio that drops a change of an earlier host, as the port contract asks, and answers each report when the bench says so.
+pub struct FakeRadio<'a> {
+    hosts: &'a RadioHosts,
+    changes: Receiver<(RadioHost, bool)>,
+    taken: Sender<(RadioHost, Report)>,
+    answers: Receiver<Result<(), LinkLost>>,
+}
+
+impl HidIo for FakeRadio<'_> {
+    fn changed(&mut self) -> impl Future<Output = bool> {
+        let changes = &self.changes;
+        let hosts = self.hosts;
+        poll_fn(move |_| {
+            while let Ok((host, up)) = changes.try_recv() {
+                if host == hosts.chosen.get() {
+                    return Poll::Ready(up);
+                }
+            }
+            Poll::Pending
+        })
+    }
+
+    async fn send(&mut self, report: Report) -> Result<(), LinkLost> {
+        if self.taken.send((self.hosts.chosen.get(), report)).is_err() {
+            return Err(LinkLost);
+        }
+        oldest(&self.answers).await
+    }
+}
+
+impl BluetoothIo for FakeRadio<'_> {
+    fn present(&self) -> bool {
+        self.hosts.present.get()
+    }
+
+    fn choose(&mut self, host: RadioHost) {
+        self.hosts.chosen.set(host);
+        self.hosts.choices.set(self.hosts.choices.get() + 1);
+    }
+}
+
 /// One part of the program that starts before the tasks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -1754,6 +1829,7 @@ pub struct Rig {
     pub usb: UsbPort,
     pub card: CardSlot,
     pub program: ProgramFacts,
+    pub radio: RadioHosts,
     line: Line,
 }
 
@@ -1776,6 +1852,7 @@ impl Rig {
             usb: UsbPort::new(),
             card: CardSlot::new(),
             program: ProgramFacts::new(),
+            radio: RadioHosts::new(),
             line: Line::new(),
         }
     }
@@ -1907,7 +1984,7 @@ impl<'a> Ports for Fakes<'a> {
     type Profiles = FakeProfiles<'a>;
     type Serial = FakeSerial<'a>;
     type Program = FakeProgram<'a>;
-    type Radio = FakeHid;
+    type Radio = FakeRadio<'a>;
 }
 
 /// The bench side of every fake.
@@ -1917,8 +1994,8 @@ pub struct Wires {
     link: Sender<bool>,
     taken: Receiver<Report>,
     answers: Sender<Result<(), LinkLost>>,
-    radio_link: Sender<bool>,
-    radio_taken: Receiver<Report>,
+    radio_link: Sender<(RadioHost, bool)>,
+    radio_taken: Receiver<(RadioHost, Report)>,
     radio_answers: Sender<Result<(), LinkLost>>,
     panel_steps: Receiver<PanelStep>,
     frames: Receiver<Vec<u8>>,
@@ -2014,7 +2091,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 facts: &rig.program,
                 clock: &rig.clock,
             },
-            radio: FakeHid {
+            radio: FakeRadio {
+                hosts: &rig.radio,
                 changes: radio_changes,
                 taken: radio_taken_reports,
                 answers: radio_link_answers,
@@ -2086,8 +2164,12 @@ pub enum Output {
     Motor { at: u64, drive: Drive },
     /// The host took a report.
     Report { at: u64, report: Report },
-    /// The host on the radio took a report.
-    Radio { at: u64, report: Report },
+    /// A host on the radio took a report.
+    Radio {
+        at: u64,
+        host: RadioHost,
+        report: Report,
+    },
     /// The panel took a brightness, as the parameter byte of its command.
     Brightness { at: u64, level: u8 },
     /// The panel turned its pixels off, or on again after they were off.
@@ -2139,6 +2221,8 @@ pub struct Bench<'a> {
     pub sent: Vec<Report>,
     /// Every report that the radio link took, in order.
     pub radio_sent: Vec<Report>,
+    /// Every report that the radio link took with the host that took it, in order.
+    radio_took: Vec<(RadioHost, Report)>,
     /// Every call that the panel took, in order.
     pub panel: Vec<PanelStep>,
     /// Every frame that the panel showed, in order.
@@ -2183,6 +2267,7 @@ impl<'a> Bench<'a> {
             waker,
             sent: Vec::new(),
             radio_sent: Vec::new(),
+            radio_took: Vec::new(),
             panel: Vec::new(),
             frames: Vec::new(),
             motor: Vec::new(),
@@ -2281,9 +2366,14 @@ impl<'a> Bench<'a> {
                     answered = true;
                 }
             }
-            while let Ok(report) = self.wires.radio_taken.try_recv() {
-                self.outputs.push(Output::Radio { at: now, report });
+            while let Ok((host, report)) = self.wires.radio_taken.try_recv() {
+                self.outputs.push(Output::Radio {
+                    at: now,
+                    host,
+                    report,
+                });
                 self.radio_sent.push(report);
+                self.radio_took.push((host, report));
                 if self.prompt {
                     self.wires
                         .radio_answers
@@ -2484,16 +2574,45 @@ impl<'a> Bench<'a> {
         self.settle()
     }
 
-    /// Changes the radio link without letting a task run.
+    /// Changes the link of the chosen radio host without letting a task run.
     ///
     /// # Errors
     ///
     /// Returns an error when the tasks dropped the radio link port.
     pub fn queue_radio(&self, up: bool) -> io::Result<()> {
+        self.queue_radio_host(self.rig.radio.chosen(), up)
+    }
+
+    /// Changes the link of one radio host without letting a task run.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks dropped the radio link port.
+    pub fn queue_radio_host(&self, host: RadioHost, up: bool) -> io::Result<()> {
         self.wires
             .radio_link
-            .send(up)
+            .send((host, up))
             .map_err(|_| stuck("the radio link port is gone"))
+    }
+
+    /// Changes the link of one radio host while the tasks run.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks never go quiet.
+    pub fn radio_host(&mut self, host: RadioHost, up: bool) -> io::Result<()> {
+        self.queue_radio_host(host, up)?;
+        self.settle()
+    }
+
+    /// Every report that one radio host took, in order.
+    #[must_use]
+    pub fn radio_sent_to(&self, host: RadioHost) -> Vec<Report> {
+        self.radio_took
+            .iter()
+            .filter(|(took, _)| *took == host)
+            .map(|(_, report)| *report)
+            .collect()
     }
 
     /// Changes the radio link while the tasks run.

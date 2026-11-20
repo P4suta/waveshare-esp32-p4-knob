@@ -50,8 +50,9 @@ A decoder rejects a short record, another magic, another format, surplus bytes, 
 The profile record uses the magic `P4KP`, and the settings record uses the magic `P4KS`.
 The profile record uses format 1, and a layout change takes a new format number beside the code that reads it.
 The profile layout still changes under format 1, because no device and no host has stored a profile yet.
-The settings record uses format 2, whose body ends with the set minute of `Alarm` in two little-endian bytes and its armed flag in one byte.
-A settings record of format 1 reads as no record and yields the defaults, because no device has stored one, and the next keep writes format 2.
+The settings record uses format 4, whose body ends with the set minute of `Alarm` in two little-endian bytes.
+The armed flag, the sound, and the radio host follow in one byte each.
+A settings record of an earlier format reads as no record and yields the defaults, because no device has stored one, and the next keep writes format 4.
 The first stored profile ends that, and each later change takes a new number.
 The profile decoder also rejects a count beyond the capacity, a name outside its character set, an unknown flag, an unknown tag, and a usage out of range.
 It rejects an icon code without an icon.
@@ -182,6 +183,10 @@ The link task holds two `HidIo` ports, the USB link and the radio link, and a fu
 The USB link carries them while a host holds it, and the radio link carries them otherwise.
 A change of the carrying link reaches the core as a loss and a new link, so the guard of the link changes holds across both links.
 A change of the other link reaches the core as nothing.
+The radio port also fills `BluetoothIo`, which states whether the board holds a radio and moves the radio to a host.
+The link task passes the stored host to the radio before it watches a link, and later each host that a key keeps.
+It sends the releases to a radio host that carries before the move, and it counts the radio as lost until the next host comes up.
+After a move, the adapter reports the link of the chosen host alone, so a change that the earlier host left never counts.
 The core forgets what was down on a lost link.
 A link that stops carrying while its host stays takes the releases of every report from the link task first.
 The firmware fills the radio port with a placeholder whose link never comes up, until the wireless issues start the coprocessor.
@@ -400,12 +405,13 @@ An event script holds one command on each line, and a line that starts with `#` 
 `voice LEFT RIGHT` gives the left and the right microphone those sizes from then on, and the sign of each sample turns at each frame.
 The fake input channel carries the microphones while the input path runs and the frames that a stopped codec leaves otherwise, zero unless a case sets them.
 `fail` makes the `usb`, `guard`, `store`, or `stream` part of the program fail at its start, and `lose SAMPLES` adds lost samples.
-`radio` raises or drops the radio link with `up` or `down`, as `link` does for the USB link.
+`radio` raises or drops the link of the chosen radio host with `up` or `down`, as `link` does for the USB link.
+The fake of the radio drops a change of a host other than the chosen one, as the port contract asks.
 The fake of the program reads at the period of the sampler and gives no free stack, because the host holds no main task to measure.
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.
 A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.
-A `radio` line holds the same words for a report that the radio link took.
+A `radio` line names the number of the radio host before the same words for a report that the radio link took.
 A `brightness` line holds the parameter byte of each brightness command that the panel took, the one of its start included.
 A `pixels` line states that the panel turned its pixels off, or on again after they were off.
 A `store` line holds the bytes of each record that the store took.

@@ -5,9 +5,10 @@ use crate::{
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
     screen::{
-        AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
-        Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet, ProfilesSheet,
-        ProgramSheet, RingMenu, Row, Shelf, SystemList, ToolList, ToolView, UsbSheet,
+        AudioSheet, BatteryView, BluetoothList, BusSheet, CardSheet, DeviceList, DiagnosticsList,
+        DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet,
+        ProfilesSheet, ProgramSheet, RingMenu, Row, Shelf, SystemList, ToolList, ToolView,
+        UsbSheet, WirelessList,
     },
     text::{Align, TextStyle},
 };
@@ -19,8 +20,8 @@ use device_core::{
         UsbCounters,
     },
     power::{Battery, Charge, StateOfCharge},
-    settings::{Setting, Settings},
-    system::{DeviceRow, SystemRow},
+    settings::{RadioHost, Setting, Settings},
+    system::{BluetoothRow, DeviceRow, SystemRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
 
@@ -32,7 +33,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 28] = [
+pub const SAMPLES: [Sample; 30] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -93,6 +94,25 @@ pub const SAMPLES: [Sample; 28] = [
                     level,
                     charge: Charge::Discharging,
                 }),
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "wireless-list",
+        draw: |canvas| {
+            WirelessList {
+                chosen: WirelessRow::Bluetooth,
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "bluetooth-list",
+        draw: |canvas| {
+            BluetoothList {
+                chosen: BluetoothRow::Setting(Setting::RadioHost),
+                settings: Settings::DEFAULT.with_radio_host(RadioHost::Second),
             }
             .draw(canvas);
         },

@@ -2,9 +2,10 @@ use crate::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
-        Entry, KeyGrid, LayerView, Level, LinkSheet, MicrophonesSheet, ProfilesSheet, ProgramSheet,
-        RingMenu, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet, ValueList,
+        AudioSheet, BatteryView, BluetoothList, BusSheet, CardSheet, DeviceList, DiagnosticsList,
+        DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet, MicrophonesSheet, ProfilesSheet,
+        ProgramSheet, RingMenu, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet,
+        ValueList, WirelessList,
     },
 };
 use device_core::{
@@ -42,6 +43,8 @@ pub struct Status {
     pub microphones: MicrophoneReading,
     /// The start of each part and the counters of the program that the core task read last.
     pub program: ProgramReading,
+    /// The board holds a radio, so the system list offers the wireless row.
+    pub radio: bool,
 }
 
 /// Draws the screen of one view of a profile, with the settings in effect and the status of the device.
@@ -100,7 +103,7 @@ pub fn draw(
         }
         View::System { chosen } => {
             SystemList {
-                rows: SystemRows::of(profile).as_slice(),
+                rows: SystemRows::of(profile, status.radio).as_slice(),
                 chosen,
             }
             .draw(canvas);
@@ -144,6 +147,8 @@ pub fn draw(
             reading: status.program,
         }
         .draw(canvas),
+        View::Wireless { chosen } => WirelessList { chosen }.draw(canvas),
+        View::Bluetooth { chosen } => BluetoothList { chosen, settings }.draw(canvas),
         View::Display { chosen } => DisplayList { chosen, settings }.draw(canvas),
         View::Values { setting, chosen } => ValueList { setting, chosen }.draw(canvas),
         View::Tools { chosen } => ToolList { chosen }.draw(canvas),

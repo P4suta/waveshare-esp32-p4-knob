@@ -8,8 +8,8 @@ use crate::{
 /// The first bytes of every settings record.
 pub const MAGIC: [u8; 4] = *b"P4KS";
 /// The layout that this code writes and reads.
-pub const FORMAT: u8 = 3;
-const BODY_BYTES: usize = 12;
+pub const FORMAT: u8 = 4;
+const BODY_BYTES: usize = 13;
 /// The length of a settings record.
 pub const RECORD_BYTES: usize = HEADER_BYTES + BODY_BYTES + CHECKSUM_BYTES;
 
@@ -125,6 +125,40 @@ impl Rotation {
     }
 }
 
+/// One of the three hosts that the radio keeps, which the Bluetooth list chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RadioHost {
+    First,
+    Second,
+    Third,
+}
+
+impl RadioHost {
+    /// Every host in the order of the values list.
+    pub const ALL: [Self; 3] = [Self::First, Self::Second, Self::Third];
+
+    /// The number that names the host, from 1.
+    #[must_use]
+    pub const fn number(self) -> u8 {
+        match self {
+            Self::First => 1,
+            Self::Second => 2,
+            Self::Third => 3,
+        }
+    }
+}
+
+/// The list that holds a setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Home {
+    /// The display list, which the settings list opens.
+    Display,
+    /// The settings list.
+    Settings,
+    /// The Bluetooth list, which the wireless list opens.
+    Bluetooth,
+}
+
 /// The device settings that outlive a restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
@@ -136,6 +170,7 @@ pub struct Settings {
     rotation: Rotation,
     alarm: Alarm,
     sound: Sound,
+    radio_host: RadioHost,
 }
 
 impl Settings {
@@ -150,6 +185,7 @@ impl Settings {
         rotation: Rotation::Upright,
         alarm: Alarm::DEFAULT,
         sound: Sound::Off,
+        radio_host: RadioHost::First,
     };
 
     /// Accepts timeouts where zero means never, the panel stays lit for five seconds or more, and it turns off later than it dims.
@@ -175,6 +211,7 @@ impl Settings {
                 rotation,
                 alarm: Alarm::DEFAULT,
                 sound: Sound::Off,
+                radio_host: RadioHost::First,
             })
         } else {
             None
@@ -236,6 +273,18 @@ impl Settings {
     pub const fn with_alarm(self, alarm: Alarm) -> Self {
         Self { alarm, ..self }
     }
+
+    /// The host that the radio carries the reports to.
+    #[must_use]
+    pub const fn radio_host(self) -> RadioHost {
+        self.radio_host
+    }
+
+    /// The settings with another host of the radio.
+    #[must_use]
+    pub const fn with_radio_host(self, radio_host: RadioHost) -> Self {
+        Self { radio_host, ..self }
+    }
 }
 
 /// One setting that a list of settings shows.
@@ -249,17 +298,20 @@ pub enum Setting {
     Haptics,
     Sound,
     Rotation,
+    /// The host of the radio.
+    RadioHost,
 }
 
 impl Setting {
     /// Every setting.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Brightness,
         Self::DimAfter,
         Self::SleepAfter,
         Self::Haptics,
         Self::Sound,
         Self::Rotation,
+        Self::RadioHost,
     ];
     /// The settings of the display list, in its order.
     pub const DISPLAY: [Self; 4] = [
@@ -268,6 +320,8 @@ impl Setting {
         Self::SleepAfter,
         Self::Rotation,
     ];
+    /// The settings of the Bluetooth list, in its order.
+    pub const BLUETOOTH: [Self; 1] = [Self::RadioHost];
     /// The most values that one setting offers.
     pub const MOST_CHOICES: u8 = 5;
 
@@ -281,15 +335,17 @@ impl Setting {
             Self::Haptics => "haptics",
             Self::Sound => "sound",
             Self::Rotation => "rotation",
+            Self::RadioHost => "radio_host",
         }
     }
 
-    /// Whether the display list holds the setting, which the system list holds otherwise.
+    /// The list that holds the setting.
     #[must_use]
-    pub const fn on_display(self) -> bool {
+    pub const fn home(self) -> Home {
         match self {
-            Self::Brightness | Self::DimAfter | Self::SleepAfter | Self::Rotation => true,
-            Self::Haptics | Self::Sound => false,
+            Self::Brightness | Self::DimAfter | Self::SleepAfter | Self::Rotation => Home::Display,
+            Self::Haptics | Self::Sound => Home::Settings,
+            Self::RadioHost => Home::Bluetooth,
         }
     }
 
@@ -300,6 +356,7 @@ impl Setting {
             Self::Brightness => Percent::FULL / Percent::STEP,
             Self::DimAfter | Self::SleepAfter => 5,
             Self::Haptics | Self::Sound | Self::Rotation => 4,
+            Self::RadioHost => 3,
         }
     }
 
@@ -318,7 +375,10 @@ impl Setting {
             (Self::SleepAfter, 3) => 300,
             (Self::SleepAfter, 4..) => 600,
             (Self::DimAfter | Self::SleepAfter, 0)
-            | (Self::Brightness | Self::Haptics | Self::Sound | Self::Rotation, _) => 0,
+            | (
+                Self::Brightness | Self::Haptics | Self::Sound | Self::Rotation | Self::RadioHost,
+                _,
+            ) => 0,
         }
     }
 
@@ -366,6 +426,7 @@ impl Setting {
                 Rotation::Half => 2,
                 Rotation::ThreeQuarter => 3,
             },
+            Self::RadioHost => settings.radio_host.number() - 1,
         }
     }
 
@@ -376,7 +437,7 @@ impl Setting {
     pub const fn previews(self) -> bool {
         match self {
             Self::Brightness | Self::Haptics | Self::Sound => true,
-            Self::DimAfter | Self::SleepAfter | Self::Rotation => false,
+            Self::DimAfter | Self::SleepAfter | Self::Rotation | Self::RadioHost => false,
         }
     }
 
@@ -411,6 +472,13 @@ impl Setting {
                     1 => Rotation::Quarter,
                     2 => Rotation::Half,
                     _ => Rotation::ThreeQuarter,
+                };
+            }
+            Self::RadioHost => {
+                settings.radio_host = match choice {
+                    0 => RadioHost::First,
+                    1 => RadioHost::Second,
+                    _ => RadioHost::Third,
                 };
             }
         }
@@ -477,6 +545,7 @@ pub fn encode(settings: &Settings, out: &mut [u8]) -> Result<usize, RecordFault>
             Sound::Medium => 2,
             Sound::Loud => 3,
         });
+        writer.byte(settings.radio_host.number() - 1);
     })
 }
 
@@ -523,6 +592,12 @@ pub fn decode(bytes: &[u8]) -> Result<Settings, RecordFault> {
         3 => Sound::Loud,
         tag => return Err(RecordFault::Tag(tag)),
     };
+    let radio_host = match reader.byte()? {
+        0 => RadioHost::First,
+        1 => RadioHost::Second,
+        2 => RadioHost::Third,
+        tag => return Err(RecordFault::Tag(tag)),
+    };
     reader.finish()?;
     Settings::new(
         brightness,
@@ -532,6 +607,11 @@ pub fn decode(bytes: &[u8]) -> Result<Settings, RecordFault> {
         layout,
         rotation,
     )
-    .map(|settings| settings.with_alarm(Alarm { at, armed }).with_sound(sound))
+    .map(|settings| {
+        settings
+            .with_alarm(Alarm { at, armed })
+            .with_sound(sound)
+            .with_radio_host(radio_host)
+    })
     .ok_or(RecordFault::Usage)
 }

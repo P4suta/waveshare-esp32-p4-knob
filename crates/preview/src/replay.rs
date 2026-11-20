@@ -62,7 +62,8 @@ impl Recording {
     /// A `sound` line marks the first sample that entered the empty stream of the speaker, or the last one that left it.
     /// The line of the last sample ends with the count of the samples and their largest size.
     /// It adds the count of the samples that left while nothing reached the ear.
-    /// A `report` line ends with the report identifier and the payload bytes that the host took, and a `radio` line does so for the host on the radio.
+    /// A `report` line ends with the report identifier and the payload bytes that the host took.
+    /// A `radio` line names the number of the radio host before the same words.
     #[must_use]
     pub fn log(&self) -> String {
         self.lines.iter().map(|line| format!("{line}\n")).collect()
@@ -192,7 +193,9 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
                 format!("{at} motor {drive}")
             }
             Output::Report { at, report } => format!("{at} report {}", taken_words(report)),
-            Output::Radio { at, report } => format!("{at} radio {}", taken_words(report)),
+            Output::Radio { at, host, report } => {
+                format!("{at} radio {} {}", host.number(), taken_words(report))
+            }
             Output::Brightness { at, level } => format!("{at} brightness {level}"),
             Output::Pixels { at, lit } => format!("{at} pixels {}", if lit { "on" } else { "off" }),
             Output::Store { at, record } => {

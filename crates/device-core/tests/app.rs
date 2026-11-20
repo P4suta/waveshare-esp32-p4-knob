@@ -18,10 +18,10 @@ use device_core::{
     layout::{self, GRID_CELLS, LIST},
     midi::{Channel, Controller, Data, Encoding, Message, Midi, MidiAction, Velocity},
     pump::ReportPump,
-    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings, Sound},
+    settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
     shift::Shift,
     sound::{Cue, Loudness},
-    system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
+    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow},
     time::Micros,
     tools::{Alarm, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
 };
@@ -246,6 +246,10 @@ enum Logged {
     Diagnostics(Sheet),
     /// A sheet of answers became the view.
     Sheet(Sheet),
+    /// The wireless list became the view or moved its highlight to this row.
+    Wireless(WirelessRow),
+    /// The Bluetooth list became the view or moved its highlight to this row.
+    Bluetooth(BluetoothRow),
     /// The display list became the view or moved its highlight to this setting.
     Display(Setting),
     /// The values of a setting became the view or moved their highlight to this value.
@@ -338,6 +342,13 @@ impl Bench {
         Self::in_layer(VOLUME)
     }
 
+    /// Starts in the volume layer on a board with a radio and a link whose first releases already left.
+    fn on_a_radio_board() -> Self {
+        let mut bench = Self::new();
+        bench.app = bench.app.with_radio(true);
+        bench
+    }
+
     /// Starts in the volume layer with the given settings and a link whose first releases already left.
     fn keeping(settings: Settings) -> Self {
         Self::linked(Self::offline_set(TUNING, profile(), VOLUME, settings))
@@ -395,6 +406,8 @@ impl Bench {
             View::Device { chosen } => Logged::Device(chosen),
             View::Diagnostics { chosen } => Logged::Diagnostics(chosen),
             View::Sheet(sheet) => Logged::Sheet(sheet),
+            View::Wireless { chosen } => Logged::Wireless(chosen),
+            View::Bluetooth { chosen } => Logged::Bluetooth(chosen),
             View::Display { chosen } => Logged::Display(chosen),
             View::Values { setting, chosen } => Logged::Values(setting, chosen),
             View::Keys { page, chosen } => Logged::Keys(page, chosen),
@@ -546,6 +559,8 @@ impl Bench {
                 | Logged::System(_)
                 | Logged::Settings(_)
                 | Logged::Device(_)
+                | Logged::Wireless(_)
+                | Logged::Bluetooth(_)
                 | Logged::Diagnostics(_)
                 | Logged::Sheet(_)
                 | Logged::Display(_)
@@ -575,6 +590,8 @@ impl Bench {
                 | Logged::System(_)
                 | Logged::Settings(_)
                 | Logged::Device(_)
+                | Logged::Wireless(_)
+                | Logged::Bluetooth(_)
                 | Logged::Diagnostics(_)
                 | Logged::Sheet(_)
                 | Logged::Display(_)
@@ -3216,7 +3233,7 @@ impl Bench {
     /// Opens a tool from the layer view through the system list and the tool list.
     fn open_tool(&mut self, tool: Tool) {
         self.key(POWER_KEY);
-        let steps = SystemRows::of(&self.profile)
+        let steps = SystemRows::of(&self.profile, self.app.radio())
             .position(SystemRow::Tools)
             .unwrap_or(0);
         for _ in 0..steps {
@@ -3254,6 +3271,8 @@ impl Bench {
             | View::Battery
             | View::Settings { .. }
             | View::Device { .. }
+            | View::Wireless { .. }
+            | View::Bluetooth { .. }
             | View::Diagnostics { .. }
             | View::Sheet(_) => None,
         }
@@ -4599,6 +4618,92 @@ fn the_microphones_page_follows_the_audio_row_and_takes_no_key_no_step_and_no_ta
     assert!(
         !bench.app.listening(),
         "the page stops listening as it closes"
+    );
+}
+
+#[test]
+fn a_board_with_a_radio_keeps_a_radio_host_through_the_wireless_and_bluetooth_lists() {
+    let mut bench = Bench::on_a_radio_board();
+    bench.key(POWER_KEY);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    assert_eq!(
+        bench.app.view(),
+        View::System {
+            chosen: SystemRow::Wireless
+        },
+        "the wireless row follows the device row"
+    );
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Wireless {
+            chosen: WirelessRow::Bluetooth
+        }
+    );
+    bench.key(BOOT_KEY);
+    let row = View::Bluetooth {
+        chosen: BluetoothRow::Setting(Setting::RadioHost),
+    };
+    assert_eq!(bench.app.view(), row);
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Values {
+            setting: Setting::RadioHost,
+            chosen: 0
+        }
+    );
+    bench.detent(true);
+    assert_eq!(
+        bench.app.view(),
+        View::Values {
+            setting: Setting::RadioHost,
+            chosen: 1
+        }
+    );
+    assert_eq!(
+        bench.app.settings().radio_host(),
+        RadioHost::First,
+        "a moving highlight switches no host"
+    );
+    assert!(bench.applied.is_empty() && bench.kept.is_empty());
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), row, "a kept host returns to its row");
+    assert_eq!(
+        bench.kept.last().map(|kept| kept.radio_host()),
+        Some(RadioHost::Second)
+    );
+    assert_eq!(bench.app.settings().radio_host(), RadioHost::Second);
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Wireless {
+            chosen: WirelessRow::Bluetooth
+        }
+    );
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::System {
+            chosen: SystemRow::Wireless
+        }
+    );
+}
+
+#[test]
+fn a_board_without_a_radio_ends_the_system_list_at_the_device_row() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    assert_eq!(
+        bench.app.view(),
+        View::System {
+            chosen: SystemRow::Device
+        }
     );
 }
 

@@ -7,7 +7,7 @@ use device_core::{
     },
     hid::Report,
     power::Battery,
-    settings::{Haptics, Settings, Sound},
+    settings::{Haptics, RadioHost, Settings, Sound},
     shift::Shift,
     sound::Loudness,
     time::Micros,
@@ -57,6 +57,8 @@ pub struct Scene {
     pub microphones: MicrophoneReading,
     /// The start of each part and the counters of the program that the core task read last.
     pub program: ProgramReading,
+    /// The board holds a radio, so the system list offers the wireless row.
+    pub radio: bool,
 }
 
 /// What the bus task passes to the core task once in each power period when it changed.
@@ -125,6 +127,8 @@ pub struct System {
     pub microphones: Cell<MicrophoneReading>,
     /// The times that the display task began a start of the panel, which the core task reads once a second.
     pub panel_starts: Cell<u32>,
+    /// The radio host that a key kept last, which the core task passes to the link task.
+    pub radio_hosts: Signal<NoopRawMutex, RadioHost>,
 }
 
 impl System {
@@ -153,6 +157,7 @@ impl System {
             audio: Cell::new(AudioCounters::START),
             microphones: Cell::new(MicrophoneReading::START),
             panel_starts: Cell::new(0),
+            radio_hosts: Signal::new(),
         }
     }
 }

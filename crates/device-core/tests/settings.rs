@@ -2,8 +2,8 @@ use device_core::{
     input::contact::{Panel, Point},
     record::{RecordFault, crc32},
     settings::{
-        FORMAT, Haptics, KeyboardLayout, MAGIC, Percent, RECORD_BYTES, Rotation, Setting, Settings,
-        Sound, decode, encode,
+        FORMAT, Haptics, Home, KeyboardLayout, MAGIC, Percent, RECORD_BYTES, RadioHost, Rotation,
+        Setting, Settings, Sound, decode, encode,
     },
     sound::Loudness,
     tools::{Alarm, MinuteOfDay},
@@ -20,6 +20,7 @@ const ROTATION: usize = 14;
 const ALARM: usize = 15;
 const ARMED: usize = 17;
 const SOUND: usize = 18;
+const RADIO_HOST: usize = 19;
 
 fn minute(hour: u8, minute: u8) -> MinuteOfDay {
     MinuteOfDay::at(hour, minute).unwrap_or_else(|| unreachable!("test minutes are valid"))
@@ -163,7 +164,8 @@ fn every_setting_keeps_its_name_and_the_display_list_holds_four_of_them() {
             Setting::SleepAfter,
             Setting::Haptics,
             Setting::Sound,
-            Setting::Rotation
+            Setting::Rotation,
+            Setting::RadioHost
         ]
     );
     assert_eq!(
@@ -174,9 +176,23 @@ fn every_setting_keeps_its_name_and_the_display_list_holds_four_of_them() {
             "sleep_after",
             "haptics",
             "sound",
-            "rotation"
+            "rotation",
+            "radio_host"
         ]
     );
+    assert_eq!(
+        Setting::ALL.map(Setting::home),
+        [
+            Home::Display,
+            Home::Display,
+            Home::Display,
+            Home::Settings,
+            Home::Settings,
+            Home::Display,
+            Home::Bluetooth
+        ]
+    );
+    assert_eq!(Setting::BLUETOOTH, [Setting::RadioHost]);
     assert_eq!(
         Setting::DISPLAY,
         [
@@ -190,7 +206,7 @@ fn every_setting_keeps_its_name_and_the_display_list_holds_four_of_them() {
 
 #[test]
 fn each_setting_offers_five_values_or_fewer() {
-    assert_eq!(Setting::ALL.map(Setting::choices), [5, 5, 5, 4, 4, 4]);
+    assert_eq!(Setting::ALL.map(Setting::choices), [5, 5, 5, 4, 4, 4, 3]);
     assert_eq!(Setting::MOST_CHOICES, 5);
 }
 
@@ -355,8 +371,23 @@ fn a_choice_past_the_last_value_counts_as_the_last_value() {
 fn a_brightness_a_strength_and_a_loudness_preview_and_the_other_settings_wait_for_the_key() {
     assert_eq!(
         Setting::ALL.map(Setting::previews),
-        [true, false, false, true, true, false]
+        [true, false, false, true, true, false, false]
     );
+}
+
+#[test]
+fn the_radio_hosts_keep_their_order_and_the_first_one_is_the_default() {
+    assert_eq!(
+        RadioHost::ALL,
+        [RadioHost::First, RadioHost::Second, RadioHost::Third]
+    );
+    assert_eq!(RadioHost::ALL.map(RadioHost::number), [1, 2, 3]);
+    assert_eq!(Settings::DEFAULT.radio_host(), RadioHost::First);
+    for (choice, host) in (0..).zip(RadioHost::ALL) {
+        let kept = Setting::RadioHost.with(Settings::DEFAULT, choice);
+        assert_eq!(kept.radio_host(), host);
+        assert_eq!(Setting::RadioHost.chosen(kept), choice);
+    }
 }
 
 #[test]
@@ -458,7 +489,12 @@ fn settings_survive_their_record() {
         assert_eq!(kept.sound(), sound);
         all.push(kept);
     }
-    assert_eq!(all.len(), 42);
+    for host in RadioHost::ALL {
+        let kept = Settings::DEFAULT.with_radio_host(host);
+        assert_eq!(kept.radio_host(), host);
+        all.push(kept);
+    }
+    assert_eq!(all.len(), 45);
     for settings in all {
         let record = encoded(&settings);
         assert_eq!(record.len(), RECORD_BYTES);
@@ -476,17 +512,18 @@ fn the_record_has_the_documented_layout() {
         &settings(300, 3600)
             .unwrap_or(Settings::DEFAULT)
             .with_alarm(alarm)
-            .with_sound(Sound::Loud),
+            .with_sound(Sound::Loud)
+            .with_radio_host(RadioHost::Third),
     );
     let mut expected = Vec::from(*b"P4KS");
-    expected.extend([FORMAT, 12, 0]);
-    expected.extend([40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0x95, 0x01, 1, 3]);
+    expected.extend([FORMAT, 13, 0]);
+    expected.extend([40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0x95, 0x01, 1, 3, 2]);
     let checksum = crc32(&expected[4..]);
     expected.extend(checksum.to_le_bytes());
     assert_eq!(record, expected);
-    assert_eq!((FORMAT, RECORD_BYTES), (3, 23));
+    assert_eq!((FORMAT, RECORD_BYTES), (4, 24));
     assert_eq!(MAGIC, *b"P4KS");
-    assert_eq!(HEADER + 12 + CHECKSUM, RECORD_BYTES);
+    assert_eq!(HEADER + 13 + CHECKSUM, RECORD_BYTES);
 }
 
 #[test]
@@ -498,6 +535,12 @@ fn a_record_of_an_earlier_format_reads_as_no_record() {
     second.extend([2, 11, 0, 40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0x95, 0x01, 1]);
     second.extend([0, 0, 0, 0]);
     assert_eq!(decode(&sealed(second)), Err(RecordFault::Format(2)));
+    let mut third = Vec::from(*b"P4KS");
+    third.extend([
+        3, 12, 0, 40, 0x2C, 0x01, 0x10, 0x0E, 3, 1, 2, 0x95, 0x01, 1, 3,
+    ]);
+    third.extend([0, 0, 0, 0]);
+    assert_eq!(decode(&sealed(third)), Err(RecordFault::Format(3)));
 }
 
 #[test]
@@ -583,6 +626,8 @@ fn each_field_outside_its_range_is_rejected() {
         (ARMED, 2),
         (SOUND, 4),
         (SOUND, 255),
+        (RADIO_HOST, 3),
+        (RADIO_HOST, 255),
     ] {
         assert_eq!(
             rejected(&[(offset, tag)]),
@@ -604,7 +649,7 @@ fn the_envelope_of_a_settings_record_is_checked() {
     let mut flipped = record.clone();
     flipped[BRIGHTNESS] ^= 1;
     assert_eq!(decode(&flipped), Err(RecordFault::Checksum));
-    assert_eq!(rejected(&[(4, 4)]), Some(RecordFault::Format(4)));
+    assert_eq!(rejected(&[(4, 5)]), Some(RecordFault::Format(5)));
     let mut profile = record.clone();
     profile[3] = b'P';
     assert_eq!(decode(&profile), Err(RecordFault::Magic));

@@ -3,7 +3,7 @@ use device_core::{
     diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters},
     hid::Report,
     input::{keys::KeySample, knob::KnobSample},
-    settings::RECORD_BYTES,
+    settings::{RECORD_BYTES, RadioHost},
     time::Micros,
 };
 
@@ -340,6 +340,18 @@ pub trait HidIo {
     ///
     /// Returns [`LinkLost`] when the link drops first, and such a report never completes later.
     fn send(&mut self, report: Report) -> impl Future<Output = Result<(), LinkLost>>;
+}
+
+/// The radio of the coprocessor, which keeps three hosts and carries the reports to one of them.
+pub trait BluetoothIo {
+    /// Whether the board holds a radio, so the system list offers the wireless row.
+    fn present(&self) -> bool;
+
+    /// Moves the radio to a host.
+    ///
+    /// The link of the earlier host drops.
+    /// From the return on, [`HidIo::changed`] reports the link of the chosen host alone, so a change that the earlier host left in the queue never counts for the next one.
+    fn choose(&mut self, host: RadioHost);
 }
 
 /// The counters of the USB port, which the USB sheet shows.

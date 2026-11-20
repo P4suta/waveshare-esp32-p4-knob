@@ -296,6 +296,16 @@ They reject a second round of releases or a lost hold on the USB link when the r
 The first two-link runtime handed the reports to the USB link without releasing the keys on the radio link, whose host stays connected.
 The violated contract was the rule of the plan that a release follows every press.
 The cross-link cases came from the single-link cases, whose old link had lost its host, so no case held a key on a link that kept its host.
+The settings tests reject a record without the radio host, a radio host outside the three, and a record of format 3.
+The system tests reject a wireless row on a board without a radio.
+They reject a system list that drops a row when the key row and the wireless row fill all five places.
+The core tests reject a highlight that switches the radio host and a kept host that returns elsewhere than its row.
+The radio host cases reject a stored host that reaches the radio after a change of a link and a move that skips the releases of the host that carries.
+They reject a radio that counts as held after a move and a change from the previous host that raises the link of the next one.
+They reject a second move for the chosen host and a move under the USB link that reaches a host.
+The development reference named format 2 of the settings record after the sound took format 3.
+The violated contract was the rule that a reference states the layout of each record.
+No check compares the format that a reference names with the format of the code, so the record of the radio host found the stale sentence.
 They reject a contact that an unreadable report lifts, and a contact that outlives a silent controller.
 They reject a held knob binding or a gesture from a cancelled contact and from a position past the panel.
 They reject a panel start that differs from the codec, a frame that differs from the layer of that time, and a second frame for an unchanged layer.
@@ -700,6 +710,14 @@ The settings target reached 196 coverage points, the profile target 880, and the
 Miri passed 48 tests in the four targets.
 The mutation pass didn't run again, because its file kept its bytes.
 
+The fourth format of the settings record ran the proofs, the fuzz targets, and the interpreter again on 2026-11-20.
+That pass ran in the image `sha256:cb51a4d4cba84842e9955dae90fe5e1d9874eb790cb5b852178b703ec219a80d`.
+The same build file gave that image after the image of the third format had left the container engine.
+Kani verified the settings harness with 979 checks and four unreachable under an unwinding bound of 25.
+It verified the two other harnesses with their earlier counts.
+The settings target reached 204 coverage points, the profile target 883, and the frame target 294, and none crashed.
+Miri passed 49 tests in the four targets.
+
 Before the pass, each harness and each fuzz target ran once under a deliberate defect and failed.
 The defects shifted the binary offset, dropped the Euclidean wrap of a minute, and inverted the armed byte of the settings record.
 They also flipped the home byte of a profile and the format byte of a host message.
@@ -738,6 +756,8 @@ No device has shown the audio page, so no session has compared its path and its 
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
 No radio link has come up, because the firmware fills its port with a placeholder, so no host has taken a report over the radio.
+The placeholder holds no radio, so no device offers the wireless row.
+No case covers a previous host that never answers the releases of a move, so a move waits for those answers as each send of the link task does.
 No device has taken a step of the input codec, so no session has seen the input path run.
 No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
@@ -810,5 +830,6 @@ The microphones page and the drains of the input channel brought the host size t
 The program page brought the host size to 6,448 bytes and the emulated size to 5,136 bytes.
 The radio link brought the host size to 6,600 bytes and the emulated size to 5,144 bytes.
 The releases of a handover brought the host size to 6,664 bytes and the emulated size to 5,192 bytes.
+The radio host brought the host size to 6,840 bytes and the emulated size to 5,224 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

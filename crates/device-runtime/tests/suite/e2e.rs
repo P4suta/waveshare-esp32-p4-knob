@@ -15,7 +15,9 @@ use device_core::{
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
-    settings::{Haptics, KeyboardLayout, Percent, Rotation, Setting, Settings, Sound},
+    settings::{
+        Haptics, Home, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound,
+    },
     shift::Shift,
     sound::{Loudness, Voice},
     system::{SettingsRow, SystemRow, SystemRows},
@@ -131,7 +133,7 @@ fn system_frame_of(profile: &Profile, chosen: SystemRow) -> io::Result<Vec<u8>> 
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(canvas(&mut pixels)?);
     SystemList {
-        rows: SystemRows::of(profile).as_slice(),
+        rows: SystemRows::of(profile, true).as_slice(),
         chosen,
     }
     .draw(&mut canvas);
@@ -221,7 +223,7 @@ fn cell(index: usize) -> io::Result<Point> {
 
 /// The row of the settings list that leads to a setting, which is the display row for a setting of the display list.
 const fn row(setting: Setting) -> SettingsRow {
-    if setting.on_display() {
+    if matches!(setting.home(), Home::Display) {
         SettingsRow::Display
     } else {
         SettingsRow::Setting(setting)
@@ -254,7 +256,7 @@ fn display_frame(chosen: Setting, settings: Settings) -> io::Result<Vec<u8>> {
 
 /// The frame of the list that holds a setting, with the setting highlighted.
 fn list_frame(setting: Setting, settings: Settings) -> io::Result<Vec<u8>> {
-    if setting.on_display() {
+    if setting.home() == Home::Display {
         display_frame(setting, settings)
     } else {
         settings_frame(SettingsRow::Setting(setting), settings)
@@ -265,7 +267,12 @@ fn list_frame(setting: Setting, settings: Settings) -> io::Result<Vec<u8>> {
 ///
 /// Each step rests until its tick has ended, so the ticks of two steps stay apart.
 fn open_row(bench: &mut Bench<'_>, row: SystemRow) -> io::Result<()> {
-    let place = SystemRows::of(&DESK)
+    open_row_in(bench, &DESK, row)
+}
+
+/// Opens the system list and highlights a row of the list of a profile.
+fn open_row_in(bench: &mut Bench<'_>, profile: &Profile, row: SystemRow) -> io::Result<()> {
+    let place = SystemRows::of(profile, true)
         .position(row)
         .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
     bench.press(Key::Power)?;
@@ -278,7 +285,7 @@ fn open_row(bench: &mut Bench<'_>, row: SystemRow) -> io::Result<()> {
 
 /// The frames of the system list that the way to a row of the built-in profile shows.
 fn way_to(row: SystemRow) -> io::Result<Vec<Vec<u8>>> {
-    let rows = SystemRows::of(&DESK);
+    let rows = SystemRows::of(&DESK, true);
     let place = rows
         .position(row)
         .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
@@ -303,7 +310,7 @@ fn open_settings_row(bench: &mut Bench<'_>, row: SettingsRow) -> io::Result<()> 
 /// Opens the values of a setting from the layer view, through the display list for a setting of that list.
 fn open_values(bench: &mut Bench<'_>, setting: Setting) -> io::Result<()> {
     open_settings_row(bench, row(setting))?;
-    if setting.on_display() {
+    if setting.home() == Home::Display {
         bench.press(Key::Boot)?;
         for _ in 0..display_place(setting)? {
             bench.detent(Turn::Clockwise)?;
@@ -322,7 +329,7 @@ fn way_to_values(setting: Setting, settings: Settings) -> io::Result<Vec<Vec<u8>
     {
         frames.push(settings_frame(*passed, settings)?);
     }
-    if setting.on_display() {
+    if setting.home() == Home::Display {
         for passed in Setting::DISPLAY.iter().take(display_place(setting)? + 1) {
             frames.push(display_frame(*passed, settings)?);
         }
@@ -746,6 +753,200 @@ fn a_change_of_the_radio_under_the_usb_link_reaches_no_host() -> io::Result<()> 
     Ok(())
 }
 
+/// Keeps a radio host from the values of the Bluetooth list, from the layer view of a profile, and returns to the layer view.
+fn keep_radio_host(
+    bench: &mut Bench<'_>,
+    profile: &Profile,
+    from: RadioHost,
+    to: RadioHost,
+) -> io::Result<()> {
+    let place = SystemRows::of(profile, true)
+        .position(SystemRow::Wireless)
+        .ok_or_else(|| io::Error::other("a board with a radio offers the wireless row"))?;
+    bench.press(Key::Power)?;
+    for _ in 0..place {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    for _ in 0..3 {
+        bench.press(Key::Boot)?;
+    }
+    let (turn, steps) = if to.number() >= from.number() {
+        (Turn::Clockwise, to.number() - from.number())
+    } else {
+        (Turn::Counterclockwise, from.number() - to.number())
+    };
+    for _ in 0..steps {
+        bench.detent(turn)?;
+        bench.advance_us(200_000)?;
+    }
+    bench.press(Key::Boot)?;
+    for _ in 0..3 {
+        bench.press(Key::Power)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_stored_radio_host_reaches_the_radio_before_the_first_link_change() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig
+        .store
+        .keep(&Settings::DEFAULT.with_radio_host(RadioHost::Second)));
+    assert_eq!(rig.radio.chosen(), RadioHost::Second);
+    assert_eq!(
+        rig.radio.choices(),
+        1,
+        "the start chose the stored host once"
+    );
+    bench.radio(true)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.radio_sent_to(RadioHost::Second),
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_INCREMENT)])
+    );
+    Ok(())
+}
+
+#[test]
+fn a_kept_radio_host_moves_the_radio_after_the_releases_of_the_previous_host() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.radio(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    keep_radio_host(&mut bench, &DESK, RadioHost::First, RadioHost::Second)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(rig.radio.chosen(), RadioHost::Second);
+    assert_eq!(
+        bench.radio_sent_to(RadioHost::First),
+        all(&[&RELEASES, &RELEASES]),
+        "the previous host ends with the releases"
+    );
+    assert_eq!(
+        bench.radio_sent_to(RadioHost::Second),
+        [],
+        "the next host takes nothing before it comes up"
+    );
+
+    bench.radio(true)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.radio_sent_to(RadioHost::Second),
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_INCREMENT)])
+    );
+    Ok(())
+}
+
+#[test]
+fn a_hold_on_one_radio_host_ends_with_the_releases_when_another_is_chosen() -> io::Result<()> {
+    bench!(_rig, bench, SWITCHER);
+    bench.radio(true)?;
+    bench.advance_us(CONTROLLER_START_US)?;
+    bench.rest(CENTER, 60_000)?;
+    bench.detent(Turn::Clockwise)?;
+    let held = bench.radio_sent_to(RadioHost::First);
+    assert!(
+        held.last().is_some_and(|report| !report.is_released()),
+        "the modifier is down on the first host: {held:?}"
+    );
+
+    keep_radio_host(&mut bench, &SWITCHER, RadioHost::First, RadioHost::Second)?;
+    let first = bench.radio_sent_to(RadioHost::First);
+    assert!(
+        first.ends_with(&RELEASES),
+        "the first host ends with every key up: {first:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_change_from_the_previous_radio_host_never_counts_for_the_next() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.radio(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    keep_radio_host(&mut bench, &DESK, RadioHost::First, RadioHost::Second)?;
+    let first = bench.radio_sent_to(RadioHost::First);
+
+    bench.radio_host(RadioHost::First, false)?;
+    bench.radio_host(RadioHost::First, true)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(rig.radio.chosen(), RadioHost::Second);
+    assert_eq!(
+        bench.radio_sent_to(RadioHost::Second),
+        [],
+        "a change from the first host raised no link"
+    );
+    assert_eq!(bench.radio_sent_to(RadioHost::First), first);
+    Ok(())
+}
+
+#[test]
+fn choosing_the_chosen_radio_host_again_changes_nothing() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.radio(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let choices = rig.radio.choices();
+    keep_radio_host(&mut bench, &DESK, RadioHost::First, RadioHost::First)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        rig.radio.choices(),
+        choices,
+        "the radio stays with its host"
+    );
+    assert_eq!(
+        bench.radio_sent_to(RadioHost::First),
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_INCREMENT)]),
+        "the host takes no second round of releases"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_radio_host_chosen_under_the_usb_link_reaches_no_host() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    keep_radio_host(&mut bench, &DESK, RadioHost::First, RadioHost::Third)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(rig.radio.chosen(), RadioHost::Third);
+    assert_eq!(bench.radio_sent, [], "the radio carried nothing");
+    assert_eq!(
+        bench.sent,
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_INCREMENT)]),
+        "the USB host takes no second round of releases"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_moving_highlight_over_the_radio_hosts_moves_no_radio() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let place = SystemRows::of(&DESK, true)
+        .position(SystemRow::Wireless)
+        .ok_or_else(|| io::Error::other("a board with a radio offers the wireless row"))?;
+    bench.press(Key::Power)?;
+    for _ in 0..place {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    for _ in 0..3 {
+        bench.press(Key::Boot)?;
+    }
+    for _ in 0..2 {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    bench.press(Key::Power)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(
+        rig.radio.choices(),
+        1,
+        "the start chose the first host alone"
+    );
+    assert_eq!(rig.radio.chosen(), RadioHost::First);
+    Ok(())
+}
+
 #[test]
 fn a_report_in_flight_when_the_usb_link_drops_releases_first_on_the_radio() -> io::Result<()> {
     bench!(rig, bench, DESK);
@@ -876,7 +1077,7 @@ fn the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight() -> io:
     bench!(_rig, bench, DESK);
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    let rows = SystemRows::of(&DESK);
+    let rows = SystemRows::of(&DESK, true);
     let [first, second, ..] = rows.as_slice() else {
         return Err(io::Error::other(
             "the system list holds fewer than two rows",
@@ -1791,7 +1992,7 @@ fn the_highlighted_strength_shapes_the_tick_of_the_vibration_values() -> io::Res
         bench.detent(turn)?;
         bench.advance_us(200_000)?;
     }
-    let steps_to_the_row = SystemRows::of(&DESK)
+    let steps_to_the_row = SystemRows::of(&DESK, true)
         .position(SystemRow::Settings)
         .ok_or_else(|| io::Error::other("the profile lacks the row"))?
         + settings_place(row(Setting::Haptics))?;
@@ -3300,7 +3501,12 @@ fn no_check_runs_while_the_card_page_stays_closed() -> io::Result<()> {
 
 /// Opens the page that lies the given steps past the bus page on the diagnostics list, from the layer view of the built-in profile.
 fn open_sheet(bench: &mut Bench<'_>, steps: usize) -> io::Result<()> {
-    open_row(bench, SystemRow::Device)?;
+    open_sheet_in(bench, &DESK, steps)
+}
+
+/// Opens a page of the diagnostics list under a profile, from its layer view.
+fn open_sheet_in(bench: &mut Bench<'_>, profile: &Profile, steps: usize) -> io::Result<()> {
+    open_row_in(bench, profile, SystemRow::Device)?;
     bench.press(Key::Boot)?;
     bench.detent(Turn::Clockwise)?;
     bench.advance_us(200_000)?;
@@ -3410,7 +3616,7 @@ fn the_profiles_page_states_the_slot_in_use_and_names_each_slot() -> io::Result<
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     bench.host(Incoming::Arrive)?;
     bench.host_sends(&Message::Select { slot: slot(2) })?;
-    open_sheet(&mut bench, PROFILES_STEPS)?;
+    open_sheet_in(&mut bench, &second(), PROFILES_STEPS)?;
     bench.advance_us(200_000)?;
     let names = [Some(DESK.name()), None, Some(second().name()), None];
     assert!(

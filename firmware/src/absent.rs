@@ -1,12 +1,12 @@
 //! The types that fill a port until later work adds its adapter, each named with that work in the peripheral registry.
 
 use core::future::pending;
-use device_core::hid::Report;
-use device_runtime::ports::{HidIo, LinkLost};
+use device_core::{hid::Report, settings::RadioHost};
+use device_runtime::ports::{BluetoothIo, HidIo, LinkLost};
 
-/// The link of the radio before the wireless issues start the coprocessor.
+/// The radio before the wireless issues start the coprocessor.
 ///
-/// The link never comes up, so the USB link carries every report.
+/// The link never comes up, so the USB link carries every report, and the board offers no wireless row.
 pub struct RadioLink;
 
 impl HidIo for RadioLink {
@@ -17,4 +17,12 @@ impl HidIo for RadioLink {
     async fn send(&mut self, _report: Report) -> Result<(), LinkLost> {
         Err(LinkLost)
     }
+}
+
+impl BluetoothIo for RadioLink {
+    fn present(&self) -> bool {
+        false
+    }
+
+    fn choose(&mut self, _host: RadioHost) {}
 }

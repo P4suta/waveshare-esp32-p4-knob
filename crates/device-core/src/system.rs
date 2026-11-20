@@ -1,4 +1,7 @@
-use crate::{binding::Profile, settings::Setting};
+use crate::{
+    binding::Profile,
+    settings::{Home, Setting},
+};
 
 /// One row of the system list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +14,32 @@ pub enum SystemRow {
     Tools,
     /// The pages about the device.
     Device,
+    /// The wireless list, which a board with a radio offers.
+    Wireless,
+}
+
+/// One row of the wireless list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WirelessRow {
+    /// The Bluetooth list.
+    Bluetooth,
+}
+
+impl WirelessRow {
+    /// The rows of the wireless list in their order, which hold the rows whose features work.
+    pub const ALL: [Self; 1] = [Self::Bluetooth];
+}
+
+/// One row of the Bluetooth list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BluetoothRow {
+    /// One setting with the values that it offers.
+    Setting(Setting),
+}
+
+impl BluetoothRow {
+    /// The rows of the Bluetooth list in their order.
+    pub const ALL: [Self; 1] = [Self::Setting(Setting::RadioHost)];
 }
 
 /// One row of the settings list.
@@ -82,13 +111,15 @@ impl SystemRows {
     /// The rows for a profile in their order.
     ///
     /// The key row comes first when the profile holds a page of soft keys.
-    /// The settings row, the tools row, and the device row follow.
+    /// The settings row, the tools row, and the device row follow, and the wireless row ends the list of a board with a radio.
     #[must_use]
-    pub fn of(profile: &Profile) -> Self {
+    pub fn of(profile: &Profile, radio: bool) -> Self {
         let keys = (profile.page_count() > 0).then_some(SystemRow::Keys);
-        let listed =
-            keys.into_iter()
-                .chain([SystemRow::Settings, SystemRow::Tools, SystemRow::Device]);
+        let wireless = radio.then_some(SystemRow::Wireless);
+        let listed = keys
+            .into_iter()
+            .chain([SystemRow::Settings, SystemRow::Tools, SystemRow::Device])
+            .chain(wireless);
         let mut rows = [SystemRow::Keys; Self::MOST];
         let mut count = 0;
         for (row, listed) in rows.iter_mut().zip(listed) {
@@ -116,12 +147,12 @@ impl SystemRows {
     }
 }
 
-// The settings list names each setting off the display list, so a new setting needs its row.
+// The settings list names each setting that it holds, so a new setting of that list needs its row.
 const _: () = {
     let mut index = 0;
     let mut off_display = 0;
     while index < Setting::ALL.len() {
-        if !Setting::ALL[index].on_display() {
+        if matches!(Setting::ALL[index].home(), Home::Settings) {
             off_display += 1;
         }
         index += 1;

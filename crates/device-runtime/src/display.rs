@@ -84,6 +84,7 @@ async fn show(
             audio: scene.audio,
             microphones: scene.microphones,
             program: scene.program,
+            radio: scene.radio,
             shelf: Shelf {
                 names: core::array::from_fn(|index| {
                     u8::try_from(index)
@@ -183,6 +184,7 @@ pub async fn display_task(
         audio: AudioCounters::START,
         microphones: MicrophoneReading::START,
         program: ProgramReading::UNREAD,
+        radio: false,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

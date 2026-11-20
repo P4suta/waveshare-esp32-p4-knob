@@ -4,7 +4,10 @@ use crate::{
     bus::bus_task,
     display::display_task,
     motor::motor_task,
-    ports::{CardIo, HidIo, KeysIo, KnobIo, MidiIo, ProgramIo, SettingsStore, Timebase, UsbWatch},
+    ports::{
+        BluetoothIo, CardIo, HidIo, KeysIo, KnobIo, MidiIo, ProgramIo, SettingsStore, Timebase,
+        UsbWatch,
+    },
     serial::serial_task,
     slots::{LinkMemory, Restart, Slots},
     state::{BusReport, Outgoing, Scene, System},
@@ -20,14 +23,14 @@ use device_core::{
     hid::RELEASES,
     link::{Transport, carrier, handover},
     power::Battery,
-    settings::Settings,
+    settings::{RadioHost, Settings},
     sound::Cue,
     time::Micros,
 };
 use device_ui::canvas::PIXELS;
 use embassy_futures::{
     join::{join3, join4},
-    select::{Either, Either3, Either4, select, select3, select4},
+    select::{Either, Either4, select, select4},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
 
@@ -65,6 +68,7 @@ pub async fn run<P: Ports>(
     let system = System::new();
     let written = load(&mut store);
     let settings = written.unwrap_or(Settings::DEFAULT);
+    let radio_present = radio.present();
     let inputs = join4(
         knob_task(&system, knob),
         keys_task(&system, keys),
@@ -72,7 +76,7 @@ pub async fn run<P: Ports>(
         tick_task(&system, &time),
     );
     let outputs = join4(
-        hid_task(&system, hid, radio),
+        hid_task(&system, hid, radio, settings.radio_host()),
         display_task(&system, &time, panel, pixels, slots, settings),
         motor_task(&system, &time, motor),
         audio_task(&system, &time, audio, settings.sound()),
@@ -84,7 +88,7 @@ pub async fn run<P: Ports>(
         card,
         program,
     };
-    let core = app_task(&system, slots, settings, ports, written);
+    let core = app_task(&system, slots, settings, ports, written, radio_present);
     let host = serial_task(&system, &time, serial, profiles, slots, memory);
     match select(join3(inputs, core, outputs), host).await {
         Either::First(((never, ..), ..)) => match never {},
@@ -165,6 +169,7 @@ fn scene(
         audio: counters.audio,
         microphones: counters.microphones,
         program: counters.program,
+        radio: app.radio(),
         shift: app.shift(),
     }
 }
@@ -179,6 +184,7 @@ async fn app_task(
     settings: Settings,
     ports: CorePorts<impl SettingsStore, impl MidiIo, impl UsbWatch, impl CardIo, impl ProgramIo>,
     mut written: Option<Settings>,
+    radio: bool,
 ) -> Infallible {
     let CorePorts {
         mut store,
@@ -189,7 +195,8 @@ async fn app_task(
     } = ports;
     let mut card_answer = None;
     let mut sound = settings.sound();
-    let mut app = App::new(TUNING, slots.first().home(), settings);
+    let mut app = App::new(TUNING, slots.first().home(), settings).with_radio(radio);
+    let mut radio_host = settings.radio_host();
     let mut link_changes = 0_u32;
     let mut active = 0;
     let mut volume = None;
@@ -341,6 +348,13 @@ async fn app_task(
             // The kept value applies without its record, so a failed write leaves the next keep to write.
             written = save(&mut store, &kept).ok().map(|()| kept);
         }
+        // A highlight previews no host, so the radio moves on a kept host alone.
+        if let Some(kept) = effects.kept
+            && kept.radio_host() != radio_host
+        {
+            radio_host = kept.radio_host();
+            system.radio_hosts.signal(radio_host);
+        }
         if effects.card {
             // A check waits for the card, so the core asks for one only when the card sheet opens or a key on it asks again.
             card_answer = Some(card.check());
@@ -375,16 +389,46 @@ async fn app_task(
 /// A link that stops carrying while its host stays takes the releases first, so no key stays down on that host.
 /// The core asks for a report under the link changes that it has taken.
 /// A report from before a change that the core hasn't taken yet belongs to an earlier link, so it goes nowhere.
-async fn hid_task(system: &System, mut usb: impl HidIo, mut radio: impl HidIo) -> Infallible {
+async fn hid_task(
+    system: &System,
+    mut usb: impl HidIo,
+    mut radio: impl HidIo + BluetoothIo,
+    mut host: RadioHost,
+) -> Infallible {
     let mut link_changes = 0_u32;
     let mut usb_held = false;
     let mut radio_held = false;
     let mut carrying = None;
+    // The stored host reaches the radio ahead of any change of a link.
+    radio.choose(host);
     loop {
-        match select3(usb.changed(), radio.changed(), system.outbox.receive()).await {
-            Either3::First(held) => usb_held = held,
-            Either3::Second(held) => radio_held = held,
-            Either3::Third(outgoing) => {
+        match select4(
+            usb.changed(),
+            radio.changed(),
+            system.outbox.receive(),
+            system.radio_hosts.wait(),
+        )
+        .await
+        {
+            Either4::First(held) => usb_held = held,
+            Either4::Second(held) => radio_held = held,
+            Either4::Fourth(chosen) => {
+                if chosen == host {
+                    continue;
+                }
+                // The radio host that carries takes the releases while it still holds the link.
+                if carrying == Some(Transport::Radio) {
+                    for report in RELEASES {
+                        if radio.send(report).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                radio.choose(chosen);
+                host = chosen;
+                radio_held = false;
+            }
+            Either4::Third(outgoing) => {
                 if outgoing.link_changes != link_changes {
                     continue;
                 }

@@ -12,7 +12,7 @@ use device_core::{
     profile::SLOTS,
     registry::DESK,
     settings::{Setting, Settings},
-    system::SystemRows,
+    system::{BluetoothRow, SystemRows, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, Tool},
 };
 use device_ui::{
@@ -44,6 +44,7 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
             audio: AudioCounters::START,
             microphones: MicrophoneReading::START,
             program: ProgramReading::UNREAD,
+            radio: true,
         },
     );
     canvas.panel_pixels().collect()
@@ -95,11 +96,14 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
     for setting in Setting::ALL {
         for chosen in 0..setting.choices() {
             let settings = setting.with(Settings::DEFAULT, chosen);
-            for row in SystemRows::of(profile).as_slice() {
+            for row in SystemRows::of(profile, true).as_slice() {
                 views.push((View::System { chosen: *row }, settings));
             }
             for chosen in Setting::DISPLAY {
                 views.push((View::Display { chosen }, settings));
+            }
+            for chosen in BluetoothRow::ALL {
+                views.push((View::Bluetooth { chosen }, settings));
             }
             views.push((View::Values { setting, chosen }, Settings::DEFAULT));
         }
@@ -116,6 +120,9 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
         views.push((View::Tool(readout), Settings::DEFAULT));
     }
     views.push((View::Battery, Settings::DEFAULT));
+    for chosen in WirelessRow::ALL {
+        views.push((View::Wireless { chosen }, Settings::DEFAULT));
+    }
     for chosen in Sheet::LISTED {
         views.push((View::Diagnostics { chosen }, Settings::DEFAULT));
     }
@@ -273,6 +280,7 @@ fn cuts_with(profile: &Profile, view: View, settings: Settings, program: Program
             audio: WIDEST_AUDIO,
             microphones: WIDEST_MICROPHONES,
             program,
+            radio: true,
         },
     );
     canvas.cut()

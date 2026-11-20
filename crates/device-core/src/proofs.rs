@@ -3,7 +3,8 @@
 use crate::{
     midi::Encoding,
     settings::{
-        Haptics, KeyboardLayout, Percent, RECORD_BYTES, Rotation, Settings, Sound, decode, encode,
+        Haptics, KeyboardLayout, Percent, RECORD_BYTES, RadioHost, Rotation, Settings, Sound,
+        decode, encode,
     },
     tools::{Alarm, MinuteOfDay},
 };
@@ -91,12 +92,18 @@ fn the_settings_record_round_trips_every_valid_settings() {
         2 => Sound::Medium,
         _ => Sound::Loud,
     };
+    let radio_host = match kani::any::<u8>() % 3 {
+        0 => RadioHost::First,
+        1 => RadioHost::Second,
+        _ => RadioHost::Third,
+    };
     let settings = settings
         .with_alarm(Alarm {
             at,
             armed: kani::any(),
         })
-        .with_sound(sound);
+        .with_sound(sound)
+        .with_radio_host(radio_host);
     let mut record = [0; RECORD_BYTES];
     assert!(encode(&settings, &mut record) == Ok(RECORD_BYTES));
     assert!(decode(&record) == Ok(settings));

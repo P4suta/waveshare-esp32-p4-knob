@@ -1,7 +1,7 @@
 use crate::ports::{
-    AudioIo, ByteLink, CaptureIo, CardIo, ClockIo, ControllerIo, HidIo, KeysIo, KnobIo, MidiIo,
-    MotionIo, MotorIo, PanelIo, PlaybackIo, PowerIo, ProfileStore, ProgramIo, SettingsStore,
-    Timebase, UsbWatch,
+    AudioIo, BluetoothIo, ByteLink, CaptureIo, CardIo, ClockIo, ControllerIo, HidIo, KeysIo,
+    KnobIo, MidiIo, MotionIo, MotorIo, PanelIo, PlaybackIo, PowerIo, ProfileStore, ProgramIo,
+    SettingsStore, Timebase, UsbWatch,
 };
 
 /// The port types of one board.
@@ -23,7 +23,7 @@ pub trait Ports {
     type Serial: ByteLink;
     type Program: ProgramIo;
     /// The link of the radio, which carries the reports while no USB host holds the device.
-    type Radio: HidIo;
+    type Radio: HidIo + BluetoothIo;
 }
 
 /// One board behind its ports.

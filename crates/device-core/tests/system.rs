@@ -3,8 +3,8 @@ use device_core::{
     diagnostics::Sheet,
     icon::Icon,
     registry::DESK,
-    settings::Setting,
-    system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
+    settings::{Home, Setting},
+    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow},
     tools::Tool,
 };
 
@@ -18,7 +18,7 @@ fn the_system_list_holds_the_settings_the_tools_and_the_device_in_that_order() {
     let plain = plain();
     assert!(plain.is_some());
     let Some(plain) = plain else { return };
-    let rows = SystemRows::of(&plain);
+    let rows = SystemRows::of(&plain, false);
     assert_eq!(
         rows.as_slice(),
         [SystemRow::Settings, SystemRow::Tools, SystemRow::Device]
@@ -30,7 +30,7 @@ fn the_system_list_holds_the_settings_the_tools_and_the_device_in_that_order() {
 #[test]
 fn the_system_list_of_the_built_in_profile_starts_with_the_key_row() {
     assert_eq!(
-        SystemRows::of(&DESK).as_slice(),
+        SystemRows::of(&DESK, false).as_slice(),
         [
             SystemRow::Keys,
             SystemRow::Settings,
@@ -59,7 +59,7 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
     let paged = paged();
     assert!(paged.is_some());
     let Some(paged) = paged else { return };
-    let rows = SystemRows::of(&paged);
+    let rows = SystemRows::of(&paged, false);
     assert_eq!(rows.position(SystemRow::Keys), Some(0));
     assert_eq!(
         rows.beside(SystemRow::Keys, true),
@@ -74,9 +74,55 @@ fn the_system_list_of_a_profile_with_pages_starts_with_the_key_row() {
     let plain = plain();
     assert!(plain.is_some());
     let Some(plain) = plain else { return };
-    let rows = SystemRows::of(&plain);
+    let rows = SystemRows::of(&plain, false);
     assert_eq!(rows.position(SystemRow::Keys), None);
     assert_eq!(rows.beside(SystemRow::Keys, true), None);
+}
+
+#[test]
+fn a_board_with_a_radio_ends_the_system_list_with_the_wireless_row() {
+    let plain = plain();
+    let paged = paged();
+    assert!(plain.is_some() && paged.is_some());
+    let (Some(plain), Some(paged)) = (plain, paged) else {
+        return;
+    };
+    assert_eq!(
+        SystemRows::of(&plain, true).as_slice(),
+        [
+            SystemRow::Settings,
+            SystemRow::Tools,
+            SystemRow::Device,
+            SystemRow::Wireless
+        ]
+    );
+    assert_eq!(
+        SystemRows::of(&paged, true).as_slice(),
+        [
+            SystemRow::Keys,
+            SystemRow::Settings,
+            SystemRow::Tools,
+            SystemRow::Device,
+            SystemRow::Wireless
+        ],
+        "the key row and the wireless row fill all five places"
+    );
+    assert_eq!(
+        SystemRows::of(&paged, false).position(SystemRow::Wireless),
+        None,
+        "a board without a radio offers no wireless row"
+    );
+}
+
+#[test]
+fn the_wireless_list_holds_the_bluetooth_row_and_the_bluetooth_list_holds_its_settings() {
+    assert_eq!(WirelessRow::ALL, [WirelessRow::Bluetooth]);
+    assert_eq!(
+        BluetoothRow::ALL,
+        Setting::BLUETOOTH.map(BluetoothRow::Setting)
+    );
+    assert!(WirelessRow::ALL.len() <= SystemRows::MOST);
+    assert!(BluetoothRow::ALL.len() <= SystemRows::MOST);
 }
 
 #[test]
@@ -84,7 +130,7 @@ fn a_row_names_its_place_and_its_neighbors_up_to_both_ends() {
     let plain = plain();
     assert!(plain.is_some());
     let Some(plain) = plain else { return };
-    let rows = SystemRows::of(&plain);
+    let rows = SystemRows::of(&plain, false);
     assert_eq!(
         [SystemRow::Settings, SystemRow::Tools, SystemRow::Device].map(|row| rows.position(row)),
         [Some(0), Some(1), Some(2)]
@@ -107,7 +153,7 @@ fn a_row_names_its_place_and_its_neighbors_up_to_both_ends() {
 }
 
 #[test]
-fn the_settings_list_holds_the_display_group_and_each_setting_off_the_display_list() {
+fn the_settings_list_holds_the_display_group_and_each_setting_whose_home_it_is() {
     assert_eq!(
         SettingsRow::ALL,
         [
@@ -119,7 +165,7 @@ fn the_settings_list_holds_the_display_group_and_each_setting_off_the_display_li
     for setting in Setting::ALL {
         assert_eq!(
             SettingsRow::ALL.contains(&SettingsRow::Setting(setting)),
-            !setting.on_display(),
+            setting.home() == Home::Settings,
             "{setting:?}"
         );
     }
