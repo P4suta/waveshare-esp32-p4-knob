@@ -110,6 +110,14 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
             bench.voice(sizes);
             Ok(())
         }
+        Step::Fail(part) => {
+            bench.program().fail(part);
+            Ok(())
+        }
+        Step::Lose { samples } => {
+            bench.program().lose(samples);
+            Ok(())
+        }
     }
 }
 

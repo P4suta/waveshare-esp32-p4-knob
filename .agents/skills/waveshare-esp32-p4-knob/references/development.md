@@ -297,6 +297,8 @@ The adapter spins the motor only after the timer guard confirms that it runs, so
 The guard lives in the C component `knob_guard`, which derives from the guard of the publisher's vibration service.
 A spin holds the guard, and a coast releases it after a tail of 200 ms, so a tick within that tail keeps the guard running.
 The guard checks the system timer counters every 500 µs and restores one that moved back by the elapsed cycles of the processor.
+A function of the guard module reads the count of those repairs without the proof of the guard.
+The counter of the component lives in static storage, so it holds zero before any start.
 It logs how often it restored a counter when its tail ends.
 Every output pin takes its first level from the board crate through the helper of `output.rs`, and each line starts inactive or in reset.
 The host link port takes the USB adapter of `link.rs`, which reads the USB component every 500 µs.
@@ -328,6 +330,9 @@ The core task reads the `UsbWatch` port on the first tick of each second and kee
 It signals a scene for changed counters only while the sheet `USB` shows, so the counters of a busy link draw no frame elsewhere.
 The serial task counts the frames, the refused frames, and the departures of the program in the shared state.
 The core task reads those counters on the same tick and signals a scene for them only while the sheet `Host link` shows.
+The core task reads the `ProgramIo` port on the same tick, and a function of the core divides the growth of the sampler reads by the time since the reading before.
+The display task counts each start of the panel that it begins in the shared state, and the core task reads that count on the same tick.
+The core task signals a scene for a changed reading of the program only while the sheet `Program` shows.
 The core names the answer for the output path, which the bus task gives and the sheet `Audio` shows.
 The audio task keeps the last answer and counts what became of each sound in the shared state.
 The core task reads those counters on the same tick too and signals a scene for them only while the sheet `Audio` shows.
@@ -386,6 +391,8 @@ An event script holds one command on each line, and a line that starts with `#` 
 `tilt` turns the motion sensor a quarter turn about its X axis.
 `voice LEFT RIGHT` gives the left and the right microphone those sizes from then on, and the sign of each sample turns at each frame.
 The fake input channel carries the microphones while the input path runs and the frames that a stopped codec leaves otherwise, zero unless a case sets them.
+`fail` makes the `usb`, `guard`, `store`, or `stream` part of the program fail at its start, and `lose SAMPLES` adds lost samples.
+The fake of the program reads at the period of the sampler and gives no free stack, because the host holds no main task to measure.
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.
 A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.
@@ -466,6 +473,8 @@ It then runs the `knob` program on the emulated chip and writes its transcript t
 The program prints its start with both raw side key levels and the outcome of each start: the USB port, the timer guard, the store, and the stream.
 It also prints the size of the future of `run` and three status statements 1.5 seconds apart.
 A status statement counts the reads of the sampler, the waits of the tasks, the drives of the panel reset line, and the lost samples.
+The `Program` adapter takes the outcomes that the start line prints, and it reads the counters of the sampler, the guard, and the main stack on each call.
+The console counts three drives of the reset line for each start of the panel, while the sheet `Program` counts the starts.
 
 ## Vendored sources
 

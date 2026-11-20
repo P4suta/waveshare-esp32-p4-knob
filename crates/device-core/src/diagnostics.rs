@@ -1,5 +1,7 @@
 //! The pages of answers that a device session reads, and the answers of the bus chips.
 
+use crate::time::Micros;
+
 /// One page of answers, which the diagnostics list or the device list opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
@@ -17,13 +19,15 @@ pub enum Sheet {
     Audio,
     /// The input path and the level of each microphone, which the device list opens.
     Microphones,
+    /// The start and the counters of the program, which the device list opens.
+    Program,
 }
 
 impl Sheet {
     /// The pages of the diagnostics list in its order, which holds five rows or fewer like every list.
     pub const LISTED: [Self; 5] = [Self::Bus, Self::Usb, Self::Card, Self::Link, Self::Profiles];
     /// Every page, with the pages of the diagnostics list first.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Bus,
         Self::Usb,
         Self::Card,
@@ -31,6 +35,7 @@ impl Sheet {
         Self::Profiles,
         Self::Audio,
         Self::Microphones,
+        Self::Program,
     ];
 
     /// The name that the peripheral registry gives the page.
@@ -44,6 +49,7 @@ impl Sheet {
             Self::Profiles => "profiles",
             Self::Audio => "audio",
             Self::Microphones => "microphones",
+            Self::Program => "program",
         }
     }
 }
@@ -175,6 +181,92 @@ pub fn loudest(frames: &[[i16; 2]]) -> Option<[u16; 2]> {
     Some(frames.iter().fold([0, 0], |[left, right], [l, r]| {
         [left.max(l.unsigned_abs()), right.max(r.unsigned_abs())]
     }))
+}
+
+/// The parts of the program that start before the tasks, in the order of the program page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramStart {
+    pub usb: bool,
+    pub guard: bool,
+    pub store: bool,
+    pub stream: bool,
+}
+
+impl ProgramStart {
+    /// A start in which every part came up.
+    pub const STARTED: Self = Self {
+        usb: true,
+        guard: true,
+        store: true,
+        stream: true,
+    };
+}
+
+/// The counters that the firmware keeps outside the tasks, as the program port gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramCounters {
+    /// The reads of the sampler since the start, which wrap.
+    pub reads: u32,
+    /// The samples that found the queue of the core full.
+    pub lost: u32,
+    /// The times that the guard of the system timer put a counter back.
+    pub repairs: u32,
+    /// The fewest bytes that stayed free on the main stack so far, or none where the program can't tell.
+    pub stack_free: Option<u32>,
+}
+
+/// What the program page shows: the start of each part and the counters of the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramReading {
+    /// The start of each part, or none before the core task read the port.
+    pub start: Option<ProgramStart>,
+    /// The reads of the sampler in a second, or none before two readings.
+    pub read_rate: Option<u32>,
+    pub lost: u32,
+    pub repairs: u32,
+    /// The times that the display task began a start of the panel.
+    pub panel_starts: u32,
+    pub stack_free: Option<u32>,
+}
+
+impl ProgramReading {
+    /// The reading before the core task read the port.
+    pub const UNREAD: Self = Self {
+        start: None,
+        read_rate: None,
+        lost: 0,
+        repairs: 0,
+        panel_starts: 0,
+        stack_free: None,
+    };
+}
+
+/// One reading of a counter at an instant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Counted {
+    pub at: Micros,
+    pub count: u32,
+}
+
+/// The growth of a counter that wraps in a second between two readings, to the nearest whole count.
+///
+/// Readings at one instant or out of order give none.
+#[must_use]
+pub const fn per_second(earlier: Counted, later: Counted) -> Option<u32> {
+    let Some(elapsed) = later.at.0.checked_sub(earlier.at.0) else {
+        return None;
+    };
+    if elapsed == 0 {
+        return None;
+    }
+    // A growth of at most 2^32 times a million stays far below the largest u64.
+    let growth = later.count.wrapping_sub(earlier.count) as u64 * 1_000_000;
+    let rate = growth.saturating_add(elapsed / 2) / elapsed;
+    Some(if rate > u32::MAX as u64 {
+        u32::MAX
+    } else {
+        rate as u32
+    })
 }
 
 /// The output path as the audio task saw it last, and what became of each sound since the start.

@@ -3,7 +3,7 @@ use device_core::{
     app::{Event, Light, View},
     diagnostics::{
         AudioCounters, BusAnswers, CardAnswer, CodecPath, LinkCounters, MicrophoneReading,
-        UsbCounters,
+        ProgramReading, UsbCounters,
     },
     hid::Report,
     power::Battery,
@@ -55,6 +55,8 @@ pub struct Scene {
     pub audio: AudioCounters,
     /// The input path and the loudest sample of each microphone that the core task took last.
     pub microphones: MicrophoneReading,
+    /// The start of each part and the counters of the program that the core task read last.
+    pub program: ProgramReading,
 }
 
 /// What the bus task passes to the core task once in each power period when it changed.
@@ -121,6 +123,8 @@ pub struct System {
     pub audio: Cell<AudioCounters>,
     /// The input path and the loudest sample of each microphone since the core task last took them, which the audio task keeps.
     pub microphones: Cell<MicrophoneReading>,
+    /// The times that the display task began a start of the panel, which the core task reads once a second.
+    pub panel_starts: Cell<u32>,
 }
 
 impl System {
@@ -148,6 +152,7 @@ impl System {
             link: Cell::new(LinkCounters::START),
             audio: Cell::new(AudioCounters::START),
             microphones: Cell::new(MicrophoneReading::START),
+            panel_starts: Cell::new(0),
         }
     }
 }

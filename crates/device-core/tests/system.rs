@@ -127,15 +127,17 @@ fn the_settings_list_holds_the_display_group_and_each_setting_off_the_display_li
 }
 
 #[test]
-fn the_device_list_holds_the_battery_the_diagnostics_the_audio_page_and_the_microphones_page() {
+fn the_device_list_holds_the_battery_the_diagnostics_and_the_audio_microphones_and_program_pages() {
     assert_eq!(
-        DeviceRow::ALL,
+        DeviceRow::ALL.as_slice(),
         [
             DeviceRow::Battery,
             DeviceRow::Diagnostics,
             DeviceRow::Audio,
-            DeviceRow::Microphones
+            DeviceRow::Microphones,
+            DeviceRow::Program
         ]
+        .as_slice()
     );
     assert!(DeviceRow::ALL.len() <= SystemRows::MOST);
 }
@@ -153,7 +155,7 @@ fn the_diagnostics_list_holds_five_pages_or_fewer_and_every_other_page_has_a_row
         .collect();
     assert_eq!(
         unlisted,
-        [Sheet::Audio, Sheet::Microphones],
+        [Sheet::Audio, Sheet::Microphones, Sheet::Program],
         "the device list opens those pages"
     );
     assert!(Sheet::LISTED.iter().all(|page| Sheet::ALL.contains(page)));

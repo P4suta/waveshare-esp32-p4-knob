@@ -3,15 +3,16 @@ use crate::{
     icon::Icon,
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
-        Entry, KeyGrid, LayerView, Level, LinkSheet, MicrophonesSheet, ProfilesSheet, RingMenu,
-        SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet, ValueList,
+        Entry, KeyGrid, LayerView, Level, LinkSheet, MicrophonesSheet, ProfilesSheet, ProgramSheet,
+        RingMenu, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet, ValueList,
     },
 };
 use device_core::{
     app::View,
     binding::{Page, Profile},
     diagnostics::{
-        AudioCounters, BusAnswers, CardAnswer, LinkCounters, MicrophoneReading, Sheet, UsbCounters,
+        AudioCounters, BusAnswers, CardAnswer, LinkCounters, MicrophoneReading, ProgramReading,
+        Sheet, UsbCounters,
     },
     power::Battery,
     settings::Settings,
@@ -39,6 +40,8 @@ pub struct Status {
     pub audio: AudioCounters,
     /// The input path and the loudest sample of each microphone that the core task took last.
     pub microphones: MicrophoneReading,
+    /// The start of each part and the counters of the program that the core task read last.
+    pub program: ProgramReading,
 }
 
 /// Draws the screen of one view of a profile, with the settings in effect and the status of the device.
@@ -135,6 +138,10 @@ pub fn draw(
         .draw(canvas),
         View::Sheet(Sheet::Microphones) => MicrophonesSheet {
             reading: status.microphones,
+        }
+        .draw(canvas),
+        View::Sheet(Sheet::Program) => ProgramSheet {
+            reading: status.program,
         }
         .draw(canvas),
         View::Display { chosen } => DisplayList { chosen, settings }.draw(canvas),

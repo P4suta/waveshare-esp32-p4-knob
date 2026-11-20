@@ -1,10 +1,11 @@
 use device_core::{
     binding::{Action, Layer, Name, Profile, Trigger},
+    diagnostics::{ProgramReading, ProgramStart},
     midi::{Channel, Controller, Encoding, MidiAction},
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{RECORD_BYTES, Setting, Settings, encode},
-    system::{SettingsRow, SystemRow, SystemRows},
+    system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
 };
 use device_preview::{
     board::{FRAME_BYTES, canvas},
@@ -13,8 +14,9 @@ use device_preview::{
 };
 use device_ui::{
     canvas::{Canvas, PIXELS},
-    screen::BatteryView,
+    screen::{BatteryView, ProgramSheet},
 };
+use p4knob_bsp::timing::KNOB_SAMPLE_US;
 use std::io;
 
 fn record(script: &str) -> io::Result<Recording> {
@@ -365,6 +367,44 @@ fn a_battery_line_sets_what_the_battery_view_shows() -> io::Result<()> {
             "{lines:?} has to show {battery:?}"
         );
     }
+    Ok(())
+}
+
+/// The frame of the program sheet as the panel takes it.
+fn program_frame(reading: ProgramReading) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    ProgramSheet { reading }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+#[test]
+fn fail_and_lose_lines_set_what_the_program_page_shows() -> io::Result<()> {
+    let steps = SystemRows::of(&DESK)
+        .position(SystemRow::Device)
+        .ok_or_else(|| io::Error::other("the built-in profile lists the device row"))?;
+    let rows = DeviceRow::ALL
+        .iter()
+        .position(|row| *row == DeviceRow::Program)
+        .ok_or_else(|| io::Error::other("the device list holds the program row"))?;
+    let recording = record(&format!(
+        "fail stream\nlose 7\nwait 600\npress power\nturn cw {steps}\nwait 200\npress boot\nturn cw {rows}\nwait 200\npress boot\nwait 2100\n"
+    ))?;
+    assert!(
+        recording.frame().map_err(io::Error::other)?
+            == program_frame(ProgramReading {
+                start: Some(ProgramStart {
+                    stream: false,
+                    ..ProgramStart::STARTED
+                }),
+                read_rate: Some(1_000_000 / KNOB_SAMPLE_US),
+                lost: 7,
+                repairs: 0,
+                panel_starts: 1,
+                stack_free: None,
+            })?,
+        "the simulator reads at the period of the sampler and holds no stack to measure"
+    );
     Ok(())
 }
 

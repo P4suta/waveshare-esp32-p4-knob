@@ -191,9 +191,10 @@ The list holds the row `Keys` when the profile holds a page of soft keys, and th
 The row `Settings` opens the settings list of `Display`, `Vibration`, and `Sound` with `Display` highlighted.
 The chosen row `Vibration` or `Sound` shows its present value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
-The row `Device` opens the device list of `Battery`, `Diagnostics`, `Audio`, and `Microphones`.
+The row `Device` opens the device list of `Battery`, `Diagnostics`, `Audio`, `Microphones`, and `Program`.
 The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, `Card`, `Host link`, and `Profiles`.
-The rows `Audio` and `Microphones` open their sheets, because the diagnostics list holds five rows already.
+The rows `Audio`, `Microphones`, and `Program` open their sheets, because the diagnostics list holds five rows already.
+The [row decision record](../../../../docs/adr/spend-the-last-device-row-on-the-program-page.md) states where the wireless pages go once the device list is full.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
@@ -300,6 +301,17 @@ The input path runs while the sheet shows on a lit panel, and every other way of
 A dark panel and an end that shows over the sheet stop it too.
 The audio task drains the input channel every 40 ms, and a sound holds the task, so the levels can miss the time of a long signal.
 The sheet takes no key, no step, and no tap, and the `PWR` key returns to the device list with the row `Microphones` highlighted.
+
+The sheet `Program` names on its first line each of the USB port, the timer guard, the store, and the stream that failed to start.
+It states `All parts started` when none failed and `No part started` when all four failed, because the list of all four outgrows the top line.
+The next line gives the reads of the sampler in a second and the samples that found the queue of the core full.
+The rate divides the growth of the reads by the time between two readings, so a late tick keeps it, and it shows dashes before two readings.
+`Guard repairs` counts the counters of the system timer that the guard put back, and `Panel starts` counts the starts that the display task began.
+The last line gives the fewest free bytes of the main stack so far, or dashes where the program can't tell.
+Each counter shows up to 99,999 and a plus sign past that.
+The core task reads the port once a second, and a frame follows only while the sheet shows and a value changed.
+The key levels at the start and the clock waits stay on the console, because the flash already needs the console orientation.
+The sheet takes no key, no step, and no tap, and the `PWR` key returns to the device list with the row `Program` highlighted.
 
 ## Battery view
 

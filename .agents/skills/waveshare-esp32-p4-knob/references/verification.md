@@ -319,6 +319,15 @@ They reject a second open after a stop and a refused step that keeps the gates.
 They reject a dark panel or an end over the page that leaves the input path running.
 They reject a level that differs from a voice of the simulator, a burst of 20 ms that the page misses, and a frame for readings under another view.
 They reject frames from before the input path ran in a reading and a second without frames that shows anything but dashes.
+The program tests divide the growth of the reads by the time between two readings.
+They keep that rate for a late reading and for a counter that wraps.
+They reject a rate that rounds away from the nearest count and a rate from readings at one instant or out of order.
+The core tests reject a program row that leaves the end of the device list and a `PWR` key on the program page that returns elsewhere.
+The screen tests reject a program sheet that names the failed parts out of the order of their start.
+The scene tests reject a start whose line the program sheet cuts.
+The program cases reject a page without the start and the counters of the port and a rate that a late reading changes.
+They reject a start of the panel that goes uncounted and a frame for readings of the program under another view.
+The script tests reject a `fail` line without a known part and a `lose` line past its bounds.
 The audio page first went on the diagnostics list as its sixth row, past the five rows that the interaction reference gives each list.
 The tests named that bound for the system list, the settings list, the device list, and the values of each setting.
 No test named it for the diagnostics list, the tools list, or the display list, so no test failed.
@@ -714,6 +723,8 @@ No device has shown the card page or mounted a card through the card component, 
 No device has shown the host link page or the profiles page, so no session has compared their lines with what `knobctl` sent and wrote.
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
+No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
+The adapter looks the main task up by name on each reading, and no session has measured what that scan of the task lists costs once a second.
 No device has taken a step of the input codec, so no session has seen the input path run.
 No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
@@ -783,5 +794,6 @@ The audio task, with its buffer of 160 samples, brought the host size to 5,848 b
 The stream adapter and the amplifier line of the bus adapter brought the emulated size to 4,712 bytes.
 The counters of the audio page brought the host size to 5,992 bytes and the emulated size to 4,832 bytes.
 The microphones page and the drains of the input channel brought the host size to 6,208 bytes and the emulated size to 4,936 bytes.
+The program page brought the host size to 6,448 bytes and the emulated size to 5,136 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

@@ -4506,7 +4506,8 @@ fn the_pages_after_the_card_page_follow_in_order_and_take_no_key_no_step_and_no_
             "link",
             "profiles",
             "audio",
-            "microphones"
+            "microphones",
+            "program"
         ],
         "every page has a name, with the pages of the diagnostics list first"
     );
@@ -4566,7 +4567,7 @@ fn open_the_microphones_row(bench: &mut Bench) -> View {
 }
 
 #[test]
-fn the_microphones_page_ends_the_device_list_and_takes_no_key_no_step_and_no_tap() {
+fn the_microphones_page_follows_the_audio_row_and_takes_no_key_no_step_and_no_tap() {
     let mut bench = Bench::new();
     let row = open_the_microphones_row(&mut bench);
     assert_eq!(
@@ -4574,8 +4575,6 @@ fn the_microphones_page_ends_the_device_list_and_takes_no_key_no_step_and_no_tap
         row,
         "the microphones row follows the audio row"
     );
-    bench.detent(true);
-    assert_eq!(bench.app.view(), row, "the list ends at its last row");
     assert!(!bench.app.listening());
     bench.key(BOOT_KEY);
     assert_eq!(bench.app.view(), View::Sheet(Sheet::Microphones));
@@ -4600,6 +4599,43 @@ fn the_microphones_page_ends_the_device_list_and_takes_no_key_no_step_and_no_tap
     assert!(
         !bench.app.listening(),
         "the page stops listening as it closes"
+    );
+}
+
+#[test]
+fn the_program_page_ends_the_device_list_and_takes_no_key_no_step_and_no_tap() {
+    let mut bench = Bench::new();
+    open_the_microphones_row(&mut bench);
+    bench.detent(true);
+    let row = View::Device {
+        chosen: DeviceRow::Program,
+    };
+    assert_eq!(
+        bench.app.view(),
+        row,
+        "the program row follows the microphones row"
+    );
+    bench.detent(true);
+    assert_eq!(bench.app.view(), row, "the list ends at its last row");
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Program));
+    assert!(!bench.app.listening(), "the page needs no microphone");
+    let haptics = bench.haptics();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tap_at(CENTER);
+    assert_eq!(
+        bench.app.view(),
+        View::Sheet(Sheet::Program),
+        "the page takes nothing"
+    );
+    assert_eq!(bench.haptics(), haptics, "the page ticks nothing");
+    assert_eq!(bench.card_checks(), 0, "the page checks no card");
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        row,
+        "the PWR key returns to the row of the page"
     );
 }
 

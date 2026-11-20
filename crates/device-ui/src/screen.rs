@@ -6,7 +6,7 @@ use device_core::{
     binding::{Name, Profile},
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, CodecPath, LinkCounters, MicrophoneReading,
-        PeakLevel, Sheet, UsbCounters,
+        PeakLevel, ProgramReading, Sheet, UsbCounters,
     },
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
@@ -745,7 +745,10 @@ impl DeviceList {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let words = DeviceRow::ALL.map(|listed| match listed {
             DeviceRow::Battery => Words::battery(self.battery),
-            DeviceRow::Diagnostics | DeviceRow::Audio | DeviceRow::Microphones => Words::Fixed(""),
+            DeviceRow::Diagnostics
+            | DeviceRow::Audio
+            | DeviceRow::Microphones
+            | DeviceRow::Program => Words::Fixed(""),
         });
         let mut rows = [Row {
             entry: Entry {
@@ -767,6 +770,7 @@ impl DeviceList {
                     },
                     DeviceRow::Audio => page_entry(Sheet::Audio),
                     DeviceRow::Microphones => page_entry(Sheet::Microphones),
+                    DeviceRow::Program => page_entry(Sheet::Program),
                 },
                 value: words.as_str(),
             };
@@ -1224,6 +1228,10 @@ const fn page_entry(sheet: Sheet) -> Entry<'static> {
             icon: Icon::Mic,
             label: MicrophonesSheet::TITLE,
         },
+        Sheet::Program => Entry {
+            icon: Icon::Info,
+            label: ProgramSheet::TITLE,
+        },
     }
 }
 
@@ -1677,6 +1685,87 @@ impl MicrophonesSheet {
             }),
             level("Left ", left),
             level("Right ", right),
+        ]
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        sheet(
+            canvas,
+            Self::TITLE,
+            &self.lines(),
+            &Self::ROWS,
+            &Self::WIDTHS,
+        );
+    }
+}
+
+/// The sheet of the start of each part of the program and of the counters that the program keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramSheet {
+    pub reading: ProgramReading,
+}
+
+impl ProgramSheet {
+    const TITLE: &'static str = "Program";
+    /// The baselines of the lines, from the top.
+    const ROWS: [i32; 5] = [156, 206, 256, 306, 356];
+    /// The widths of the lines, with the most near the middle where the panel is widest.
+    const WIDTHS: [u16; 5] = [380, 400, 420, 400, 380];
+
+    /// The parts in the order of their start, each by the word that begins a line and the word within one.
+    const PARTS: [(&'static str, &'static str); 4] = [
+        ("USB", "USB"),
+        ("Guard", "guard"),
+        ("Store", "store"),
+        ("Stream", "stream"),
+    ];
+
+    /// The words of each line: the parts that failed to start, the reads of the sampler in a second with the lost samples, the guard repairs, the panel starts, and the free stack.
+    ///
+    /// A start in which every part failed takes words of its own, because the list of all four parts outgrows the top line.
+    /// A rate before two readings and a stack that the program can't read show dashes.
+    #[must_use]
+    pub fn lines(&self) -> [Line; 5] {
+        let reading = self.reading;
+        let start = reading.start.map_or_else(
+            || Line::new().text("Not read"),
+            |start| {
+                let started = [start.usb, start.guard, start.store, start.stream];
+                let mut failed = Self::PARTS
+                    .iter()
+                    .zip(started)
+                    .filter(|(_, up)| !up)
+                    .map(|(words, _)| words);
+                let Some((first, _)) = failed.next() else {
+                    return Line::new().text("All parts started");
+                };
+                if started.iter().all(|up| !up) {
+                    return Line::new().text("No part started");
+                }
+                failed
+                    .fold(Line::new().text(first), |line, (_, within)| {
+                        line.text(", ").text(within)
+                    })
+                    .text(" failed")
+            },
+        );
+        let reads = Line::new().text("Reads ");
+        let reads = match reading.read_rate {
+            Some(rate) => reads.counter(rate),
+            None => reads.text("--"),
+        };
+        let stack = Line::new().text("Stack free ");
+        [
+            start,
+            reads.text("/s, lost ").counter(reading.lost),
+            Line::new().text("Guard repairs ").counter(reading.repairs),
+            Line::new()
+                .text("Panel starts ")
+                .counter(reading.panel_starts),
+            match reading.stack_free {
+                Some(bytes) => stack.digits(u64::from(bytes)).text(" B"),
+                None => stack.text("--"),
+            },
         ]
     }
 

@@ -4,7 +4,7 @@ use crate::{
     bus::bus_task,
     display::display_task,
     motor::motor_task,
-    ports::{CardIo, HidIo, KeysIo, KnobIo, MidiIo, SettingsStore, Timebase, UsbWatch},
+    ports::{CardIo, HidIo, KeysIo, KnobIo, MidiIo, ProgramIo, SettingsStore, Timebase, UsbWatch},
     serial::serial_task,
     slots::{LinkMemory, Restart, Slots},
     state::{BusReport, Outgoing, Scene, System},
@@ -14,7 +14,8 @@ use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition, View},
     diagnostics::{
-        AudioCounters, BusAnswers, CardAnswer, LinkCounters, MicrophoneReading, Sheet, UsbCounters,
+        AudioCounters, BusAnswers, CardAnswer, Counted, LinkCounters, MicrophoneReading,
+        ProgramReading, Sheet, UsbCounters, per_second,
     },
     power::Battery,
     settings::Settings,
@@ -56,6 +57,7 @@ pub async fn run<P: Ports>(
         card,
         profiles,
         serial,
+        program,
     } = board;
     let system = System::new();
     let written = load(&mut store);
@@ -77,6 +79,7 @@ pub async fn run<P: Ports>(
         midi,
         usb,
         card,
+        program,
     };
     let core = app_task(&system, slots, settings, ports, written);
     let host = serial_task(&system, &time, serial, profiles, slots, memory);
@@ -118,11 +121,12 @@ async fn tick_task(system: &System, time: &impl Timebase) -> Infallible {
 }
 
 /// The ports that the core task owns.
-struct CorePorts<S, M, U, C> {
+struct CorePorts<S, M, U, C, P> {
     store: S,
     midi: M,
     usb: U,
     card: C,
+    program: P,
 }
 
 /// The counters that the core task reads once a second, with the reading of the microphones that it takes then.
@@ -132,6 +136,7 @@ struct Counters {
     link: LinkCounters,
     audio: AudioCounters,
     microphones: MicrophoneReading,
+    program: ProgramReading,
 }
 
 /// What the panel has to show for the state of the core and the last status of each source.
@@ -156,6 +161,7 @@ fn scene(
         link: counters.link,
         audio: counters.audio,
         microphones: counters.microphones,
+        program: counters.program,
         shift: app.shift(),
     }
 }
@@ -168,7 +174,7 @@ async fn app_task(
     system: &System,
     slots: Slots<'_>,
     settings: Settings,
-    ports: CorePorts<impl SettingsStore, impl MidiIo, impl UsbWatch, impl CardIo>,
+    ports: CorePorts<impl SettingsStore, impl MidiIo, impl UsbWatch, impl CardIo, impl ProgramIo>,
     mut written: Option<Settings>,
 ) -> Infallible {
     let CorePorts {
@@ -176,6 +182,7 @@ async fn app_task(
         mut midi,
         mut usb,
         mut card,
+        mut program,
     } = ports;
     let mut card_answer = None;
     let mut sound = settings.sound();
@@ -192,8 +199,11 @@ async fn app_task(
         link: LinkCounters::START,
         audio: AudioCounters::START,
         microphones: MicrophoneReading::START,
+        program: ProgramReading::UNREAD,
     };
     let mut next_count = Micros(0);
+    // The reads of the sampler at the reading before, so the next reading divides their growth by the time between the two.
+    let mut reads_before: Option<Counted> = None;
     let mut listening = false;
     loop {
         let (event, selected) = match select4(
@@ -213,18 +223,35 @@ async fn app_task(
                     // The reading of the microphones covers the second since the last tick, so the tick takes its peaks.
                     let microphones = system.microphones.get();
                     system.microphones.set(microphones.without_peaks());
+                    let kept = program.counters();
+                    let reads = Counted {
+                        at,
+                        count: kept.reads,
+                    };
+                    let read_rate = reads_before.and_then(|before| per_second(before, reads));
+                    reads_before = Some(reads);
                     let read = Counters {
                         usb: usb.counters(),
                         link: system.link.get(),
                         audio: system.audio.get(),
                         microphones,
+                        program: ProgramReading {
+                            start: Some(program.start()),
+                            read_rate,
+                            lost: kept.lost,
+                            repairs: kept.repairs,
+                            panel_starts: system.panel_starts.get(),
+                            stack_free: kept.stack_free,
+                        },
                     };
                     let view = app.view();
                     let shown = (read.usb != counters.usb && view == View::Sheet(Sheet::Usb))
                         || (read.link != counters.link && view == View::Sheet(Sheet::Link))
                         || (read.audio != counters.audio && view == View::Sheet(Sheet::Audio))
                         || (read.microphones != counters.microphones
-                            && view == View::Sheet(Sheet::Microphones));
+                            && view == View::Sheet(Sheet::Microphones))
+                        || (read.program != counters.program
+                            && view == View::Sheet(Sheet::Program));
                     counters = read;
                     if shown {
                         system.scene.signal(scene(

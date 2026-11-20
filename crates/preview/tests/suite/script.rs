@@ -1,9 +1,9 @@
 use device_core::{input::contact::Point, power::Charge};
 use device_preview::{
-    board::{Key, Turn},
+    board::{Key, Part, Turn},
     script::{
-        COMMANDS, LINES, LONGEST_SWIPE_MS, LONGEST_WAIT_MS, MOST_DETENTS, PowerInput, Reason,
-        SHORTEST_SWIPE_MS, ScriptFault, Step, parse,
+        COMMANDS, LINES, LONGEST_SWIPE_MS, LONGEST_WAIT_MS, MOST_DETENTS, MOST_LOST, PowerInput,
+        Reason, SHORTEST_SWIPE_MS, ScriptFault, Step, parse,
     },
 };
 
@@ -31,6 +31,11 @@ fn a_script_names_each_step_in_order() {
                 battery 0 idle\n\
                 battery absent\n\
                 tilt\n\
+                fail usb\n\
+                fail guard\n\
+                fail store\n\
+                fail stream\n\
+                lose 3\n\
                 link down\n";
     assert_eq!(
         parse(text).as_deref(),
@@ -73,6 +78,11 @@ fn a_script_names_each_step_in_order() {
             }),
             Step::Battery(PowerInput::Absent),
             Step::Tilt,
+            Step::Fail(Part::Usb),
+            Step::Fail(Part::Guard),
+            Step::Fail(Part::Store),
+            Step::Fail(Part::Stream),
+            Step::Lose { samples: 3 },
             Step::Link { up: false },
         ]
         .as_slice())
@@ -105,6 +115,8 @@ fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
         "battery absent",
         "tilt",
         "voice 0 0",
+        "fail usb",
+        "lose 1",
     ];
     let first_words: Vec<&str> = lines
         .iter()
@@ -154,6 +166,13 @@ fn a_faulty_line_fails_with_its_number_and_its_reason() {
         ("battery 50 idle now\n", 1, Reason::Surplus),
         ("battery absent now\n", 1, Reason::Surplus),
         ("tilt left\n", 1, Reason::Surplus),
+        ("fail\n", 1, Reason::Missing),
+        ("fail motor\n", 1, Reason::Malformed),
+        ("fail usb now\n", 1, Reason::Surplus),
+        ("lose\n", 1, Reason::Missing),
+        ("lose some\n", 1, Reason::Malformed),
+        ("lose 0\n", 1, Reason::Range),
+        ("lose 3 4\n", 1, Reason::Surplus),
         ("# first\n\n\nwait x\n", 4, Reason::Malformed),
     ] {
         assert_eq!(parse(text), Err(ScriptFault { line, reason }), "{text:?}");
@@ -189,6 +208,10 @@ fn each_range_takes_its_bounds_and_nothing_past_them() {
             format!("swipe 0 0 1 1 {}", LONGEST_SWIPE_MS + 1),
         ),
         ("battery 100 idle".to_owned(), "battery 101 idle".to_owned()),
+        (
+            format!("lose {MOST_LOST}"),
+            format!("lose {}", MOST_LOST + 1),
+        ),
     ] {
         assert_eq!(
             parse(&accepted).map(|steps| steps.len()),

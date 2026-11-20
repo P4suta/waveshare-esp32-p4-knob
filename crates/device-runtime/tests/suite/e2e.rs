@@ -4,7 +4,7 @@ use device_core::{
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
-        MicrophoneReading, MotionAnswer, PowerRegisters, UsbCounters,
+        MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, UsbCounters,
     },
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -24,8 +24,8 @@ use device_core::{
 use device_preview::{
     bench,
     board::{
-        Bench, Burst, CodecTransfer, Incoming, Key, PanelStep, PowerManager, Rig, Turn, canvas,
-        payload,
+        Bench, Burst, CodecTransfer, Incoming, Key, PanelStep, Part, PowerManager, Rig, Turn,
+        canvas, payload,
     },
 };
 use device_runtime::ports::{Drive, LinkLost};
@@ -34,8 +34,8 @@ use device_ui::{
     icon::Icon,
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView,
-        Level, LinkSheet, MicrophonesSheet, ProfilesSheet, RingMenu, SettingsList, Shelf,
-        SystemList, ToolView, UsbSheet, ValueList,
+        Level, LinkSheet, MicrophonesSheet, ProfilesSheet, ProgramSheet, RingMenu, SettingsList,
+        Shelf, SystemList, ToolView, UsbSheet, ValueList,
     },
 };
 use host_link::{
@@ -45,7 +45,7 @@ use host_link::{
 use p4knob_bsp::{
     audio::{SAMPLE_HZ, SIGNAL, SIGNAL_LOUDNESS, STREAM_LAG_MS, TICK, peak},
     haptics::pulse,
-    timing::{CONTROLLER_PERIOD_US, TUNING},
+    timing::{CONTROLLER_PERIOD_US, KNOB_SAMPLE_US, TUNING},
 };
 use pcf85063::{Kept, write};
 use std::io;
@@ -4337,6 +4337,135 @@ fn a_silent_controller_leaves_the_input_path_to_the_microphones_page() -> io::Re
     assert!(
         rig.input.runs(),
         "the restart pause of the controller serves the ask"
+    );
+    Ok(())
+}
+
+/// The reads of the sampler in a second, one every period.
+const SAMPLER_RATE: u32 = 1_000_000 / KNOB_SAMPLE_US;
+/// The fewest free bytes of the main stack that the cases give the program.
+const STACK_FREE: u32 = 49_112;
+
+/// Opens the program page, the last row of the device list, from the layer view of the built-in profile.
+fn open_the_program_page(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Device)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..4 {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    bench.press(Key::Boot)
+}
+
+/// The frame of the program sheet as the panel takes it in the first minute.
+fn program_frame(reading: ProgramReading) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    ProgramSheet { reading }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The reading of a program whose every part started, at the rate of the sampler, after one start of the panel.
+const fn steady(lost: u32, repairs: u32) -> ProgramReading {
+    ProgramReading {
+        start: Some(ProgramStart::STARTED),
+        read_rate: Some(SAMPLER_RATE),
+        lost,
+        repairs,
+        panel_starts: 1,
+        stack_free: Some(STACK_FREE),
+    }
+}
+
+#[test]
+fn the_program_page_shows_the_start_and_the_counters_of_the_program() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.program.stack(Some(STACK_FREE)));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    rig.program.lose(3);
+    rig.program.repair(1);
+    open_the_program_page(&mut bench)?;
+    bench.advance_us(2_100_000)?;
+    assert!(
+        bench.frames.last() == Some(&program_frame(steady(3, 1))?),
+        "the sheet shows the start, the rate of the sampler, and the counters"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_program_page_names_each_part_that_failed_to_start() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.program.fail(Part::Guard);
+        rig.program.fail(Part::Stream);
+        rig.program.stack(Some(STACK_FREE));
+    });
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_program_page(&mut bench)?;
+    bench.advance_us(2_100_000)?;
+    let failed = ProgramReading {
+        start: Some(ProgramStart {
+            guard: false,
+            stream: false,
+            ..ProgramStart::STARTED
+        }),
+        ..steady(0, 0)
+    };
+    assert!(bench.frames.last() == Some(&program_frame(failed)?));
+    Ok(())
+}
+
+#[test]
+fn a_stall_keeps_the_read_rate_of_the_program_page() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.program.stack(Some(STACK_FREE)));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_program_page(&mut bench)?;
+    bench.advance_us(2_100_000)?;
+    assert!(bench.frames.last() == Some(&program_frame(steady(0, 0))?));
+    // The frame of the next reading holds the thread past the second after that reading, so the reading after it comes late.
+    rig.panel.stall(1_250_000);
+    rig.program.lose(3);
+    bench.advance_us(4_000_000)?;
+    assert!(
+        bench.frames.last() == Some(&program_frame(steady(3, 0))?),
+        "a late reading divides the reads by the whole time since the reading before"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_panel_that_starts_again_counts_one_more_start_on_the_program_page() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.program.stack(Some(STACK_FREE)));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_program_page(&mut bench)?;
+    bench.advance_us(2_100_000)?;
+    rig.panel.refuse_frames(1);
+    rig.program.lose(1);
+    bench.advance_us(1_000_000 + RESTART_US + panel_start_us() + FIRST_FRAME_US + 1_000_000)?;
+    assert!(
+        bench.frames.last()
+            == Some(&program_frame(ProgramReading {
+                panel_starts: 2,
+                ..steady(1, 0)
+            })?),
+        "the refused frame started the panel a second time"
+    );
+    Ok(())
+}
+
+#[test]
+fn program_readings_under_another_view_draw_no_frame() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US + 1_000_000)?;
+    let frames = bench.frames.len();
+    for _ in 0..5 {
+        rig.program.lose(1);
+        rig.program.repair(1);
+        bench.advance_us(1_000_000)?;
+    }
+    assert_eq!(
+        bench.frames.len(),
+        frames,
+        "readings that change under the layer view draw nothing"
     );
     Ok(())
 }

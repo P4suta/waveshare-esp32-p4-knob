@@ -32,11 +32,11 @@ impl Guard {
         // SAFETY: the function arms the tail timer of the component and takes no arguments.
         unsafe { sys::knob_guard_release() }
     }
+}
 
-    /// The times that the guard put a counter back since the start.
-    #[must_use]
-    pub fn repairs(&self) -> u32 {
-        // SAFETY: the function reads one atomic counter and takes no arguments.
-        unsafe { sys::knob_guard_repairs() }
-    }
+/// The times that the guard put a counter back since the start, which stays zero for a guard that never started.
+#[must_use]
+pub fn repairs() -> u32 {
+    // SAFETY: the function reads one atomic counter of static storage, which holds zero before any start, and takes no arguments.
+    unsafe { sys::knob_guard_repairs() }
 }

@@ -1,6 +1,6 @@
 use core::future::Future;
 use device_core::{
-    diagnostics::{CardAnswer, UsbCounters},
+    diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters},
     hid::Report,
     input::{keys::KeySample, knob::KnobSample},
     settings::RECORD_BYTES,
@@ -346,6 +346,15 @@ pub trait HidIo {
 pub trait UsbWatch {
     /// Reads the counters of the port without waiting.
     fn counters(&mut self) -> UsbCounters;
+}
+
+/// The start of the parts that come up before the tasks and the counters that the firmware keeps outside them, which the program sheet shows.
+pub trait ProgramIo {
+    /// The start of each part, which stays the same while the program runs.
+    fn start(&self) -> ProgramStart;
+
+    /// Reads the counters without waiting.
+    fn counters(&mut self) -> ProgramCounters;
 }
 
 /// The card slot, which the card sheet shows.

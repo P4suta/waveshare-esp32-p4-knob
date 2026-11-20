@@ -676,6 +676,9 @@ impl App {
             Screen::Device {
                 chosen: DeviceRow::Microphones,
             } => Destination::Screen(Screen::Sheet(Sheet::Microphones)),
+            Screen::Device {
+                chosen: DeviceRow::Program,
+            } => Destination::Screen(Screen::Sheet(Sheet::Program)),
             Screen::Diagnostics { chosen } => Destination::Screen(Screen::Sheet(chosen)),
             Screen::Sheet(Sheet::Card) => {
                 asked.card = true;
@@ -757,6 +760,9 @@ impl App {
             },
             Screen::Sheet(Sheet::Microphones) => Screen::Device {
                 chosen: DeviceRow::Microphones,
+            },
+            Screen::Sheet(Sheet::Program) => Screen::Device {
+                chosen: DeviceRow::Program,
             },
             Screen::Sheet(page) => Screen::Diagnostics { chosen: page },
         };

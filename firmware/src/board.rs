@@ -7,11 +7,13 @@ use crate::{
     motor::Motor,
     output::output,
     panel::Panel,
+    program::Program,
     sampler::{Keys, Knob, Sampler, Switches},
     serial::SerialLink,
     store::{NvsProfiles, NvsStore},
     time::SystemTime,
 };
+use device_core::diagnostics::ProgramStart;
 use device_runtime::board::{Board, Ports};
 use esp_idf_svc::{
     hal::{
@@ -54,6 +56,7 @@ impl Ports for Onboard {
     type Card = SdCard;
     type Profiles = NvsProfiles;
     type Serial = SerialLink;
+    type Program = Program;
 }
 
 /// The line that stays at its inactive level until its adapter exists.
@@ -182,6 +185,12 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             ),
             profiles,
             serial: SerialLink::new(usb),
+            program: Program::new(ProgramStart {
+                usb: usb_started,
+                guard: guard_started,
+                store: store_opened,
+                stream: stream_started,
+            }),
         },
         resting,
         sampler,

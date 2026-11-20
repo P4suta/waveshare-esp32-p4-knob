@@ -1,4 +1,4 @@
-use crate::board::{Key, Turn};
+use crate::board::{Key, Part, Turn};
 use device_core::{input::contact::Point, layout::PANEL, power::Charge};
 use std::fmt;
 
@@ -12,12 +12,15 @@ pub const SHORTEST_SWIPE_MS: u32 = 10;
 pub const LONGEST_SWIPE_MS: u32 = 5_000;
 /// The most detents that one `turn` covers.
 pub const MOST_DETENTS: u32 = 100;
+/// The most samples that one `lose` line adds, which passes the largest counter that a line of the program page shows in full.
+pub const MOST_LOST: u32 = 100_000;
 /// The largest percentage that one `battery` line sets.
 pub const FULL_BATTERY: u32 = 100;
 
 /// The first word of every script command.
-pub const COMMANDS: [&str; 11] = [
+pub const COMMANDS: [&str; 13] = [
     "wait", "turn", "press", "link", "touch", "lift", "tap", "swipe", "battery", "tilt", "voice",
+    "fail", "lose",
 ];
 
 /// One step of an event script.
@@ -45,6 +48,10 @@ pub enum Step {
     Tilt,
     /// Gives the frames of the left and the right microphone these sizes from now on.
     Voice { sizes: [i16; 2] },
+    /// Makes a part of the program fail at its start.
+    Fail(Part),
+    /// Adds samples that found the queue of the core full.
+    Lose { samples: u32 },
 }
 
 /// What a `battery` line sets on the power manager.
@@ -188,6 +195,16 @@ fn step<'a>(command: &str, words: &mut impl Iterator<Item = &'a str>) -> Result<
                 sizes: [size()?, size()?],
             }
         }
+        "fail" => Step::Fail(match word(words)? {
+            "usb" => Part::Usb,
+            "guard" => Part::Guard,
+            "store" => Part::Store,
+            "stream" => Part::Stream,
+            _ => return Err(Reason::Malformed),
+        }),
+        "lose" => Step::Lose {
+            samples: number(word(words)?, 1, MOST_LOST)?,
+        },
         _ => return Err(Reason::Unknown),
     };
     if words.next().is_some() {

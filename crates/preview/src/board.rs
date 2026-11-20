@@ -1,7 +1,7 @@
 use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON};
 use device_core::{
     binding::Profile,
-    diagnostics::{CardAnswer, UsbCounters},
+    diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters},
     hid::Report,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
@@ -17,7 +17,7 @@ use device_runtime::{
         AudioIo, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault, ClockIo, ControllerFault,
         ControllerIo, Drive, HidIo, KeysIo, KnobIo, LinkLost, MidiIo, MidiRefused, MotionFault,
         MotionIo, MotorIo, PanelFault, PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo,
-        ProfileStore, SettingsStore, StoreFault, Timebase, UsbWatch,
+        ProfileStore, ProgramIo, SettingsStore, StoreFault, Timebase, UsbWatch,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -1499,6 +1499,96 @@ impl UsbWatch for FakeUsbWatch<'_> {
     }
 }
 
+/// One part of the program that starts before the tasks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Usb,
+    Guard,
+    Store,
+    Stream,
+}
+
+/// The start of each part and the counters that the firmware keeps, which a case or a script sets.
+///
+/// The reads follow the clock at the period of the sampler, as the timer callback of the firmware counts them.
+pub struct ProgramFacts {
+    start: Cell<ProgramStart>,
+    lost: Cell<u32>,
+    repairs: Cell<u32>,
+    stack_free: Cell<Option<u32>>,
+}
+
+impl ProgramFacts {
+    const fn new() -> Self {
+        Self {
+            start: Cell::new(ProgramStart::STARTED),
+            lost: Cell::new(0),
+            repairs: Cell::new(0),
+            stack_free: Cell::new(None),
+        }
+    }
+
+    /// Makes a part fail at the start.
+    pub fn fail(&self, part: Part) {
+        let start = self.start.get();
+        self.start.set(match part {
+            Part::Usb => ProgramStart {
+                usb: false,
+                ..start
+            },
+            Part::Guard => ProgramStart {
+                guard: false,
+                ..start
+            },
+            Part::Store => ProgramStart {
+                store: false,
+                ..start
+            },
+            Part::Stream => ProgramStart {
+                stream: false,
+                ..start
+            },
+        });
+    }
+
+    /// Adds samples that found the queue of the core full.
+    pub fn lose(&self, samples: u32) {
+        self.lost.set(self.lost.get().wrapping_add(samples));
+    }
+
+    /// Adds counters that the guard of the system timer put back.
+    pub fn repair(&self, repairs: u32) {
+        self.repairs.set(self.repairs.get().wrapping_add(repairs));
+    }
+
+    /// Gives the fewest free bytes of the main stack, or none for a program that can't tell.
+    pub fn stack(&self, free: Option<u32>) {
+        self.stack_free.set(free);
+    }
+}
+
+pub struct FakeProgram<'a> {
+    facts: &'a ProgramFacts,
+    clock: &'a Clock,
+}
+
+impl ProgramIo for FakeProgram<'_> {
+    fn start(&self) -> ProgramStart {
+        self.facts.start.get()
+    }
+
+    fn counters(&mut self) -> ProgramCounters {
+        let reads = self.clock.now().0 / u64::from(KNOB_SAMPLE_US);
+        ProgramCounters {
+            // The counter of the firmware wraps, and so does this one.
+            reads: (reads % (u64::from(u32::MAX) + 1)) as u32,
+            lost: self.facts.lost.get(),
+            repairs: self.facts.repairs.get(),
+            stack_free: self.facts.stack_free.get(),
+        }
+    }
+}
+
 /// The size of the card that a directory stands for in the simulator.
 pub const SIMULATED_CARD_BYTES: u64 = 8_000_000_000;
 
@@ -1663,6 +1753,7 @@ pub struct Rig {
     pub midi: Instrument,
     pub usb: UsbPort,
     pub card: CardSlot,
+    pub program: ProgramFacts,
     line: Line,
 }
 
@@ -1684,6 +1775,7 @@ impl Rig {
             midi: Instrument::new(),
             usb: UsbPort::new(),
             card: CardSlot::new(),
+            program: ProgramFacts::new(),
             line: Line::new(),
         }
     }
@@ -1814,6 +1906,7 @@ impl<'a> Ports for Fakes<'a> {
     type Card = FakeCard<'a>;
     type Profiles = FakeProfiles<'a>;
     type Serial = FakeSerial<'a>;
+    type Program = FakeProgram<'a>;
 }
 
 /// The bench side of every fake.
@@ -1909,6 +2002,10 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 incoming,
                 pending: Vec::new(),
                 written: serial_writes,
+            },
+            program: FakeProgram {
+                facts: &rig.program,
+                clock: &rig.clock,
             },
         },
         Wires {
@@ -2288,6 +2385,12 @@ impl<'a> Bench<'a> {
     #[must_use]
     pub const fn motion(&self) -> &MotionSensor {
         &self.rig.motion
+    }
+
+    /// The start and the counters of the program, which the next reading of the core task reads.
+    #[must_use]
+    pub const fn program(&self) -> &ProgramFacts {
+        &self.rig.program
     }
 
     /// Changes the link without letting a task run.

@@ -2,7 +2,8 @@ use device_core::{
     binding::Name,
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
-        MicrophoneReading, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
+        MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, Sheet,
+        UsbCounters,
     },
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
@@ -17,7 +18,8 @@ use device_ui::{
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
         Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet, ProfilesSheet,
-        RingMenu, Row, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet, ValueList,
+        ProgramSheet, RingMenu, Row, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet,
+        ValueList,
     },
 };
 
@@ -883,6 +885,7 @@ fn the_device_list_shows_the_battery_percentage_or_dashes_without_one() {
             (Icon::Check, "Diagnostics", ""),
             (Icon::VolumeUp, "Audio", ""),
             (Icon::Mic, "Microphones", ""),
+            (Icon::Info, "Program", ""),
         ];
         for (index, chosen) in DeviceRow::ALL.into_iter().enumerate() {
             let list = DeviceList { chosen, battery };
@@ -1071,6 +1074,122 @@ fn the_microphones_sheet_states_the_input_path_and_the_level_of_each_microphone(
             peaks: [Some(1), Some(259)],
         }),
         ["Input running", "Left -90 dB", "Right -42 dB"]
+    );
+}
+
+fn program_lines(reading: ProgramReading) -> [String; 5] {
+    ProgramSheet { reading }
+        .lines()
+        .map(|line| line.as_str().to_owned())
+}
+
+#[test]
+fn the_program_sheet_states_the_start_and_the_counters_of_the_program() {
+    assert_eq!(
+        program_lines(ProgramReading::UNREAD),
+        [
+            "Not read",
+            "Reads --/s, lost 0",
+            "Guard repairs 0",
+            "Panel starts 0",
+            "Stack free --"
+        ]
+    );
+    assert_eq!(
+        program_lines(ProgramReading {
+            start: Some(ProgramStart::STARTED),
+            read_rate: Some(2_000),
+            lost: 3,
+            repairs: 1,
+            panel_starts: 2,
+            stack_free: Some(49_112),
+        }),
+        [
+            "All parts started",
+            "Reads 2000/s, lost 3",
+            "Guard repairs 1",
+            "Panel starts 2",
+            "Stack free 49112 B"
+        ]
+    );
+}
+
+#[test]
+fn the_program_sheet_names_each_part_that_failed_to_start_in_the_order_of_the_start() {
+    let started = ProgramStart::STARTED;
+    for (start, words) in [
+        (
+            ProgramStart {
+                usb: false,
+                ..started
+            },
+            "USB failed",
+        ),
+        (
+            ProgramStart {
+                guard: false,
+                ..started
+            },
+            "Guard failed",
+        ),
+        (
+            ProgramStart {
+                store: false,
+                ..started
+            },
+            "Store failed",
+        ),
+        (
+            ProgramStart {
+                stream: false,
+                ..started
+            },
+            "Stream failed",
+        ),
+        (
+            ProgramStart {
+                guard: false,
+                stream: false,
+                ..started
+            },
+            "Guard, stream failed",
+        ),
+        (
+            ProgramStart {
+                usb: false,
+                guard: false,
+                store: false,
+                stream: false,
+            },
+            "No part started",
+        ),
+    ] {
+        let [first, ..] = program_lines(ProgramReading {
+            start: Some(start),
+            ..ProgramReading::UNREAD
+        });
+        assert_eq!(first, words, "{start:?}");
+    }
+}
+
+#[test]
+fn the_program_sheet_shows_each_counter_up_to_five_digits_and_the_whole_free_stack() {
+    let [_, reads, repairs, starts, stack] = program_lines(ProgramReading {
+        start: Some(ProgramStart::STARTED),
+        read_rate: Some(u32::MAX),
+        lost: u32::MAX,
+        repairs: u32::MAX,
+        panel_starts: u32::MAX,
+        stack_free: Some(u32::MAX),
+    });
+    assert_eq!(
+        [reads, repairs, starts, stack],
+        [
+            "Reads 99999+/s, lost 99999+",
+            "Guard repairs 99999+",
+            "Panel starts 99999+",
+            "Stack free 4294967295 B"
+        ]
     );
 }
 

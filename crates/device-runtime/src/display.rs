@@ -11,7 +11,9 @@ use core::convert::Infallible;
 use device_core::{
     app::{Light, View},
     binding::Profile,
-    diagnostics::{AudioCounters, BusAnswers, LinkCounters, MicrophoneReading, UsbCounters},
+    diagnostics::{
+        AudioCounters, BusAnswers, LinkCounters, MicrophoneReading, ProgramReading, UsbCounters,
+    },
     power::Battery,
     settings::Settings,
     shift::Shift,
@@ -81,6 +83,7 @@ async fn show(
             link: scene.link,
             audio: scene.audio,
             microphones: scene.microphones,
+            program: scene.program,
             shelf: Shelf {
                 names: core::array::from_fn(|index| {
                     u8::try_from(index)
@@ -179,6 +182,7 @@ pub async fn display_task(
         link: LinkCounters::START,
         audio: AudioCounters::START,
         microphones: MicrophoneReading::START,
+        program: ProgramReading::UNREAD,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {
@@ -189,6 +193,9 @@ pub async fn display_task(
             brightness: brightness(scene).unwrap_or_else(|| kept(scene.settings)),
             lit: true,
         };
+        system
+            .panel_starts
+            .set(system.panel_starts.get().wrapping_add(1));
         if begin(&mut panel, time, taken.brightness).await.is_ok() {
             loop {
                 if let Some(entered) = system.scene.try_take() {

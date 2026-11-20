@@ -138,7 +138,7 @@ Start a timer of one minute with the sound off, and check that three tones play 
 Write how long after the first pulse the first tone starts.
 For a device without any sound, open `Device` and `Audio`, and write the four lines of the page.
 A failed path with refused sounds points at the codec on the bus or at a stream that never started.
-The `stream` flag of the start line separates the two in the console orientation.
+The first line of the `Program` page and the `stream` flag of the start line separate the two.
 Dropped sounds point at the stream, and counted sounds without a tone point at the frame format, the amplifier, or the speaker.
 
 ## Microphones
@@ -147,6 +147,15 @@ Open `Device` and `Microphones`, and write the input path and both levels of a q
 Speak at the device from a hand's length, and write how far each level rises.
 Rub a finger near each microphone in turn, and write which line rises, so a later issue knows which slot carries which microphone.
 A level that shows dashes points at the input channel of the stream, and a level that stays silent points at the codec or at the frame format.
+
+## Program
+
+Open `Device` and `Program` in the console orientation, and compare its first line with the outcomes of the start line.
+Compare the reads in a second with the growth of the read count between two status lines, and expect 2,000 for the sampler period of 500 µs.
+Compare the lost samples, and expect a third of the panel resets of the console as the panel starts, because each start drives the reset line three times.
+Write the fewest free bytes of the main stack from the page and from the last status line, and compare the guard repairs with the sum that the guard logs.
+Flip the plug to the USB side, where the page shows the same lines without the console.
+Lost samples that grow during use point at a core that falls behind the sampler, and guard repairs that grow point at the motor.
 
 ## Card
 

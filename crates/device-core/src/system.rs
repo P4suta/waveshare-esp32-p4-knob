@@ -42,15 +42,18 @@ pub enum DeviceRow {
     Audio,
     /// The page of the input path and of the level of each microphone.
     Microphones,
+    /// The page of the start and of the counters of the program.
+    Program,
 }
 
 impl DeviceRow {
     /// The rows of the device list in their order.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Battery,
         Self::Diagnostics,
         Self::Audio,
         Self::Microphones,
+        Self::Program,
     ];
 }
 

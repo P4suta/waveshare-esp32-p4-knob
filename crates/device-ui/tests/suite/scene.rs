@@ -3,7 +3,8 @@ use device_core::{
     binding::{Action, Layer, Name, Page, Profile, ProfileFault, SoftKey},
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
-        MicrophoneReading, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
+        MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, Sheet,
+        UsbCounters,
     },
     icon::Icon,
     layout::GRID_CELLS,
@@ -42,6 +43,7 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
             },
             audio: AudioCounters::START,
             microphones: MicrophoneReading::START,
+            program: ProgramReading::UNREAD,
         },
     );
     canvas.panel_pixels().collect()
@@ -210,6 +212,21 @@ const WIDEST_MICROPHONES: MicrophoneReading = MicrophoneReading {
     peaks: [Some(1), Some(1)],
 };
 
+/// The reading of the program with the widest words: the longest list of failed parts and each counter past the largest that a line shows in full.
+const WIDEST_PROGRAM: ProgramReading = ProgramReading {
+    start: Some(ProgramStart {
+        usb: true,
+        guard: false,
+        store: false,
+        stream: false,
+    }),
+    read_rate: Some(u32::MAX),
+    lost: u32::MAX,
+    repairs: u32::MAX,
+    panel_starts: u32::MAX,
+    stack_free: Some(u32::MAX),
+};
+
 /// The shelf with the widest words: a profile with the longest name of wide letters in each slot.
 const WIDEST_SHELF: Shelf = Shelf {
     names: [Name::new("MMMMMMMMMMMM"); SLOTS],
@@ -233,6 +250,11 @@ const FULL_AND_IDLE: Battery = match StateOfCharge::new(100) {
 
 /// Whether the screen of a view loses the end of a text.
 fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
+    cuts_with(profile, view, settings, WIDEST_PROGRAM)
+}
+
+/// Whether the screen of a view loses the end of a text under a reading of the program.
+fn cuts_with(profile: &Profile, view: View, settings: Settings, program: ProgramReading) -> bool {
     let mut frame = Frame::new();
     let mut canvas = frame.canvas();
     scene::draw(
@@ -250,9 +272,35 @@ fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
             shelf: WIDEST_SHELF,
             audio: WIDEST_AUDIO,
             microphones: WIDEST_MICROPHONES,
+            program,
         },
     );
     canvas.cut()
+}
+
+#[test]
+fn no_start_of_the_program_cuts_a_line_of_its_page() {
+    for failed in 0_u8..16 {
+        let start = ProgramStart {
+            usb: failed & 1 == 0,
+            guard: failed & 2 == 0,
+            store: failed & 4 == 0,
+            stream: failed & 8 == 0,
+        };
+        let reading = ProgramReading {
+            start: Some(start),
+            ..WIDEST_PROGRAM
+        };
+        assert!(
+            !cuts_with(
+                &DESK,
+                View::Sheet(Sheet::Program),
+                Settings::DEFAULT,
+                reading
+            ),
+            "{start:?}"
+        );
+    }
 }
 
 #[test]

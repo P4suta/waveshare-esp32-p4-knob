@@ -7,7 +7,7 @@ use crate::{
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
         Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet, ProfilesSheet,
-        RingMenu, Row, Shelf, SystemList, ToolList, ToolView, UsbSheet,
+        ProgramSheet, RingMenu, Row, Shelf, SystemList, ToolList, ToolView, UsbSheet,
     },
     text::{Align, TextStyle},
 };
@@ -15,7 +15,8 @@ use device_core::{
     binding::Name,
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
-        MicrophoneReading, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
+        MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, Sheet,
+        UsbCounters,
     },
     power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
@@ -31,7 +32,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 27] = [
+pub const SAMPLES: [Sample; 28] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -182,6 +183,25 @@ pub const SAMPLES: [Sample; 27] = [
                 reading: MicrophoneReading {
                     path: Some(CodecPath::Running),
                     peaks: [Some(518), Some(259)],
+                },
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "program-sheet",
+        draw: |canvas| {
+            ProgramSheet {
+                reading: ProgramReading {
+                    start: Some(ProgramStart {
+                        stream: false,
+                        ..ProgramStart::STARTED
+                    }),
+                    read_rate: Some(2_000),
+                    lost: 0,
+                    repairs: 3,
+                    panel_starts: 1,
+                    stack_free: Some(49_112),
                 },
             }
             .draw(canvas);

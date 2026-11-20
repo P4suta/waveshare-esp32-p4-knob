@@ -8,6 +8,7 @@ pub mod link;
 pub mod motor;
 pub mod output;
 pub mod panel;
+pub mod program;
 pub mod sampler;
 pub mod serial;
 pub mod store;

@@ -8,10 +8,6 @@
 # A deferral names later work, and the gate rejects one that no record uses.
 
 [[deferral]]
-name = "desk tools"
-reason = "Later issues add the audio ports and the diagnostics pages of the records that defer them."
-
-[[deferral]]
 name = "wireless"
 reason = "The wireless issues add the coprocessor ports, the host slots, and the console."
 
@@ -25,7 +21,7 @@ cases = [
   "a_clock_that_steps_back_holds_up_no_detent",
 ]
 simulator = { commands = ["wait"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["program"] }
 settings = { none = "The timer has no setting." }
 firmware = { adapter = "SystemTime" }
 
@@ -40,7 +36,7 @@ cases = [
   "a_detent_inside_a_stalled_frame_steps_once",
 ]
 simulator = { commands = ["turn"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["program"] }
 settings = { none = "The layer of a profile holds the knob's feel." }
 firmware = { adapter = "Knob" }
 
@@ -55,9 +51,25 @@ cases = [
   "the_key_row_opens_the_grid_and_a_press_of_a_key_reaches_the_host",
 ]
 simulator = { commands = ["press"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { none = "Each press of a key moves the view, and the start line of the console gives the level of each key at the start." }
 settings = { none = "Both keys belong to navigation and have no setting." }
 firmware = { adapter = "Keys" }
+
+[[peripheral]]
+name = "program"
+port = "ProgramIo"
+fake = "FakeProgram"
+cases = [
+  "the_program_page_shows_the_start_and_the_counters_of_the_program",
+  "the_program_page_names_each_part_that_failed_to_start",
+  "a_stall_keeps_the_read_rate_of_the_program_page",
+  "a_panel_that_starts_again_counts_one_more_start_on_the_program_page",
+  "program_readings_under_another_view_draw_no_frame",
+]
+simulator = { commands = ["fail", "lose"] }
+diagnostics = { pages = ["program"] }
+settings = { none = "The start and the counters of the program take no setting of the core." }
+firmware = { adapter = "Program" }
 
 [[peripheral]]
 name = "host link"
@@ -170,7 +182,7 @@ cases = [
   "the_knob_reaches_the_host_without_a_controller",
 ]
 simulator = { commands = ["touch", "lift", "tap", "swipe"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { none = "Each tap, swipe, and rest moves the view, which shows the controller at work." }
 settings = { items = ["rotation"] }
 firmware = { adapter = "Bus" }
 
@@ -206,7 +218,7 @@ cases = [
   "the_knob_reaches_the_host_without_a_panel",
 ]
 simulator = { outputs = ["frame", "brightness", "pixels"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["program"] }
 settings = { items = ["brightness", "dim_after", "sleep_after", "rotation"] }
 firmware = { adapter = "Panel" }
 
@@ -224,7 +236,7 @@ cases = [
   "an_armed_alarm_plays_the_signal_at_its_minute_and_takes_the_view",
 ]
 simulator = { outputs = ["motor"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { none = "Each detent ticks the motor under the hand that turns the knob." }
 settings = { items = ["haptics"] }
 firmware = { adapter = "Motor" }
 
@@ -245,7 +257,7 @@ cases = [
   "an_alarm_armed_on_the_device_reaches_the_store_and_a_restart_keeps_it",
 ]
 simulator = { outputs = ["store"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["program"] }
 settings = { none = "The store keeps the settings and has none of its own." }
 firmware = { adapter = "NvsStore" }
 
@@ -355,7 +367,7 @@ cases = [
   "an_input_channel_without_frames_shows_dashes_under_a_running_path",
 ]
 simulator = { commands = ["voice"], outputs = ["sound"] }
-diagnostics = { pages = ["audio", "microphones"] }
+diagnostics = { pages = ["audio", "microphones", "program"] }
 settings = { items = ["sound"] }
 firmware = { adapter = "Stream" }
 
