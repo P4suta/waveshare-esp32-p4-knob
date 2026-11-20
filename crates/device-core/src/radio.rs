@@ -222,6 +222,8 @@ pub struct Radio {
     connected: bool,
     /// The chosen host holds a secure link and can take reports.
     secured: bool,
+    /// The radio advertises nothing until the runtime chooses, so the first choice advertises even the slot that the radio started with.
+    awaiting_choice: bool,
 }
 
 impl Radio {
@@ -234,6 +236,7 @@ impl Radio {
             pairing: false,
             connected: false,
             secured: false,
+            awaiting_choice: true,
         }
     }
 
@@ -269,14 +272,17 @@ impl Radio {
     pub fn take(&mut self, event: RadioEvent) -> RadioAsks {
         let mut asks = RadioAsks::NONE;
         match event {
-            RadioEvent::Choose(host) if host == self.chosen && !self.pairing => {}
+            RadioEvent::Choose(host)
+                if host == self.chosen && !self.pairing && !self.awaiting_choice => {}
             RadioEvent::Choose(host) => {
                 self.chosen = host;
                 self.pairing = false;
+                self.awaiting_choice = false;
                 self.moved(&mut asks);
             }
             RadioEvent::Pair => {
                 self.pairing = true;
+                self.awaiting_choice = false;
                 self.moved(&mut asks);
             }
             RadioEvent::Connected => self.connected = true,

@@ -255,3 +255,18 @@ fn a_failed_security_drops_the_link() {
         [RadioAsk::Disconnect]
     );
 }
+
+#[test]
+fn the_first_choice_advertises_its_slot_even_for_the_slot_that_the_radio_started_with() {
+    let mut radio = Radio::new(CHIP, Hosts::default(), RadioHost::First);
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Choose(RadioHost::First)),
+        [RadioAsk::Advertise(advertised(RadioHost::First, 0, true))],
+        "the radio advertises nothing until the first choice"
+    );
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Choose(RadioHost::First)),
+        [],
+        "a later choice of the chosen host changes nothing"
+    );
+}

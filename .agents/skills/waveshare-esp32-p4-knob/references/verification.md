@@ -1180,6 +1180,10 @@ The first review found that the clock adapter read the timer before it entered t
 A reading that a newer reading of another context overtook would have entered the rule late, and the rule would have taken it as a step back.
 The violated contract was the timebase, whose instants follow the timer and never move backward.
 No host test runs the adapter from two contexts, and the clock rule takes each reading as given, so no check met the order.
+The first review found that the radio thread advertised the first slot at its start, before it read the stored choice that the runtime queued.
+A host bonded to the first slot could have reconnected then, and the radio would have judged it by the stored slot.
+The violated contract was the choice of the radio port, which carries the reports to the chosen host alone.
+The core tests began each case from a radio that the thread had already advertised, and no host test runs the thread, so no check met the window.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.

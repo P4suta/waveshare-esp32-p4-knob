@@ -314,6 +314,7 @@ The core forgets what was down on a lost link.
 A link that stops carrying while its host stays takes the releases of every report from the link task first.
 The firmware fills the radio port with `RadioHid` of `radio.rs`, whose thread on the second core starts the coprocessor at once.
 The thread then starts the Bluetooth host and the input profile over Bluetooth Low Energy, and it carries out the asks of the radio of the core in order.
+The thread advertises nothing at its start, and the first choice of the runtime advertises the stored slot, even when that slot is the first one.
 The radio of the core decides the address of each slot, each pairing and bond, and the link, as the [host address decision record](../../../../docs/adr/give-each-radio-host-an-address-of-its-own-and-a-fresh-one-for-each-pairing.md) states.
 Each slot advertises its own static random address, which the core derives from the base address of the chip, the slot, and a pairing count.
 An empty slot and a pairing accept a new host and let hosts that look for a new device find the slot.

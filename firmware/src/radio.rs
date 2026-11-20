@@ -549,10 +549,7 @@ fn serve(
             return;
         }
     };
-    let advertisement = host.radio.advertisement();
-    if let Err(error) = host.advertise(advertisement) {
-        log::warn!("radio failed to advertise: {error}");
-    }
+    // The radio of the core waits for the first choice of the runtime, which advertises the stored slot.
     loop {
         match orders.recv_timeout(WATCH) {
             Ok(Order::Choose {
