@@ -786,6 +786,55 @@ fn a_change_of_the_radio_under_the_usb_link_reaches_no_host() -> io::Result<()> 
     Ok(())
 }
 
+#[test]
+fn a_radio_that_refuses_reports_while_its_host_stays_starts_each_return_with_the_releases()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.radio(true)?;
+    bench.prompt = false;
+    bench.detent(Turn::Clockwise)?;
+    let mut expected = all(&[&RELEASES, &[pressed(ConsumerUsage::VOLUME_INCREMENT)]]);
+    assert_eq!(bench.radio_sent, expected);
+    for _ in 0..4 {
+        // The radio port counts a refused report as lost and shows a down and an up while its host stays.
+        bench.answer_radio(Err(LinkLost))?;
+        bench.queue_radio(false)?;
+        bench.queue_radio(true)?;
+        bench.settle()?;
+        bench.advance_us(100_000)?;
+        expected = all(&[&expected, &RELEASES[..1]]);
+        assert_eq!(
+            bench.radio_sent, expected,
+            "each return of the link starts with the first release and waits for its answer"
+        );
+    }
+    bench.prompt = true;
+    bench.answer_radio(Ok(()))?;
+    bench.advance_us(100_000)?;
+    expected = all(&[&expected, &RELEASES[1..]]);
+    assert_eq!(
+        bench.radio_sent, expected,
+        "the releases went on once the host took one"
+    );
+    bench.detent(Turn::Clockwise)?;
+    expected = all(&[&expected, &stroke(ConsumerUsage::VOLUME_INCREMENT)]);
+    assert_eq!(
+        bench.radio_sent, expected,
+        "the next detent reached the host as one stroke"
+    );
+
+    bench.link(true)?;
+    bench.advance_us(100_000)?;
+    bench.detent(Turn::Counterclockwise)?;
+    assert_eq!(
+        bench.sent,
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_DECREMENT)]),
+        "the USB link took the reports after the refusals"
+    );
+    assert_eq!(rig.radio.choices(), 1, "the refusals chose no host");
+    Ok(())
+}
+
 /// Keeps a radio host from the values of the Bluetooth list, from the layer view of a profile, and returns to the layer view.
 fn keep_radio_host(
     bench: &mut Bench<'_>,

@@ -97,6 +97,8 @@ It counts a sample as lost that leaves while the amplifier is off, the output is
 The fake stream starts its clocks with the board, as each adapter has to, and one case stops them to show what a start without clocks loses.
 The controller model writes the reports of the publisher trace, and a test holds it to them.
 Each case compares what the host, the panel, and the motor took with the whole expected sequence.
+One case refuses the report in flight of the radio link four times, each time with a down and an up, as the radio adapter does under a lasting congestion.
+Each return of that link starts with the first release alone, and the USB link takes the reports once it comes up.
 A frame comparison uses the interface crate with the icon that the case names.
 The fakes model no electrical timing, so a case shows the order and the timing that the runtime asks for and nothing about the chips.
 

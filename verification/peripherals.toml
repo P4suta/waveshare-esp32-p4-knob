@@ -96,6 +96,7 @@ cases = [
   "a_hold_on_the_radio_ends_with_the_releases_when_the_usb_link_takes_over",
   "a_release_owed_on_the_radio_reaches_it_when_the_usb_link_takes_over",
   "a_change_of_the_radio_under_the_usb_link_reaches_no_host",
+  "a_radio_that_refuses_reports_while_its_host_stays_starts_each_return_with_the_releases",
 ]
 simulator = { commands = ["radio"], outputs = ["radio"] }
 diagnostics = { none = "The Bluetooth list shows the chosen host, and no page counts the reports of the radio." }
