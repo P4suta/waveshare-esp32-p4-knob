@@ -357,7 +357,8 @@ A leave that runs out of time fails the join that needed it.
 The driver takes no storage partition, so the framework keeps no copy of the name and the passphrase that a forget would leave.
 The thread checks a joined link every 500 ms, and the port reads the changes of the thread every 50 ms and drops a change of an earlier join.
 A leave that the full queue of the thread refused waits in the port as its number alone, and the port offers it again at each read of its changes.
-A later join replaces that leave, because the thread leaves the network before each join, and a refused join still fails at once with its passphrase dropped.
+A later join that enters the queue replaces that leave, because the thread leaves the network before each join.
+A refused join still fails at once with its passphrase dropped, and the held leave stays.
 The network time port takes `SntpTime` of `network_time.rs`, which starts the time protocol client of the framework for each ask.
 It waits up to 30 s for the answer on the thread of the device tasks.
 The `knob` program caps the log target `esp_idf_svc::wifi` at the information level and the tag `wifi` at the warning level, because their lower levels write the network name.

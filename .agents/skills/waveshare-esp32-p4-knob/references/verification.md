@@ -1166,6 +1166,9 @@ A dropped choice or pairing would have left the radio thread on the earlier gene
 The violated contracts were the start, stop, choice, pairing, and leave of the ports, which each promise the effect that they name.
 No host test runs an adapter, and the bench fakes take every order at once, so no check met a full queue.
 The held order rule of the board crate now keeps the last refused control order, and its tests run a full queue, a later order, and an ended thread.
+A review of that repair found that the Wi-Fi port cleared the held leave at each join, before it knew whether the join entered the queue.
+A refused join would then have left neither a leave nor a join on the way, so the device would have stayed on the network that the core left.
+The port now clears the held leave once a join enters the queue.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.

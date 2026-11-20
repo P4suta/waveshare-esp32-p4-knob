@@ -53,7 +53,8 @@ enum Order {
 /// The thread starts the coprocessor at the first join and starts it again at each later join after a failed start.
 /// A failed start fails its join, so the waits of the station of the core pace the starts too.
 /// Each change carries the number of its join, and the port drops a change of an earlier join or of a join before a leave.
-/// A leave that the full queue refused waits in the port and goes to the thread at a later read of the changes, and a later join replaces it.
+/// A leave that the full queue refused waits in the port and goes to the thread at a later read of the changes.
+/// A later join that enters the queue replaces that leave.
 /// A port whose thread failed to start fails each join.
 pub struct RadioWifi {
     orders: Option<SyncSender<Order>>,
@@ -116,7 +117,11 @@ impl RadioWifi {
     fn order_join(&mut self, number: u32, station: Station) {
         // The refusal drops the order with its station settings at once, so no passphrase waits in it.
         let refused = match offer(self.orders.as_ref(), Order::Join { number, station }) {
-            Offer::Taken => return,
+            Offer::Taken => {
+                // The thread leaves the network before each join, so a queued join replaces a held leave.
+                self.held.clear();
+                return;
+            }
             Offer::Full(_) => "the radio thread is busy",
             Offer::Gone => "the radio thread is gone",
         };
@@ -153,8 +158,6 @@ impl WifiIo for RadioWifi {
     fn join(&mut self, ssid: &[u8], passphrase: Option<&[u8]>) {
         self.number = self.number.wrapping_add(1);
         self.owed = None;
-        // A join leaves the network before, so it replaces a held leave.
-        self.held.clear();
         let passphrase_length = passphrase.map_or(0, <[u8]>::len);
         log::info!(
             "wifi joins a network name of {} octets with a passphrase of {passphrase_length} characters",
