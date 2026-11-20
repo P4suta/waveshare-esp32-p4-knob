@@ -1169,6 +1169,13 @@ The held order rule of the board crate now keeps the last refused control order,
 A review of that repair found that the Wi-Fi port cleared the held leave at each join, before it knew whether the join entered the queue.
 A refused join would then have left neither a leave nor a join on the way, so the device would have stayed on the network that the core left.
 The port now clears the held leave once a join enters the queue.
+A review of the report link repair found that the USB stack marks the device configured before the callback that counts the down of the configuration.
+A read of the cable port between the two would have found it ready with the count of the earlier configuration.
+The link would then have shown an up, a down, and an up again.
+The violated contract was the change rule of the link, which reports each departure and each return once.
+The earlier component cases ran the configuration and its callback in one step, so no case read the port between them.
+The component now holds the readiness back until the callback ran.
+A case reads the port in that window, after a bus reset, across a suspend, and after a reset at the end of a suspend.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.

@@ -25,7 +25,7 @@ bool knob_usb_mounted(void);
  * A discarded report changes no counter, because its sender reads the changed count of downs. */
 bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t length, uint32_t downs);
 
-/* Reports whether a host has configured the device and the bus runs without a suspend. */
+/* Reports whether a host has configured the device, the device task counted the down of that configuration, and the bus runs without a suspend. */
 bool knob_usb_ready(void);
 
 /* Counts the input reports that the host took since the start, wrapping at the end of the range. */

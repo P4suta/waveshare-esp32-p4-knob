@@ -295,11 +295,24 @@ static void host_arrives(void)
     tud_mount_cb();
 }
 
-/* A bus reset clears the configuration without a callback, and the host then sets a configuration again. */
+/* The interrupt of the bus hands the reset to the event hook, and the device task clears the configuration later without a callback. */
+static void host_resets_the_bus(void)
+{
+    tud_event_hook_cb(DEVICE_PORT, DCD_EVENT_BUS_RESET, true);
+    bus.mounted = false;
+}
+
+/* A bus reset clears the configuration, and the host then sets a configuration again. */
 static void host_resets_the_bus_and_configures_again(void)
 {
-    bus.mounted = false;
+    host_resets_the_bus();
     host_arrives();
+}
+
+/* The bus ends a suspend, and the component takes no callback for it. */
+static void host_resumes(void)
+{
+    bus.suspended = false;
 }
 
 /* A host that breaks the reset recovery time of the bus returns within one round of the device task. */
@@ -327,6 +340,7 @@ static void start(void)
     s_midi = NULL;
     atomic_store(&s_midi_failed, 0);
     atomic_store(&s_midi_open, false);
+    atomic_store(&s_configured, false);
     s_midi_holding = false;
     s_midi_sent = 0;
     queues_made = 0;
@@ -391,10 +405,44 @@ static void a_report_stamped_before_a_suspend_never_leaves_after_the_resume(void
     device_step();
     REQUIRE(knob_usb_hid_report(2, press, sizeof press, stamp));
     device_step();
-    bus.suspended = false;
+    bus.event = host_resumes;
     device_step();
     REQUIRE(bus.sent == 0);
     REQUIRE(knob_usb_failed() == 0);
+}
+
+/* The stack marks the device configured before it runs the callback that counts the down of the configuration. */
+static void a_configuration_counts_as_ready_once_its_down_counted(void)
+{
+    start();
+    bus.mounted = true;
+    REQUIRE(!knob_usb_ready());
+    tud_mount_cb();
+    uint32_t stamp = knob_usb_downs();
+    REQUIRE(knob_usb_ready());
+    /* The interrupt takes the readiness before the device task clears the configuration. */
+    tud_event_hook_cb(DEVICE_PORT, DCD_EVENT_BUS_RESET, true);
+    REQUIRE(!knob_usb_ready());
+    bus.mounted = false;
+    bus.mounted = true;
+    REQUIRE(!knob_usb_ready());
+    tud_mount_cb();
+    REQUIRE(knob_usb_ready() && knob_usb_downs() == stamp + 1);
+    host_suspends();
+    REQUIRE(!knob_usb_ready());
+    host_resumes();
+    REQUIRE(knob_usb_ready() && knob_usb_downs() == stamp + 2);
+    /* A host that ends the configuration and sets one again without a reset. */
+    host_leaves();
+    bus.mounted = true;
+    REQUIRE(!knob_usb_ready());
+    tud_mount_cb();
+    REQUIRE(knob_usb_ready());
+    /* A host that resets the bus at the end of a suspend, so the end of the suspend reaches the device task first. */
+    host_suspends();
+    tud_event_hook_cb(DEVICE_PORT, DCD_EVENT_BUS_RESET, true);
+    host_resumes();
+    REQUIRE(!knob_usb_ready());
 }
 
 /* The report waits in the endpoint, and the reset drops it without a completion or a failure. */
@@ -719,6 +767,7 @@ int main(void)
     RUN(a_departure_empties_a_queued_current_report);
     RUN(a_report_stamped_before_a_departure_leaves_unsent_while_no_host_holds_the_link);
     RUN(a_report_stamped_before_a_suspend_never_leaves_after_the_resume);
+    RUN(a_configuration_counts_as_ready_once_its_down_counted);
     RUN(a_new_configuration_after_a_bus_reset_counts_a_down);
     RUN(a_report_stamped_before_a_quick_return_never_leaves);
     RUN(only_the_current_report_behind_a_stale_one_leaves);

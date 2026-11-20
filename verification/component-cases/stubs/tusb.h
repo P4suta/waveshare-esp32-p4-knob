@@ -33,6 +33,7 @@ uint32_t tud_midi_packet_write_n(const uint8_t packets[], uint32_t n_packets);
 void tud_mount_cb(void);
 void tud_umount_cb(void);
 void tud_suspend_cb(bool remote_wakeup_en);
+void tud_event_hook_cb(uint8_t rhport, uint32_t eventid, bool in_isr);
 void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report, uint16_t length);
 void tud_hid_report_failed_cb(uint8_t instance, hid_report_type_t report_type, uint8_t const *report,
                               uint16_t transferred);

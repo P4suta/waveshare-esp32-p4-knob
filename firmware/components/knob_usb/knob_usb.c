@@ -7,6 +7,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "tusb.h"
+#include "device/dcd.h"
 
 #include "knob_usb.h"
 #include "usb_descriptors.h"
@@ -58,6 +59,9 @@ static QueueHandle_t s_midi;
 static atomic_uint s_midi_failed;
 /* Whether a host holds the instrument interface, which the device task sets at each round and clears at each down. */
 static atomic_bool s_midi_open;
+/* Whether the device task counted the down of the present configuration, which a bus reset and a departure clear.
+ * A suspend leaves it, because the stack reports the suspend in its own readiness. */
+static atomic_bool s_configured;
 /* The set that the device task writes and the count of its packets that left, which only that task reads and writes. */
 static midi_set_t s_midi_set;
 static uint8_t s_midi_sent;
@@ -93,19 +97,33 @@ static void link_down(void)
 /* Runs on the device task, so the senders on other tasks read the state of the interface without a call of the stack. */
 static void midi_look(void)
 {
-    atomic_store(&s_midi_open, tud_ready() && tud_midi_mounted());
+    atomic_store(&s_midi_open, atomic_load(&s_configured) && tud_ready() && tud_midi_mounted());
 }
 
 /* A bus reset clears the configuration and the report in the endpoint without a callback, and the host then sets a configuration again.
- * Each configuration counts a down, so a report that a reset dropped counts as lost. */
+ * Each configuration counts a down, so a report that a reset dropped counts as lost.
+ * The stack marks the device configured before this callback, so the port counts as ready once that down counted. */
 void tud_mount_cb(void)
 {
     link_down();
+    atomic_store(&s_configured, true);
     midi_look();
+}
+
+/* Runs in the interrupt of the bus for each event, so it touches one atomic flag alone.
+ * The device task clears the configuration of a bus reset later and without a callback, so the readiness ends here at once. */
+void tud_event_hook_cb(uint8_t rhport, uint32_t eventid, bool in_isr)
+{
+    (void)rhport;
+    (void)in_isr;
+    if (eventid == DCD_EVENT_BUS_RESET) {
+        atomic_store(&s_configured, false);
+    }
 }
 
 void tud_umount_cb(void)
 {
+    atomic_store(&s_configured, false);
     link_down();
 }
 
@@ -269,7 +287,7 @@ bool knob_usb_mounted(void)
 
 bool knob_usb_ready(void)
 {
-    return s_task != NULL && tud_ready();
+    return s_task != NULL && atomic_load(&s_configured) && tud_ready();
 }
 
 uint32_t knob_usb_taken(void)

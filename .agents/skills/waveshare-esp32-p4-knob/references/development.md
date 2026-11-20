@@ -508,7 +508,10 @@ The counter of the component lives in static storage, so it holds zero before an
 It logs how often it restored a counter when its tail ends.
 Every output pin takes its first level from the board crate through the helper of `output.rs`, and each line starts inactive or in reset.
 The host link port takes the USB adapter of `link.rs`, which reads the USB component every 500 µs.
-The link counts as up while a host has configured the device and the bus runs without a suspend.
+The link counts as up once the device task counted the down of the configuration that a host set, while the bus runs without a suspend.
+The stack marks the device configured before the callback that counts that down, so the component holds the readiness back until the callback ran.
+A bus reset ends the readiness in the event hook of the stack, which runs in the interrupt of the bus before the device task clears the configuration.
+A departure ends it too, while a suspend leaves it to the stack, so a reset at the end of a suspend still ends it.
 The link rule of the board crate turns the readiness and the count of downs into changes one by one.
 A departure and a return between two reads show as a down and an up.
 A send queues one report and completes when the count of taken reports grows, and the delivery rule of the board crate decides that outcome.
