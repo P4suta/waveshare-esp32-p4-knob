@@ -1125,6 +1125,11 @@ The earlier passes over the encoder left mutants that kept the behavior: `>=` fo
 The encoder now takes a range match and the packets take addition, and the encodings proof covers the rewrite.
 `mise x -- just check-assurance` refuses a missing, failed, or stale receipt of each suite, and the plan's host image doesn't exist yet.
 The passes of 2026-11-21 wrote the four receipts, and the gate refuses a suite again once one of its covered files changes.
+After the repairs of the two reviews, the four suites ran again on 2026-11-21 in the image of the fourth format.
+The run took a detached worktree at the commit of the congestion repair, so its receipts stayed out of the repair commits.
+The later repairs left the covered files of the core, the fuzz package, and both lockfiles as they were, and the gate accepted the receipts in the checkout.
+The proofs passed in three containers, and the six fuzz targets, `app_events` among them, ran 100,000 times each without a crash.
+Miri passed the tests of its four targets, and cargo-mutants caught 37 of the 42 mutants of the instrument encoder and counted the other five as unviable.
 
 ## Completion before device delivery
 

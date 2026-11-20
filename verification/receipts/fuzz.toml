@@ -3,9 +3,9 @@ version = 1
 suite = "fuzz"
 result = "pass"
 image = "sha256:cb51a4d4cba84842e9955dae90fe5e1d9874eb790cb5b852178b703ec219a80d"
-inventory_sha256 = "10111aae651f34ecb373b61c959a08cdb39dcbb139c46786af6544f6cd25fd72"
-sources_sha256 = "b02e350a8fb4a750eca27dad71aa8256f3f03c4118e76c5ce55dc46c85992fb6"
-containers = 5
+inventory_sha256 = "a0b06495ad3781151475a13c92bbdf32c267f8ae7b18dec15e97ddc7fe212bc2"
+sources_sha256 = "e48cb7d3efa232da51b6617914eab93617d4728d48b9c6fd116bed1a22df1e24"
+containers = 6
 
 [tools]
 nightly = "nightly-2026-08-21"
