@@ -250,6 +250,8 @@ enum Logged {
     Wireless(WirelessRow),
     /// The Bluetooth list became the view or moved its highlight to this row.
     Bluetooth(BluetoothRow),
+    /// The radio has to pair a new host in the place of the chosen one.
+    Pair,
     /// The display list became the view or moved its highlight to this setting.
     Display(Setting),
     /// The values of a setting became the view or moved their highlight to this value.
@@ -389,6 +391,7 @@ impl Bench {
             shift,
             card,
             cue,
+            pair,
         } = transition.effects;
         self.cues.extend(cue);
         let mut effects = Vec::new();
@@ -429,6 +432,9 @@ impl Bench {
         effects.extend(midi.map(Logged::Midi));
         if card {
             effects.push(Logged::Card);
+        }
+        if pair {
+            effects.push(Logged::Pair);
         }
         self.effects.extend(&effects);
         effects
@@ -561,6 +567,7 @@ impl Bench {
                 | Logged::Device(_)
                 | Logged::Wireless(_)
                 | Logged::Bluetooth(_)
+                | Logged::Pair
                 | Logged::Diagnostics(_)
                 | Logged::Sheet(_)
                 | Logged::Display(_)
@@ -592,6 +599,7 @@ impl Bench {
                 | Logged::Device(_)
                 | Logged::Wireless(_)
                 | Logged::Bluetooth(_)
+                | Logged::Pair
                 | Logged::Diagnostics(_)
                 | Logged::Sheet(_)
                 | Logged::Display(_)
@@ -614,6 +622,13 @@ impl Bench {
         self.effects
             .iter()
             .filter(|effect| **effect == Logged::Haptic)
+            .count()
+    }
+
+    fn pairings(&self) -> usize {
+        self.effects
+            .iter()
+            .filter(|effect| matches!(effect, Logged::Pair))
             .count()
     }
 
@@ -4690,6 +4705,33 @@ fn a_board_with_a_radio_keeps_a_radio_host_through_the_wireless_and_bluetooth_li
             chosen: SystemRow::Wireless
         }
     );
+}
+
+#[test]
+fn the_pair_row_asks_the_radio_to_pair_and_stays_on_its_list() {
+    let mut bench = Bench::on_a_radio_board();
+    bench.key(POWER_KEY);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    bench.key(BOOT_KEY);
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    let row = View::Bluetooth {
+        chosen: BluetoothRow::Pair,
+    };
+    assert_eq!(bench.app.view(), row, "the pair row follows the host row");
+    assert_eq!(bench.pairings(), 0, "a highlight pairs nothing");
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        row,
+        "the list stays while the radio pairs"
+    );
+    assert_eq!(bench.pairings(), 1);
+    assert!(bench.kept.is_empty(), "a pairing keeps no setting");
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.pairings(), 2, "each press asks again");
 }
 
 #[test]

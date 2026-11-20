@@ -187,6 +187,7 @@ The radio port also fills `BluetoothIo`, which states whether the board holds a 
 The link task passes the stored host to the radio before it watches a link, and later each host that a key keeps.
 It sends the releases to a radio host that carries before the move, and it counts the radio as lost until the next host comes up.
 After a move, the adapter reports the link of the chosen host alone, so a change that the earlier host left never counts.
+A pairing takes the same releases and counts the radio as lost until a new host bonds in the place of the chosen one.
 The core forgets what was down on a lost link.
 A link that stops carrying while its host stays takes the releases of every report from the link task first.
 The firmware fills the radio port with a placeholder whose link never comes up, until the wireless issues start the coprocessor.
@@ -412,6 +413,7 @@ A script line with an unknown command, a missing or surplus argument, or a numbe
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.
 A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.
 A `radio` line names the number of the radio host before the same words for a report that the radio link took.
+A `pair` line names the number of the radio host whose bond the radio forgot.
 A `brightness` line holds the parameter byte of each brightness command that the panel took, the one of its start included.
 A `pixels` line states that the panel turned its pixels off, or on again after they were off.
 A `store` line holds the bytes of each record that the store took.

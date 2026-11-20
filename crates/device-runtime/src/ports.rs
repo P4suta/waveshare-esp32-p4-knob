@@ -352,6 +352,11 @@ pub trait BluetoothIo {
     /// The link of the earlier host drops.
     /// From the return on, [`HidIo::changed`] reports the link of the chosen host alone, so a change that the earlier host left in the queue never counts for the next one.
     fn choose(&mut self, host: RadioHost);
+
+    /// Forgets the bond of the chosen host and accepts a new host in its place.
+    ///
+    /// The link of the chosen host drops, and [`HidIo::changed`] reports the link of the new host from the return on.
+    fn pair(&mut self);
 }
 
 /// The counters of the USB port, which the USB sheet shows.

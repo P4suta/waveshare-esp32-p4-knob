@@ -1539,6 +1539,7 @@ pub struct FakeRadio<'a> {
     changes: Receiver<(RadioHost, bool)>,
     taken: Sender<(RadioHost, Report)>,
     answers: Receiver<Result<(), LinkLost>>,
+    pairs: Sender<RadioHost>,
 }
 
 impl HidIo for FakeRadio<'_> {
@@ -1571,6 +1572,10 @@ impl BluetoothIo for FakeRadio<'_> {
     fn choose(&mut self, host: RadioHost) {
         self.hosts.chosen.set(host);
         self.hosts.choices.set(self.hosts.choices.get() + 1);
+    }
+
+    fn pair(&mut self) {
+        let _bench_left = self.pairs.send(self.hosts.chosen.get());
     }
 }
 
@@ -1997,6 +2002,7 @@ pub struct Wires {
     radio_link: Sender<(RadioHost, bool)>,
     radio_taken: Receiver<(RadioHost, Report)>,
     radio_answers: Sender<Result<(), LinkLost>>,
+    radio_pairs: Receiver<RadioHost>,
     panel_steps: Receiver<PanelStep>,
     frames: Receiver<Vec<u8>>,
     drives: Receiver<(u64, Drive)>,
@@ -2016,6 +2022,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (radio_link, radio_changes) = channel();
     let (radio_taken_reports, radio_taken) = channel();
     let (radio_answers, radio_link_answers) = channel();
+    let (radio_paired, radio_pairs) = channel();
     let (steps, panel_steps) = channel();
     let (shown_frames, frames) = channel();
     let (motor_drives, drives) = channel();
@@ -2096,6 +2103,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 changes: radio_changes,
                 taken: radio_taken_reports,
                 answers: radio_link_answers,
+                pairs: radio_paired,
             },
         },
         Wires {
@@ -2107,6 +2115,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             radio_link,
             radio_taken,
             radio_answers,
+            radio_pairs,
             panel_steps,
             frames,
             drives,
@@ -2170,6 +2179,8 @@ pub enum Output {
         host: RadioHost,
         report: Report,
     },
+    /// The radio forgot the bond of a host to accept a new one in its place.
+    Pair { at: u64, host: RadioHost },
     /// The panel took a brightness, as the parameter byte of its command.
     Brightness { at: u64, level: u8 },
     /// The panel turned its pixels off, or on again after they were off.
@@ -2223,6 +2234,8 @@ pub struct Bench<'a> {
     pub radio_sent: Vec<Report>,
     /// Every report that the radio link took with the host that took it, in order.
     radio_took: Vec<(RadioHost, Report)>,
+    /// Every host whose bond the radio forgot for a pairing, in order.
+    pub pairings: Vec<RadioHost>,
     /// Every call that the panel took, in order.
     pub panel: Vec<PanelStep>,
     /// Every frame that the panel showed, in order.
@@ -2268,6 +2281,7 @@ impl<'a> Bench<'a> {
             sent: Vec::new(),
             radio_sent: Vec::new(),
             radio_took: Vec::new(),
+            pairings: Vec::new(),
             panel: Vec::new(),
             frames: Vec::new(),
             motor: Vec::new(),
@@ -2340,6 +2354,10 @@ impl<'a> Bench<'a> {
             for (at, on) in self.rig.codec.switches.take() {
                 self.outputs.push(Output::Amplifier { at, on });
                 self.amplifier.push((at, on));
+            }
+            for host in self.wires.radio_pairs.try_iter() {
+                self.outputs.push(Output::Pair { at: now, host });
+                self.pairings.push(host);
             }
             for (at, on) in self.rig.input.switches.take() {
                 self.outputs.push(Output::Input { at, on });

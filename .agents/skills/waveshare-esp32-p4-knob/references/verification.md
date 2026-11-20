@@ -303,6 +303,7 @@ The core tests reject a highlight that switches the radio host and a kept host t
 The radio host cases reject a stored host that reaches the radio after a change of a link and a move that skips the releases of the host that carries.
 They reject a radio that counts as held after a move and a change from the previous host that raises the link of the next one.
 They reject a second move for the chosen host and a move under the USB link that reaches a host.
+The pairing cases reject a pairing that skips the releases of the host that carries and a pairing under the USB link that reaches a host.
 The development reference named format 2 of the settings record after the sound took format 3.
 The violated contract was the rule that a reference states the layout of each record.
 No check compares the format that a reference names with the format of the code, so the record of the radio host found the stale sentence.
@@ -756,7 +757,7 @@ No device has shown the audio page, so no session has compared its path and its 
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
 No radio link has come up, because the firmware fills its port with a placeholder, so no host has taken a report over the radio.
-The placeholder holds no radio, so no device offers the wireless row.
+The placeholder holds no radio, so no device offers the wireless row, and no host has bonded to the device.
 No case covers a previous host that never answers the releases of a move, so a move waits for those answers as each send of the link task does.
 No device has taken a step of the input codec, so no session has seen the input path run.
 No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
@@ -831,5 +832,6 @@ The program page brought the host size to 6,448 bytes and the emulated size to 5
 The radio link brought the host size to 6,600 bytes and the emulated size to 5,144 bytes.
 The releases of a handover brought the host size to 6,664 bytes and the emulated size to 5,192 bytes.
 The radio host brought the host size to 6,840 bytes and the emulated size to 5,224 bytes.
+The pairing brought the host size to 6,928 bytes and the emulated size to 5,240 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

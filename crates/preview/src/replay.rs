@@ -11,13 +11,14 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 11] = [
+pub const OUTPUTS: [&str; 12] = [
     "amplifier",
     "brightness",
     "frame",
     "input",
     "midi",
     "motor",
+    "pair",
     "pixels",
     "radio",
     "report",
@@ -64,6 +65,7 @@ impl Recording {
     /// It adds the count of the samples that left while nothing reached the ear.
     /// A `report` line ends with the report identifier and the payload bytes that the host took.
     /// A `radio` line names the number of the radio host before the same words.
+    /// A `pair` line names the number of the radio host whose bond the radio forgot.
     #[must_use]
     pub fn log(&self) -> String {
         self.lines.iter().map(|line| format!("{line}\n")).collect()
@@ -196,6 +198,7 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
             Output::Radio { at, host, report } => {
                 format!("{at} radio {} {}", host.number(), taken_words(report))
             }
+            Output::Pair { at, host } => format!("{at} pair {}", host.number()),
             Output::Brightness { at, level } => format!("{at} brightness {level}"),
             Output::Pixels { at, lit } => format!("{at} pixels {}", if lit { "on" } else { "off" }),
             Output::Store { at, record } => {

@@ -947,6 +947,74 @@ fn a_moving_highlight_over_the_radio_hosts_moves_no_radio() -> io::Result<()> {
     Ok(())
 }
 
+/// Asks the radio to pair from the Bluetooth list, from the layer view of a profile, and returns to the layer view.
+fn pair_radio_host(bench: &mut Bench<'_>, profile: &Profile) -> io::Result<()> {
+    let place = SystemRows::of(profile, true)
+        .position(SystemRow::Wireless)
+        .ok_or_else(|| io::Error::other("a board with a radio offers the wireless row"))?;
+    bench.press(Key::Power)?;
+    for _ in 0..place {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    for _ in 0..2 {
+        bench.press(Key::Boot)?;
+    }
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..3 {
+        bench.press(Key::Power)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_pairing_frees_the_chosen_host_after_its_releases() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.radio(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    pair_radio_host(&mut bench, &DESK)?;
+    let released = all(&[&RELEASES, &RELEASES]);
+    assert_eq!(
+        bench.radio_sent_to(RadioHost::First),
+        released,
+        "the host ends with the releases before the radio forgets its bond"
+    );
+    assert_eq!(bench.pairings, [RadioHost::First]);
+
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.radio_sent_to(RadioHost::First),
+        released,
+        "the radio counts as lost until a host comes up"
+    );
+    bench.radio(true)?;
+    assert_eq!(
+        bench.radio_sent_to(RadioHost::First),
+        all(&[&released, &RELEASES]),
+        "the new host starts with the releases"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pairing_under_the_usb_link_reaches_no_host() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    pair_radio_host(&mut bench, &DESK)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(bench.pairings, [RadioHost::First]);
+    assert_eq!(bench.radio_sent, [], "the radio carried nothing");
+    assert_eq!(
+        bench.sent,
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_INCREMENT)]),
+        "the USB host takes no second round of releases"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_report_in_flight_when_the_usb_link_drops_releases_first_on_the_radio() -> io::Result<()> {
     bench!(rig, bench, DESK);

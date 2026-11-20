@@ -166,6 +166,8 @@ pub struct Effects {
     ///
     /// An end cues its signal whatever the sound setting, and a tick cues the loudness in effect.
     pub cue: Option<Cue>,
+    /// The radio has to pair a new host in the place of the chosen one.
+    pub pair: bool,
 }
 
 /// The next state with the effects of one event.
@@ -244,6 +246,8 @@ struct Asked {
     keep: bool,
     /// A key on the card page asked the slot again.
     card: bool,
+    /// A key on the pair row asked the radio to pair.
+    pair: bool,
 }
 
 impl Asked {
@@ -252,6 +256,7 @@ impl Asked {
             tick,
             keep: false,
             card: false,
+            pair: false,
         }
     }
 }
@@ -526,6 +531,7 @@ impl App {
                 light: (self.light != began_light).then_some(self.light),
                 shift: (self.shift() != began_shift).then_some(self.shift()),
                 card: asked.card,
+                pair: asked.pair,
                 cue: if signal {
                     Some(Cue::Signal)
                 } else if asked.tick {
@@ -696,6 +702,12 @@ impl App {
             } => Destination::Screen(Screen::Bluetooth {
                 chosen: BluetoothRow::Setting(Setting::RadioHost),
             }),
+            Screen::Bluetooth {
+                chosen: BluetoothRow::Pair,
+            } => {
+                asked.pair = true;
+                return asked;
+            }
             Screen::Settings {
                 chosen: SettingsRow::Display,
             } => Destination::Screen(Screen::Display {

@@ -57,7 +57,7 @@ const RECORDED: [(&str, &str); 30] = [
     ),
     (
         "bluetooth-list",
-        "f8180456c7c997a959e2f30d127ebb7188aa9612835c2c65a8ee4b16b42958d1",
+        "b3a4959f0fe650fa164980cd3f60174003d237108909c15091cf65ffa6aaa0db",
     ),
     (
         "bus-sheet",

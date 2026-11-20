@@ -582,6 +582,7 @@ impl BluetoothList {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let words = BluetoothRow::ALL.map(|listed| match listed {
             BluetoothRow::Setting(setting) => Words::of(setting, self.settings),
+            BluetoothRow::Pair => Words::Fixed(""),
         });
         let mut rows = [Row {
             entry: named(Setting::RadioHost),
@@ -591,6 +592,10 @@ impl BluetoothList {
             *row = Row {
                 entry: match listed {
                     BluetoothRow::Setting(setting) => named(setting),
+                    BluetoothRow::Pair => Entry {
+                        icon: Icon::Lock,
+                        label: "Pair",
+                    },
                 },
                 value: words.as_str(),
             };

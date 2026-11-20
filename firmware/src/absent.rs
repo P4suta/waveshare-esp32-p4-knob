@@ -25,4 +25,6 @@ impl BluetoothIo for RadioLink {
     }
 
     fn choose(&mut self, _host: RadioHost) {}
+
+    fn pair(&mut self) {}
 }

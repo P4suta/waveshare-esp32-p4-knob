@@ -35,11 +35,13 @@ impl WirelessRow {
 pub enum BluetoothRow {
     /// One setting with the values that it offers.
     Setting(Setting),
+    /// The pairing of a new host in the place of the chosen one.
+    Pair,
 }
 
 impl BluetoothRow {
     /// The rows of the Bluetooth list in their order.
-    pub const ALL: [Self; 1] = [Self::Setting(Setting::RadioHost)];
+    pub const ALL: [Self; 2] = [Self::Setting(Setting::RadioHost), Self::Pair];
 }
 
 /// One row of the settings list.

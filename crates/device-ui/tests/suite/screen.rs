@@ -430,16 +430,21 @@ fn the_wireless_list_holds_the_bluetooth_row_and_the_bluetooth_list_holds_the_ho
             == listed("Wireless", &[(Icon::Bluetooth, "Bluetooth", "")], 0)
     );
     for host in RadioHost::ALL {
-        let list = BluetoothList {
-            chosen: BluetoothRow::Setting(Setting::RadioHost),
-            settings: Settings::DEFAULT.with_radio_host(host),
-        };
         let value = format!("Host {}", host.number());
-        assert!(
-            drawn(|canvas| list.draw(canvas))
-                == listed("Bluetooth", &[(Icon::Bluetooth, "Host", value.as_str())], 0),
-            "{host:?}"
-        );
+        let rows = [
+            (Icon::Bluetooth, "Host", value.as_str()),
+            (Icon::Lock, "Pair", ""),
+        ];
+        for (index, chosen) in BluetoothRow::ALL.into_iter().enumerate() {
+            let list = BluetoothList {
+                chosen,
+                settings: Settings::DEFAULT.with_radio_host(host),
+            };
+            assert!(
+                drawn(|canvas| list.draw(canvas)) == listed("Bluetooth", &rows, index),
+                "{host:?} {chosen:?}"
+            );
+        }
     }
 }
 

@@ -118,8 +118,10 @@ cases = [
   "choosing_the_chosen_radio_host_again_changes_nothing",
   "a_radio_host_chosen_under_the_usb_link_reaches_no_host",
   "a_moving_highlight_over_the_radio_hosts_moves_no_radio",
+  "a_pairing_frees_the_chosen_host_after_its_releases",
+  "a_pairing_under_the_usb_link_reaches_no_host",
 ]
-simulator = { commands = ["radio"], outputs = ["radio"] }
+simulator = { commands = ["radio"], outputs = ["radio", "pair"] }
 diagnostics = { deferred = "wireless" }
 settings = { items = ["radio_host"] }
 firmware = { placeholder = "RadioLink", deferred = "wireless" }

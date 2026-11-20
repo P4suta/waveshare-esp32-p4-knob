@@ -348,6 +348,9 @@ async fn app_task(
             // The kept value applies without its record, so a failed write leaves the next keep to write.
             written = save(&mut store, &kept).ok().map(|()| kept);
         }
+        if effects.pair {
+            system.pairings.signal(());
+        }
         // A highlight previews no host, so the radio moves on a kept host alone.
         if let Some(kept) = effects.kept
             && kept.radio_host() != radio_host
@@ -382,6 +385,15 @@ async fn app_task(
     }
 }
 
+/// What a key asked of the radio, which moves its link away from the host that carried.
+#[derive(Clone, Copy)]
+enum RadioAsk {
+    /// Move to another host.
+    Choose(RadioHost),
+    /// Forget the bond of the chosen host and accept a new one in its place.
+    Pair,
+}
+
 /// Reports each change of the carrying link to the core and sends each report that the core asks for over that link.
 ///
 /// The core chooses the carrying link from the hosts that the USB link and the radio link hold.
@@ -402,33 +414,26 @@ async fn hid_task(
     // The stored host reaches the radio ahead of any change of a link.
     radio.choose(host);
     loop {
-        match select4(
-            usb.changed(),
-            radio.changed(),
-            system.outbox.receive(),
-            system.radio_hosts.wait(),
+        let waited = select(
+            select4(
+                usb.changed(),
+                radio.changed(),
+                system.outbox.receive(),
+                system.radio_hosts.wait(),
+            ),
+            system.pairings.wait(),
         )
-        .await
-        {
-            Either4::First(held) => usb_held = held,
-            Either4::Second(held) => radio_held = held,
-            Either4::Fourth(chosen) => {
-                if chosen == host {
-                    continue;
-                }
-                // The radio host that carries takes the releases while it still holds the link.
-                if carrying == Some(Transport::Radio) {
-                    for report in RELEASES {
-                        if radio.send(report).await.is_err() {
-                            break;
-                        }
-                    }
-                }
-                radio.choose(chosen);
-                host = chosen;
-                radio_held = false;
+        .await;
+        let ask = match waited {
+            Either::First(Either4::First(held)) => {
+                usb_held = held;
+                None
             }
-            Either4::Third(outgoing) => {
+            Either::First(Either4::Second(held)) => {
+                radio_held = held;
+                None
+            }
+            Either::First(Either4::Third(outgoing)) => {
                 if outgoing.link_changes != link_changes {
                     continue;
                 }
@@ -442,6 +447,31 @@ async fn hid_task(
                 }
                 continue;
             }
+            Either::First(Either4::Fourth(chosen)) => {
+                if chosen == host {
+                    continue;
+                }
+                Some(RadioAsk::Choose(chosen))
+            }
+            Either::Second(()) => Some(RadioAsk::Pair),
+        };
+        if let Some(ask) = ask {
+            // The radio host that carries takes the releases while it still holds the link.
+            if carrying == Some(Transport::Radio) {
+                for report in RELEASES {
+                    if radio.send(report).await.is_err() {
+                        break;
+                    }
+                }
+            }
+            match ask {
+                RadioAsk::Choose(chosen) => {
+                    radio.choose(chosen);
+                    host = chosen;
+                }
+                RadioAsk::Pair => radio.pair(),
+            }
+            radio_held = false;
         }
         let next = carrier(usb_held, radio_held);
         if next == carrying {

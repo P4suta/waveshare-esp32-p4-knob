@@ -212,8 +212,15 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
             .collect::<Vec<_>>(),
         ["on", "off"]
     );
-    // The radio link carries the reports while no USB host holds the device.
-    let radioed = record("radio up\nwait 600\nturn cw\n")?.log();
+    // The radio link carries the reports while no USB host holds the device, and the pair row of the Bluetooth list pairs.
+    let wireless = SystemRows::of(&DESK, true)
+        .position(SystemRow::Wireless)
+        .ok_or_else(|| io::Error::other("the built-in profile lists the wireless row"))?;
+    let radioed = record(&format!(
+        "radio up\nwait 600\nturn cw\npress power\nturn cw {wireless}\nwait 200\npress boot\npress boot\nturn cw\nwait 200\npress boot\nwait 200\n"
+    ))?
+    .log();
+    assert_eq!(untimed(&radioed, "pair"), ["pair 1"]);
     let mut kinds: Vec<&str> = Vec::new();
     for log in [&dimmed, &sounded, &listened, &radioed] {
         assert!(log.ends_with('\n'));

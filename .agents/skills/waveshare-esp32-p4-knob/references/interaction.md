@@ -200,6 +200,7 @@ The row `Wireless` opens the wireless list, which holds the row `Bluetooth` unti
 The row `Bluetooth` opens the Bluetooth list, whose row `Host` shows the radio host that takes the reports of the radio.
 Its values list offers `Host 1`, `Host 2`, and `Host 3`, and a moving highlight switches no host before the `BOOT` key keeps one.
 A kept host moves the radio after the releases of the host that carries, and the radio counts as lost until the next host comes up.
+The row `Pair` asks the radio to forget the bond of the chosen host and to accept a new host in its place, after the same releases, and the list stays.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.

@@ -118,8 +118,17 @@ fn a_board_with_a_radio_ends_the_system_list_with_the_wireless_row() {
 fn the_wireless_list_holds_the_bluetooth_row_and_the_bluetooth_list_holds_its_settings() {
     assert_eq!(WirelessRow::ALL, [WirelessRow::Bluetooth]);
     assert_eq!(
-        BluetoothRow::ALL,
-        Setting::BLUETOOTH.map(BluetoothRow::Setting)
+        BluetoothRow::ALL.as_slice(),
+        [
+            BluetoothRow::Setting(Setting::RadioHost),
+            BluetoothRow::Pair
+        ]
+        .as_slice()
+    );
+    assert!(
+        Setting::BLUETOOTH
+            .iter()
+            .all(|setting| BluetoothRow::ALL.contains(&BluetoothRow::Setting(*setting)))
     );
     assert!(WirelessRow::ALL.len() <= SystemRows::MOST);
     assert!(BluetoothRow::ALL.len() <= SystemRows::MOST);

@@ -129,6 +129,8 @@ pub struct System {
     pub panel_starts: Cell<u32>,
     /// The radio host that a key kept last, which the core task passes to the link task.
     pub radio_hosts: Signal<NoopRawMutex, RadioHost>,
+    /// A key on the pair row asked the radio to pair, which the core task passes to the link task.
+    pub pairings: Signal<NoopRawMutex, ()>,
 }
 
 impl System {
@@ -158,6 +160,7 @@ impl System {
             microphones: Cell::new(MicrophoneReading::START),
             panel_starts: Cell::new(0),
             radio_hosts: Signal::new(),
+            pairings: Signal::new(),
         }
     }
 }
