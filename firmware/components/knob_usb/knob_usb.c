@@ -87,6 +87,13 @@ static void link_down(void)
     }
 }
 
+/* A bus reset clears the configuration and the report in the endpoint without a callback, and the host then sets a configuration again.
+ * Each configuration counts a down, so a report that a reset dropped counts as lost. */
+void tud_mount_cb(void)
+{
+    link_down();
+}
+
 void tud_umount_cb(void)
 {
     link_down();

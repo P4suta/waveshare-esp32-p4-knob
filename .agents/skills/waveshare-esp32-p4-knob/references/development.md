@@ -323,7 +323,12 @@ The stack keeps one bond for each peer, so a peer that bonds a second slot leave
 The thread changes the address after the stack confirms the stop of the advertising, because the stack refuses a new address while it advertises.
 The radio hands out no key of its own identity, so each slot address stays the identity that a host bonds.
 The port tags each change of the link with the generation of the last choice or pairing and drops a change of an earlier generation.
-A report reaches the thread at once and counts as taken, because a notification of the input profile has no answer.
+A send orders one numbered report and waits up to 5 s for the thread to answer whether the input profile took it.
+The profile returns after the confirmation event of the stack over Bluetooth Low Energy, and after the stack queued the report over Classic Bluetooth.
+The profile ignores the status of that event, so a notification that the stack failed after it took the report still counts as taken.
+A refusal, a full queue, and a missing answer count as lost.
+The link rule of the board crate then shows a down and an up while the thread holds the link.
+The port counts each fall of the level that the thread reports, so one rule decides the changes of both report links.
 The thread tries a failed start of the coprocessor again after 30 s and doubles the wait up to 600 s.
 The store keeps the record of the hosts in the entry `radio_hosts` of the namespace `knob`.
 The port states that the board holds the Bluetooth part once its thread started with the radio parts.

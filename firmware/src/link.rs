@@ -108,7 +108,7 @@ impl HidIo for UsbLink {
         let delivery = Delivery::new(start.taken, start.downs, start.failed);
         loop {
             let now = device.counts();
-            match delivery.outcome(now.taken, now.downs, now.failed) {
+            match delivery.outcome(device.ready(), now.taken, now.downs, now.failed) {
                 Outcome::Taken => return Ok(()),
                 Outcome::Lost => {
                     self.watch.lose();

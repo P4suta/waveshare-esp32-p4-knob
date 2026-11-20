@@ -20,7 +20,7 @@ const _: () = {
 pub struct Counts {
     /// The input reports that the host took.
     pub taken: u32,
-    /// The times that the host left or suspended the bus.
+    /// The times that the host left, suspended, or configured the bus.
     pub downs: u32,
     /// The input reports that the bus failed to deliver.
     pub failed: u32,

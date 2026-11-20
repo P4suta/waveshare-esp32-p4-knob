@@ -30,6 +30,7 @@ bool tud_cdc_write_clear(void);
 bool tud_midi_mounted(void);
 uint32_t tud_midi_packet_write_n(const uint8_t packets[], uint32_t n_packets);
 
+void tud_mount_cb(void);
 void tud_umount_cb(void);
 void tud_suspend_cb(bool remote_wakeup_en);
 void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report, uint16_t length);

@@ -33,6 +33,7 @@ use esp_idf_svc::{
     nvs::EspDefaultNvsPartition,
     sys::{ESP_FAIL, EspError},
 };
+use p4knob_bsp::link::{LinkLevel, LinkWatch};
 use std::{
     collections::VecDeque,
     ffi::CStr,
@@ -49,6 +50,10 @@ const STACK_BYTES: usize = 12_288;
 const QUEUE: usize = 16;
 /// The time between two reads of the changes of the radio thread, which bounds the delay of a change of the link.
 const POLL_MILLISECONDS: u64 = 20;
+/// The time between two looks for the answer of the radio thread, which bounds the delay that the wait adds to a report.
+const ANSWER_POLL_MILLISECONDS: u64 = 1;
+/// The longest wait for the radio thread to answer one report, which exceeds the four advertising steps that it can wait for between two orders.
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 /// The time between two looks of the radio thread at the events of the input profile.
 const WATCH: Duration = Duration::from_millis(10);
 /// The longest wait of the radio thread for the stack to confirm one step of the advertising.
@@ -86,20 +91,36 @@ pub struct RadioParts {
 
 /// One call of the port, with the generation of the link that a choice or a pairing begins.
 enum Order {
-    Choose { generation: u32, host: RadioHost },
-    Pair { generation: u32 },
-    Report(Report),
+    Choose {
+        generation: u32,
+        host: RadioHost,
+    },
+    Pair {
+        generation: u32,
+    },
+    /// A report with its number, which the answer of the thread carries back.
+    Report {
+        number: u32,
+        report: Report,
+    },
 }
 
 /// The keyboard over Bluetooth Low Energy, which a thread of its own starts and drives.
 ///
 /// Each choice and pairing begins a generation, and the port drops a change of the link of an earlier generation.
+/// A send waits for the thread to answer whether the stack took the report, and a report without that answer counts as lost.
 /// A port whose thread failed to start reports no link and holds no radio.
 pub struct RadioHid {
     orders: Option<SyncSender<Order>>,
     changes: Option<Receiver<(u32, bool)>>,
+    answers: Option<Receiver<(u32, bool)>>,
     generation: u32,
-    up: bool,
+    /// The levels of the link that the thread reported in the present generation.
+    level: LinkLevel,
+    /// The changes of the link that the runtime took, with a lost report.
+    watch: LinkWatch,
+    /// The number of the last report that the port ordered.
+    number: u32,
 }
 
 impl RadioHid {
@@ -109,8 +130,11 @@ impl RadioHid {
         let absent = Self {
             orders: None,
             changes: None,
+            answers: None,
             generation: 0,
-            up: false,
+            level: LinkLevel::new(),
+            watch: LinkWatch::new(),
+            number: 0,
         };
         let Some(parts) = parts else {
             SETTLED.store(true, Ordering::Release);
@@ -118,6 +142,7 @@ impl RadioHid {
         };
         let (orders, taken) = sync_channel(QUEUE);
         let (reports, changes) = sync_channel(QUEUE);
+        let (answer, answers) = sync_channel(QUEUE);
         let pinned = ThreadSpawnConfiguration {
             pin_to_core: Some(Core::Core1),
             stack_size: STACK_BYTES,
@@ -126,7 +151,7 @@ impl RadioHid {
         .set();
         let spawned = thread::Builder::new()
             .stack_size(STACK_BYTES)
-            .spawn(move || serve(parts, &taken, &reports));
+            .spawn(move || serve(parts, &taken, &reports, &answer));
         if let Err(error) = pinned.and_then(|()| ThreadSpawnConfiguration::default().set()) {
             log::warn!("radio thread takes the default spawn settings: {error}");
         }
@@ -134,6 +159,7 @@ impl RadioHid {
             Ok(_) => Self {
                 orders: Some(orders),
                 changes: Some(changes),
+                answers: Some(answers),
                 ..absent
             },
             Err(error) => {
@@ -151,6 +177,43 @@ impl RadioHid {
             .as_ref()
             .is_some_and(|orders| orders.try_send(order).is_ok())
     }
+
+    /// Begins a generation, whose link starts down for the runtime and for the levels of the thread.
+    fn begin(&mut self) -> u32 {
+        self.generation = self.generation.wrapping_add(1);
+        self.level = LinkLevel::new();
+        self.watch = LinkWatch::new();
+        self.generation
+    }
+
+    /// Orders one report and returns whether the thread answered that the stack took it.
+    ///
+    /// A link that the runtime doesn't hold, a full queue, and an answer that doesn't come within the limit leave the report undelivered.
+    async fn deliver(&mut self, report: Report) -> bool {
+        if !self.watch.up() || !self.level.up() || self.level.downs() != self.watch.downs() {
+            return false;
+        }
+        self.number = self.number.wrapping_add(1);
+        let number = self.number;
+        if !self.order(Order::Report { number, report }) {
+            return false;
+        }
+        let Some(answers) = self.answers.as_ref() else {
+            return false;
+        };
+        let deadline = Instant::now() + ANSWER_LIMIT;
+        loop {
+            match answers.try_recv() {
+                Ok((answered, taken)) if answered == number => return taken,
+                // The answer to a report whose wait ran out never counts.
+                Ok(_) => {}
+                Err(TryRecvError::Empty) if Instant::now() < deadline => {
+                    Timer::after_millis(ANSWER_POLL_MILLISECONDS).await;
+                }
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => return false,
+            }
+        }
+    }
 }
 
 impl BluetoothIo for RadioHid {
@@ -159,22 +222,15 @@ impl BluetoothIo for RadioHid {
     }
 
     fn choose(&mut self, host: RadioHost) {
-        self.generation = self.generation.wrapping_add(1);
-        self.up = false;
-        if !self.order(Order::Choose {
-            generation: self.generation,
-            host,
-        }) {
+        let generation = self.begin();
+        if !self.order(Order::Choose { generation, host }) {
             log::warn!("radio choice of host {} dropped", host.number());
         }
     }
 
     fn pair(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
-        self.up = false;
-        if !self.order(Order::Pair {
-            generation: self.generation,
-        }) {
+        let generation = self.begin();
+        if !self.order(Order::Pair { generation }) {
             log::warn!("radio pairing dropped");
         }
     }
@@ -183,15 +239,15 @@ impl BluetoothIo for RadioHid {
 impl HidIo for RadioHid {
     async fn changed(&mut self) -> bool {
         loop {
+            if let Some(up) = self.watch.change(self.level.up(), self.level.downs()) {
+                return up;
+            }
             let Some(changes) = self.changes.as_ref() else {
                 return pending().await;
             };
             match changes.try_recv() {
-                Ok((generation, up)) if generation == self.generation && up != self.up => {
-                    self.up = up;
-                    return up;
-                }
-                // A change of an earlier generation or a repeat of the level never counts.
+                Ok((generation, up)) if generation == self.generation => self.level.take(up),
+                // A change of an earlier generation never counts.
                 Ok(_) => {}
                 Err(TryRecvError::Empty) => Timer::after_millis(POLL_MILLISECONDS).await,
                 Err(TryRecvError::Disconnected) => return pending().await,
@@ -200,10 +256,10 @@ impl HidIo for RadioHid {
     }
 
     async fn send(&mut self, report: Report) -> Result<(), LinkLost> {
-        // A notification of the input profile has no answer, so a report that the thread took counts as taken.
-        if self.up && self.order(Order::Report(report)) {
+        if self.deliver(report).await {
             Ok(())
         } else {
+            self.watch.lose();
             Err(LinkLost)
         }
     }
@@ -450,7 +506,14 @@ impl Host {
 }
 
 /// Starts the coprocessor and the host, then carries out the orders of the port and the events of the stack until the port drops.
-fn serve(parts: RadioParts, orders: &Receiver<Order>, reports: &SyncSender<(u32, bool)>) {
+///
+/// The thread answers each report with whether the input profile took it.
+fn serve(
+    parts: RadioParts,
+    orders: &Receiver<Order>,
+    reports: &SyncSender<(u32, bool)>,
+    answers: &SyncSender<(u32, bool)>,
+) {
     let _link = start_link();
     let mut host = match start_host(parts) {
         Ok(host) => host,
@@ -478,9 +541,14 @@ fn serve(parts: RadioParts, orders: &Receiver<Order>, reports: &SyncSender<(u32,
                 host.generation = generation;
                 host.take(RadioEvent::Pair, reports);
             }
-            Ok(Order::Report(report)) => {
-                if let Err(error) = host.hid.report(report) {
-                    log::warn!("radio report dropped: {error}");
+            Ok(Order::Report { number, report }) => {
+                let taken = host
+                    .hid
+                    .report(report)
+                    .inspect_err(|error| log::warn!("radio report dropped: {error}"))
+                    .is_ok();
+                if answers.try_send((number, taken)).is_err() {
+                    log::warn!("radio answer to report {number} dropped");
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}

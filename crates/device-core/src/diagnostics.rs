@@ -345,7 +345,7 @@ pub struct UsbCounters {
     pub taken: u32,
     /// The input reports that the bus failed to deliver.
     pub failed: u32,
-    /// The times that the host left or suspended the bus.
+    /// The times that the host left, suspended, or configured the bus.
     pub downs: u32,
     /// The sets of instrument packets that found no host or no room.
     pub midi_dropped: u32,

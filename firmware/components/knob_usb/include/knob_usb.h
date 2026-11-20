@@ -31,7 +31,7 @@ bool knob_usb_ready(void);
 /* Counts the input reports that the host took since the start, wrapping at the end of the range. */
 uint32_t knob_usb_taken(void);
 
-/* Counts the times that the host left or suspended the bus, which empties the report queue each time. */
+/* Counts the times that the host left, suspended, or configured the bus, which empties the report queue each time. */
 uint32_t knob_usb_downs(void);
 
 /* Counts the input reports that the bus failed to deliver. */

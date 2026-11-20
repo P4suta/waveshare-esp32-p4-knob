@@ -65,6 +65,52 @@ impl Default for LinkWatch {
     }
 }
 
+/// The state of a port that reports each level of its link as an event, kept the way a counting port keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkLevel {
+    /// The level that the port reported last.
+    up: bool,
+    /// The count of the falls of the level.
+    downs: u32,
+}
+
+impl LinkLevel {
+    /// Starts with a link that the port reported as down.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            up: false,
+            downs: 0,
+        }
+    }
+
+    /// Takes one reported level, and counts a fall as a down.
+    pub const fn take(&mut self, up: bool) {
+        if self.up && !up {
+            self.downs = self.downs.wrapping_add(1);
+        }
+        self.up = up;
+    }
+
+    /// The level that the port reported last.
+    #[must_use]
+    pub const fn up(&self) -> bool {
+        self.up
+    }
+
+    /// The count of the falls of the level.
+    #[must_use]
+    pub const fn downs(&self) -> u32 {
+        self.downs
+    }
+}
+
+impl Default for LinkLevel {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// What became of one report that a port queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -97,12 +143,14 @@ impl Delivery {
         }
     }
 
-    /// The outcome under the present counts of the port.
+    /// The outcome under the present readiness and counts of the port.
+    ///
+    /// A port that stopped being ready dropped the report, because a bus reset clears the endpoint without a count.
     #[must_use]
-    pub const fn outcome(&self, taken: u32, downs: u32, failed: u32) -> Outcome {
+    pub const fn outcome(&self, ready: bool, taken: u32, downs: u32, failed: u32) -> Outcome {
         if taken != self.taken {
             Outcome::Taken
-        } else if downs != self.downs || failed != self.failed {
+        } else if !ready || downs != self.downs || failed != self.failed {
             Outcome::Lost
         } else {
             Outcome::Pending

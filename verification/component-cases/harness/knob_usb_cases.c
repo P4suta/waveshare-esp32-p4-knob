@@ -287,10 +287,19 @@ static void host_suspends(void)
     tud_suspend_cb(false);
 }
 
+/* The stack runs the configuration callback once the host sets a configuration. */
 static void host_arrives(void)
 {
     bus.mounted = true;
     bus.suspended = false;
+    tud_mount_cb();
+}
+
+/* A bus reset clears the configuration without a callback, and the host then sets a configuration again. */
+static void host_resets_the_bus_and_configures_again(void)
+{
+    bus.mounted = false;
+    host_arrives();
 }
 
 /* A host that breaks the reset recovery time of the bus returns within one round of the device task. */
@@ -343,10 +352,11 @@ static void a_departure_empties_a_queued_current_report(void)
 {
     start();
     host_arrives();
-    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    uint32_t stamp = knob_usb_downs();
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, stamp));
     bus.event = host_leaves;
     device_step();
-    REQUIRE(knob_usb_downs() == 1);
+    REQUIRE(knob_usb_downs() == stamp + 1);
     REQUIRE(uxQueueMessagesWaiting(s_reports) == 0);
     host_arrives();
     device_step();
@@ -364,7 +374,7 @@ static void a_report_stamped_before_a_departure_leaves_unsent_while_no_host_hold
     REQUIRE(knob_usb_hid_report(2, press, sizeof press, stamp));
     device_step();
     REQUIRE(uxQueueMessagesWaiting(s_reports) == 0);
-    REQUIRE(knob_usb_taken() == 0 && knob_usb_downs() == 1 && knob_usb_failed() == 0);
+    REQUIRE(knob_usb_taken() == 0 && knob_usb_downs() == stamp + 1 && knob_usb_failed() == 0);
     host_arrives();
     device_step();
     REQUIRE(bus.sent == 0);
@@ -384,6 +394,23 @@ static void a_report_stamped_before_a_suspend_never_leaves_after_the_resume(void
     device_step();
     REQUIRE(bus.sent == 0);
     REQUIRE(knob_usb_failed() == 0);
+}
+
+/* The report waits in the endpoint, and the reset drops it without a completion or a failure. */
+static void a_new_configuration_after_a_bus_reset_counts_a_down(void)
+{
+    start();
+    host_arrives();
+    uint32_t stamp = knob_usb_downs();
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, stamp));
+    device_step();
+    REQUIRE(bus.sent == 1);
+    bus.event = host_resets_the_bus_and_configures_again;
+    device_step();
+    REQUIRE(knob_usb_ready());
+    REQUIRE(knob_usb_downs() == stamp + 1);
+    REQUIRE(knob_usb_taken() == 0 && knob_usb_failed() == 0);
+    REQUIRE(bus.sent == 1);
 }
 
 static void late_sender(void)
@@ -667,6 +694,7 @@ int main(void)
     RUN(a_departure_empties_a_queued_current_report);
     RUN(a_report_stamped_before_a_departure_leaves_unsent_while_no_host_holds_the_link);
     RUN(a_report_stamped_before_a_suspend_never_leaves_after_the_resume);
+    RUN(a_new_configuration_after_a_bus_reset_counts_a_down);
     RUN(a_report_stamped_before_a_quick_return_never_leaves);
     RUN(only_the_current_report_behind_a_stale_one_leaves);
     RUN(a_current_report_that_the_bus_refuses_counts_as_failed);
