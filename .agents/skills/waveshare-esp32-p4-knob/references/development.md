@@ -281,6 +281,9 @@ The thread checks a joined link every 500 ms, and the port reads the changes of 
 The network time port takes `SntpTime` of `network_time.rs`, which starts the time protocol client of the framework for each ask.
 It waits up to 30 s for the answer on the thread of the device tasks.
 The `knob` program caps the log target `esp_idf_svc::wifi` at the information level and the tag `wifi` at the warning level, because their lower levels write the network name.
+The console port takes `StdioConsole` of `console.rs`, whose thread copies the standard input of the framework to the port and sleeps 10 ms on an empty input.
+The receive buffer of the serial port holds 128 bytes, so a pasted line of up to 128 bytes keeps every byte while the thread sleeps.
+The port reads the queue every 20 ms on the thread of the device tasks and writes each reply to the standard output.
 The update port takes `OtaSlots` of `update.rs`, which writes the free one of the two update slots through the update API of the vendored `esp-idf-svc`.
 An update of the update API borrows its one instance, so a thread of the adapter keeps both in its frame.
 Each call of the port hands the thread one order and waits for its outcome, so the device tasks wait for each flash write.
@@ -451,6 +454,12 @@ The network task hands each answer, a time or none, to the station as well, whic
 The end of each wait clears its instant, because a station that keeps its state after the wait would otherwise wake the task at that instant again.
 The network task keeps the link and the last synchronization in the shared state, and the core task reads them on its tick of one second.
 It signals a scene for a change only while the sheet `Wi-Fi` shows.
+The console task reads the `ConsoleIo` port and collects each line in the line buffer of the core, which the caller of `run` lends.
+The line buffer hands each completed line to the task and wipes its bytes before it takes the next byte, so no typed passphrase stays after its line.
+The command parser of the core takes `help`, `info`, `wifi status`, `wifi forget`, and `wifi join NAME`, where a tab separates the passphrase of a protected network from its name.
+A join checks the name and the passphrase as the credentials record does, encodes the record inside a synchronous function, and wipes the record after the store took it.
+A keep and a forget wake the network task as the serial task does, and a store fault replies `console wifi store refused`.
+Each reply is one line that starts with `console`, names lengths in place of the bytes of credentials, and leaves an empty line without a reply.
 The serial task drives the `UpdateIo` port through the transfer of the core, with the chip revision that the port reports.
 It begins the slot when a host opens an update, writes each chunk that the transfer took, and finishes the slot once the image is whole.
 The slot takes no byte of an image before its first bytes pass the update check.
@@ -548,6 +557,7 @@ The fake input channel carries the microphones while the input path runs and the
 `radio` raises or drops the link of the chosen radio host with `up` or `down`, as `link` does for the USB link.
 `network` brings the access point of the Wi-Fi network up or takes it down with `up` or `down`, and a network that goes down drops the joined link.
 The network of the bench answers each join while its access point is up, and it holds no time server until a case sets one.
+`console` types the rest of its line on the console, where each written `\t` stands for a tab.
 The bench holds both radio parts.
 The preparation of a case takes the Bluetooth part off with `RadioHosts::remove` or the Wi-Fi part with `Network::remove_radio`.
 The fake of the radio drops a change of a host other than the chosen one, as the port contract asks.
@@ -563,6 +573,7 @@ A `store` line holds the bytes of each record that the store took.
 A `credentials` line holds the octets of the network name and the characters of the passphrase, or `open`, of each record that the credentials store kept, and it marks each forget.
 A `wifi` line holds the same two lengths, or `open`, of each join of the radio, and it marks each leave.
 A `time` line holds the seconds since the Unix epoch that the time server gave, or `none`.
+A `console` line holds the reply of the console as the device writes it.
 An `update` line names the length that an update opened, the bytes of each write, or the end of the update as `finished` or `abandoned`.
 Its word `boots` marks the ask to start a finished image, and the simulator starts nothing.
 No script command reaches the serial channel, so the `--serial` option and a program such as `knobctl` drive the credentials store.

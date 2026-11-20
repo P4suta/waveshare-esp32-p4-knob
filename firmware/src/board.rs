@@ -3,6 +3,7 @@ use crate::{
     audio::{self, Stream},
     bus::Bus,
     card::SdCard,
+    console::StdioConsole,
     ffi::{guard::Guard, usb::UsbDevice},
     link::{UsbLink, UsbMidi, UsbWatcher},
     motor::Motor,
@@ -67,6 +68,7 @@ impl Ports for Onboard {
     type Radio = NoRadio;
     type Wifi = RadioWifi;
     type NetworkTime = SntpTime;
+    type Console = StdioConsole;
 }
 
 /// The enable line of the coprocessor, which stays at its inactive level until the first start of the coprocessor drives it.
@@ -218,6 +220,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             radio: NoRadio,
             wifi,
             network_time: SntpTime,
+            console: StdioConsole::start(),
         },
         sampler,
         boot_key_high,

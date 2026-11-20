@@ -7,6 +7,7 @@ mod audio;
 pub mod board;
 mod bus;
 mod capture;
+mod console;
 mod display;
 mod motor;
 mod network;

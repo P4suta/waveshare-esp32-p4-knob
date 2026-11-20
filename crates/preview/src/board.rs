@@ -1,6 +1,7 @@
 use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON};
 use device_core::{
     binding::Profile,
+    console::{LineBuffer, Reply},
     diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters},
     hid::Report,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
@@ -18,10 +19,11 @@ use device_runtime::{
     board::{Board, Ports},
     ports::{
         AudioIo, BluetoothIo, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault, ClockIo,
-        ControllerFault, ControllerIo, CredentialsStore, Drive, HidIo, KeysIo, KnobIo, LinkLost,
-        MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, NetworkTime, PanelFault, PanelIo,
-        PlaybackFault, PlaybackIo, PowerFault, PowerIo, ProfileStore, ProgramIo, SettingsStore,
-        StoreFault, TimeFault, Timebase, UpdateFault, UpdateIo, UsbWatch, WifiChange, WifiIo,
+        ConsoleIo, ControllerFault, ControllerIo, CredentialsStore, Drive, HidIo, KeysIo, KnobIo,
+        LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, NetworkTime, PanelFault,
+        PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo, ProfileStore, ProgramIo,
+        SettingsStore, StoreFault, TimeFault, Timebase, UpdateFault, UpdateIo, UsbWatch,
+        WifiChange, WifiIo,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -1530,6 +1532,36 @@ impl NetworkTime for FakeNetworkTime<'_> {
     }
 }
 
+/// A console that takes the bytes that the bench types and notes each reply.
+pub struct FakeConsole {
+    typed: Receiver<Vec<u8>>,
+    pending: Vec<u8>,
+    replies: Sender<Reply>,
+}
+
+impl ConsoleIo for FakeConsole {
+    async fn read(&mut self, buffer: &mut [u8]) -> usize {
+        loop {
+            if !self.pending.is_empty() {
+                let count = self.pending.len().min(buffer.len());
+                if let (Some(into), Some(from)) =
+                    (buffer.get_mut(..count), self.pending.get(..count))
+                {
+                    into.copy_from_slice(from);
+                }
+                self.pending.drain(..count);
+                return count;
+            }
+            self.pending = oldest(&self.typed).await;
+        }
+    }
+
+    fn reply(&mut self, reply: &Reply) {
+        // A dropped bench needs no note.
+        let _ = self.replies.send(*reply);
+    }
+}
+
 /// What the update slot took, which a line of the replay log shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateStep {
@@ -1745,8 +1777,9 @@ pub fn slots(store: &mut impl ProfileStore, first: Profile) -> Vec<Option<Profil
         .collect()
 }
 
-/// The buffers of the host link that a bench lends to the tasks.
+/// The buffers of the host link and the line of the console that a bench lends to the tasks.
 pub struct Memory {
+    line: LineBuffer,
     frame: Vec<u8>,
     out: Vec<u8>,
     payload: Vec<u8>,
@@ -1757,6 +1790,7 @@ impl Memory {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            line: LineBuffer::new(),
             frame: vec![0; FRAME_CAPACITY],
             out: vec![0; FRAME_CAPACITY],
             payload: vec![0; PAYLOAD_CAPACITY],
@@ -1771,6 +1805,7 @@ impl Memory {
     /// Returns an error when a buffer has another size.
     pub fn lend(&mut self) -> io::Result<LinkMemory<'_>> {
         Ok(LinkMemory {
+            line: &mut self.line,
             frame: self
                 .frame
                 .as_mut_slice()
@@ -2356,6 +2391,7 @@ impl<'a> Ports for Fakes<'a> {
     type Radio = FakeRadio<'a>;
     type Wifi = FakeWifi<'a>;
     type NetworkTime = FakeNetworkTime<'a>;
+    type Console = FakeConsole;
 }
 
 /// The bench side of every fake.
@@ -2377,6 +2413,8 @@ pub struct Wires {
     updates: Receiver<UpdateStep>,
     wifi: Receiver<WifiStep>,
     times: Receiver<(u64, Option<u64>)>,
+    typed: Sender<Vec<u8>>,
+    replies: Receiver<Reply>,
     midi: Receiver<(u64, [u8; 4])>,
     serial: Sender<Incoming>,
     written: Receiver<Vec<u8>>,
@@ -2401,6 +2439,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (update_steps, updates) = channel();
     let (wifi_steps, wifi) = channel();
     let (time_answers, times) = channel();
+    let (typed, typed_bytes) = channel();
+    let (console_replies, replies) = channel();
     let (taken_packets, midi) = channel();
     let (serial, incoming) = channel();
     let (serial_writes, written) = channel();
@@ -2496,6 +2536,11 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 clock: &rig.clock,
                 answers: time_answers,
             },
+            console: FakeConsole {
+                typed: typed_bytes,
+                pending: Vec::new(),
+                replies: console_replies,
+            },
         },
         Wires {
             knob,
@@ -2515,6 +2560,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             updates,
             wifi,
             times,
+            typed,
+            replies,
             midi,
             serial,
             written,
@@ -2590,6 +2637,8 @@ pub enum Output {
     Update { at: u64, step: UpdateStep },
     /// The Wi-Fi radio took a join, whose lengths stand in place of its bytes, or a leave.
     Wifi { at: u64, step: WifiStep },
+    /// The console replied to a line that the bench typed.
+    Console { at: u64, reply: Reply },
     /// The time server answered an ask with the seconds since the Unix epoch, or with no time.
     Time { at: u64, seconds: Option<u64> },
     /// The instrument interface took an event packet.
@@ -2659,6 +2708,8 @@ pub struct Bench<'a> {
     pub wifi: Vec<(u64, WifiStep)>,
     /// Every answer of the time server with its time, in order.
     pub times: Vec<(u64, Option<u64>)>,
+    /// Every reply of the console, in order.
+    pub console: Vec<Reply>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
     /// Every output with its time.
@@ -2703,6 +2754,7 @@ impl<'a> Bench<'a> {
             input: Vec::new(),
             wifi: Vec::new(),
             times: Vec::new(),
+            console: Vec::new(),
             prompt: true,
             outputs: Vec::new(),
             lit: true,
@@ -2738,6 +2790,10 @@ impl<'a> Bench<'a> {
             }
             for step in self.wires.updates.try_iter() {
                 self.outputs.push(Output::Update { at: now, step });
+            }
+            for reply in self.wires.replies.try_iter() {
+                self.outputs.push(Output::Console { at: now, reply });
+                self.console.push(reply);
             }
             for step in self.wires.wifi.try_iter() {
                 self.outputs.push(Output::Wifi { at: now, step });
@@ -3011,6 +3067,28 @@ impl<'a> Bench<'a> {
             .map_err(|_| stuck("the message has no frame"))?;
         out.truncate(length);
         self.host(Incoming::Bytes(out))
+    }
+
+    /// Types one line on the console with its line end.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks never go quiet.
+    pub fn type_line(&mut self, text: &str) -> io::Result<()> {
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.push(b'\n');
+        self.type_bytes(&bytes)
+    }
+
+    /// Types bytes on the console as they stand, which a case needs for a line that holds a byte other than text.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks never go quiet.
+    pub fn type_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
+        // A dropped run needs no bytes.
+        let _ = self.wires.typed.send(bytes.to_vec());
+        self.settle()
     }
 
     /// The payloads of the frames that the device wrote to the program on the host.

@@ -1,7 +1,8 @@
 use core::fmt;
 
-/// The most bytes that one console line holds.
-pub const LINE_CAPACITY: usize = 160;
+/// The bring-up console collects its lines as the console of the `knob` program does.
+pub use device_core::console::{LINE_CAPACITY, LineBuffer, LineFault};
+
 /// The most bytes that a network name holds.
 pub const NETWORK_CAPACITY: usize = 32;
 /// The fewest bytes that a password of a protected network holds.
@@ -11,80 +12,6 @@ pub const PASSWORD_CAPACITY: usize = 64;
 
 /// The commands of the console, for a person who typed an unknown one.
 pub const HELP: &str = "commands: info, timer, restart, i2c probe, usb status, display probe, card info, audio clock, ota slots, radio init, wifi scan, wifi join NETWORK<TAB>PASSWORD, sntp sync, mqtt URL, bt scan, ble hid, bt hid";
-
-/// Why the console drops a line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LineFault {
-    /// The line holds more bytes than the console stores.
-    TooLong,
-    /// The line isn't UTF-8 text.
-    NotText,
-    /// The line holds a control character other than a tab.
-    Control,
-}
-
-/// Collects console bytes into lines.
-///
-/// A line can hold a password, so the debug form shows no byte of it.
-pub struct LineBuffer {
-    bytes: [u8; LINE_CAPACITY],
-    length: usize,
-    fault: Option<LineFault>,
-}
-
-impl LineBuffer {
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            bytes: [0; LINE_CAPACITY],
-            length: 0,
-            fault: None,
-        }
-    }
-
-    /// Takes one byte and returns the line that a line end completes.
-    ///
-    /// A carriage return and a line feed each end a line.
-    pub fn push(&mut self, byte: u8) -> Option<Result<&str, LineFault>> {
-        if byte == b'\n' || byte == b'\r' {
-            let length = core::mem::take(&mut self.length);
-            return Some(match self.fault.take() {
-                Some(fault) => Err(fault),
-                None => core::str::from_utf8(&self.bytes[..length]).map_err(|_| LineFault::NotText),
-            });
-        }
-        if self.fault == Some(LineFault::TooLong) {
-            return None;
-        }
-        if byte != b'\t' && byte.is_ascii_control() {
-            self.fault = Some(LineFault::Control);
-        }
-        match self.bytes.get_mut(self.length) {
-            Some(slot) => {
-                *slot = byte;
-                self.length += 1;
-            }
-            None => self.fault = Some(LineFault::TooLong),
-        }
-        None
-    }
-}
-
-impl Default for LineBuffer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl fmt::Debug for LineBuffer {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("LineBuffer")
-            .field("length", &self.length)
-            .field("fault", &self.fault)
-            .finish_non_exhaustive()
-    }
-}
 
 /// A console argument that can hold a password, which the debug form hides.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -3,6 +3,7 @@
 use crate::ports::ProfileStore;
 use device_core::{
     binding::Profile,
+    console::LineBuffer,
     profile::{self, RECORD_CAPACITY},
 };
 use host_link::{
@@ -71,8 +72,10 @@ pub fn stored(
     profile::decode(record.get(..length)?).ok()
 }
 
-/// The buffers of the host link, which the board lends so the future of the tasks stays small.
+/// The buffers of the host link and the line of the console, which the board lends so the future of the tasks stays small.
 pub struct LinkMemory<'a> {
+    /// The line that the console collects, which the console task wipes after each line.
+    pub line: &'a mut LineBuffer,
     /// The frame that the decoder collects.
     pub frame: &'a mut [u8; FRAME_CAPACITY],
     /// The frame of a message to the host.
@@ -80,6 +83,37 @@ pub struct LinkMemory<'a> {
     /// A message to the host before its frame.
     pub payload: &'a mut [u8; PAYLOAD_CAPACITY],
     /// The record of a profile that the host reads.
+    pub record: &'a mut [u8; RECORD_CAPACITY],
+}
+
+impl<'a> LinkMemory<'a> {
+    /// Hands the buffers of the host link to the serial task and the line to the console task.
+    #[must_use]
+    pub fn split(self) -> (HostMemory<'a>, &'a mut LineBuffer) {
+        let Self {
+            line,
+            frame,
+            out,
+            payload,
+            record,
+        } = self;
+        (
+            HostMemory {
+                frame,
+                out,
+                payload,
+                record,
+            },
+            line,
+        )
+    }
+}
+
+/// The buffers of the host link, which the serial task borrows.
+pub struct HostMemory<'a> {
+    pub frame: &'a mut [u8; FRAME_CAPACITY],
+    pub out: &'a mut [u8; FRAME_CAPACITY],
+    pub payload: &'a mut [u8; PAYLOAD_CAPACITY],
     pub record: &'a mut [u8; RECORD_CAPACITY],
 }
 

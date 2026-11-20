@@ -9,7 +9,7 @@
 
 [[deferral]]
 name = "wireless"
-reason = "The wireless issues add the coprocessor ports, the pairing, and the console."
+reason = "The Bluetooth issue adds the radio port of the coprocessor and its pairing."
 
 
 [[peripheral]]
@@ -535,4 +535,16 @@ portless = "The Wi-Fi adapter holds the enable line, and the coprocessor compone
 [[peripheral]]
 name = "console"
 wires = ["console transmit", "console receive"]
-deferred = "wireless"
+port = "ConsoleIo"
+fake = "FakeConsole"
+cases = [
+  "a_console_join_keeps_the_credentials_and_the_network_task_joins_them",
+  "a_console_forget_leaves_the_network_and_empties_the_store",
+  "the_console_reports_the_link_and_the_counters_of_the_host_link",
+  "the_console_refuses_a_line_that_no_command_takes_and_replies_to_no_empty_line",
+  "a_store_that_refuses_a_console_keep_or_forget_replies_with_its_refusal",
+]
+simulator = { commands = ["console"], outputs = ["console"] }
+diagnostics = { none = "The console replies on the serial side of the plug, so no page shows it." }
+settings = { none = "The console takes no setting of the core." }
+firmware = { adapter = "StdioConsole" }

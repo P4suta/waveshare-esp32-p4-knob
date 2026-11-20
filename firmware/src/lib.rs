@@ -3,6 +3,7 @@ pub mod audio;
 pub mod board;
 pub mod bus;
 pub mod card;
+pub mod console;
 pub mod display;
 pub mod ffi;
 pub mod link;

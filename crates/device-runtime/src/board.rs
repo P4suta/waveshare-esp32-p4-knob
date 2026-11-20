@@ -1,7 +1,8 @@
 use crate::ports::{
-    AudioIo, BluetoothIo, ByteLink, CaptureIo, CardIo, ClockIo, ControllerIo, CredentialsStore,
-    HidIo, KeysIo, KnobIo, MidiIo, MotionIo, MotorIo, NetworkTime, PanelIo, PlaybackIo, PowerIo,
-    ProfileStore, ProgramIo, SettingsStore, Timebase, UpdateIo, UsbWatch, WifiIo,
+    AudioIo, BluetoothIo, ByteLink, CaptureIo, CardIo, ClockIo, ConsoleIo, ControllerIo,
+    CredentialsStore, HidIo, KeysIo, KnobIo, MidiIo, MotionIo, MotorIo, NetworkTime, PanelIo,
+    PlaybackIo, PowerIo, ProfileStore, ProgramIo, SettingsStore, Timebase, UpdateIo, UsbWatch,
+    WifiIo,
 };
 
 /// The port types of one board.
@@ -32,6 +33,8 @@ pub trait Ports {
     type Wifi: WifiIo;
     /// The client of the time protocol, which asks the joined network for the time.
     type NetworkTime: NetworkTime;
+    /// The text console on the serial side of the plug, which takes credentials and reports the state of the device.
+    type Console: ConsoleIo;
 }
 
 /// One board behind its ports.
@@ -56,4 +59,5 @@ pub struct Board<P: Ports> {
     pub radio: P::Radio,
     pub wifi: P::Wifi,
     pub network_time: P::NetworkTime,
+    pub console: P::Console,
 }

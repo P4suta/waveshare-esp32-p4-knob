@@ -1,5 +1,6 @@
 use core::future::Future;
 use device_core::{
+    console::Reply,
     diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters},
     hid::Report,
     input::{keys::KeySample, knob::KnobSample},
@@ -299,9 +300,23 @@ pub trait ProfileStore {
     fn save(&mut self, slot: u8, record: &[u8]) -> Result<(), StoreFault>;
 }
 
+/// The text console on the serial side of the plug, which a person types into.
+pub trait ConsoleIo {
+    /// Waits for bytes that a person typed and copies some of them into the buffer.
+    ///
+    /// Dropping the returned future loses no byte.
+    fn read(&mut self, buffer: &mut [u8]) -> impl Future<Output = usize>;
+
+    /// Writes one reply of the console and its line end.
+    ///
+    /// No reply holds a byte of a passphrase, so an adapter writes it as it stands.
+    fn reply(&mut self, reply: &Reply);
+}
+
 /// The store that keeps the credentials record of one Wi-Fi network across restarts.
 ///
 /// The serial task keeps and forgets a record, and the network task loads it, so both tasks share the store by reference.
+/// The console task keeps and forgets a record as the serial task does.
 /// The serial task hands it a record only after the credentials decoder of the core accepted that record.
 /// The bytes hold the passphrase as given, so an adapter logs their length at most.
 pub trait CredentialsStore {

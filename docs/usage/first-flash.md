@@ -59,6 +59,12 @@ Three status lines follow at intervals of 1.5 s with the counts of switch reads,
 Each status line also gives the fewest free bytes of the main stack so far, and the device record keeps the last one.
 The growth of the read count between two status lines gives the period of the sampler callback, which the program sets to 500 µs.
 
+Type `help` and a line end in the window of `espflash monitor`, and check that a line that starts with `console commands` follows.
+Type `wifi join NAME`, a tab, the passphrase of the network, and a line end, and check that `console wifi kept` follows with the lengths of the name and the passphrase.
+The window shows no typed character, so the passphrase stays off the screen.
+Type `wifi status` a few seconds later, and write down the state that the reply gives.
+`wifi forget` removes the credentials again, and `info` reports the version of the program, the slot of the profile, and the counters of the host link.
+
 ## Look at the panel
 
 The panel shows a frame once the display link starts, and a turn of the knob changes the frame.

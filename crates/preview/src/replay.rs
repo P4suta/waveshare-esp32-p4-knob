@@ -11,9 +11,10 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 16] = [
+pub const OUTPUTS: [&str; 17] = [
     "amplifier",
     "brightness",
+    "console",
     "credentials",
     "frame",
     "input",
@@ -154,6 +155,7 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
         }
         Step::Radio { up } => bench.radio(up),
         Step::Network { up } => bench.network(up),
+        Step::Console(line) => bench.type_line(&line),
     }
 }
 
@@ -185,7 +187,7 @@ pub fn session<T>(
 ///
 /// Returns an error when the tasks never go quiet.
 pub fn play(bench: &mut Bench<'_>, steps: &[Step]) -> io::Result<()> {
-    steps.iter().try_for_each(|step| apply(bench, *step))
+    steps.iter().try_for_each(|step| apply(bench, step.clone()))
 }
 
 /// Takes every output that the bench gathered since the last taking, with its frames.
@@ -237,6 +239,8 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
                 None => format!("{at} time none"),
             },
             Output::CredentialsForgotten { at } => format!("{at} credentials forgotten"),
+            // A reply starts with its own word and holds no byte of a passphrase.
+            Output::Console { at, reply } => format!("{at} {reply}"),
             Output::Update { at, step } => match step {
                 UpdateStep::Opened(length) => format!("{at} update opened {length}"),
                 UpdateStep::Wrote(count) => format!("{at} update wrote {count}"),

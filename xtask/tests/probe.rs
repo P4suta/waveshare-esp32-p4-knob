@@ -1,6 +1,7 @@
 use xtask::probe::{
     CardCheck, Direction, Observation, ProbeFault, RadioStart, Report, TIMER_SLACK_MILLISECONDS,
-    emulated_fuses, emulator_arguments, required_reports, settled, verdict,
+    console_emulator_arguments, emulated_fuses, emulator_arguments, required_reports, settled,
+    verdict,
 };
 
 const LOWEST_REVISION: u16 = 300;
@@ -442,4 +443,24 @@ fn the_emulator_runs_headless_with_the_image_as_flash() {
     );
     assert!(joined.contains("-display none"), "{joined}");
     assert!(joined.contains("-monitor none"), "{joined}");
+}
+
+#[test]
+fn the_console_run_carries_the_serial_port_over_the_standard_streams() {
+    let file = emulator_arguments("probe.bin", "fuses.bin", "probe.log");
+    let console = console_emulator_arguments("probe.bin", "fuses.bin");
+    let joined = console.join(" ");
+    assert!(joined.contains("-serial stdio"), "{joined}");
+    assert!(!joined.contains("file:"), "{joined}");
+    let expected: Vec<String> = file
+        .iter()
+        .map(|argument| {
+            if argument == "file:probe.log" {
+                "stdio".to_owned()
+            } else {
+                argument.clone()
+            }
+        })
+        .collect();
+    assert_eq!(console, expected, "only the serial port changes");
 }

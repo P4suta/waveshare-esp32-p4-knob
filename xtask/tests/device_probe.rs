@@ -1,5 +1,6 @@
 use xtask::probe::{
-    DEVICE_STATUSES, DeviceFault, DeviceObservation, device_settled, device_verdict,
+    CONSOLE_PASSPHRASE, CONSOLE_REPLIES, DEVICE_STATUSES, DeviceFault, DeviceObservation,
+    console_typing_due, device_settled, device_verdict,
 };
 
 const FUTURE_BOUND: u32 = 4096;
@@ -12,6 +13,9 @@ knob future bytes=2104
 knob status reads=2950 waits=2 lost=0 main_stack_free=31200
 knob status reads=4950 waits=3 lost=0 main_stack_free=30800
 knob status reads=6950 waits=4 lost=0 main_stack_free=30776
+console wifi kept name=12 passphrase=21
+console wifi state=waiting failures=1 time=unsynced
+console wifi forgot
 ";
 
 fn replacing(line: &str, replacement: &str) -> String {
@@ -48,6 +52,10 @@ fn a_transcript_settles_with_its_last_status_or_a_crash() {
     assert!(!device_settled(&without(
         "knob status reads=6950 waits=4 lost=0 main_stack_free=30776"
     )));
+    assert!(
+        !device_settled(&without("console wifi forgot")),
+        "the run waits for the last reply of the console"
+    );
     assert!(!device_settled(""));
     assert!(device_settled(
         "knob started boot_key_high=true power_key_high=false usb=false guard=true store=true stream=true\nGuru Meditation Error: Core 0 panic'ed\n"
@@ -179,6 +187,68 @@ fn a_read_count_that_stands_still_fails() {
             earlier: 2950,
             later: 2949
         })
+    );
+}
+
+#[test]
+fn each_reply_of_the_console_has_to_appear() {
+    for (line, reply) in [
+        (
+            "console wifi kept name=12 passphrase=21",
+            CONSOLE_REPLIES[0],
+        ),
+        (
+            "console wifi state=waiting failures=1 time=unsynced",
+            CONSOLE_REPLIES[1],
+        ),
+        ("console wifi forgot", CONSOLE_REPLIES[2]),
+    ] {
+        assert_eq!(
+            device_verdict(&without(line), FUTURE_BOUND),
+            Err(DeviceFault::NoConsoleReply(reply)),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_transcript_that_shows_the_typed_passphrase_fails() {
+    let echoed = format!("{COMPLETE}wifi join emulated-net\t{CONSOLE_PASSPHRASE}\n");
+    assert_eq!(
+        device_verdict(&echoed, FUTURE_BOUND),
+        Err(DeviceFault::ConsoleEcho)
+    );
+}
+
+#[test]
+fn the_console_typing_follows_the_statement_before_each_line() {
+    let started = "knob started boot_key_high=true power_key_high=false usb=false guard=true store=true stream=true\n";
+    assert_eq!(
+        console_typing_due(started, 0),
+        None,
+        "the console waits for a status"
+    );
+    let status = format!("{started}knob status reads=2950 waits=2 lost=0 main_stack_free=31200\n");
+    let join = console_typing_due(&status, 0);
+    assert!(
+        join.is_some_and(
+            |line| line.starts_with("wifi join ") && line.ends_with(CONSOLE_PASSPHRASE)
+        ),
+        "{join:?}"
+    );
+    assert_eq!(
+        console_typing_due(&status, 1),
+        None,
+        "the status line waits for the kept reply"
+    );
+    let kept = format!("{status}console wifi kept name=12 passphrase=21\n");
+    assert_eq!(console_typing_due(&kept, 1), Some("wifi status"));
+    let state = format!("{kept}console wifi state=joining failures=0 time=unsynced\n");
+    assert_eq!(console_typing_due(&state, 2), Some("wifi forget"));
+    assert_eq!(
+        console_typing_due(COMPLETE, 3),
+        None,
+        "the plan ends after its last line"
     );
 }
 

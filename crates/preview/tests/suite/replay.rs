@@ -220,7 +220,7 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("the built-in profile lists the wireless row"))?;
     let radioed = record(&format!(
-        "radio up\nwait 600\nturn cw\npress power\nturn cw {wireless}\nwait 200\npress boot\npress boot\nturn cw\nwait 200\npress boot\nwait 200\n"
+        "radio up\nwait 600\nturn cw\npress power\nturn cw {wireless}\nwait 200\npress boot\npress boot\nturn cw\nwait 200\npress boot\nwait 200\nconsole wifi status\n"
     ))?
     .log();
     assert_eq!(untimed(&radioed, "pair"), ["pair 1"]);
@@ -496,6 +496,35 @@ fn a_credentials_line_shows_the_lengths_of_what_the_store_kept_and_never_its_byt
                 "credentials kept 13 open",
                 "credentials forgotten"
             ]
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_console_line_shows_each_reply_and_never_a_byte_of_the_typed_credentials() -> io::Result<()> {
+    let script = format!(
+        "console wifi join {}\\t{}\nconsole wifi status\nconsole wifi forget\nconsole\n",
+        String::from_utf8_lossy(NETWORK),
+        String::from_utf8_lossy(PASSPHRASE)
+    );
+    session(&DESK, |bench| {
+        play(bench, &parse(&script).map_err(io::Error::other)?)?;
+        let log = take(bench)?.lines.join("\n");
+        for secret in [NETWORK, PASSPHRASE] {
+            let text = String::from_utf8_lossy(secret).into_owned();
+            for shown in [text, hexadecimal(secret), decimal(secret)] {
+                assert!(!log.contains(&shown), "{log}");
+            }
+        }
+        assert_eq!(
+            untimed(&log, "console"),
+            [
+                "console wifi kept name=13 passphrase=18",
+                "console wifi state=up failures=0 time=failed",
+                "console wifi forgot"
+            ],
+            "an empty line gets no reply"
         );
         Ok(())
     })

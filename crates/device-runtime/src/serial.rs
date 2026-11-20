@@ -2,7 +2,7 @@
 
 use crate::{
     ports::{ByteLink, CredentialsStore, LinkLost, ProfileStore, Timebase, UpdateIo},
-    slots::{LinkMemory, Restart, Slots},
+    slots::{HostMemory, Restart, Slots},
     state::System,
 };
 use device_core::{
@@ -261,7 +261,7 @@ pub async fn serial_task(
     time: &impl Timebase,
     ports: HostPorts<impl ByteLink, impl ProfileStore, impl CredentialsStore, impl UpdateIo>,
     slots: Slots<'_>,
-    memory: LinkMemory<'_>,
+    memory: HostMemory<'_>,
 ) -> Restart {
     let HostPorts {
         mut serial,
@@ -273,7 +273,7 @@ pub async fn serial_task(
         port: update,
         open: None,
     };
-    let LinkMemory {
+    let HostMemory {
         frame,
         out,
         payload,

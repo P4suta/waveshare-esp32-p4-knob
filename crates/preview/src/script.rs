@@ -18,13 +18,13 @@ pub const MOST_LOST: u32 = 100_000;
 pub const FULL_BATTERY: u32 = 100;
 
 /// The first word of every script command.
-pub const COMMANDS: [&str; 15] = [
+pub const COMMANDS: [&str; 16] = [
     "wait", "turn", "press", "link", "touch", "lift", "tap", "swipe", "battery", "tilt", "voice",
-    "fail", "lose", "radio", "network",
+    "fail", "lose", "radio", "network", "console",
 ];
 
 /// One step of an event script.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     /// Lets time pass.
     Wait { ms: u32 },
@@ -56,6 +56,8 @@ pub enum Step {
     Radio { up: bool },
     /// Brings the access point of the Wi-Fi network up, or takes it down with the joined link.
     Network { up: bool },
+    /// Types the rest of the line on the console, where each written `\t` stands for a tab.
+    Console(String),
 }
 
 /// What a `battery` line sets on the power manager.
@@ -124,6 +126,11 @@ pub fn parse(text: &str) -> Result<Vec<Step>, ScriptFault> {
         };
         if index >= LINES {
             return Err(fault(Reason::Lines));
+        }
+        // A typed line keeps its spaces, so it skips the split into words.
+        if let Some(typed) = typed(line) {
+            steps.push(Step::Console(typed.replace("\\t", "\t")));
+            continue;
         }
         let mut words = line.split_ascii_whitespace();
         match words.next() {
@@ -229,6 +236,15 @@ fn step<'a>(command: &str, words: &mut impl Iterator<Item = &'a str>) -> Result<
         return Err(Reason::Surplus);
     }
     Ok(step)
+}
+
+/// The text after the word `console` and one space, or an empty text for the word alone.
+fn typed(line: &str) -> Option<&str> {
+    let rest = line.trim_start().strip_prefix("console")?;
+    match rest.strip_prefix(' ') {
+        Some(text) => Some(text),
+        None => rest.trim_end().is_empty().then_some(""),
+    }
 }
 
 fn word<'a>(words: &mut impl Iterator<Item = &'a str>) -> Result<&'a str, Reason> {

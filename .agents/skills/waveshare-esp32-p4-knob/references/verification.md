@@ -217,6 +217,11 @@ It fails unless three status statements show a read count of the sampler that gr
 Each status statement also gives the fewest free bytes of the main stack, and the probe reports the last one.
 It also fails unless the wait count of the tasks grows from the first statement to the third one.
 The read count shows that the timer callback runs, and the wait count shows that the thread polls the tasks.
+The run of the `knob` program carries its serial port over the standard streams of the emulator and types three console lines.
+It types a join after the first status statement, `wifi status` after the kept reply, and `wifi forget` after the status reply.
+It fails unless the transcript holds the kept reply with the lengths of the typed credentials, a status reply, and the forgotten reply.
+It also fails when a line of the transcript shows the typed passphrase.
+Stubs of the plan, the settle rule, and the checks failed their tests on an assertion before the run took them.
 The emulated pins hold one level, so the run shows no sample of a turning knob and no key press.
 The emulated chip gave 3,096 bytes for the future with the serial adapter and the host volume.
 It gave about two thousand reads a second, about a hundred waits a second, and no lost sample.
@@ -744,6 +749,13 @@ A network task that kept the instant of an ended wait never yielded, so the case
 The `wifi` line test rejects a log that shows the synthetic name or passphrase as text, in hexadecimal, or as a list of numbers.
 A log that names every join `open` failed it.
 Its lines came before the test, and a parser that swaps `up` and `down` of `network` failed it and the script test.
+The console tests of the core take each command, a join of a protected and an open network, and each fault of a name, a passphrase, and a line.
+They reject a passphrase that loses its spaces, a reply that holds a byte of a passphrase, and a line buffer that keeps a byte after its line.
+A stub parser and a stub reply failed five of the six tests on an assertion, and a stub feed failed the test of the handled line.
+The console cases keep typed credentials and join their network, forget them and leave, report the link and the counters of the host link, and refuse each faulty line.
+They also reply to a store that refuses a keep or a forget with its refusal.
+A stub task failed all five cases on an assertion, and a keep that woke no task and an empty line with a reply each failed one case.
+The replay test of the `console` line rejects a log that shows the typed name or passphrase as text, in hexadecimal, or as a list of numbers.
 The update cases send an image of three chunks to the update slot and find the image, each confirmation, and one ask to start it.
 They refuse a header for the revision that the port reports, a chunk out of order, a chunk past the opened length, and a short image at finish.
 Each such refusal changes nothing, and a departure, a new opening, and a refused write or finish of the slot abandon the open update.
@@ -936,6 +948,7 @@ No session has seen the ask an hour after an answer or the ask 2 s after a faile
 No session has seen which lines of the closed Wi-Fi library name the network, or whether the stack of 16 KiB holds the radio thread.
 No session has joined a network whose name isn't UTF-8 text, or seen how long the driver takes to report a left network.
 No device has kept credentials from `knobctl` in its storage partition.
+No device has read a line from its console, so no session has seen whether the standard input of the framework keeps a pasted line.
 No device has taken an image from `knobctl update`, and no session has measured the stack of the update thread while the framework checks a finished image.
 The emulator variant holds no update slot, so an update there fails at its opening.
 The refusal of a zero octet in a network name rests on the layout of the station configuration.
@@ -1042,5 +1055,7 @@ The emulated size rose to 4,712 bytes, and the free main stack read 48,236 bytes
 The radio parts brought the host size of the future to 6,320 bytes, and the shared state stayed at 1,248 bytes.
 The two take 7,568 of the 8,192 bytes of the bound.
 The emulated size rose to 4,744 bytes, and the free main stack read 48,172 bytes.
+The console task and its port brought the host size of the future to 6,648 bytes, so the future and the shared state take 7,896 bytes.
+The emulated size rose to 4,880 bytes, and the free main stack read 47,692 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

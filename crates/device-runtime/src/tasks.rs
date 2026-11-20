@@ -2,6 +2,7 @@ use crate::{
     audio::audio_task,
     board::{Board, Ports},
     bus::bus_task,
+    console::console_task,
     display::display_task,
     motor::motor_task,
     network::{NetworkPorts, network_task},
@@ -31,7 +32,7 @@ use device_core::{
 };
 use device_ui::canvas::PIXELS;
 use embassy_futures::{
-    join::{join3, join4, join5},
+    join::{join3, join5},
     select::{Either, Either4, select, select4},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
@@ -72,18 +73,21 @@ pub async fn run<P: Ports>(
         radio,
         wifi,
         network_time,
+        console,
     } = board;
+    let (memory, line) = memory.split();
     let written = load(&mut store);
     let settings = written.unwrap_or(Settings::DEFAULT);
     let radios = Radios {
         bluetooth: radio.present(),
         wifi: wifi.present(),
     };
-    let inputs = join4(
+    let inputs = join5(
         knob_task(system, knob),
         keys_task(system, keys),
         bus_task(system, &time, bus),
         tick_task(system, &time),
+        console_task(system, console, &credentials, line),
     );
     let network = NetworkPorts {
         credentials: &credentials,

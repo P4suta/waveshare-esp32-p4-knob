@@ -2,6 +2,7 @@ use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON, RESET, ResetStep, Step, start}
 use device_core::{
     app::Light,
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
+    console::{CommandFault, LINE_CAPACITY, LineFault, Reply},
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
         MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, TimeSync,
@@ -26,7 +27,8 @@ use device_core::{
     tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
     update::{self, Revision},
     wifi::{
-        self, Credentials, FIRST_WAIT_US, Lengths, Passphrase, SYNCHRONIZED_WAIT_US, Ssid, Station,
+        self, Credentials, FIRST_WAIT_US, Lengths, Passphrase, PassphraseFault,
+        SYNCHRONIZED_WAIT_US, Ssid, Station,
     },
 };
 use device_preview::{
@@ -2792,6 +2794,105 @@ fn a_store_without_credentials_joins_no_network() -> io::Result<()> {
     assert_eq!(wifi_steps(&bench), []);
     assert!(bench.times.is_empty(), "no link asks for the time");
     assert!(!rig.network.joined());
+    Ok(())
+}
+
+/// The line that the console cases type to join a network, and the lengths of its name and passphrase.
+const TYPED_JOIN: &str = "wifi join console-net\tcorrect horse battery";
+const TYPED_LENGTHS: Lengths = Lengths {
+    ssid: 11,
+    passphrase: Some(21),
+};
+
+#[test]
+fn a_console_join_keeps_the_credentials_and_the_network_task_joins_them() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.type_line(TYPED_JOIN)?;
+    assert_eq!(bench.console, [Reply::Kept(TYPED_LENGTHS)]);
+    assert!(
+        rig.credentials.record().is_some(),
+        "the store keeps the typed record"
+    );
+    assert_eq!(
+        wifi_steps(&bench),
+        [WifiStep::Join(TYPED_LENGTHS)],
+        "the network task joins the typed network"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_console_forget_leaves_the_network_and_empties_the_store() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig
+        .credentials
+        .put(&protected_record()));
+    bench.type_line("wifi forget")?;
+    assert_eq!(bench.console, [Reply::Forgotten]);
+    assert_eq!(rig.credentials.record(), None);
+    assert_eq!(
+        wifi_steps(&bench),
+        [WifiStep::Join(PROTECTED_LENGTHS), WifiStep::Leave]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_console_reports_the_link_and_the_counters_of_the_host_link() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig
+        .credentials
+        .put(&protected_record()));
+    bench.type_line("wifi status")?;
+    bench.type_line("info")?;
+    let reading = WifiReading {
+        station: Station::Up { failures: 1 },
+        time: TimeSync::Failed,
+    };
+    assert_eq!(
+        bench.console,
+        [
+            Reply::Status(reading),
+            Reply::Info {
+                version: env!("CARGO_PKG_VERSION"),
+                slot: 0,
+                link: LinkCounters::START,
+                wifi: reading,
+            },
+        ],
+        "a joined link of a network without a time server failed its first synchronization"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_console_refuses_a_line_that_no_command_takes_and_replies_to_no_empty_line() -> io::Result<()>
+{
+    bench!(rig, bench, DESK);
+    bench.type_line("wifi join console-net\tshort")?;
+    bench.type_line("reboot")?;
+    bench.type_line(&"x".repeat(LINE_CAPACITY + 1))?;
+    bench.type_bytes(b"wifi status\x07\n")?;
+    bench.type_line("")?;
+    assert_eq!(
+        bench.console,
+        [
+            Reply::Refused(CommandFault::Passphrase(PassphraseFault::Short)),
+            Reply::Refused(CommandFault::Unknown),
+            Reply::Dropped(LineFault::TooLong),
+            Reply::Dropped(LineFault::Control),
+        ]
+    );
+    assert_eq!(rig.credentials.record(), None);
+    assert_eq!(wifi_steps(&bench), [], "a refused line joins nothing");
+    Ok(())
+}
+
+#[test]
+fn a_store_that_refuses_a_console_keep_or_forget_replies_with_its_refusal() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.credentials.break_writes(true));
+    bench.type_line(TYPED_JOIN)?;
+    bench.type_line("wifi forget")?;
+    assert_eq!(bench.console, [Reply::StoreRefused, Reply::StoreRefused]);
+    assert_eq!(wifi_steps(&bench), [], "a refused keep joins nothing");
     Ok(())
 }
 

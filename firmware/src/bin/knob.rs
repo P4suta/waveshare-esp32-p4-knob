@@ -1,4 +1,6 @@
-use device_core::{binding::Profile, profile::RECORD_CAPACITY, registry::DESK};
+use device_core::{
+    binding::Profile, console::LineBuffer, profile::RECORD_CAPACITY, registry::DESK,
+};
 use device_runtime::{
     System, run,
     slots::{LinkMemory, Restart, SLOTS, Slots, stored},
@@ -101,7 +103,9 @@ fn start(frame: &mut [u8; PIXELS]) -> Result<Restart, EspError> {
         .ok_or_else(EspError::from_infallible::<{ esp_idf_svc::sys::ESP_ERR_INVALID_STATE }>)?;
     let (mut frame_in, mut frame_out) = (vec![0_u8; FRAME_CAPACITY], vec![0_u8; FRAME_CAPACITY]);
     let (mut payload, mut answer) = (vec![0_u8; PAYLOAD_CAPACITY], vec![0_u8; RECORD_CAPACITY]);
+    let mut line = LineBuffer::new();
     let memory = LinkMemory {
+        line: &mut line,
         frame: sized(&mut frame_in)?,
         out: sized(&mut frame_out)?,
         payload: sized(&mut payload)?,

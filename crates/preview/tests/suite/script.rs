@@ -127,6 +127,7 @@ fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
         "lose 1",
         "radio up",
         "network down",
+        "console info",
     ];
     let first_words: Vec<&str> = lines
         .iter()
@@ -136,6 +137,19 @@ fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
     for line in lines {
         assert_eq!(parse(line).map(|steps| steps.len()), Ok(1), "{line}");
     }
+}
+
+#[test]
+fn a_console_line_types_the_rest_of_its_line_with_each_written_tab_as_a_tab() {
+    assert_eq!(
+        parse("console wifi join home\\tcorrect horse  \n  console info\nconsole\n").as_deref(),
+        Ok([
+            Step::Console("wifi join home\tcorrect horse  ".to_owned()),
+            Step::Console("info".to_owned()),
+            Step::Console(String::new()),
+        ]
+        .as_slice())
+    );
 }
 
 #[test]

@@ -368,6 +368,10 @@ pub enum DeviceFault {
         first: u32,
         last: u32,
     },
+    /// The console gave no reply that starts with these words.
+    NoConsoleReply(&'static str),
+    /// A line of the transcript shows the passphrase that the probe typed.
+    ConsoleEcho,
 }
 
 impl fmt::Display for DeviceFault {
@@ -395,6 +399,12 @@ impl fmt::Display for DeviceFault {
                 formatter,
                 "the count of waits went from {first} to {last}, so the tasks stand still"
             ),
+            Self::NoConsoleReply(reply) => {
+                write!(formatter, "the console gave no reply that starts with {reply:?}")
+            }
+            Self::ConsoleEcho => {
+                formatter.write_str("a line of the transcript shows the passphrase that the probe typed")
+            }
         }
     }
 }
@@ -404,9 +414,47 @@ impl std::error::Error for DeviceFault {}
 /// The status statements that the device program prints after its start.
 pub const DEVICE_STATUSES: usize = 3;
 
+/// The passphrase that the probe types on the console, which no line of the transcript may show.
+pub const CONSOLE_PASSPHRASE: &str = "correct horse battery";
+/// The lines that the probe types on the console of the device program, each after the statement that starts with its marker.
+pub const CONSOLE_TYPING: [(&str, &str); 3] = [
+    (
+        "knob status ",
+        "wifi join emulated-net\tcorrect horse battery",
+    ),
+    ("console wifi kept ", "wifi status"),
+    ("console wifi state=", "wifi forget"),
+];
+/// The starts of the replies that the console of the device program has to give.
+pub const CONSOLE_REPLIES: [&str; 3] = [
+    "console wifi kept name=12 passphrase=21",
+    "console wifi state=",
+    "console wifi forgot",
+];
+
+/// The next line to type on the console, once the transcript holds the marker of that line.
+#[must_use]
+pub fn console_typing_due(transcript: &str, typed: usize) -> Option<&'static str> {
+    let (marker, line) = CONSOLE_TYPING.get(typed)?;
+    transcript
+        .lines()
+        .any(|statement| statement.trim_end().starts_with(marker))
+        .then_some(*line)
+}
+
 /// Reports whether the transcript holds every status statement or a crash, so the emulator can stop.
 pub fn device_settled(transcript: &str) -> bool {
-    transcript.lines().any(crash) || statuses(transcript).count() >= DEVICE_STATUSES
+    let replied = CONSOLE_REPLIES
+        .last()
+        .is_some_and(|reply| replied(transcript, reply));
+    transcript.lines().any(crash) || (statuses(transcript).count() >= DEVICE_STATUSES && replied)
+}
+
+/// Whether a line of the transcript starts with a reply of the console.
+fn replied(transcript: &str, reply: &str) -> bool {
+    transcript
+        .lines()
+        .any(|line| line.trim_end().starts_with(reply))
 }
 
 fn device_statements(transcript: &str) -> impl Iterator<Item = &str> {
@@ -498,6 +546,15 @@ pub fn device_verdict(
             last: last.waits,
         });
     }
+    if let Some(reply) = CONSOLE_REPLIES
+        .iter()
+        .find(|reply| !replied(transcript, reply))
+    {
+        return Err(DeviceFault::NoConsoleReply(reply));
+    }
+    if transcript.contains(CONSOLE_PASSPHRASE) {
+        return Err(DeviceFault::ConsoleEcho);
+    }
     Ok(DeviceObservation {
         future_bytes,
         reads: last.reads,
@@ -527,6 +584,21 @@ pub fn emulated_fuses() -> Vec<u8> {
 }
 
 /// Arguments that run the merged flash image on the emulated chip without a window.
+/// The arguments of a run whose serial port reads the standard input of the emulator and writes its standard output.
+#[must_use]
+pub fn console_emulator_arguments(image: &str, fuses: &str) -> Vec<String> {
+    emulator_arguments(image, fuses, "")
+        .into_iter()
+        .map(|argument| {
+            if argument == "file:" {
+                "stdio".to_owned()
+            } else {
+                argument
+            }
+        })
+        .collect()
+}
+
 pub fn emulator_arguments(image: &str, fuses: &str, transcript: &str) -> Vec<String> {
     Vec::from([
         "-machine".to_owned(),

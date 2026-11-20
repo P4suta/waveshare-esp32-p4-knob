@@ -2,9 +2,11 @@ use crate::{TaskError, at, digest, run};
 use object::{Object, ObjectSymbol};
 use p4knob_bsp::stack::{MAIN_STACK_BYTES, TASKS_FUTURE_BYTES};
 use std::{
-    env, fs, io,
+    env, fs,
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -15,8 +17,8 @@ use xtask::{
     },
     image::{self, Expectation},
     probe::{
-        CardCheck, RadioStart, device_settled, device_verdict, emulated_fuses, emulator_arguments,
-        settled, verdict,
+        CardCheck, RadioStart, console_emulator_arguments, console_typing_due, device_settled,
+        device_verdict, emulated_fuses, emulator_arguments, settled, verdict,
     },
 };
 
@@ -478,6 +480,76 @@ fn emulate(
     Ok(seen)
 }
 
+/// Runs an image whose serial port the run reads and types into, and writes what the port printed to the transcript.
+///
+/// The run types each line of the console plan once the transcript holds the statement before it.
+fn emulate_console(
+    emulator: &Path,
+    image: &Path,
+    fuses: &Path,
+    transcript: &Path,
+    settled: fn(&str) -> bool,
+) -> Result<String, TaskError> {
+    fs::write(fuses, emulated_fuses()).map_err(|error| at(fuses, error))?;
+    let mut child = Command::new(emulator)
+        .args(console_emulator_arguments(text(image)?, text(fuses)?))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| at(emulator, error))?;
+    let (Some(mut input), Some(mut output)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(at(emulator, "the emulator gave no standard streams"));
+    };
+    let (printed, chunks) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        let mut chunk = [0; 4_096];
+        while let Ok(count @ 1..) = output.read(&mut chunk) {
+            if printed
+                .send(chunk.get(..count).map(<[u8]>::to_vec))
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let started = Instant::now();
+    let mut bytes = Vec::new();
+    let mut seen = String::new();
+    let mut typed = 0;
+    while started.elapsed() < EMULATION_LIMIT && !settled(&seen) {
+        thread::sleep(EMULATION_POLL);
+        bytes.extend(chunks.try_iter().flatten().flatten());
+        seen = String::from_utf8_lossy(&bytes).into_owned();
+        if let Some(line) = console_typing_due(&seen, typed) {
+            input
+                .write_all(format!("{line}\n").as_bytes())
+                .and_then(|()| input.flush())
+                .map_err(|error| at(emulator, error))?;
+            typed += 1;
+        }
+        if child
+            .try_wait()
+            .map_err(|error| at(emulator, error))?
+            .is_some()
+        {
+            break;
+        }
+    }
+    match child.kill() {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+        Err(error) => return Err(at(emulator, error)),
+    }
+    child.wait().map_err(|error| at(emulator, error))?;
+    drop(input);
+    reader
+        .join()
+        .map_err(|_| at(emulator, "the reader of the serial port stopped"))?;
+    bytes.extend(chunks.try_iter().flatten().flatten());
+    fs::write(transcript, &bytes).map_err(|error| at(transcript, error))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// Runs the probe program on the emulated chip and judges what it printed.
 pub fn probe() -> Result<(), TaskError> {
     let emulator = emulator()?;
@@ -525,7 +597,7 @@ pub fn probe() -> Result<(), TaskError> {
     let image = Path::new(IMAGES).join(format!("{PROGRAM}-probe.bin"));
     let transcript = Path::new(IMAGES).join(format!("{PROGRAM}-probe.log"));
     merged(variant, &release, PROGRAM, &EMULATED_FLASH, &image)?;
-    let seen = emulate(&emulator, &image, &fuses, &transcript, device_settled)?;
+    let seen = emulate_console(&emulator, &image, &fuses, &transcript, device_settled)?;
     let device =
         device_verdict(&seen, TASKS_FUTURE_BYTES).map_err(|fault| at(&transcript, fault))?;
     println!(
