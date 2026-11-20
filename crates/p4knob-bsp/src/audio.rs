@@ -87,6 +87,27 @@ pub fn frames(samples: &[i16], bytes: &mut [u8]) -> usize {
     packed
 }
 
+/// How often the audio task drains the input channel while the microphones page shows.
+///
+/// The framework queues one buffer fewer than the ring and drops the oldest buffer of a full queue, so a drain has to come before that.
+pub const LISTEN_PERIOD_MS: u32 = 40;
+
+/// Unpacks frames of the stream into the left and the right sample of each and returns how many it unpacked.
+///
+/// The unpacking ends at the last whole frame of the bytes or at the last place for a frame.
+pub fn unpack(bytes: &[u8], frames: &mut [[i16; 2]]) -> usize {
+    let (whole, _) = bytes.as_chunks::<FRAME_BYTES>();
+    let mut unpacked = 0;
+    for (frame, place) in whole.iter().zip(frames.iter_mut()) {
+        let (channels, _) = frame.as_chunks::<SAMPLE_BYTES>();
+        for (channel, sample) in channels.iter().zip(place.iter_mut()) {
+            *sample = i16::from_le_bytes(*channel);
+        }
+        unpacked += 1;
+    }
+    unpacked
+}
+
 /// The tones and the peak of a sound.
 #[must_use]
 pub const fn sound(cue: Cue) -> (&'static [Tone], i16) {

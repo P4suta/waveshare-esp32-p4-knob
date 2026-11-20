@@ -1,8 +1,9 @@
 use crate::{
+    capture::Input,
     pace::{RESTART_PAUSE_US, pause_ms},
     ports::{
-        ClockIo, ControllerFault, ControllerIo, MotionIo, PlaybackFault, PlaybackIo, PowerIo,
-        Timebase,
+        CaptureIo, ClockIo, ControllerFault, ControllerIo, MotionIo, PlaybackFault, PlaybackIo,
+        PowerIo, Timebase,
     },
     state::{BusReport, System},
 };
@@ -12,7 +13,7 @@ use cst9217::{
 };
 use device_core::{
     app::Event,
-    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, OutputPath, PowerRegisters},
+    diagnostics::{Answer, BusAnswers, ClockAnswer, CodecPath, MotionAnswer, PowerRegisters},
     input::{
         contact::{ContactSample, Point},
         motion::{Motion, MotionSample},
@@ -21,7 +22,7 @@ use device_core::{
     time::Micros,
 };
 use embassy_futures::{
-    select::{Either, select},
+    select::{Either3, select3},
     yield_now,
 };
 use p4knob_bsp::{
@@ -83,7 +84,7 @@ impl Output {
     ///
     /// A closed codec walks its open, format, and start sequences, and a stopped one walks its start sequence.
     /// A refused step turns the amplifier off and closes the codec, so the next ask opens it again.
-    async fn serve(&mut self, codec: &mut impl PlaybackIo, wanted: bool) -> OutputPath {
+    async fn serve(&mut self, codec: &mut impl PlaybackIo, wanted: bool) -> CodecPath {
         let walked = match (wanted, *self) {
             (true, Self::Running) | (false, Self::Stopped | Self::Closed) => Ok(()),
             (true, Self::Stopped) => walk(codec, &es8389::START).await,
@@ -93,17 +94,17 @@ impl Output {
         match (walked, wanted, *self) {
             (Ok(()), true, _) => {
                 *self = Self::Running;
-                OutputPath::Running
+                CodecPath::Running
             }
             (Ok(()), false, Self::Running) => {
                 *self = Self::Stopped;
-                OutputPath::Stopped
+                CodecPath::Stopped
             }
-            (Ok(()), false, Self::Stopped | Self::Closed) => OutputPath::Stopped,
+            (Ok(()), false, Self::Stopped | Self::Closed) => CodecPath::Stopped,
             (Err(PlaybackFault), _, _) => {
                 codec.amplify(false);
                 *self = Self::Closed;
-                OutputPath::Failed
+                CodecPath::Failed
             }
         }
     }
@@ -115,31 +116,14 @@ impl Output {
             system.path_answers.signal(path);
         }
     }
-
-    /// Waits until an instant and serves each ask of the audio task that arrives before it.
-    async fn serve_until(
-        &mut self,
-        system: &System,
-        time: &impl Timebase,
-        codec: &mut impl PlaybackIo,
-        until: Micros,
-    ) {
-        loop {
-            match select(time.wait_until(until), system.path_asks.wait()).await {
-                Either::First(()) => return,
-                Either::Second(wanted) => {
-                    let path = self.serve(codec, wanted).await;
-                    system.path_answers.signal(path);
-                }
-            }
-        }
-    }
 }
 
 /// The other devices of the bus, which the task reads between two contact readings and after a restart pause.
 struct Peers {
     /// The output path of the playback codec, which follows the asks of the audio task.
     output: Output,
+    /// The input path of the input codec, which follows the asks of the audio task.
+    input: Input,
     /// The instant of the next reading of the power manager.
     next_power: Micros,
     /// The motion sensor once its setup holds.
@@ -150,14 +134,44 @@ struct Peers {
 }
 
 impl Peers {
+    /// Waits until an instant and serves each ask of the audio task for either codec that arrives before it.
+    async fn serve_until(
+        &mut self,
+        system: &System,
+        time: &impl Timebase,
+        bus: &mut (impl PlaybackIo + CaptureIo),
+        until: Micros,
+    ) {
+        loop {
+            match select3(
+                time.wait_until(until),
+                system.path_asks.wait(),
+                system.input_asks.wait(),
+            )
+            .await
+            {
+                Either3::First(()) => return,
+                Either3::Second(wanted) => {
+                    let path = self.output.serve(bus, wanted).await;
+                    system.path_answers.signal(path);
+                }
+                Either3::Third(wanted) => {
+                    let path = self.input.serve(bus, wanted).await;
+                    system.input_answers.signal(path);
+                }
+            }
+        }
+    }
+
     /// Reads each device whose period passed, and passes a changed report once in each power period.
     async fn poll(
         &mut self,
         system: &System,
         time: &impl Timebase,
-        bus: &mut (impl PowerIo + MotionIo + PlaybackIo),
+        bus: &mut (impl PowerIo + MotionIo + PlaybackIo + CaptureIo),
     ) {
         self.output.serve_waiting(system, bus).await;
+        self.input.serve_waiting(system, bus).await;
         if let Some(motion) = self.motion.as_mut() {
             motion
                 .poll(system, time, bus, &mut self.report.answers.motion)
@@ -426,7 +440,7 @@ async fn read(controller: &mut impl ControllerIo, time: &impl Timebase) -> Readi
 async fn follow(
     system: &System,
     time: &impl Timebase,
-    controller: &mut (impl ControllerIo + ClockIo + PowerIo + MotionIo + PlaybackIo),
+    controller: &mut (impl ControllerIo + ClockIo + PowerIo + MotionIo + PlaybackIo + CaptureIo),
     peers: &mut Peers,
 ) {
     let mut resting = false;
@@ -488,12 +502,13 @@ async fn follow(
 pub async fn bus_task(
     system: &System,
     time: &impl Timebase,
-    mut bus: impl ControllerIo + ClockIo + PowerIo + MotionIo + PlaybackIo,
+    mut bus: impl ControllerIo + ClockIo + PowerIo + MotionIo + PlaybackIo + CaptureIo,
 ) -> Infallible {
     let clock = keep_time(system, time, &mut bus).await;
     let (motion, answer) = Sensor::set_up(time, &mut bus);
     let mut peers = Peers {
         output: Output::Closed,
+        input: Input::Closed,
         next_power: time.now(),
         motion,
         report: BusReport {
@@ -512,10 +527,7 @@ pub async fn bus_task(
         } else {
             // A silent controller leaves the sounds alone, so the pause serves each ask of the audio task.
             let until = Micros(time.now().0.saturating_add(RESTART_PAUSE_US));
-            peers
-                .output
-                .serve_until(system, time, &mut bus, until)
-                .await;
+            peers.serve_until(system, time, &mut bus, until).await;
         }
         if let Some(clock) = write_owed(system, time, &mut bus) {
             peers.report.answers.clock = clock;

@@ -180,8 +180,20 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
         open_values(Setting::Sound)?
     ))?
     .log();
+    // The microphones page starts the input path, and leaving it stops the path.
+    let listened = record(
+        "wait 600\npress power\nturn cw 3\nwait 200\npress boot\nturn cw 3\nwait 200\npress boot\nvoice 1000 2000\nwait 300\npress power\nwait 300\n",
+    )?
+    .log();
+    assert_eq!(
+        lines(&listened, "input")
+            .iter()
+            .filter_map(|line| line.rsplit(' ').next())
+            .collect::<Vec<_>>(),
+        ["on", "off"]
+    );
     let mut kinds: Vec<&str> = Vec::new();
-    for log in [&dimmed, &sounded] {
+    for log in [&dimmed, &sounded, &listened] {
         assert!(log.ends_with('\n'));
         let mut previous = 0;
         for line in log.lines() {

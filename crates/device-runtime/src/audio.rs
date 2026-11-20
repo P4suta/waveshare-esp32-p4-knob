@@ -5,13 +5,16 @@ use crate::{
 };
 use core::convert::Infallible;
 use device_core::{
-    diagnostics::{AudioCounters, OutputPath},
+    diagnostics::{AudioCounters, CodecPath, MicrophoneReading, loudest},
     settings::Sound,
     sound::{Cue, Voice},
     time::Micros,
 };
-use embassy_futures::select::{Either3, select3};
-use p4knob_bsp::audio::{RAMP_SAMPLES, SAMPLE_HZ, STREAM_LAG_MS, sound};
+use embassy_futures::select::{Either, Either4, select, select4};
+use p4knob_bsp::audio::{
+    LISTEN_PERIOD_MS, RAMP_SAMPLES, SAMPLE_HZ, STREAM_BUFFER_FRAMES, STREAM_BUFFERS, STREAM_LAG_MS,
+    sound,
+};
 
 /// The samples that the task generates before each call of the stream.
 const CHUNK: usize = 160;
@@ -31,7 +34,7 @@ fn tally(system: &System, change: impl FnOnce(&mut AudioCounters)) {
 /// Asks the bus task for the output path of the playback codec, waits for its answer, and keeps the answer for the audio page.
 ///
 /// The bus task answers each ask, and the cleared answer keeps the failure of an earlier ask away from this one.
-async fn ask(system: &System, wanted: bool) -> OutputPath {
+async fn ask(system: &System, wanted: bool) -> CodecPath {
     system.path_answers.reset();
     system.path_asks.signal(wanted);
     let path = system.path_answers.wait().await;
@@ -89,7 +92,7 @@ impl Player {
         cue: Cue,
     ) -> Outcome {
         if !self.running {
-            self.running = ask(system, true).await == OutputPath::Running;
+            self.running = ask(system, true).await == CodecPath::Running;
         }
         if !self.running {
             return Outcome::Refused;
@@ -126,7 +129,7 @@ impl Player {
     /// Starts the output path for a sound setting that is on, so the first tick finds it running.
     async fn start(&mut self, system: &System) {
         if !self.running {
-            self.running = ask(system, true).await == OutputPath::Running;
+            self.running = ask(system, true).await == CodecPath::Running;
         }
     }
 
@@ -136,7 +139,98 @@ impl Player {
             let lag_us = u64::from(STREAM_LAG_MS) * 1_000;
             time.wait_until(Micros(self.ends.0.saturating_add(lag_us)))
                 .await;
-            self.running = ask(system, false).await == OutputPath::Running;
+            self.running = ask(system, false).await == CodecPath::Running;
+        }
+    }
+}
+
+/// The frames that one call of the input channel gives at most, one buffer of the ring.
+const DRAIN_FRAMES: usize = STREAM_BUFFER_FRAMES as usize;
+
+/// Asks the bus task for the input path of the input codec, waits for its answer, and keeps the answer for the microphones page.
+async fn ask_input(system: &System, wanted: bool) {
+    system.input_answers.reset();
+    system.input_asks.signal(wanted);
+    let path = system.input_answers.wait().await;
+    system.microphones.set(MicrophoneReading {
+        path: Some(path),
+        ..system.microphones.get()
+    });
+}
+
+/// Takes every frame that waits in the input channel and merges the loudest sample of each microphone into the reading.
+///
+/// The frames live in this function alone, so they take no room in the future of the task.
+fn drain(system: &System, audio: &mut impl AudioIo) {
+    let mut frames = [[0_i16; 2]; DRAIN_FRAMES];
+    // The ring holds no more buffers than this, so the drain ends even under a stream that keeps giving frames.
+    for _ in 0..=STREAM_BUFFERS {
+        let given = audio.listen(&mut frames).min(frames.len());
+        let Some(peaks) = frames.get(..given).and_then(loudest) else {
+            return;
+        };
+        system
+            .microphones
+            .set(system.microphones.get().with_peaks(peaks));
+        if given < frames.len() {
+            return;
+        }
+    }
+}
+
+/// Takes every frame that waits in the input channel and drops it, so frames from before the input path ran reach no reading.
+fn discard(audio: &mut impl AudioIo) {
+    let mut frames = [[0_i16; 2]; DRAIN_FRAMES];
+    for _ in 0..=STREAM_BUFFERS {
+        if audio.listen(&mut frames) < frames.len() {
+            return;
+        }
+    }
+}
+
+/// Whether the microphones page needs the input path, and when the next drain of the input channel comes.
+struct Listener {
+    wanted: bool,
+    next: Micros,
+}
+
+impl Listener {
+    /// Waits for a change of the microphones page, or for the next drain while the page needs the input path.
+    ///
+    /// Gives the change, or none for a drain, so no drain wakes the task while the page stays closed.
+    async fn event(&self, system: &System, time: &impl Timebase) -> Option<bool> {
+        if !self.wanted {
+            return Some(system.listening.wait().await);
+        }
+        match select(system.listening.wait(), time.wait_until(self.next)).await {
+            Either::First(wanted) => Some(wanted),
+            Either::Second(()) => None,
+        }
+    }
+
+    /// Follows a change of the microphones page, or drains the input channel.
+    async fn follow(
+        &mut self,
+        system: &System,
+        time: &impl Timebase,
+        audio: &mut impl AudioIo,
+        event: Option<bool>,
+    ) {
+        let period_us = u64::from(LISTEN_PERIOD_MS) * 1_000;
+        match event {
+            Some(wanted) if wanted != self.wanted => {
+                self.wanted = wanted;
+                ask_input(system, wanted).await;
+                if wanted {
+                    discard(audio);
+                }
+                self.next = Micros(time.now().0.saturating_add(period_us));
+            }
+            Some(_) => {}
+            None => {
+                drain(system, audio);
+                self.next = Micros(self.next.0.max(time.now().0).saturating_add(period_us));
+            }
         }
     }
 }
@@ -148,6 +242,9 @@ impl Player {
 /// The signal comes ahead of a tick that waits, and a tick that arrives during the signal makes no sound.
 /// A sound that arrives while another one plays waits for its end.
 /// A setting that turns on and each sound ask for a path that stands still once, so a codec that refuses costs one walk each.
+///
+/// The task also keeps the input path running while the microphones page shows on a lit panel, and it drains the input channel on a period then.
+/// A sound holds the task, so the input channel drops the frames that wait longer than its queue holds during a long sound.
 pub async fn audio_task(
     system: &System,
     time: &impl Timebase,
@@ -159,38 +256,47 @@ pub async fn audio_task(
         running: false,
         ends: time.now(),
     };
+    let mut listener = Listener {
+        wanted: false,
+        next: time.now(),
+    };
     if on {
         player.start(system).await;
     }
     loop {
-        let event = select3(
+        let event = select4(
             system.sound_signal.wait(),
             system.sound_tick.wait(),
             system.sounds.wait(),
+            listener.event(system, time),
         )
         .await;
         // A setting that changed in the transition of a sound applies ahead of the sound.
         let changed = match event {
-            Either3::Third(sound) => Some(sound),
-            Either3::First(()) | Either3::Second(_) => system.sounds.try_take(),
+            Either4::Third(sound) => Some(sound),
+            Either4::First(()) | Either4::Second(_) => system.sounds.try_take(),
+            Either4::Fourth(_) => None,
         };
         if let Some(sound) = changed {
             on = sound != Sound::Off;
         }
         match event {
-            Either3::First(()) => {
+            Either4::First(()) => {
                 player.sound(system, time, &mut audio, Cue::Signal).await;
                 system.sound_tick.reset();
             }
-            Either3::Second(loudness) => {
+            Either4::Second(loudness) => {
                 player
                     .sound(system, time, &mut audio, Cue::Tick(loudness))
                     .await;
             }
-            Either3::Third(_) => {
+            Either4::Third(_) => {
                 if on {
                     player.start(system).await;
                 }
+            }
+            Either4::Fourth(listened) => {
+                listener.follow(system, time, &mut audio, listened).await;
             }
         }
         if !on {

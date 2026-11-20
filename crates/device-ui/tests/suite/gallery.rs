@@ -6,7 +6,7 @@ use crate::support::{Frame, at, every_pixel};
 /// The digest of each sample frame, which whoever changes a frame records after viewing its exported image.
 ///
 /// `mise x -- just screens` exports the images and prints the digests.
-const RECORDED: [(&str, &str); 26] = [
+const RECORDED: [(&str, &str); 27] = [
     (
         "shapes",
         "c29a4e1ea14e2dc2ade6ffdc7f6b7c28b9ea61170aded9838b4d7f666c0e1f2d",
@@ -17,7 +17,7 @@ const RECORDED: [(&str, &str); 26] = [
     ),
     (
         "icons",
-        "5fff8292a0c3b8be8e96defe559f2abd24d5182b7ce18b1e2fd9190aa377f2dd",
+        "24ccbee653541e89eaef37243caf54bff82bd50f49b923cfe2099971e163bae0",
     ),
     (
         "layer-with-level",
@@ -70,6 +70,10 @@ const RECORDED: [(&str, &str); 26] = [
     (
         "audio-sheet",
         "06f1dd81ef506c822fe382c9ae472b79a3f83d3da96383b6ebe3f0c7f927455c",
+    ),
+    (
+        "microphones-sheet",
+        "db089158432d6d3700a88c430cb0aefb51e61c56797c85b773ecffc8113f369b",
     ),
     (
         "card-sheet",

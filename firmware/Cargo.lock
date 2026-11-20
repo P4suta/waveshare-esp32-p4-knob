@@ -382,6 +382,7 @@ dependencies = [
  "device-ui",
  "embassy-futures",
  "embassy-sync",
+ "es7210",
  "es8389",
  "host-link",
  "p4knob-bsp",
@@ -618,6 +619,10 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "es7210"
+version = "0.1.0"
 
 [[package]]
 name = "es8389"

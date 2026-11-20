@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 co5300 = { path = "../co5300", version = "=0.1.0" }
 cst9217 = { path = "../cst9217", version = "=0.1.0" }
+es7210 = { path = "../es7210", version = "=0.1.0" }
 es8389 = { path = "../es8389", version = "=0.1.0" }
 pcf85063 = { path = "../pcf85063", version = "=0.1.0" }
 axp2101 = { path = "../axp2101", version = "=0.1.0" }

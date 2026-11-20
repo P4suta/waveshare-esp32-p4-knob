@@ -156,9 +156,30 @@ pub trait PlaybackIo {
     fn amplify(&mut self, on: bool);
 }
 
-/// The stream of samples to the speaker.
+/// The input codec took no bus transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureFault;
+
+/// The input codec behind its bus address.
+pub trait CaptureIo {
+    /// Writes a register and its value in one bus transfer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the codec takes no transfer.
+    fn write(&mut self, register: u8, value: u8) -> Result<(), CaptureFault>;
+
+    /// Reads one register in one bus transfer, which writes the register and reads its value after a repeated start.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the codec takes no transfer.
+    fn read(&mut self, register: u8) -> Result<u8, CaptureFault>;
+}
+
+/// The stream of samples to the speaker and of frames from both microphones.
 ///
-/// The clocks of the stream run from the construction of the board, because the playback codec needs them for each of its steps.
+/// The clocks of the stream run from the construction of the board, because both codecs need them for each of their steps.
 /// A stream without samples plays silence.
 pub trait AudioIo {
     /// Takes the samples that fit without a wait, plays each one on both channels, and returns how many it took.
@@ -166,6 +187,11 @@ pub trait AudioIo {
     /// The stream plays the samples in the order of their taking.
     /// A sample that waits behind no other one sounds within the lag that the board crate states.
     fn play(&mut self, samples: &[i16]) -> usize;
+
+    /// Gives the frames of both microphones that arrived without a wait, the left one first, and returns how many it gave.
+    ///
+    /// The stream keeps the frames that the ring of the board crate holds, and it drops older ones.
+    fn listen(&mut self, frames: &mut [[i16; 2]]) -> usize;
 }
 
 /// The panel took no level, no command, or no frame.

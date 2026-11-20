@@ -14,10 +14,10 @@ use device_core::{
 use device_runtime::{
     board::{Board, Ports},
     ports::{
-        AudioIo, ByteLink, CardIo, ClockFault, ClockIo, ControllerFault, ControllerIo, Drive,
-        HidIo, KeysIo, KnobIo, LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo,
-        PanelFault, PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo, ProfileStore,
-        SettingsStore, StoreFault, Timebase, UsbWatch,
+        AudioIo, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault, ClockIo, ControllerFault,
+        ControllerIo, Drive, HidIo, KeysIo, KnobIo, LinkLost, MidiIo, MidiRefused, MotionFault,
+        MotionIo, MotorIo, PanelFault, PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo,
+        ProfileStore, SettingsStore, StoreFault, Timebase, UsbWatch,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -29,7 +29,7 @@ use host_link::{
     message::{Message, PAYLOAD_CAPACITY},
 };
 use p4knob_bsp::{
-    audio::{SAMPLE_HZ, STREAM_LAG_MS},
+    audio::{SAMPLE_HZ, STREAM_BUFFER_FRAMES, STREAM_BUFFERS, STREAM_LAG_MS},
     timing::{
         CONTROLLER_PERIOD_US, KEY_SAMPLE_US, KEY_SETTLE_SAMPLES, KNOB_SAMPLE_US,
         KNOB_SETTLE_SAMPLES,
@@ -482,6 +482,192 @@ impl Codec {
     }
 }
 
+/// The input codec behind the bus, as the registers that its transfers set and take.
+///
+/// The input path runs from the end of the silence of its inputs until their silence returns.
+pub struct InputCodec {
+    registers: Cell<[u8; 256]>,
+    silent: Cell<bool>,
+    takes: Cell<Option<u32>>,
+    refusals: Cell<u32>,
+    running: Cell<bool>,
+    transfers: Cell<Vec<CodecTransfer>>,
+    /// Each start and stop of the input path with its time.
+    switches: Cell<Vec<(u64, bool)>>,
+}
+
+impl InputCodec {
+    /// A codec whose registers read as zeros.
+    const fn new() -> Self {
+        Self {
+            registers: Cell::new([0; 256]),
+            silent: Cell::new(false),
+            takes: Cell::new(None),
+            refusals: Cell::new(0),
+            running: Cell::new(false),
+            transfers: Cell::new(Vec::new()),
+            switches: Cell::new(Vec::new()),
+        }
+    }
+
+    /// Makes the codec take no transfer, or lets it answer again.
+    pub fn silence(&self, silent: bool) {
+        self.silent.set(silent);
+    }
+
+    /// Lets the codec take this many transfers and refuse each later one.
+    pub fn refuse_after(&self, transfers: u32) {
+        self.takes.set(Some(transfers));
+    }
+
+    /// Lets the codec take each transfer again.
+    pub fn take_all(&self) {
+        self.takes.set(None);
+    }
+
+    /// How many transfers the codec refused, which is one for each walk that it ended.
+    pub fn refusals(&self) -> u32 {
+        self.refusals.get()
+    }
+
+    /// Whether the input path runs.
+    pub fn runs(&self) -> bool {
+        self.running.get()
+    }
+
+    /// The contents of the registers.
+    pub fn registers(&self) -> [u8; 256] {
+        self.registers.get()
+    }
+
+    /// Takes the transfers that the codec took since the last call, in order.
+    pub fn transfers(&self) -> Vec<CodecTransfer> {
+        self.transfers.take()
+    }
+
+    fn note(&self, transfer: CodecTransfer) {
+        let mut transfers = self.transfers.take();
+        transfers.push(transfer);
+        self.transfers.set(transfers);
+    }
+
+    /// Counts one transfer and reports whether the codec refuses it.
+    fn refuses(&self) -> bool {
+        let refused = self.silent.get()
+            || match self.takes.get() {
+                Some(0) => true,
+                Some(left) => {
+                    self.takes.set(Some(left - 1));
+                    false
+                }
+                None => false,
+            };
+        if refused {
+            self.refusals.set(self.refusals.get().saturating_add(1));
+        }
+        refused
+    }
+}
+
+/// The two registers that silence the first and the second pair of inputs of the input codec, and their two bits.
+const INPUT_SILENCE_REGISTERS: [u8; 2] = [0x15, 0x14];
+const INPUT_SILENT_BITS: u8 = 0x03;
+
+/// The frames that the input channel holds, one buffer fewer than the ring, as the framework queues them.
+const INPUT_CAPACITY: u64 = (STREAM_BUFFERS as u64 - 1) * STREAM_BUFFER_FRAMES as u64;
+
+/// The microphones behind the input channel, which give one frame at each tick of the sample rate.
+///
+/// A frame carries the size of each microphone in force at its tick while the input path runs.
+/// It carries the sizes that a stopped codec leaves on the data in wire otherwise, zero unless a case sets them.
+/// The sign of each sample turns at each tick, and the channel keeps the frames that its queue holds and drops older ones.
+pub struct Microphones {
+    /// Each change of the sizes with the tick from which it holds, the first at tick zero.
+    voices: Cell<Vec<(u64, [i16; 2])>>,
+    /// Each change of the sizes that a stopped codec leaves, with the tick from which it holds.
+    idle: Cell<Vec<(u64, [i16; 2])>>,
+    /// Each start and stop of the input path with the tick from which it holds.
+    runs: Cell<Vec<(u64, bool)>>,
+    /// The tick up to which the channel has given or dropped its frames.
+    given: Cell<u64>,
+    /// Whether the channel gives no frame at all, as an input channel that never started gives none.
+    stalled: Cell<bool>,
+}
+
+impl Microphones {
+    const fn new() -> Self {
+        Self {
+            voices: Cell::new(Vec::new()),
+            idle: Cell::new(Vec::new()),
+            runs: Cell::new(Vec::new()),
+            given: Cell::new(0),
+            stalled: Cell::new(false),
+        }
+    }
+
+    /// Makes the input channel give no frame, or lets it give frames again.
+    pub fn stall(&self, stalled: bool) {
+        self.stalled.set(stalled);
+    }
+
+    /// Gives the microphones the sizes of the left and the right sample from an instant on.
+    fn speak(&self, now_us: u64, sizes: [i16; 2]) {
+        let mut voices = self.voices.take();
+        voices.push((Speaker::ticks_at(now_us), sizes));
+        self.voices.set(voices);
+    }
+
+    /// Gives the frames of a stopped codec these sizes from an instant on.
+    fn leave(&self, now_us: u64, sizes: [i16; 2]) {
+        let mut idle = self.idle.take();
+        idle.push((Speaker::ticks_at(now_us), sizes));
+        self.idle.set(idle);
+    }
+
+    /// Notes a start or a stop of the input path at an instant.
+    fn run(&self, now_us: u64, running: bool) {
+        let mut runs = self.runs.take();
+        runs.push((Speaker::ticks_at(now_us), running));
+        self.runs.set(runs);
+    }
+
+    /// The sizes in force at a tick.
+    fn sizes_at(voices: &[(u64, [i16; 2])], tick: u64) -> [i16; 2] {
+        voices
+            .iter()
+            .rev()
+            .find(|(from, _)| *from <= tick)
+            .map_or([0, 0], |(_, sizes)| *sizes)
+    }
+
+    /// Gives the frames that arrived up to an instant and that the queue still holds, oldest first.
+    fn listen(&self, now_us: u64, frames: &mut [[i16; 2]]) -> usize {
+        if self.stalled.get() {
+            return 0;
+        }
+        let now = Speaker::ticks_at(now_us);
+        let first = self.given.get().max(now.saturating_sub(INPUT_CAPACITY));
+        let waiting = usize::try_from(now.saturating_sub(first)).unwrap_or(usize::MAX);
+        let given = waiting.min(frames.len());
+        let (voices, idle, runs) = (self.voices.take(), self.idle.take(), self.runs.take());
+        for (tick, frame) in (first..).zip(frames.iter_mut().take(given)) {
+            let sign = if tick % 2 == 0 { 1 } else { -1 };
+            let running = runs
+                .iter()
+                .rev()
+                .find(|(from, _)| *from <= tick)
+                .is_some_and(|(_, running)| *running);
+            let sizes = Self::sizes_at(if running { &voices } else { &idle }, tick);
+            *frame = sizes.map(|size| size.saturating_mul(sign));
+        }
+        self.voices.set(voices);
+        self.idle.set(idle);
+        self.runs.set(runs);
+        self.given.set(first + given as u64);
+        given
+    }
+}
+
 /// How many samples the stream holds, which take the lag of the board crate to play.
 const STREAM_CAPACITY: u64 = STREAM_LAG_MS as u64 * SAMPLE_HZ as u64 / 1_000;
 
@@ -602,6 +788,8 @@ pub struct FakeBus<'a> {
     power: &'a PowerManager,
     motion: &'a MotionSensor,
     codec: &'a Codec,
+    input: &'a InputCodec,
+    microphones: &'a Microphones,
     speaker: &'a Speaker,
     clock: &'a Clock,
 }
@@ -657,10 +845,46 @@ impl PlaybackIo for FakeBus<'_> {
     }
 }
 
-/// The stream behind its port, which hands each sample to the speaker of the bench.
+impl CaptureIo for FakeBus<'_> {
+    fn write(&mut self, register: u8, value: u8) -> Result<(), CaptureFault> {
+        let input = self.input;
+        if input.refuses() {
+            return Err(CaptureFault);
+        }
+        input.note(CodecTransfer::Write { register, value });
+        let mut registers = input.registers.get();
+        registers[usize::from(register)] = value;
+        input.registers.set(registers);
+        if INPUT_SILENCE_REGISTERS.contains(&register) {
+            let running = INPUT_SILENCE_REGISTERS
+                .iter()
+                .all(|silence| registers[usize::from(*silence)] & INPUT_SILENT_BITS == 0);
+            if input.running.replace(running) != running {
+                let mut switches = input.switches.take();
+                switches.push((self.clock.now().0, running));
+                input.switches.set(switches);
+                self.microphones.run(self.clock.now().0, running);
+            }
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, register: u8) -> Result<u8, CaptureFault> {
+        let input = self.input;
+        if input.refuses() {
+            return Err(CaptureFault);
+        }
+        let value = input.registers.get()[usize::from(register)];
+        input.note(CodecTransfer::Read { register, value });
+        Ok(value)
+    }
+}
+
+/// The stream behind its port, which hands each sample to the speaker and takes each frame of the microphones of the bench.
 pub struct FakeAudio<'a> {
     speaker: &'a Speaker,
     codec: &'a Codec,
+    microphones: &'a Microphones,
     clock: &'a Clock,
 }
 
@@ -668,6 +892,10 @@ impl AudioIo for FakeAudio<'_> {
     fn play(&mut self, samples: &[i16]) -> usize {
         self.speaker
             .take(self.clock.now().0, self.codec.sounds(), samples)
+    }
+
+    fn listen(&mut self, frames: &mut [[i16; 2]]) -> usize {
+        self.microphones.listen(self.clock.now().0, frames)
     }
 }
 
@@ -1426,7 +1654,9 @@ pub struct Rig {
     pub power: PowerManager,
     pub motion: MotionSensor,
     pub codec: Codec,
+    pub input: InputCodec,
     pub speaker: Speaker,
+    pub microphones: Microphones,
     pub panel: Panel,
     pub store: Store,
     pub profiles: Shelf,
@@ -1445,7 +1675,9 @@ impl Rig {
             power: PowerManager::new(),
             motion: MotionSensor::new(),
             codec: Codec::new(),
+            input: InputCodec::new(),
             speaker: Speaker::new(),
+            microphones: Microphones::new(),
             panel: Panel::new(),
             store: Store::new(),
             profiles: Shelf::new(),
@@ -1629,6 +1861,8 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 power: &rig.power,
                 motion: &rig.motion,
                 codec: &rig.codec,
+                input: &rig.input,
+                microphones: &rig.microphones,
                 speaker: &rig.speaker,
                 clock: &rig.clock,
             },
@@ -1647,6 +1881,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             audio: FakeAudio {
                 speaker: &rig.speaker,
                 codec: &rig.codec,
+                microphones: &rig.microphones,
                 clock: &rig.clock,
             },
             store: FakeStore {
@@ -1749,6 +1984,8 @@ pub enum Output {
     Midi { at: u64, packet: [u8; 4] },
     /// The amplifier turned on or off.
     Amplifier { at: u64, on: bool },
+    /// The input path of the input codec started or stopped.
+    Input { at: u64, on: bool },
     /// A sample entered the empty stream of the speaker.
     SoundStart { at: u64 },
     /// The bench found the stream empty after the last sample of a row left the speaker.
@@ -1798,6 +2035,8 @@ pub struct Bench<'a> {
     pub sounds: Vec<Burst>,
     /// Every switch of the amplifier with its time, in order.
     pub amplifier: Vec<(u64, bool)>,
+    /// Every start and stop of the input path with its time, in order.
+    pub input: Vec<(u64, bool)>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
     /// Every stored record, brightness, switch of the pixels, frame, drive, and report with its time, in that order within one poll.
@@ -1833,6 +2072,7 @@ impl<'a> Bench<'a> {
             midi: Vec::new(),
             sounds: Vec::new(),
             amplifier: Vec::new(),
+            input: Vec::new(),
             prompt: true,
             outputs: Vec::new(),
             lit: true,
@@ -1898,6 +2138,10 @@ impl<'a> Bench<'a> {
             for (at, on) in self.rig.codec.switches.take() {
                 self.outputs.push(Output::Amplifier { at, on });
                 self.amplifier.push((at, on));
+            }
+            for (at, on) in self.rig.input.switches.take() {
+                self.outputs.push(Output::Input { at, on });
+                self.input.push((at, on));
             }
             self.rig.speaker.settle(now, self.rig.codec.sounds());
             for at in self.rig.speaker.starts.take() {
@@ -2104,6 +2348,16 @@ impl<'a> Bench<'a> {
     pub fn link(&mut self, up: bool) -> io::Result<()> {
         self.queue_link(up)?;
         self.settle()
+    }
+
+    /// Gives the microphones the sizes of the left and the right sample from now on.
+    pub fn voice(&self, sizes: [i16; 2]) {
+        self.rig.microphones.speak(self.rig.clock.now().0, sizes);
+    }
+
+    /// Gives the frames of a stopped input codec the sizes of the left and the right sample from now on.
+    pub fn idle_frames(&self, sizes: [i16; 2]) {
+        self.rig.microphones.leave(self.rig.clock.now().0, sizes);
     }
 
     /// Answers the report that the link took and the host hasn't answered.

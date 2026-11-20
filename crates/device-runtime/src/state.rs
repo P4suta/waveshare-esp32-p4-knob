@@ -1,7 +1,10 @@
 use core::cell::Cell;
 use device_core::{
     app::{Event, Light, View},
-    diagnostics::{AudioCounters, BusAnswers, CardAnswer, LinkCounters, OutputPath, UsbCounters},
+    diagnostics::{
+        AudioCounters, BusAnswers, CardAnswer, CodecPath, LinkCounters, MicrophoneReading,
+        UsbCounters,
+    },
     hid::Report,
     power::Battery,
     settings::{Haptics, Settings, Sound},
@@ -50,6 +53,8 @@ pub struct Scene {
     pub link: LinkCounters,
     /// The output path and the counters of the sounds that the core task read last.
     pub audio: AudioCounters,
+    /// The input path and the loudest sample of each microphone that the core task took last.
+    pub microphones: MicrophoneReading,
 }
 
 /// What the bus task passes to the core task once in each power period when it changed.
@@ -91,7 +96,15 @@ pub struct System {
     /// The audio task holds one ask open at a time, and the bus task answers each one.
     pub path_asks: Signal<NoopRawMutex, bool>,
     /// What the bus task made of the last ask.
-    pub path_answers: Signal<NoopRawMutex, OutputPath>,
+    pub path_answers: Signal<NoopRawMutex, CodecPath>,
+    /// Whether the microphones page needs the input path of the input codec, for the bus task to follow.
+    ///
+    /// The audio task holds one ask open at a time, and the bus task answers each one.
+    pub input_asks: Signal<NoopRawMutex, bool>,
+    /// What the bus task made of the last ask for the input path.
+    pub input_answers: Signal<NoopRawMutex, CodecPath>,
+    /// Whether the microphones page shows on a lit panel, which the core task passes to the audio task after each change.
+    pub listening: Signal<NoopRawMutex, bool>,
     /// The slot of the profile that the core takes.
     pub active: Cell<u8>,
     /// A filled slot that the host selected, for the core to take.
@@ -106,6 +119,8 @@ pub struct System {
     pub link: Cell<LinkCounters>,
     /// The output path and the counters of the sounds, which the audio task keeps and the core task reads once a second.
     pub audio: Cell<AudioCounters>,
+    /// The input path and the loudest sample of each microphone since the core task last took them, which the audio task keeps.
+    pub microphones: Cell<MicrophoneReading>,
 }
 
 impl System {
@@ -121,6 +136,9 @@ impl System {
             sounds: Signal::new(),
             path_asks: Signal::new(),
             path_answers: Signal::new(),
+            input_asks: Signal::new(),
+            input_answers: Signal::new(),
+            listening: Signal::new(),
             clock_writes: Signal::new(),
             reports: Signal::new(),
             active: Cell::new(0),
@@ -129,6 +147,7 @@ impl System {
             asks: Channel::new(),
             link: Cell::new(LinkCounters::START),
             audio: Cell::new(AudioCounters::START),
+            microphones: Cell::new(MicrophoneReading::START),
         }
     }
 }

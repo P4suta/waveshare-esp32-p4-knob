@@ -61,6 +61,7 @@ icons! {
     KeyboardDoubleArrowRight = 31,
     LightMode = 10,
     Lock = 11,
+    Mic = 39,
     MicOff = 12,
     PlayPause = 13,
     Redo = 14,

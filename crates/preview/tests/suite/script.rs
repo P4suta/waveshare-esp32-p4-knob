@@ -104,6 +104,7 @@ fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
         "swipe 0 0 1 1 10",
         "battery absent",
         "tilt",
+        "voice 0 0",
     ];
     let first_words: Vec<&str> = lines
         .iter()

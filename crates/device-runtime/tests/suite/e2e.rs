@@ -3,8 +3,8 @@ use device_core::{
     app::Light,
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     diagnostics::{
-        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer,
-        OutputPath, PowerRegisters, UsbCounters,
+        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
+        MicrophoneReading, MotionAnswer, PowerRegisters, UsbCounters,
     },
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -34,8 +34,8 @@ use device_ui::{
     icon::Icon,
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView,
-        Level, LinkSheet, ProfilesSheet, RingMenu, SettingsList, Shelf, SystemList, ToolView,
-        UsbSheet, ValueList,
+        Level, LinkSheet, MicrophonesSheet, ProfilesSheet, RingMenu, SettingsList, Shelf,
+        SystemList, ToolView, UsbSheet, ValueList,
     },
 };
 use host_link::{
@@ -3815,7 +3815,7 @@ fn the_audio_page_counts_one_signal_and_states_a_stopped_path() -> io::Result<()
     assert!(
         bench.frames.last()
             == Some(&late_audio_frame(AudioCounters {
-                path: Some(OutputPath::Stopped),
+                path: Some(CodecPath::Stopped),
                 sounds: 1,
                 refused: 0,
                 dropped: 0,
@@ -3845,7 +3845,7 @@ fn a_silent_codec_refuses_each_sound_once_on_the_audio_page() -> io::Result<()> 
     assert!(
         bench.frames.last()
             == Some(&audio_frame(AudioCounters {
-                path: Some(OutputPath::Failed),
+                path: Some(CodecPath::Failed),
                 sounds: 0,
                 refused: ticks,
                 dropped: 0,
@@ -3880,7 +3880,7 @@ fn a_stream_that_stalls_drops_a_partly_taken_signal_on_the_audio_page() -> io::R
     assert!(
         bench.frames.last()
             == Some(&late_audio_frame(AudioCounters {
-                path: Some(OutputPath::Stopped),
+                path: Some(CodecPath::Stopped),
                 sounds: 0,
                 refused: 0,
                 dropped: 1,
@@ -3927,7 +3927,7 @@ fn the_audio_page_counts_the_ticks_that_played_and_no_tick_that_a_signal_discard
     assert!(
         bench.frames.last()
             == Some(&late_audio_frame(AudioCounters {
-                path: Some(OutputPath::Running),
+                path: Some(CodecPath::Running),
                 sounds: u32::try_from(1 + ticks).map_err(io::Error::other)?,
                 refused: 0,
                 dropped: 0,
@@ -3952,6 +3952,391 @@ fn audio_counters_under_the_layer_view_draw_no_frame() -> io::Result<()> {
         bench.frames.len(),
         frames,
         "counters that change under the layer view draw nothing"
+    );
+    Ok(())
+}
+
+/// Opens the microphones page, which the fourth row of the device list holds, from the layer view of the built-in profile.
+fn open_the_microphones_page(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Device)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..3 {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    bench.press(Key::Boot)
+}
+
+/// The frame of the microphones sheet as the panel takes it in the first minute.
+fn microphones_frame(reading: MicrophoneReading) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    MicrophonesSheet { reading }.draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
+}
+
+/// The transfers of the input codec that the steps make over its registers, with the value that the last keep read.
+fn input_transfers(
+    registers: &mut [u8; 256],
+    steps: &[es7210::Step],
+    kept: &mut Option<u8>,
+) -> io::Result<Vec<CodecTransfer>> {
+    let mut expected = Vec::new();
+    for step in steps {
+        match *step {
+            es7210::Step::Write { register, value } => {
+                registers[usize::from(register)] = value;
+                expected.push(CodecTransfer::Write { register, value });
+            }
+            es7210::Step::Update {
+                register,
+                mask,
+                value,
+            } => {
+                let read = registers[usize::from(register)];
+                let written = es7210::updated(read, mask, value);
+                registers[usize::from(register)] = written;
+                expected.push(CodecTransfer::Read {
+                    register,
+                    value: read,
+                });
+                expected.push(CodecTransfer::Write {
+                    register,
+                    value: written,
+                });
+            }
+            es7210::Step::Keep { register } => {
+                let read = registers[usize::from(register)];
+                *kept = Some(read);
+                expected.push(CodecTransfer::Read {
+                    register,
+                    value: read,
+                });
+            }
+            es7210::Step::Restore { register } => {
+                let value = kept.ok_or_else(|| io::Error::other("a restore before a keep"))?;
+                registers[usize::from(register)] = value;
+                expected.push(CodecTransfer::Write { register, value });
+            }
+        }
+    }
+    Ok(expected)
+}
+
+/// The transfers of an open of the input codec over its registers: open, format, and start.
+fn input_opening(
+    registers: &mut [u8; 256],
+    kept: &mut Option<u8>,
+) -> io::Result<Vec<CodecTransfer>> {
+    let mut expected = input_transfers(registers, &es7210::OPEN, kept)?;
+    expected.extend(input_transfers(registers, &es7210::FORMAT, kept)?);
+    expected.extend(input_transfers(registers, &es7210::START, kept)?);
+    Ok(expected)
+}
+
+/// The clock gates that the selection of both microphones leaves: the open writes `0x3F`, and each selection clears `0x0B`.
+const KEPT_GATES: u8 = 0x34;
+
+#[test]
+fn the_microphones_page_opens_the_input_path_with_the_traced_steps_and_restores_the_kept_gates()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    assert_eq!(
+        rig.input.transfers(),
+        [],
+        "the input codec rests at the start"
+    );
+    open_the_microphones_page(&mut bench)?;
+    bench.advance_us(300_000)?;
+    let mut registers = [0; 256];
+    let mut kept = None;
+    let expected = input_opening(&mut registers, &mut kept)?;
+    assert_eq!(kept, Some(KEPT_GATES), "the selection left these gates");
+    assert_eq!(rig.input.transfers(), expected);
+    let restore = CodecTransfer::Write {
+        register: 0x01,
+        value: KEPT_GATES,
+    };
+    assert!(expected.contains(&restore), "the start restores the gates");
+    assert!(rig.input.runs());
+    assert_eq!(bench.input.len(), 1, "the input path started once");
+    Ok(())
+}
+
+#[test]
+fn a_voice_shows_its_level_on_each_side_of_the_microphones_page() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_microphones_page(&mut bench)?;
+    bench.voice([16_384, 259]);
+    bench.advance_us(2_100_000)?;
+    assert!(
+        bench.frames.last()
+            == Some(&microphones_frame(MicrophoneReading {
+                path: Some(CodecPath::Running),
+                peaks: [Some(16_384), Some(259)],
+            })?),
+        "the page shows the loudest sample of each microphone over a second"
+    );
+    Ok(())
+}
+
+#[test]
+fn frames_from_before_the_input_path_ran_never_reach_the_microphones_page() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_row(&mut bench, SystemRow::Device)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..3 {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    // A stopped codec leaves these frames on the wire until the input path runs, and the microphones stay quiet.
+    bench.idle_frames([12_000, 12_000]);
+    bench.advance_us(100_000)?;
+    bench.press(Key::Boot)?;
+    bench.advance_us(2_100_000)?;
+    let early = microphones_frame(MicrophoneReading {
+        path: Some(CodecPath::Running),
+        peaks: [Some(12_000), Some(12_000)],
+    })?;
+    assert!(
+        !bench.frames.contains(&early),
+        "the queue held frames from before the open of the page"
+    );
+    assert!(
+        bench.frames.last()
+            == Some(&microphones_frame(MicrophoneReading {
+                path: Some(CodecPath::Running),
+                peaks: [Some(0), Some(0)],
+            })?),
+        "the microphones fell silent as the page opened"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_burst_shorter_than_a_drain_period_reaches_the_microphones_page() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_microphones_page(&mut bench)?;
+    bench.advance_us(1_500_000)?;
+    bench.voice([20_000, 0]);
+    bench.advance_us(20_000)?;
+    bench.voice([0, 0]);
+    bench.advance_us(2_000_000)?;
+    let burst = microphones_frame(MicrophoneReading {
+        path: Some(CodecPath::Running),
+        peaks: [Some(20_000), Some(0)],
+    })?;
+    assert!(
+        bench.frames.contains(&burst),
+        "a burst of 20 ms shows within its second"
+    );
+    assert!(
+        bench.frames.last()
+            == Some(&microphones_frame(MicrophoneReading {
+                path: Some(CodecPath::Running),
+                peaks: [Some(0), Some(0)],
+            })?),
+        "the next second is silent"
+    );
+    Ok(())
+}
+
+#[test]
+fn leaving_the_microphones_page_stops_the_input_path_and_a_second_open_restores_the_same_gates()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_microphones_page(&mut bench)?;
+    bench.advance_us(300_000)?;
+    let mut registers = [0; 256];
+    let mut kept = None;
+    let _opening = input_opening(&mut registers, &mut kept)?;
+    let _taken = rig.input.transfers();
+    bench.press(Key::Power)?;
+    bench.advance_us(300_000)?;
+    assert_eq!(
+        rig.input.transfers(),
+        input_transfers(&mut registers, &es7210::STOP, &mut kept)?
+    );
+    assert!(!rig.input.runs());
+    bench.press(Key::Boot)?;
+    bench.advance_us(300_000)?;
+    let start = input_transfers(&mut registers, &es7210::START, &mut kept)?;
+    assert_eq!(
+        start.first(),
+        Some(&CodecTransfer::Write {
+            register: 0x01,
+            value: KEPT_GATES
+        }),
+        "the start restores the gates that the open kept"
+    );
+    assert_eq!(rig.input.transfers(), start, "no second open");
+    assert_eq!(
+        bench.input.iter().map(|(_, on)| *on).collect::<Vec<_>>(),
+        [true, false, true]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_refused_step_drops_the_kept_gates_and_the_next_open_keeps_them_again() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_microphones_page(&mut bench)?;
+    bench.advance_us(300_000)?;
+    bench.press(Key::Power)?;
+    bench.advance_us(300_000)?;
+    assert!(!rig.input.runs(), "the codec stands open and stopped");
+    rig.input.refuse_after(3);
+    bench.press(Key::Boot)?;
+    bench.advance_us(1_300_000)?;
+    assert_eq!(
+        rig.input.refusals(),
+        1,
+        "the start stopped at its refused step"
+    );
+    assert!(
+        bench.frames.last()
+            == Some(&microphones_frame(MicrophoneReading {
+                path: Some(CodecPath::Failed),
+                peaks: [Some(0), Some(0)],
+            })?),
+        "the page shows a failed path over silent frames"
+    );
+    bench.press(Key::Power)?;
+    bench.advance_us(300_000)?;
+    rig.input.take_all();
+    let _taken = rig.input.transfers();
+    bench.press(Key::Boot)?;
+    bench.advance_us(300_000)?;
+    let mut registers = rig.input.registers();
+    let mut kept = None;
+    let expected = input_opening(&mut registers, &mut kept)?;
+    assert_eq!(rig.input.transfers().len(), expected.len(), "a whole open");
+    assert_eq!(kept, Some(KEPT_GATES));
+    assert!(rig.input.runs());
+    Ok(())
+}
+
+#[test]
+fn a_silent_input_codec_shows_a_failed_path_over_the_frames_that_a_stopped_codec_leaves()
+-> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.input.silence(true));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_microphones_page(&mut bench)?;
+    bench.idle_frames([1, 32_767]);
+    bench.voice([500, 500]);
+    bench.advance_us(2_100_000)?;
+    assert!(
+        bench.frames.last()
+            == Some(&microphones_frame(MicrophoneReading {
+                path: Some(CodecPath::Failed),
+                peaks: [Some(1), Some(32_767)],
+            })?),
+        "the stream gives the frames of a stopped codec, and the microphones reach no frame"
+    );
+    assert!(bench.input.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_dark_panel_stops_the_input_path_and_its_wake_starts_the_path_again() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_microphones_page(&mut bench)?;
+    bench.advance_us(300_000)?;
+    assert!(rig.input.runs());
+    bench.advance_us(120_000_000)?;
+    assert!(!rig.input.runs(), "a dark panel stops the input path");
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(300_000)?;
+    assert!(
+        rig.input.runs(),
+        "the wake shows the page and starts the path"
+    );
+    Ok(())
+}
+
+#[test]
+fn an_end_over_the_microphones_page_stops_the_input_path_until_the_page_shows_again()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    start_a_minute(&mut bench)?;
+    for _ in 0..3 {
+        bench.press(Key::Power)?;
+    }
+    open_the_microphones_page(&mut bench)?;
+    bench.advance_us(300_000)?;
+    assert!(rig.input.runs());
+    let drives = bench.motor.len();
+    // The countdown started less than four seconds ago, so its end lies within the next minute.
+    for _ in 0..6_000 {
+        if bench.motor.len() > drives {
+            break;
+        }
+        bench.advance_us(10_000)?;
+    }
+    assert!(bench.motor.len() > drives, "the countdown never ended");
+    bench.advance_us(3_000_000)?;
+    assert!(!rig.input.runs(), "the end shows over the page");
+    bench.press(Key::Power)?;
+    bench.advance_us(300_000)?;
+    assert!(rig.input.runs(), "the dismissed end shows the page again");
+    Ok(())
+}
+
+#[test]
+fn an_input_channel_without_frames_shows_dashes_under_a_running_path() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.microphones.stall(true));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_microphones_page(&mut bench)?;
+    bench.voice([8_000, 8_000]);
+    bench.advance_us(2_100_000)?;
+    assert!(rig.input.runs());
+    assert!(
+        bench.frames.last()
+            == Some(&microphones_frame(MicrophoneReading {
+                path: Some(CodecPath::Running),
+                peaks: [None, None],
+            })?),
+        "a second without frames shows dashes, apart from a silent second"
+    );
+    Ok(())
+}
+
+#[test]
+fn microphone_readings_under_another_view_draw_no_frame() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_microphones_page(&mut bench)?;
+    bench.advance_us(1_300_000)?;
+    bench.press(Key::Power)?;
+    bench.advance_us(1_300_000)?;
+    let frames = bench.frames.len();
+    bench.voice([12_000, 12_000]);
+    bench.advance_us(5_000_000)?;
+    assert_eq!(
+        bench.frames.len(),
+        frames,
+        "a closed page reads nothing and draws nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_silent_controller_leaves_the_input_path_to_the_microphones_page() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.controller.silence(true));
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_microphones_page(&mut bench)?;
+    bench.advance_us(300_000)?;
+    assert!(
+        rig.input.runs(),
+        "the restart pause of the controller serves the ask"
     );
     Ok(())
 }

@@ -1,6 +1,6 @@
 //! The pages of answers that a device session reads, and the answers of the bus chips.
 
-/// One page of answers on the diagnostics list.
+/// One page of answers, which the diagnostics list or the device list opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sheet {
     /// The answers of the power manager, the motion sensor, and the real-time clock.
@@ -15,19 +15,22 @@ pub enum Sheet {
     Profiles,
     /// The output path of the playback codec and the counters of the sounds, which the device list opens.
     Audio,
+    /// The input path and the level of each microphone, which the device list opens.
+    Microphones,
 }
 
 impl Sheet {
     /// The pages of the diagnostics list in its order, which holds five rows or fewer like every list.
     pub const LISTED: [Self; 5] = [Self::Bus, Self::Usb, Self::Card, Self::Link, Self::Profiles];
     /// Every page, with the pages of the diagnostics list first.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Bus,
         Self::Usb,
         Self::Card,
         Self::Link,
         Self::Profiles,
         Self::Audio,
+        Self::Microphones,
     ];
 
     /// The name that the peripheral registry gives the page.
@@ -40,6 +43,7 @@ impl Sheet {
             Self::Link => "link",
             Self::Profiles => "profiles",
             Self::Audio => "audio",
+            Self::Microphones => "microphones",
         }
     }
 }
@@ -64,9 +68,9 @@ impl LinkCounters {
     };
 }
 
-/// What the bus task made of the output path of the playback codec for one ask.
+/// What the bus task made of a path of a codec for one ask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OutputPath {
+pub enum CodecPath {
     /// The path runs with the amplifier on.
     Running,
     /// The path stands still with the amplifier off.
@@ -75,11 +79,109 @@ pub enum OutputPath {
     Failed,
 }
 
+/// The input path as the audio task saw it last, and the loudest sample of each microphone since the core task last took a reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MicrophoneReading {
+    /// The answer to the last ask for the input path, or none before the first ask.
+    pub path: Option<CodecPath>,
+    /// The size of the loudest sample of the left and the right microphone, or none without a frame.
+    pub peaks: [Option<u16>; 2],
+}
+
+impl MicrophoneReading {
+    /// The reading at the start.
+    pub const START: Self = Self {
+        path: None,
+        peaks: [None; 2],
+    };
+
+    /// The reading with the loudest samples of more frames merged in.
+    #[must_use]
+    pub fn with_peaks(self, peaks: [u16; 2]) -> Self {
+        let mut merged = self;
+        for (kept, new) in merged.peaks.iter_mut().zip(peaks) {
+            *kept = Some(kept.map_or(new, |old| old.max(new)));
+        }
+        merged
+    }
+
+    /// The reading without its peaks, so the next stretch starts unread.
+    #[must_use]
+    pub const fn without_peaks(self) -> Self {
+        Self {
+            path: self.path,
+            peaks: [None; 2],
+        }
+    }
+}
+
+/// How loud the loudest sample of one microphone was over a stretch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeakLevel {
+    /// No frame arrived.
+    Unread,
+    /// Every sample was zero.
+    Silent,
+    /// The loudest sample lay this many whole decibels below full scale, from 0 to 90.
+    Below(u8),
+}
+
+/// The ratio of two sizes of a sample one decibel apart, ten to the power of minus one twentieth.
+const DECIBEL_RATIO: f64 = 0.891_250_938_133_745_6;
+/// The whole decibels below full scale of the smallest size of a sample, one.
+const DEEPEST: u8 = 90;
+/// The smallest size of a sample at each whole decibel below full scale from 0 to 89.
+///
+/// A size lies `d` whole decibels below full scale when it exceeds full scale times the ratio to the power `d + 1`.
+const SMALLEST: [u16; DEEPEST as usize] = {
+    let mut sizes = [0; DEEPEST as usize];
+    let mut bound = 32_768.0;
+    let mut below = 0;
+    while below < sizes.len() {
+        bound *= DECIBEL_RATIO;
+        sizes[below] = bound as u16 + 1;
+        below += 1;
+    }
+    sizes
+};
+
+impl PeakLevel {
+    /// The level of the size of the loudest sample, or of a stretch without frames.
+    #[must_use]
+    pub const fn of(peak: Option<u16>) -> Self {
+        let Some(size) = peak else {
+            return Self::Unread;
+        };
+        if size == 0 {
+            return Self::Silent;
+        }
+        let mut below = 0;
+        while below < SMALLEST.len() {
+            if size >= SMALLEST[below] {
+                return Self::Below(below as u8);
+            }
+            below += 1;
+        }
+        Self::Below(DEEPEST)
+    }
+}
+
+/// The size of the loudest sample of each channel of the frames, or none without a frame.
+#[must_use]
+pub fn loudest(frames: &[[i16; 2]]) -> Option<[u16; 2]> {
+    if frames.is_empty() {
+        return None;
+    }
+    Some(frames.iter().fold([0, 0], |[left, right], [l, r]| {
+        [left.max(l.unsigned_abs()), right.max(r.unsigned_abs())]
+    }))
+}
+
 /// The output path as the audio task saw it last, and what became of each sound since the start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AudioCounters {
     /// The answer to the last ask for the path, or none before the first ask.
-    pub path: Option<OutputPath>,
+    pub path: Option<CodecPath>,
     /// The sounds whose every sample the stream took.
     pub sounds: u32,
     /// The sounds that found no running path after their ask.

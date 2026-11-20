@@ -5,7 +5,8 @@
 use device_core::{
     binding::{Name, Profile},
     diagnostics::{
-        Answer, AudioCounters, BusAnswers, CardAnswer, LinkCounters, OutputPath, Sheet, UsbCounters,
+        Answer, AudioCounters, BusAnswers, CardAnswer, CodecPath, LinkCounters, MicrophoneReading,
+        PeakLevel, Sheet, UsbCounters,
     },
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
@@ -744,7 +745,7 @@ impl DeviceList {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let words = DeviceRow::ALL.map(|listed| match listed {
             DeviceRow::Battery => Words::battery(self.battery),
-            DeviceRow::Diagnostics | DeviceRow::Audio => Words::Fixed(""),
+            DeviceRow::Diagnostics | DeviceRow::Audio | DeviceRow::Microphones => Words::Fixed(""),
         });
         let mut rows = [Row {
             entry: Entry {
@@ -765,6 +766,7 @@ impl DeviceList {
                         label: DiagnosticsList::TITLE,
                     },
                     DeviceRow::Audio => page_entry(Sheet::Audio),
+                    DeviceRow::Microphones => page_entry(Sheet::Microphones),
                 },
                 value: words.as_str(),
             };
@@ -1218,6 +1220,10 @@ const fn page_entry(sheet: Sheet) -> Entry<'static> {
             icon: Icon::VolumeUp,
             label: AudioSheet::TITLE,
         },
+        Sheet::Microphones => Entry {
+            icon: Icon::Mic,
+            label: MicrophonesSheet::TITLE,
+        },
     }
 }
 
@@ -1614,13 +1620,63 @@ impl AudioSheet {
         [
             Line::new().text(match counters.path {
                 None => "Path closed",
-                Some(OutputPath::Running) => "Path running",
-                Some(OutputPath::Stopped) => "Path stopped",
-                Some(OutputPath::Failed) => "Path failed",
+                Some(CodecPath::Running) => "Path running",
+                Some(CodecPath::Stopped) => "Path stopped",
+                Some(CodecPath::Failed) => "Path failed",
             }),
             Line::new().text("Sounds ").counter(counters.sounds),
             Line::new().text("Refused ").counter(counters.refused),
             Line::new().text("Dropped ").counter(counters.dropped),
+        ]
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        sheet(
+            canvas,
+            Self::TITLE,
+            &self.lines(),
+            &Self::ROWS,
+            &Self::WIDTHS,
+        );
+    }
+}
+
+/// The sheet of the input path and of the level of each microphone over the last second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MicrophonesSheet {
+    pub reading: MicrophoneReading,
+}
+
+impl MicrophonesSheet {
+    const TITLE: &'static str = "Microphones";
+    /// The baselines of the lines, from the top.
+    const ROWS: [i32; 3] = [206, 256, 306];
+    /// The widths of the lines, with the most near the middle where the panel is widest.
+    const WIDTHS: [u16; 3] = [400, 420, 400];
+
+    /// The words of each line: the input path, then the level of the left and of the right microphone.
+    ///
+    /// A level shows dashes for a second without frames and `silent` for a second of silent frames.
+    #[must_use]
+    pub fn lines(&self) -> [Line; 3] {
+        let level = |name: &str, peak: Option<u16>| {
+            let line = Line::new().text(name);
+            match PeakLevel::of(peak) {
+                PeakLevel::Unread => line.text("--"),
+                PeakLevel::Silent => line.text("silent"),
+                PeakLevel::Below(below) => line.count(-i16::from(below)).text(" dB"),
+            }
+        };
+        let [left, right] = self.reading.peaks;
+        [
+            Line::new().text(match self.reading.path {
+                None => "Input closed",
+                Some(CodecPath::Running) => "Input running",
+                Some(CodecPath::Stopped) => "Input stopped",
+                Some(CodecPath::Failed) => "Input failed",
+            }),
+            level("Left ", left),
+            level("Right ", right),
         ]
     }
 

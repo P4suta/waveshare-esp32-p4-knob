@@ -326,9 +326,10 @@ settings = { items = ["sound"] }
 firmware = { adapter = "Bus" }
 
 [[peripheral]]
-name = "audio output"
+name = "audio stream"
 wires = [
   "audio data out",
+  "audio data in",
   "audio word select",
   "audio bit clock",
   "audio master clock",
@@ -346,17 +347,35 @@ cases = [
   "a_stream_that_stalls_drops_a_partly_taken_signal_on_the_audio_page",
   "the_audio_page_counts_the_ticks_that_played_and_no_tick_that_a_signal_discards",
   "audio_counters_under_the_layer_view_draw_no_frame",
+  "a_voice_shows_its_level_on_each_side_of_the_microphones_page",
+  "a_burst_shorter_than_a_drain_period_reaches_the_microphones_page",
+  "a_silent_input_codec_shows_a_failed_path_over_the_frames_that_a_stopped_codec_leaves",
+  "frames_from_before_the_input_path_ran_never_reach_the_microphones_page",
+  "microphone_readings_under_another_view_draw_no_frame",
+  "an_input_channel_without_frames_shows_dashes_under_a_running_path",
 ]
-simulator = { outputs = ["sound"] }
-diagnostics = { pages = ["audio"] }
+simulator = { commands = ["voice"], outputs = ["sound"] }
+diagnostics = { pages = ["audio", "microphones"] }
 settings = { items = ["sound"] }
 firmware = { adapter = "Stream" }
 
 [[peripheral]]
-name = "audio input"
+name = "input codec"
 bus_device = "audio input"
-wires = ["audio data in"]
-deferred = "desk tools"
+port = "CaptureIo"
+fake = "FakeBus"
+cases = [
+  "the_microphones_page_opens_the_input_path_with_the_traced_steps_and_restores_the_kept_gates",
+  "leaving_the_microphones_page_stops_the_input_path_and_a_second_open_restores_the_same_gates",
+  "a_refused_step_drops_the_kept_gates_and_the_next_open_keeps_them_again",
+  "a_dark_panel_stops_the_input_path_and_its_wake_starts_the_path_again",
+  "an_end_over_the_microphones_page_stops_the_input_path_until_the_page_shows_again",
+  "a_silent_controller_leaves_the_input_path_to_the_microphones_page",
+]
+simulator = { outputs = ["input"] }
+diagnostics = { pages = ["microphones"] }
+settings = { none = "The input codec takes no setting of the core." }
+firmware = { placeholder = "Bus", deferred = "desk tools" }
 
 [[peripheral]]
 name = "card"

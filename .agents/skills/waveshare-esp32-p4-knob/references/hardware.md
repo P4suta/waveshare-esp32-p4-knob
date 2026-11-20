@@ -219,7 +219,7 @@ A buffer enters the queue at the end of each turn, so the queue reaches that cou
 No sound lands in a buffer that already played for that reason, and a ring of two buffers would lose that margin.
 A write without a wait returns the bytes that fit, and the vendored hardware layer reports a timeout when none fit.
 The ring holds eight buffers of 160 frames, which play in 80 ms, inside the lag of 100 ms.
-The checkout of framework release `v6.1` states the same clock rule, write rule, and follower rule, and the catalog saves no file of that release.
+The checkout of framework release `v6.1` states the same clock rule, write rule, follower rule, leader rule, and drop rule, and the catalog saves no file of that release.
 No device has shown the output channel follow the input channel.
 No device has played a buffer, so a device session has to confirm the clocks, the frame format at the codec, and the lag.
 

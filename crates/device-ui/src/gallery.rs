@@ -6,16 +6,16 @@ use crate::{
     icon::{Icon, IconSize},
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
-        Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, ProfilesSheet, RingMenu, Row, Shelf,
-        SystemList, ToolList, ToolView, UsbSheet,
+        Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet, ProfilesSheet,
+        RingMenu, Row, Shelf, SystemList, ToolList, ToolView, UsbSheet,
     },
     text::{Align, TextStyle},
 };
 use device_core::{
     binding::Name,
     diagnostics::{
-        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer,
-        OutputPath, PowerRegisters, Sheet, UsbCounters,
+        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
+        MicrophoneReading, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
     },
     power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
@@ -31,7 +31,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 26] = [
+pub const SAMPLES: [Sample; 27] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -166,10 +166,22 @@ pub const SAMPLES: [Sample; 26] = [
         draw: |canvas| {
             AudioSheet {
                 counters: AudioCounters {
-                    path: Some(OutputPath::Running),
+                    path: Some(CodecPath::Running),
                     sounds: 128,
                     refused: 2,
                     dropped: 1,
+                },
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "microphones-sheet",
+        draw: |canvas| {
+            MicrophonesSheet {
+                reading: MicrophoneReading {
+                    path: Some(CodecPath::Running),
+                    peaks: [Some(518), Some(259)],
                 },
             }
             .draw(canvas);
@@ -449,7 +461,7 @@ fn text(canvas: &mut Canvas<'_>) {
 /// The column and the row of the middle of the panel.
 const MIDDLE: i32 = 233;
 /// The icons of each row of the icon sheet, fewer near the top and the bottom of the round panel.
-const SHEET_ROWS: [usize; 6] = [5, 7, 7, 7, 7, 5];
+const SHEET_ROWS: [usize; 6] = [6, 7, 7, 7, 7, 6];
 
 const _: () = {
     let mut places = 0;

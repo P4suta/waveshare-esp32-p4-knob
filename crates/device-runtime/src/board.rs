@@ -1,6 +1,7 @@
 use crate::ports::{
-    AudioIo, ByteLink, CardIo, ClockIo, ControllerIo, HidIo, KeysIo, KnobIo, MidiIo, MotionIo,
-    MotorIo, PanelIo, PlaybackIo, PowerIo, ProfileStore, SettingsStore, Timebase, UsbWatch,
+    AudioIo, ByteLink, CaptureIo, CardIo, ClockIo, ControllerIo, HidIo, KeysIo, KnobIo, MidiIo,
+    MotionIo, MotorIo, PanelIo, PlaybackIo, PowerIo, ProfileStore, SettingsStore, Timebase,
+    UsbWatch,
 };
 
 /// The port types of one board.
@@ -9,7 +10,7 @@ pub trait Ports {
     type Knob: KnobIo;
     type Keys: KeysIo;
     /// The adapter of the shared bus, which holds the reset line of the capacitive controller and the amplifier line.
-    type Bus: ControllerIo + ClockIo + PowerIo + MotionIo + PlaybackIo;
+    type Bus: ControllerIo + ClockIo + PowerIo + MotionIo + PlaybackIo + CaptureIo;
     type Panel: PanelIo;
     type Motor: MotorIo;
     type Audio: AudioIo;

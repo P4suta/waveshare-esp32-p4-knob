@@ -673,6 +673,9 @@ impl App {
             Screen::Device {
                 chosen: DeviceRow::Audio,
             } => Destination::Screen(Screen::Sheet(Sheet::Audio)),
+            Screen::Device {
+                chosen: DeviceRow::Microphones,
+            } => Destination::Screen(Screen::Sheet(Sheet::Microphones)),
             Screen::Diagnostics { chosen } => Destination::Screen(Screen::Sheet(chosen)),
             Screen::Sheet(Sheet::Card) => {
                 asked.card = true;
@@ -751,6 +754,9 @@ impl App {
             },
             Screen::Sheet(Sheet::Audio) => Screen::Device {
                 chosen: DeviceRow::Audio,
+            },
+            Screen::Sheet(Sheet::Microphones) => Screen::Device {
+                chosen: DeviceRow::Microphones,
             },
             Screen::Sheet(page) => Screen::Diagnostics { chosen: page },
         };
@@ -1309,6 +1315,12 @@ impl App {
             | Screen::Tool(_)
             | Screen::Battery => self.kept,
         }
+    }
+
+    /// Whether the microphones page shows on a lit panel, so the input path has to run.
+    #[must_use]
+    pub fn listening(self) -> bool {
+        self.view() == View::Sheet(Sheet::Microphones) && self.light != Light::Off
     }
 
     /// How brightly the panel shows the view.

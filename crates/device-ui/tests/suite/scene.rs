@@ -2,8 +2,8 @@ use device_core::{
     app::View,
     binding::{Action, Layer, Name, Page, Profile, ProfileFault, SoftKey},
     diagnostics::{
-        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer,
-        OutputPath, PowerRegisters, Sheet, UsbCounters,
+        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
+        MicrophoneReading, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
     },
     icon::Icon,
     layout::GRID_CELLS,
@@ -41,6 +41,7 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
                 in_use: 0,
             },
             audio: AudioCounters::START,
+            microphones: MicrophoneReading::START,
         },
     );
     canvas.panel_pixels().collect()
@@ -197,10 +198,16 @@ const WIDEST_LINK: LinkCounters = LinkCounters {
 
 /// The counters of the sounds with the widest words, behind the path with the longest word.
 const WIDEST_AUDIO: AudioCounters = AudioCounters {
-    path: Some(OutputPath::Running),
+    path: Some(CodecPath::Running),
     sounds: u32::MAX,
     refused: u32::MAX,
     dropped: u32::MAX,
+};
+
+/// The reading of the microphones with the widest words: the deepest level on both sides.
+const WIDEST_MICROPHONES: MicrophoneReading = MicrophoneReading {
+    path: Some(CodecPath::Running),
+    peaks: [Some(1), Some(1)],
 };
 
 /// The shelf with the widest words: a profile with the longest name of wide letters in each slot.
@@ -242,6 +249,7 @@ fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
             link: WIDEST_LINK,
             shelf: WIDEST_SHELF,
             audio: WIDEST_AUDIO,
+            microphones: WIDEST_MICROPHONES,
         },
     );
     canvas.cut()

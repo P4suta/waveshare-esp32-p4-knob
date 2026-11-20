@@ -306,6 +306,19 @@ The screen tests reject an audio sheet with another word for a path or a counter
 The core tests reject an audio row that leaves the end of the device list and a `PWR` key on the audio page that returns elsewhere.
 They reject a diagnostics list of more than five pages and a page that neither that list nor the device list opens.
 They reject a tools list or a display list of more than five rows.
+The microphone tests compare the level of every sample size with the formula of the decibel.
+The levels run from 0 dB below full scale for full scale to 90 dB for a size of one.
+They reject a merge of two readings that keeps the smaller peak and a loudest sample that takes one channel for the other.
+The core tests reject a microphones row that leaves the end of the device list and a page that listens on a dark panel.
+They reject a page that stays deaf after the wake of its panel.
+The screen tests reject a microphones sheet with another word for a path, without dashes for a second without frames, or without `silent` for silent frames.
+The board tests reject a drain period that lets the queue of the input channel fill and an unpacking that swaps the bytes or the channels of a frame.
+The microphone cases reject an open of the input codec that differs from its steps over the registers of the fake.
+They reject a restore of another value than the gates that the selection left.
+They reject a second open after a stop and a refused step that keeps the gates.
+They reject a dark panel or an end over the page that leaves the input path running.
+They reject a level that differs from a voice of the simulator, a burst of 20 ms that the page misses, and a frame for readings under another view.
+They reject frames from before the input path ran in a reading and a second without frames that shows anything but dashes.
 The audio page first went on the diagnostics list as its sixth row, past the five rows that the interaction reference gives each list.
 The tests named that bound for the system list, the settings list, the device list, and the values of each setting.
 No test named it for the diagnostics list, the tools list, or the display list, so no test failed.
@@ -700,6 +713,9 @@ No device has shown the USB sheet, so no session has compared its counters with 
 No device has shown the card page or mounted a card through the card component, and no session has shared regulator channel 4 with the radio.
 No device has shown the host link page or the profiles page, so no session has compared their lines with what `knobctl` sent and wrote.
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
+No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
+The firmware bus adapter refuses every transfer of the input codec until the issue of its transfers, so a device shows a failed input path.
+No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
@@ -766,5 +782,6 @@ The counters of the host link brought the host size to 4,952 bytes and the emula
 The audio task, with its buffer of 160 samples, brought the host size to 5,848 bytes and the emulated size to 4,648 bytes.
 The stream adapter and the amplifier line of the bus adapter brought the emulated size to 4,712 bytes.
 The counters of the audio page brought the host size to 5,992 bytes and the emulated size to 4,832 bytes.
+The microphones page and the drains of the input channel brought the host size to 6,208 bytes and the emulated size to 4,936 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

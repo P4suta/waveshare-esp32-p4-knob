@@ -1,9 +1,9 @@
 use device_core::sound::{Cue, Loudness, Tone, Voice};
 use p4knob_bsp::{
     audio::{
-        FRAME_BYTES, MASTER_CLOCK_MULTIPLE, RAMP_SAMPLES, SAMPLE_BITS, SAMPLE_HZ, SIGNAL,
-        SIGNAL_LOUDNESS, STREAM_BUFFER_FRAMES, STREAM_BUFFERS, STREAM_CHANNELS, STREAM_LAG_MS,
-        TICK, frames, peak, sound,
+        FRAME_BYTES, LISTEN_PERIOD_MS, MASTER_CLOCK_MULTIPLE, RAMP_SAMPLES, SAMPLE_BITS, SAMPLE_HZ,
+        SIGNAL, SIGNAL_LOUDNESS, STREAM_BUFFER_FRAMES, STREAM_BUFFERS, STREAM_CHANNELS,
+        STREAM_LAG_MS, TICK, frames, peak, sound, unpack,
     },
     haptics::{SIGNAL_PULSE, SIGNAL_PULSES, SIGNAL_REST_MS},
     pins::{AUDIO_BIT_CLOCK, AUDIO_DATA_IN, AUDIO_DATA_OUT, AUDIO_MASTER_CLOCK, AUDIO_WORD_SELECT},
@@ -69,6 +69,43 @@ fn a_frame_holds_its_sample_on_both_channels_with_the_low_byte_first() {
     let mut bytes = [0xAA_u8; 8];
     assert_eq!(frames(&[0x1234, -2], &mut bytes), 2);
     assert_eq!(bytes, [0x34, 0x12, 0x34, 0x12, 0xFE, 0xFF, 0xFE, 0xFF]);
+}
+
+#[test]
+fn a_drain_of_the_input_channel_comes_before_its_queue_fills() {
+    // The framework queues one buffer fewer than the ring, and it drops the oldest buffer of a full queue.
+    let queued_ms = (STREAM_BUFFERS - 1) * STREAM_BUFFER_FRAMES * 1_000 / SAMPLE_HZ;
+    assert_eq!(queued_ms, 70);
+    assert!(
+        LISTEN_PERIOD_MS * 3 / 2 <= queued_ms,
+        "a drain {LISTEN_PERIOD_MS} ms after the last one leaves half a period of the queue free"
+    );
+    assert_ne!(LISTEN_PERIOD_MS, 0, "a drain waits between two runs");
+}
+
+#[test]
+fn an_unpacked_frame_gives_the_left_and_the_right_sample_with_the_low_byte_first() {
+    let mut out = [[7_i16; 2]; 3];
+    assert_eq!(
+        unpack(&[0x34, 0x12, 0xFE, 0xFF, 0x00, 0x80, 0xFF, 0x7F], &mut out),
+        2
+    );
+    assert_eq!(out, [[0x1234, -2], [i16::MIN, i16::MAX], [7, 7]]);
+}
+
+#[test]
+fn the_unpacking_ends_at_the_last_whole_frame_or_at_the_last_place() {
+    let mut one = [[0_i16; 2]; 1];
+    assert_eq!(unpack(&[1, 0, 2, 0, 3, 0, 4, 0], &mut one), 1, "one place");
+    assert_eq!(one, [[1, 2]]);
+    let mut many = [[9_i16; 2]; 4];
+    assert_eq!(
+        unpack(&[1, 0, 2, 0, 3, 0], &mut many),
+        1,
+        "a part of a frame"
+    );
+    assert_eq!(many, [[1, 2], [9, 9], [9, 9], [9, 9]]);
+    assert_eq!(unpack(&[], &mut many), 0);
 }
 
 #[test]

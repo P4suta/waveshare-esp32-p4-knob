@@ -39,6 +39,7 @@ fn the_icons_keep_the_order_and_the_names_of_the_pinned_files() {
             "KeyboardDoubleArrowRight",
             "LightMode",
             "Lock",
+            "Mic",
             "MicOff",
             "PlayPause",
             "Redo",

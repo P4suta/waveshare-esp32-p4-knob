@@ -6,6 +6,7 @@
 mod audio;
 pub mod board;
 mod bus;
+mod capture;
 mod display;
 mod motor;
 mod pace;

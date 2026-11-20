@@ -13,7 +13,9 @@ use crate::{
 use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition, View},
-    diagnostics::{AudioCounters, BusAnswers, CardAnswer, LinkCounters, Sheet, UsbCounters},
+    diagnostics::{
+        AudioCounters, BusAnswers, CardAnswer, LinkCounters, MicrophoneReading, Sheet, UsbCounters,
+    },
     power::Battery,
     settings::Settings,
     sound::Cue,
@@ -123,12 +125,13 @@ struct CorePorts<S, M, U, C> {
     card: C,
 }
 
-/// The counters that the core task reads once a second.
+/// The counters that the core task reads once a second, with the reading of the microphones that it takes then.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Counters {
     usb: UsbCounters,
     link: LinkCounters,
     audio: AudioCounters,
+    microphones: MicrophoneReading,
 }
 
 /// What the panel has to show for the state of the core and the last status of each source.
@@ -152,6 +155,7 @@ fn scene(
         card,
         link: counters.link,
         audio: counters.audio,
+        microphones: counters.microphones,
         shift: app.shift(),
     }
 }
@@ -187,8 +191,10 @@ async fn app_task(
         usb: UsbCounters::UNREAD,
         link: LinkCounters::START,
         audio: AudioCounters::START,
+        microphones: MicrophoneReading::START,
     };
     let mut next_count = Micros(0);
+    let mut listening = false;
     loop {
         let (event, selected) = match select4(
             system.events.receive(),
@@ -204,15 +210,21 @@ async fn app_task(
                     && at >= next_count
                 {
                     next_count = Micros(at.0.saturating_add(COUNT_PERIOD_US));
+                    // The reading of the microphones covers the second since the last tick, so the tick takes its peaks.
+                    let microphones = system.microphones.get();
+                    system.microphones.set(microphones.without_peaks());
                     let read = Counters {
                         usb: usb.counters(),
                         link: system.link.get(),
                         audio: system.audio.get(),
+                        microphones,
                     };
                     let view = app.view();
                     let shown = (read.usb != counters.usb && view == View::Sheet(Sheet::Usb))
                         || (read.link != counters.link && view == View::Sheet(Sheet::Link))
-                        || (read.audio != counters.audio && view == View::Sheet(Sheet::Audio));
+                        || (read.audio != counters.audio && view == View::Sheet(Sheet::Audio))
+                        || (read.microphones != counters.microphones
+                            && view == View::Sheet(Sheet::Microphones));
                     counters = read;
                     if shown {
                         system.scene.signal(scene(
@@ -262,6 +274,11 @@ async fn app_task(
         let profile = slots.get(active).unwrap_or(slots.first());
         let Transition { state, effects } = app.transition(profile, event);
         app = state;
+        // Every way on and off the microphones page and every change of the light passes through a transition.
+        if app.listening() != listening {
+            listening = app.listening();
+            system.listening.signal(listening);
+        }
         if let Some(id) = effects.host {
             // A full queue drops the host action, so no wait for the host holds the core.
             let _dropped = system.asks.try_send(id);

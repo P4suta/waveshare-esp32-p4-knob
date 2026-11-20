@@ -113,6 +113,7 @@ The firmware gate requires the generated configuration to carry that main stack.
 Its haptics module holds the levels of the two motor driver inputs for spin, brake, and coast.
 Its audio module holds the format of the stream, the tones of the tick and of the signal, the peak of each loudness, and the lag of the stream.
 It also holds the ring of the stream adapter, eight buffers of 160 frames, and the packing of a sample into both channels of a frame.
+It holds the unpacking of a frame of the microphones and the period of 40 ms between two drains of the input channel.
 Its pin module holds the first level of each output wire.
 The fast gate rejects firmware source that takes a pin field outside `wire!`.
 `xtask` takes the coprocessor pins of the required configuration from the same wires.
@@ -215,6 +216,14 @@ It walks the open, format, and start sequences for a closed codec and the start 
 It lets the other tasks run after each eight steps of a walk.
 A refused step turns the amplifier off and closes the codec, and the next sound asks again.
 The audio task keeps the instant at which the stream has played its samples, and it stops the path after that instant and the stream lag.
+The core names whether the microphones page shows on a lit panel, and the core task passes each change to the audio task.
+The audio task asks the bus task for the input path then, and it drains the input channel every 40 ms.
+It drains in a function of its own, so the frames stay out of the future of the task.
+It drops the frames that wait in the input channel after each answer to a start, so frames from before the input path ran reach no reading.
+It merges the loudest sample of each microphone into the shared reading, and the core task takes that reading and clears its samples on its tick of one second.
+The bus task walks the open, format, and start sequences of the input codec for a closed codec and the start sequence for a stopped one.
+It keeps the clock gates that the open reads while the codec stays open, and a refused step closes the codec and drops them.
+It serves the asks for the input path wherever it serves the asks for the output path.
 The signal of the speaker and its tick have separate slots, as the two of the motor have.
 A changed sound setting reaches the audio task ahead of the sound of the same transition.
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
@@ -255,7 +264,7 @@ The wait runs on the thread of the device tasks, so every task waits for each co
 The link has one frame, so the copier writes into the frame that the stream reads.
 The framework sends a command and a read over the command channel at low power speed.
 A command waits for room in the command queue of the link without a time limit, and that path checks nothing about the stream.
-No placeholder remains, so the module `absent.rs` left the firmware again.
+The module `absent.rs` holds the placeholder of the input codec port, which refuses each transfer until the issue of its transfers.
 The controller port takes the adapter of `bus.rs`, which holds the shared bus and the reset line of the capacitive controller.
 Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.
 The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.
@@ -269,6 +278,7 @@ It loads them in a frame of its own, because the frame that holds the future can
 It restarts the chip when the run ends after a profile write.
 A placeholder faults at each call, and its issue replaces it with an adapter.
 The playback codec port takes the bus adapter too, which holds the amplifier line.
+The stream adapter also reads the frames of the microphones without a wait, one buffer of the ring at most in each call.
 It writes and reads one register in one transfer at the address of the codec in the board crate.
 The stream port takes the adapter of `audio.rs`, which holds both channels of the stream driver.
 The board module builds the pair, and the adapter starts the input channel and then the output channel, because the input channel leads the stream clocks.
@@ -373,6 +383,8 @@ An event script holds one command on each line, and a line that starts with `#` 
 `link` raises or drops the host link, and `touch`, `lift`, `tap`, and `swipe` move a finger over panel pixels.
 `battery` sets a connected battery at a percentage with `charging`, `charged`, `discharging`, or `idle`, or no battery with `absent`.
 `tilt` turns the motion sensor a quarter turn about its X axis.
+`voice LEFT RIGHT` gives the left and the right microphone those sizes from then on, and the sign of each sample turns at each frame.
+The fake input channel carries the microphones while the input path runs and the frames that a stopped codec leaves otherwise, zero unless a case sets them.
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.
 A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.
@@ -381,6 +393,7 @@ A `pixels` line states that the panel turned its pixels off, or on again after t
 A `store` line holds the bytes of each record that the store took.
 An `amplifier` line states each switch of the amplifier.
 A `sound` line marks the first sample that enters the empty stream of the speaker, and the end of that row of samples.
+An `input` line marks each start and stop of the input path, as the end and the return of the silence of the inputs of the fake codec show them.
 The line of the end holds the count of the samples and their largest size, and it adds the samples that reached no ear.
 A replay reads no wall clock and takes every time from the bench clock, so one script gives one log.
 A script reaches no fault hook of the bench, so it can break no peripheral and move no clock back.

@@ -191,9 +191,9 @@ The list holds the row `Keys` when the profile holds a page of soft keys, and th
 The row `Settings` opens the settings list of `Display`, `Vibration`, and `Sound` with `Display` highlighted.
 The chosen row `Vibration` or `Sound` shows its present value.
 The row `Display` opens the display list of `Brightness`, `Dim after`, `Screen off`, and `Rotation` with the brightness highlighted.
-The row `Device` opens the device list of `Battery`, `Diagnostics`, and `Audio`.
+The row `Device` opens the device list of `Battery`, `Diagnostics`, `Audio`, and `Microphones`.
 The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, `Card`, `Host link`, and `Profiles`.
-The row `Audio` opens the sheet `Audio`, because the diagnostics list holds five rows already.
+The rows `Audio` and `Microphones` open their sheets, because the diagnostics list holds five rows already.
 The chosen row of each list shows the present value of its setting, and each list moves and takes taps like the system list.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the system list holds groups.
 A setting stays out of the lists until it has an effect on the device.
@@ -292,6 +292,14 @@ The path shows as closed until a sound first asks for it, and it shows as failed
 Each counter shows up to 99,999 and a plus sign past that, and a sound setting that turns on changes the path and no counter.
 The core task reads the path and the counters once a second, and a frame follows only while the sheet shows and one of them changed.
 The sheet takes no key, no step, and no tap, and the `PWR` key returns to the device list with the row `Audio` highlighted.
+
+The sheet `Microphones` states the input path of the input codec on its first line: closed, running, stopped, or failed.
+The lines `Left` and `Right` give the loudest sample of each microphone in the last second, in whole decibels below full scale.
+A line shows dashes for a second without frames and `silent` for a second of silent frames, because the two point at different faults.
+The input path runs while the sheet shows on a lit panel, and every other way off the sheet stops it.
+A dark panel and an end that shows over the sheet stop it too.
+The audio task drains the input channel every 40 ms, and a sound holds the task, so the levels can miss the time of a long signal.
+The sheet takes no key, no step, and no tap, and the `PWR` key returns to the device list with the row `Microphones` highlighted.
 
 ## Battery view
 

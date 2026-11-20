@@ -1,8 +1,8 @@
 use device_core::{
     binding::Name,
     diagnostics::{
-        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer,
-        OutputPath, PowerRegisters, Sheet, UsbCounters,
+        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
+        MicrophoneReading, MotionAnswer, PowerRegisters, Sheet, UsbCounters,
     },
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
@@ -16,8 +16,8 @@ use device_ui::{
     icon::Icon,
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
-        Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, ProfilesSheet, RingMenu, Row,
-        SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet, ValueList,
+        Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet, ProfilesSheet,
+        RingMenu, Row, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet, ValueList,
     },
 };
 
@@ -882,6 +882,7 @@ fn the_device_list_shows_the_battery_percentage_or_dashes_without_one() {
             (Icon::BatteryFull, "Battery", value),
             (Icon::Check, "Diagnostics", ""),
             (Icon::VolumeUp, "Audio", ""),
+            (Icon::Mic, "Microphones", ""),
         ];
         for (index, chosen) in DeviceRow::ALL.into_iter().enumerate() {
             let list = DeviceList { chosen, battery };
@@ -1024,9 +1025,9 @@ fn the_audio_sheet_states_the_path_and_each_counter_up_to_five_digits() {
         ["Path closed", "Sounds 0", "Refused 0", "Dropped 0"]
     );
     for (path, words) in [
-        (OutputPath::Running, "Path running"),
-        (OutputPath::Stopped, "Path stopped"),
-        (OutputPath::Failed, "Path failed"),
+        (CodecPath::Running, "Path running"),
+        (CodecPath::Stopped, "Path stopped"),
+        (CodecPath::Failed, "Path failed"),
     ] {
         assert_eq!(
             lines(AudioCounters {
@@ -1038,6 +1039,39 @@ fn the_audio_sheet_states_the_path_and_each_counter_up_to_five_digits() {
             [words, "Sounds 99999", "Refused 99999+", "Dropped 99999+"]
         );
     }
+}
+
+#[test]
+fn the_microphones_sheet_states_the_input_path_and_the_level_of_each_microphone() {
+    let lines = |reading| {
+        MicrophonesSheet { reading }
+            .lines()
+            .map(|line| line.as_str().to_owned())
+    };
+    assert_eq!(
+        lines(MicrophoneReading::START),
+        ["Input closed", "Left --", "Right --"]
+    );
+    for (path, words) in [
+        (CodecPath::Running, "Input running"),
+        (CodecPath::Stopped, "Input stopped"),
+        (CodecPath::Failed, "Input failed"),
+    ] {
+        assert_eq!(
+            lines(MicrophoneReading {
+                path: Some(path),
+                peaks: [Some(32_768), Some(0)],
+            }),
+            [words, "Left 0 dB", "Right silent"]
+        );
+    }
+    assert_eq!(
+        lines(MicrophoneReading {
+            path: Some(CodecPath::Running),
+            peaks: [Some(1), Some(259)],
+        }),
+        ["Input running", "Left -90 dB", "Right -42 dB"]
+    );
 }
 
 #[test]

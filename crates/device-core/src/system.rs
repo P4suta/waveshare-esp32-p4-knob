@@ -40,11 +40,18 @@ pub enum DeviceRow {
     Diagnostics,
     /// The page of the output path of the playback codec and of the sounds.
     Audio,
+    /// The page of the input path and of the level of each microphone.
+    Microphones,
 }
 
 impl DeviceRow {
     /// The rows of the device list in their order.
-    pub const ALL: [Self; 3] = [Self::Battery, Self::Diagnostics, Self::Audio];
+    pub const ALL: [Self; 4] = [
+        Self::Battery,
+        Self::Diagnostics,
+        Self::Audio,
+        Self::Microphones,
+    ];
 }
 
 /// The row one place from another in a list, or none past an end of the list.

@@ -259,6 +259,17 @@ local_file = "upstream/material-symbols/lock.svg"
 sha256 = "bc8e412ae454aee8acdc552bc4590b225becba83f86da9f2e87db015290d8df0"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/mic/materialsymbolsrounded/mic_fill1_48px.svg"
+title = "Material Symbols Rounded: mic"
+publisher = "Google"
+retrieved = "2026-11-20"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the microphones page"
+local_file = "upstream/material-symbols/mic.svg"
+sha256 = "a5052812098d33f9a272a1d71443a718ea3475ee0561b3854e910bbbb5680a62"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/mic_off/materialsymbolsrounded/mic_off_fill1_48px.svg"
 title = "Material Symbols Rounded: mic_off"
 publisher = "Google"

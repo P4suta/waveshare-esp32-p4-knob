@@ -4499,7 +4499,15 @@ fn the_pages_after_the_card_page_follow_in_order_and_take_no_key_no_step_and_no_
     );
     assert_eq!(
         Sheet::ALL.map(Sheet::name)[..],
-        ["bus", "usb", "card", "link", "profiles", "audio"],
+        [
+            "bus",
+            "usb",
+            "card",
+            "link",
+            "profiles",
+            "audio",
+            "microphones"
+        ],
         "every page has a name, with the pages of the diagnostics list first"
     );
 }
@@ -4521,10 +4529,9 @@ fn the_audio_page_ends_the_device_list_and_takes_no_key_no_step_and_no_tap() {
         row,
         "the audio row follows the diagnostics row"
     );
-    bench.detent(true);
-    assert_eq!(bench.app.view(), row, "the list ends at its last row");
     bench.key(BOOT_KEY);
     assert_eq!(bench.app.view(), View::Sheet(Sheet::Audio));
+    assert!(!bench.app.listening(), "the audio page reads no microphone");
     let haptics = bench.haptics();
     bench.key(BOOT_KEY);
     bench.detent(true);
@@ -4542,6 +4549,76 @@ fn the_audio_page_ends_the_device_list_and_takes_no_key_no_step_and_no_tap() {
         row,
         "the PWR key returns to the row of the page"
     );
+}
+
+/// Opens the device list from the layer view and highlights the microphones row.
+fn open_the_microphones_row(bench: &mut Bench) -> View {
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    bench.detent(true);
+    bench.key(BOOT_KEY);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    View::Device {
+        chosen: DeviceRow::Microphones,
+    }
+}
+
+#[test]
+fn the_microphones_page_ends_the_device_list_and_takes_no_key_no_step_and_no_tap() {
+    let mut bench = Bench::new();
+    let row = open_the_microphones_row(&mut bench);
+    assert_eq!(
+        bench.app.view(),
+        row,
+        "the microphones row follows the audio row"
+    );
+    bench.detent(true);
+    assert_eq!(bench.app.view(), row, "the list ends at its last row");
+    assert!(!bench.app.listening());
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Microphones));
+    assert!(bench.app.listening(), "the page listens while it shows");
+    let haptics = bench.haptics();
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    bench.tap_at(CENTER);
+    assert_eq!(
+        bench.app.view(),
+        View::Sheet(Sheet::Microphones),
+        "the page takes nothing"
+    );
+    assert_eq!(bench.haptics(), haptics, "the page ticks nothing");
+    assert_eq!(bench.card_checks(), 0, "the page checks no card");
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        row,
+        "the PWR key returns to the row of the page"
+    );
+    assert!(
+        !bench.app.listening(),
+        "the page stops listening as it closes"
+    );
+}
+
+#[test]
+fn the_microphones_page_listens_on_a_lit_panel_alone() {
+    let mut bench = Bench::new();
+    open_the_microphones_row(&mut bench);
+    bench.key(BOOT_KEY);
+    assert!(bench.app.listening());
+    bench.jump(DIM_US);
+    assert_eq!(bench.app.light(), Light::Dim);
+    assert!(bench.app.listening(), "a dim panel still shows the page");
+    bench.jump(OFF_US - DIM_US);
+    assert_eq!(bench.app.light(), Light::Off);
+    assert!(!bench.app.listening(), "a dark panel listens to nothing");
+    bench.detent(true);
+    assert_eq!(bench.app.light(), Light::Full);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Microphones));
+    assert!(bench.app.listening(), "the wake shows the page again");
 }
 
 /// What the alarm view shows for a set time, an armed flag, and a wall time that a host gave or not.

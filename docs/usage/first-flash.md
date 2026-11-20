@@ -141,6 +141,14 @@ A failed path with refused sounds points at the codec on the bus or at a stream 
 The `stream` flag of the start line separates the two in the console orientation.
 Dropped sounds point at the stream, and counted sounds without a tone point at the frame format, the amplifier, or the speaker.
 
+## Microphones
+
+Open `Device` and `Microphones`, and write the input path and both levels of a quiet room.
+The input path shows as failed until the issue of the input codec transfers, and the levels then show what the stream gives without the codec.
+Speak at the device from a hand's length, and write how far each level rises.
+Rub a finger near each microphone in turn, and write which line rises, so a later issue knows which slot carries which microphone.
+A level that shows dashes points at the input channel of the stream, and a level that stays silent points at the codec or at the frame format.
+
 ## Card
 
 Insert a card with a File Allocation Table (FAT) file system, open `Device`, `Diagnostics`, and `Card`, and write the size and the free space that the page shows.

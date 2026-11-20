@@ -11,10 +11,11 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 9] = [
+pub const OUTPUTS: [&str; 10] = [
     "amplifier",
     "brightness",
     "frame",
+    "input",
     "midi",
     "motor",
     "pixels",
@@ -105,6 +106,10 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
             bench.motion().tilt();
             Ok(())
         }
+        Step::Voice { sizes } => {
+            bench.voice(sizes);
+            Ok(())
+        }
     }
 }
 
@@ -186,6 +191,9 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
             }
             Output::Amplifier { at, on } => {
                 format!("{at} amplifier {}", if on { "on" } else { "off" })
+            }
+            Output::Input { at, on } => {
+                format!("{at} input {}", if on { "on" } else { "off" })
             }
             Output::SoundStart { at } => format!("{at} sound starts"),
             Output::SoundEnd { at, burst } => {

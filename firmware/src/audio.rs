@@ -14,7 +14,7 @@ use esp_idf_svc::{
 };
 use p4knob_bsp::audio::{
     FRAME_BYTES, MASTER_CLOCK_MULTIPLE, SAMPLE_BITS, SAMPLE_HZ, STREAM_BUFFER_FRAMES,
-    STREAM_BUFFERS, STREAM_CHANNELS, frames,
+    STREAM_BUFFERS, STREAM_CHANNELS, frames, unpack,
 };
 
 /// The bytes of one buffer of the ring, which one call of the stream fills at most.
@@ -99,5 +99,21 @@ impl AudioIo for Stream {
             .get(..packed * FRAME_BYTES)
             .and_then(|filled| driver.write(filled, NON_BLOCK).ok())
             .map_or(0, |written| written / FRAME_BYTES)
+    }
+
+    /// Reads the frames that wait in the input channel without a wait, at most one buffer of the ring.
+    ///
+    /// The driver reports a timeout when no buffer waits, and it reports the bytes of a part that it read.
+    fn listen(&mut self, frames: &mut [[i16; 2]]) -> usize {
+        let Some(driver) = self.driver.as_mut() else {
+            return 0;
+        };
+        let mut bytes = [0_u8; BUFFER_BYTES];
+        let wanted = frames.len().min(STREAM_BUFFER_FRAMES as usize) * FRAME_BYTES;
+        let Some(room) = bytes.get_mut(..wanted) else {
+            return 0;
+        };
+        let read = driver.read(room, NON_BLOCK).unwrap_or(0);
+        bytes.get(..read).map_or(0, |filled| unpack(filled, frames))
     }
 }
