@@ -214,6 +214,11 @@ Before that image, the gate wrote merged images alone, so no command gave the fi
 The violated contract was the update over the host link, which takes an app image of the program that the gate builds.
 The client tests and the bench send synthetic app images, and no gate read a built image as an update, so no check noticed the absent file.
 Three image tests failed on their assertions with a stub of the check before the check existed.
+The gate also requires the `knob` program to link `esp_lcd_panel_init`, the init that starts the pixel stream of the display link.
+An independent review of the firmware found that the stream step created the pixel panel and never started it, so a device would have shown no frame.
+The violated contract was the start of the pixel stream that the panel port names, which the publisher driver runs after its commands.
+The trace gate compares the commands of the portable crate alone, and the emulated chip never reaches the display link, so no check read the stream step.
+The program check failed on the program before the start existed.
 The gate also requires the app rollback setting of the bootloader in the generated configuration.
 A build without that setting failed the gate with `generated sdkconfig lacks CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`.
 Run `mise x -- just firmware-clippy` for strict Clippy on the firmware of every variant.

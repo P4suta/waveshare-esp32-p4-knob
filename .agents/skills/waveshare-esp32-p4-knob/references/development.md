@@ -441,7 +441,10 @@ A start thread on the second core powers regulator channel 3 and creates the bus
 The thread hands the regulator and the bus to the adapter, and each call of the adapter faults until they arrive.
 The frame takes its memory when the link arrives and stays empty without it, so the display task faults before it presents.
 A command and a read go over the command channel of the link before the pixel stream starts and while it runs.
-The first start of the stream creates the pixel panel of the link, and a later start keeps it.
+The first start of the stream creates the pixel panel of the link and then runs its init, and a later start keeps it.
+That init starts the transfer, the video mode, and the pixel output of the bridge, as the publisher driver does after its commands.
+The hardware layer offers the init for a control panel alone, so the foreign module `display.rs` calls it on the pixel panel.
+A pixel panel that fails to start takes the bus with it, and a present refuses a frame without its full length.
 A present draws the frame into the frame of the link and waits for the copy.
 The pixel panel source of framework release `v5.5.6`, `components/esp_lcd/dsi/esp_lcd_panel_dpi.c`, decides how that copy runs.
 The frame of the adapter lies outside the frame of the link, so the driver copies it.

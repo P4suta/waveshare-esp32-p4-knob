@@ -96,6 +96,10 @@ const WRAPPED_SYMBOLS: [&str; 4] = [
     "__wrap_esp_extconn_boot",
     "__wrap_esp_extconn_fw_init",
 ];
+/// The entry points that the `knob` program has to link beside the wrapped ones.
+///
+/// The init of the pixel panel starts the transfer, the video mode, and the pixel output of the display link, which the publisher driver runs after its commands.
+const PROGRAM_SYMBOLS: [&str; 1] = ["esp_lcd_panel_init"];
 /// The settings that the generated configuration has to carry, beside the pins that the board crate owns.
 const REQUIRED_SETTINGS: [(&str, &str); 18] = [
     ("CONFIG_BT_BLE_SMP_ENABLE", "y"),
@@ -415,7 +419,8 @@ fn device_program(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
         .symbols()
         .filter_map(|symbol| symbol.name().ok())
         .collect();
-    let missing = missing_symbols(&symbols, &WRAPPED_SYMBOLS);
+    let mut missing = missing_symbols(&symbols, &WRAPPED_SYMBOLS);
+    missing.extend(missing_symbols(&symbols, &PROGRAM_SYMBOLS));
     if !missing.is_empty() {
         return Err(at(
             &executable,

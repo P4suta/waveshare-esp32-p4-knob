@@ -163,16 +163,24 @@ impl PanelIo for Panel {
         read.map_err(|_| PanelFault)
     }
 
+    /// Creates the pixel panel and starts its stream, as the publisher driver does after its commands.
+    ///
+    /// A panel that fails to start takes the bus with it, so a streaming driver always streams.
     fn stream(&mut self) -> Result<(), PanelFault> {
         let link = self.link()?;
         link.driver = match core::mem::replace(&mut link.driver, Driver::Gone) {
-            Driver::Commands(driver) => match driver.create_dpi_panel() {
-                Ok(streaming) => Driver::Streaming(streaming),
-                Err(error) => {
-                    log::warn!("display pixel stream failed to start: {error}");
-                    return Err(PanelFault);
+            Driver::Commands(driver) => {
+                let started = driver.create_dpi_panel().and_then(|streaming| {
+                    crate::ffi::display::start_stream(&streaming).map(|()| streaming)
+                });
+                match started {
+                    Ok(streaming) => Driver::Streaming(streaming),
+                    Err(error) => {
+                        log::warn!("display pixel stream failed to start: {error}");
+                        return Err(PanelFault);
+                    }
                 }
-            },
+            }
             Driver::Streaming(driver) => Driver::Streaming(driver),
             Driver::Gone => return Err(PanelFault),
         };
@@ -185,6 +193,10 @@ impl PanelIo for Panel {
 
     async fn present(&mut self) -> Result<(), PanelFault> {
         let side = i32::from(LINK.side);
+        // A frame without its full length holds no pixels for the copy, which reads the whole square.
+        if self.frame.len() != FRAME_BYTES {
+            return Err(PanelFault);
+        }
         let Some(Link {
             driver: Driver::Streaming(driver),
             ..

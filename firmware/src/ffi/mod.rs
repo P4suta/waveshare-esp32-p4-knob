@@ -1,6 +1,7 @@
 pub mod ble;
 pub mod card;
 pub mod chip;
+pub mod display;
 pub mod extconn;
 pub mod guard;
 pub mod hid;
