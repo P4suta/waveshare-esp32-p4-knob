@@ -10,6 +10,7 @@ const PARTITION_BYTES: usize = 32;
 const PARTITION_MAGIC: [u8; 2] = [0xAA, 0x50];
 const PARTITION_KIND_OFFSET: usize = 2;
 const PARTITION_ADDRESS_OFFSET: usize = 4;
+const PARTITION_SIZE_OFFSET: usize = 8;
 const PARTITION_KIND_APP: u8 = 0;
 const PARTITION_CAPACITY: usize = 95;
 
@@ -38,17 +39,42 @@ pub struct Expectation<'a> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ImageFault {
-    Size { actual: usize, expected: usize },
-    Truncated { part: Part },
-    Magic { part: Part },
-    Chip { part: Part, actual: u16 },
-    BootloaderOverlapsTable { end: usize },
+    Size {
+        actual: usize,
+        expected: usize,
+    },
+    Truncated {
+        part: Part,
+    },
+    Magic {
+        part: Part,
+    },
+    Chip {
+        part: Part,
+        actual: u16,
+    },
+    BootloaderOverlapsTable {
+        end: usize,
+    },
     NoPartitionTable,
     NoAppPartition,
-    Revision { actual: u16 },
+    Revision {
+        actual: u16,
+    },
     NoAppDescriptor,
-    Framework { actual: String },
+    Framework {
+        actual: String,
+    },
     Update(update::ImageFault),
+    /// The app image that an update sends differs from the app of the merged image at a byte.
+    UpdateDiffers {
+        at: usize,
+    },
+    /// The app image that an update sends exceeds the smallest app slot of the partition table.
+    UpdateExceedsSlot {
+        length: usize,
+        slot: usize,
+    },
 }
 
 impl fmt::Display for ImageFault {
@@ -82,6 +108,14 @@ impl fmt::Display for ImageFault {
                     "app fails the update check of the core: {fault:?}"
                 )
             }
+            Self::UpdateDiffers { at } => write!(
+                formatter,
+                "update image differs from the app of the merged image at byte {at:#x}"
+            ),
+            Self::UpdateExceedsSlot { length, slot } => write!(
+                formatter,
+                "update image of {length} bytes exceeds the app slot of {slot} bytes"
+            ),
         }
     }
 }
@@ -150,29 +184,47 @@ impl<'a> Firmware<'a> {
     }
 }
 
-fn first_app(image: &[u8], table: usize) -> Result<usize, ImageFault> {
+/// The offset and the size of each app partition of the table, in the order of the table.
+fn app_partitions(image: &[u8], table: usize) -> Result<Vec<(usize, usize)>, ImageFault> {
+    let mut apps = Vec::new();
     for index in 0..PARTITION_CAPACITY {
         let start = table + index * PARTITION_BYTES;
         let entry = image
             .get(start..start + PARTITION_BYTES)
             .ok_or(ImageFault::NoPartitionTable)?;
         if entry.get(..PARTITION_MAGIC.len()) != Some(&PARTITION_MAGIC[..]) {
-            return Err(if index == 0 {
-                ImageFault::NoPartitionTable
-            } else {
-                ImageFault::NoAppPartition
-            });
+            if index == 0 {
+                return Err(ImageFault::NoPartitionTable);
+            }
+            break;
         }
         if entry.get(PARTITION_KIND_OFFSET) == Some(&PARTITION_KIND_APP) {
-            return entry
-                .get(PARTITION_ADDRESS_OFFSET..PARTITION_ADDRESS_OFFSET + 4)
-                .and_then(|bytes| bytes.try_into().ok())
-                .map(u32::from_le_bytes)
-                .and_then(|address| usize::try_from(address).ok())
-                .ok_or(ImageFault::NoAppPartition);
+            let word = |at: usize| {
+                entry
+                    .get(at..at + 4)
+                    .and_then(|bytes| bytes.try_into().ok())
+                    .map(u32::from_le_bytes)
+                    .and_then(|word| usize::try_from(word).ok())
+                    .ok_or(ImageFault::NoAppPartition)
+            };
+            apps.push((
+                word(PARTITION_ADDRESS_OFFSET)?,
+                word(PARTITION_SIZE_OFFSET)?,
+            ));
         }
     }
-    Err(ImageFault::NoAppPartition)
+    if apps.is_empty() {
+        Err(ImageFault::NoAppPartition)
+    } else {
+        Ok(apps)
+    }
+}
+
+fn first_app(image: &[u8], table: usize) -> Result<usize, ImageFault> {
+    app_partitions(image, table)?
+        .first()
+        .map(|(offset, _)| *offset)
+        .ok_or(ImageFault::NoAppPartition)
 }
 
 pub fn check(image: &[u8], expectation: &Expectation<'_>) -> Result<(), ImageFault> {
@@ -223,4 +275,41 @@ fn app_fault(fault: update::ImageFault) -> ImageFault {
         | update::ImageFault::Unterminated(_)
         | update::ImageFault::Character { .. } => ImageFault::Update(fault),
     }
+}
+
+/// Compares the app image that `knobctl update` sends with the merged image of the same program.
+///
+/// # Errors
+///
+/// Returns the fault of the merged image, of the update check of the core, of a differing byte, or of a slot that the image exceeds.
+pub fn check_update(
+    image: &[u8],
+    merged: &[u8],
+    expectation: &Expectation<'_>,
+) -> Result<(), ImageFault> {
+    check(merged, expectation)?;
+    update::check(image, Revision::new(expectation.lowest_revision)).map_err(app_fault)?;
+    let apps = app_partitions(merged, expectation.partition_table_offset)?;
+    let flashed = apps
+        .first()
+        .and_then(|(offset, _)| merged.get(*offset..))
+        .ok_or(ImageFault::Truncated { part: Part::App })?;
+    if let Some(at) = image
+        .iter()
+        .zip(flashed)
+        .position(|(sent, kept)| sent != kept)
+    {
+        return Err(ImageFault::UpdateDiffers { at });
+    }
+    if image.len() > flashed.len() {
+        return Err(ImageFault::UpdateDiffers { at: flashed.len() });
+    }
+    let slot = apps.iter().map(|(_, size)| *size).min().unwrap_or(0);
+    if image.len() > slot {
+        return Err(ImageFault::UpdateExceedsSlot {
+            length: image.len(),
+            slot,
+        });
+    }
+    Ok(())
 }

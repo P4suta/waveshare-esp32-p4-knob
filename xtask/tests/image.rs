@@ -1,5 +1,7 @@
 use device_core::update::{self, Field, Revision};
-use xtask::image::{BOOTLOADER_OFFSET, Expectation, FLASH_BYTES, ImageFault, Part, check};
+use xtask::image::{
+    BOOTLOADER_OFFSET, Expectation, FLASH_BYTES, ImageFault, Part, check, check_update,
+};
 
 const TABLE: usize = 0x8000;
 const APP: usize = 0x11_0000;
@@ -268,5 +270,67 @@ fn an_app_partition_beyond_the_flash_is_rejected() {
     assert_eq!(
         check(&layout.build(), &EXPECTATION),
         Err(ImageFault::Truncated { part: Part::App })
+    );
+}
+
+/// The size of each app slot in the partition table of the firmware.
+const SLOT: usize = 0xC0_0000;
+
+/// A partition entry whose size field holds `size` bytes.
+fn sized(mut entry: [u8; 32], size: usize) -> [u8; 32] {
+    entry[8..12].copy_from_slice(&u32::try_from(size).unwrap_or(u32::MAX).to_le_bytes());
+    entry
+}
+
+/// A layout with two app slots, as the partition table of the firmware holds.
+fn slotted() -> Layout {
+    Layout {
+        table: Vec::from([
+            sized(partition(1, 0x9000), 0x6000),
+            sized(partition(0, APP), SLOT),
+            sized(partition(0, APP + SLOT), SLOT),
+        ]),
+        ..Layout::valid()
+    }
+}
+
+#[test]
+fn the_update_image_is_the_app_of_the_merged_image() {
+    let layout = slotted();
+    let merged = layout.build();
+    assert_eq!(check_update(&layout.app, &merged, &EXPECTATION), Ok(()));
+    let mut changed = layout.app.clone();
+    if let Some(byte) = changed.last_mut() {
+        *byte ^= 1;
+    }
+    assert_eq!(
+        check_update(&changed, &merged, &EXPECTATION),
+        Err(ImageFault::UpdateDiffers {
+            at: layout.app.len() - 1
+        })
+    );
+}
+
+#[test]
+fn a_merged_image_fails_the_update_check_of_the_core() {
+    let merged = slotted().build();
+    assert_eq!(
+        check_update(&merged, &merged, &EXPECTATION),
+        Err(ImageFault::Magic { part: Part::App }),
+        "a merged image starts with the padding before the bootloader"
+    );
+}
+
+#[test]
+fn the_update_image_fits_each_app_slot() {
+    let mut layout = slotted();
+    let short = layout.app.len() - 1;
+    layout.table[2] = sized(partition(0, APP + SLOT), short);
+    assert_eq!(
+        check_update(&layout.app, &layout.build(), &EXPECTATION),
+        Err(ImageFault::UpdateExceedsSlot {
+            length: layout.app.len(),
+            slot: short
+        })
     );
 }

@@ -180,6 +180,13 @@ It rejects a program that links a Bluetooth controller symbol or a symbol of the
 The image check reads the app of each merged image through the update check of the core.
 The update check also requires 1 to 16 segments, a set highest revision of 300 or more, the descriptor magic, and texts of printable ASCII.
 The firmware gate passed with that check over the bring-up and `knob` images of the three variants on 2026-11-20.
+The gate also writes the app image of the `knob` program that an update sends, and the update check of the core reads it.
+That image has to match the bytes of the app in the merged image and fit the smallest app slot of the partition table.
+A merged image starts with the padding before the bootloader and fills 32 MB, so the update check refuses it at its first bytes.
+Before that image, the gate wrote merged images alone, so no command gave the file that `knobctl update` takes.
+The violated contract was the update over the host link, which takes an app image of the program that the gate builds.
+The client tests and the bench send synthetic app images, and no gate read a built image as an update, so no check noticed the absent file.
+Three image tests failed on their assertions with a stub of the check before the check existed.
 Run `mise x -- just firmware-clippy` for strict Clippy on the firmware of every variant.
 A cross-compile and a link don't verify electrical behavior or radio connectivity.
 The [toolchain record](../../../../docs/verification/toolchain-spike.md) states what the spike observed.

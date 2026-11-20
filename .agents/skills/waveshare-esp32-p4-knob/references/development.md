@@ -751,6 +751,7 @@ It targets `riscv32imafc-esp-espidf` with the dated nightly in `firmware/rust-to
 The first build downloads the framework and its C toolchain into `firmware/.embuild`.
 `mise x -- just firmware` builds the bring-up image and the image of the `knob` program for three variants.
 It writes merged 32 MB images under `target/firmware`, and the image of the `knob` program carries that name before its variant.
+Beside each merged image of the `knob` program, it writes the app image that `knobctl update` sends, such as `knob-radio-a-update.bin`.
 The `radio-a` variant uses framework release `v5.5.6` with the vendored `esp-extconn` component.
 The `radio-b` variant uses the same release with registry release 0.4.0 of the component.
 The `idf61` variant uses framework release `v6.1` with the vendored component and the newlib C library.

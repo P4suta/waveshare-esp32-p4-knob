@@ -266,6 +266,59 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
     Ok(target_directory)
 }
 
+/// What the images of a variant on a flash part have to show.
+fn expectation(variant: Variant, flash: &Flash) -> Expectation<'static> {
+    Expectation {
+        flash_bytes: flash.bytes,
+        partition_table_offset: PARTITION_TABLE_OFFSET,
+        lowest_revision: LOWEST_REVISION,
+        framework: variant.framework(),
+    }
+}
+
+/// Writes the image of a program with the header fields of a flash part, merged with the bootloader and the partition table or as the app alone.
+fn save_image(
+    release: &Path,
+    binary: &str,
+    flash: &Flash,
+    merge: bool,
+    output: &Path,
+) -> Result<(), TaskError> {
+    fs::create_dir_all(IMAGES).map_err(|error| at(Path::new(IMAGES), error))?;
+    let revision = format!("{}.{}", LOWEST_REVISION / 100, LOWEST_REVISION % 100);
+    let loader = if merge {
+        Some(bootloader(&release.join("build"))?)
+    } else {
+        None
+    };
+    let program = release.join(binary);
+    let mut arguments = Vec::from([
+        "save-image",
+        "--chip",
+        "esp32p4",
+        "--flash-size",
+        flash.size,
+        "--flash-mode",
+        "dio",
+        "--flash-freq",
+        "80mhz",
+        "--min-chip-rev",
+        &revision,
+        "--skip-update-check",
+    ]);
+    if let Some(loader) = &loader {
+        arguments.extend([
+            "--merge",
+            "--bootloader",
+            text(loader)?,
+            "--partition-table",
+            flash.partition_table,
+        ]);
+    }
+    arguments.extend([text(&program)?, text(output)?]);
+    run("espflash", &arguments)
+}
+
 /// Merges one program into a flash image for the given flash part and checks the result.
 fn merged(
     variant: Variant,
@@ -274,42 +327,24 @@ fn merged(
     flash: &Flash,
     output: &Path,
 ) -> Result<(), TaskError> {
-    fs::create_dir_all(IMAGES).map_err(|error| at(Path::new(IMAGES), error))?;
-    run(
-        "espflash",
-        &[
-            "save-image",
-            "--chip",
-            "esp32p4",
-            "--merge",
-            "--flash-size",
-            flash.size,
-            "--flash-mode",
-            "dio",
-            "--flash-freq",
-            "80mhz",
-            "--min-chip-rev",
-            &format!("{}.{}", LOWEST_REVISION / 100, LOWEST_REVISION % 100),
-            "--bootloader",
-            text(&bootloader(&release.join("build"))?)?,
-            "--partition-table",
-            flash.partition_table,
-            "--skip-update-check",
-            text(&release.join(binary))?,
-            text(output)?,
-        ],
-    )?;
+    save_image(release, binary, flash, true, output)?;
     let bytes = fs::read(output).map_err(|error| at(output, error))?;
-    image::check(
-        &bytes,
-        &Expectation {
-            flash_bytes: flash.bytes,
-            partition_table_offset: PARTITION_TABLE_OFFSET,
-            lowest_revision: LOWEST_REVISION,
-            framework: variant.framework(),
-        },
-    )
-    .map_err(|fault| at(output, fault))
+    image::check(&bytes, &expectation(variant, flash)).map_err(|fault| at(output, fault))
+}
+
+/// Writes the app image of the device program that `knobctl update` sends and compares it with the merged image.
+fn update_image(
+    variant: Variant,
+    release: &Path,
+    merged_image: &Path,
+) -> Result<PathBuf, TaskError> {
+    let output = Path::new(IMAGES).join(format!("{PROGRAM}-{}-update.bin", variant.name()));
+    save_image(release, PROGRAM, &DEVICE_FLASH, false, &output)?;
+    let app = fs::read(&output).map_err(|error| at(&output, error))?;
+    let merged = fs::read(merged_image).map_err(|error| at(merged_image, error))?;
+    image::check_update(&app, &merged, &expectation(variant, &DEVICE_FLASH))
+        .map_err(|fault| at(&output, fault))?;
+    Ok(output)
 }
 
 fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
@@ -372,6 +407,7 @@ fn device_program(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
     let executable = release.join(PROGRAM);
     let output = Path::new(IMAGES).join(format!("{PROGRAM}-{}.bin", variant.name()));
     merged(variant, &release, PROGRAM, &DEVICE_FLASH, &output)?;
+    let update = update_image(variant, &release, &output)?;
     let linked = fs::read(&executable).map_err(|error| at(&executable, error))?;
     let object = object::File::parse(linked.as_slice()).map_err(|error| at(&executable, error))?;
     let symbols: Vec<&str> = object
@@ -395,9 +431,10 @@ fn device_program(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
         ));
     }
     println!(
-        "phase=firmware variant={} program={PROGRAM} image={} verdict=passed",
+        "phase=firmware variant={} program={PROGRAM} image={} update={} verdict=passed",
         variant.name(),
-        output.display()
+        output.display(),
+        update.display()
     );
     Ok(())
 }
