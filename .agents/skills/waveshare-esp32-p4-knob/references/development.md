@@ -523,8 +523,11 @@ A departure ends it too, while a suspend leaves it to the stack, so a reset at t
 The link rule of the board crate turns the readiness and the count of downs into changes one by one.
 A departure and a return between two reads show as a down and an up.
 A send queues one report and completes when the count of taken reports grows, and the delivery rule of the board crate decides that outcome.
-A down or a failed report before the host took the report ends the send as lost, and the link then reports a down.
-The USB component empties its report queue on the device task when the host leaves or suspends the bus.
+A down, a failed report, or a port that stopped being ready before the host took the report ends the send as lost, and the link then reports a down.
+A report that the host doesn't take within one second counts as lost too, so a host that never polls the input endpoint can't hold the report task.
+The USB component empties its report queue on the device task when the host leaves, suspends, or configures the bus.
+A bus reset clears the configuration and the report in the endpoint without a callback of the stack, so each configuration counts a down.
+The count of downs on the USB sheet includes each configuration, so a first plug-in shows one down.
 Each report carries the count of downs that its sender read, because a report can enter the queue after that reset.
 The device task discards a report with an earlier count before the next host arrives, and no counter changes, so no report of an earlier link reaches a later host.
 A port that fails to start leaves a link that stays down, and the tasks keep running.

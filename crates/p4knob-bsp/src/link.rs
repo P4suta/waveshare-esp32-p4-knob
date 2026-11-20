@@ -136,6 +136,11 @@ impl Chunk {
     }
 }
 
+/// The longest wait for the host to take a report, after which the report counts as lost.
+///
+/// A host polls the input endpoint every few milliseconds, so a report that waits a second waits on a host that doesn't poll.
+pub const DELIVERY_LIMIT_US: u64 = 1_000_000;
+
 /// What became of one report that a port queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -168,14 +173,25 @@ impl Delivery {
         }
     }
 
-    /// The outcome under the present readiness and counts of the port.
+    /// The outcome under the present readiness and counts of the port, after a wait of this many microseconds.
     ///
     /// A port that stopped being ready dropped the report, because a bus reset clears the endpoint without a count.
     #[must_use]
-    pub const fn outcome(&self, ready: bool, taken: u32, downs: u32, failed: u32) -> Outcome {
+    pub const fn outcome(
+        &self,
+        ready: bool,
+        taken: u32,
+        downs: u32,
+        failed: u32,
+        waited_us: u64,
+    ) -> Outcome {
         if taken != self.taken {
             Outcome::Taken
-        } else if !ready || downs != self.downs || failed != self.failed {
+        } else if !ready
+            || downs != self.downs
+            || failed != self.failed
+            || waited_us >= DELIVERY_LIMIT_US
+        {
             Outcome::Lost
         } else {
             Outcome::Pending

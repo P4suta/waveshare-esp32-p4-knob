@@ -1,4 +1,4 @@
-use p4knob_bsp::link::{Chunk, Delivery, LinkLevel, LinkWatch, Outcome};
+use p4knob_bsp::link::{Chunk, DELIVERY_LIMIT_US, Delivery, LinkLevel, LinkWatch, Outcome};
 
 /// Reads the port until the watch reports no change, and returns the changes in order.
 fn changes(watch: &mut LinkWatch, ready: bool, downs: u32) -> Vec<bool> {
@@ -81,25 +81,25 @@ fn a_lost_report_shows_a_down_on_a_link_that_is_up() {
 #[test]
 fn a_delivery_ends_with_a_taken_report_or_a_loss() {
     let delivery = Delivery::new(10, 3, 1);
-    assert_eq!(delivery.outcome(true, 10, 3, 1), Outcome::Pending);
-    assert_eq!(delivery.outcome(true, 11, 3, 1), Outcome::Taken);
+    assert_eq!(delivery.outcome(true, 10, 3, 1, 0), Outcome::Pending);
+    assert_eq!(delivery.outcome(true, 11, 3, 1, 0), Outcome::Taken);
     assert_eq!(
-        delivery.outcome(true, 10, 4, 1),
+        delivery.outcome(true, 10, 4, 1, 0),
         Outcome::Lost,
         "a link that went down before the host took the report"
     );
     assert_eq!(
-        delivery.outcome(true, 10, 3, 2),
+        delivery.outcome(true, 10, 3, 2, 0),
         Outcome::Lost,
         "a report that the bus failed"
     );
     assert_eq!(
-        delivery.outcome(true, 11, 4, 1),
+        delivery.outcome(true, 11, 4, 1, 0),
         Outcome::Taken,
         "a report that the host took before the link went down"
     );
     assert_eq!(
-        Delivery::new(u32::MAX, 0, 0).outcome(true, 0, 0, 0),
+        Delivery::new(u32::MAX, 0, 0).outcome(true, 0, 0, 0, 0),
         Outcome::Taken,
         "the count may wrap"
     );
@@ -109,12 +109,12 @@ fn a_delivery_ends_with_a_taken_report_or_a_loss() {
 fn a_delivery_to_a_port_that_stopped_being_ready_counts_as_lost() {
     let delivery = Delivery::new(10, 3, 1);
     assert_eq!(
-        delivery.outcome(false, 10, 3, 1),
+        delivery.outcome(false, 10, 3, 1, 0),
         Outcome::Lost,
         "a bus reset that dropped the report without a count"
     );
     assert_eq!(
-        delivery.outcome(false, 11, 3, 1),
+        delivery.outcome(false, 11, 3, 1, 0),
         Outcome::Taken,
         "a report that the host took before the port stopped being ready"
     );
@@ -193,5 +193,24 @@ fn a_chunk_passes_for_its_program_and_drops_after_that_program_left() {
         Chunk::sort(u32::MAX, 0, 0),
         Chunk::Later,
         "the count may wrap"
+    );
+}
+
+#[test]
+fn a_report_that_the_host_doesnt_take_within_the_limit_counts_as_lost() {
+    let delivery = Delivery::new(10, 3, 1);
+    assert_eq!(
+        delivery.outcome(true, 10, 3, 1, DELIVERY_LIMIT_US - 1),
+        Outcome::Pending
+    );
+    assert_eq!(
+        delivery.outcome(true, 10, 3, 1, DELIVERY_LIMIT_US),
+        Outcome::Lost,
+        "a host that never polls the input endpoint"
+    );
+    assert_eq!(
+        delivery.outcome(true, 11, 3, 1, DELIVERY_LIMIT_US),
+        Outcome::Taken,
+        "a report that the host took by the limit"
     );
 }

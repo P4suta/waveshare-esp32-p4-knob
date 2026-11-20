@@ -1195,6 +1195,9 @@ Both reviews found that the broker thread dropped a connected client without the
 A stop that waited on a full queue followed an `offline` that the same queue had refused, and a profile write ended the run without that message.
 The violated contract was the availability of the knob, whose retained status names `offline` whenever no client holds its connection.
 No host test runs the broker adapter, and the bench broker takes every message at once, so no check met either path.
+The second review found that a cable delivery had no bound, so a host that never polled the input endpoint would have held the report task for good.
+The violated contract was the report port, which counts a report that the link can't deliver as lost.
+The delivery rule of the board crate now counts a report that waits one second as lost, and its test came first.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.
