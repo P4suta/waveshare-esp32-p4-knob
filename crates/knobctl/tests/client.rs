@@ -3,6 +3,7 @@ use device_core::{
     hid::ConsumerUsage,
     profile::{RECORD_CAPACITY, decode, encode},
     registry::DESK,
+    update,
     wifi::{self, Credentials, Passphrase, Ssid},
 };
 use device_preview::board::payload;
@@ -17,6 +18,7 @@ use host_link::{
 use knobctl::{
     apply::{ApplyFault, apply},
     client::{Client, ClientFault, Transport, Welcome},
+    update::{Step, UpdateFault, send},
 };
 use std::{collections::VecDeque, io, time::Duration};
 
@@ -298,6 +300,158 @@ fn an_apply_without_a_confirmation_reads_the_slot_back_after_the_restart() {
         apply(silent, 1, &record, || None),
         Err(ApplyFault::Gone),
         "a device that never returns"
+    );
+}
+
+/// A transport that notes the length of each send before it hands the bytes on.
+struct Noting<T> {
+    inner: T,
+    sent: Vec<usize>,
+}
+
+impl<T: Transport> Transport for Noting<T> {
+    fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.sent.push(bytes.len());
+        self.inner.send(bytes)
+    }
+
+    fn receive(&mut self, buffer: &mut [u8], wait: Duration) -> io::Result<usize> {
+        self.inner.receive(buffer, wait)
+    }
+}
+
+/// An app image of `length` bytes whose first bytes pass the update check for every chip revision, because the header sets no revision.
+fn app_image(length: usize) -> Vec<u8> {
+    let mut image = vec![0; length];
+    image[0] = update::IMAGE_MAGIC;
+    image[update::SEGMENT_COUNT_AT] = 1;
+    image[update::CHIP_AT..update::CHIP_AT + 2].copy_from_slice(&update::ESP32P4.to_le_bytes());
+    let length_at = update::HEADER_BYTES + update::SEGMENT_LENGTH_AT;
+    let descriptor = u32::try_from(update::DESCRIPTOR_BYTES).unwrap_or(u32::MAX);
+    image[length_at..length_at + 4].copy_from_slice(&descriptor.to_le_bytes());
+    let magic_at = update::HEADER_BYTES + update::SEGMENT_HEADER_BYTES;
+    image[magic_at..magic_at + 4].copy_from_slice(&update::DESCRIPTOR_MAGIC.to_le_bytes());
+    image
+}
+
+#[test]
+fn an_update_sends_the_image_to_the_tasks_in_frames_within_the_frame_limit() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let image = app_image(5000);
+    let mut client = Client::new(Noting {
+        inner: OnBoard {
+            bench: &mut bench,
+            read: 0,
+        },
+        sent: Vec::new(),
+    });
+    assert_eq!(send(&mut client, &image), Ok(()));
+    let sent = client.into_transport().sent;
+    assert_eq!(sent.len(), 5, "an opening, three chunks, and an end");
+    assert!(
+        sent.iter().all(|length| *length <= FRAME_CAPACITY),
+        "{sent:?}"
+    );
+    assert!(
+        rig.update.image() == Some(image),
+        "the slot holds another image"
+    );
+    assert_eq!(rig.update.boots(), 1);
+    Ok(())
+}
+
+#[test]
+fn each_refusal_of_the_device_names_its_step() {
+    let refusal = |kind, reason| framed(&Message::Refused { kind, reason });
+    let opened = framed(&Message::Opened);
+    let taken = |end| framed(&Message::Taken { end });
+    let cases = [
+        (
+            Vec::from([refusal(Kind::Update, Refusal::Length)]),
+            Step::Open,
+            Refusal::Length,
+        ),
+        (
+            Vec::from([opened.clone(), refusal(Kind::Chunk, Refusal::Image)]),
+            Step::Chunk { offset: 0 },
+            Refusal::Image,
+        ),
+        (
+            Vec::from([
+                opened.clone(),
+                taken(2045),
+                refusal(Kind::Chunk, Refusal::Order),
+            ]),
+            Step::Chunk { offset: 2045 },
+            Refusal::Order,
+        ),
+        (
+            Vec::from([
+                opened.clone(),
+                taken(2045),
+                taken(4090),
+                refusal(Kind::Chunk, Refusal::Store),
+            ]),
+            Step::Chunk { offset: 4090 },
+            Refusal::Store,
+        ),
+        (
+            Vec::from([
+                opened,
+                taken(2045),
+                taken(4090),
+                taken(5000),
+                refusal(Kind::Finish, Refusal::Length),
+            ]),
+            Step::Finish,
+            Refusal::Length,
+        ),
+    ];
+    let image = app_image(5000);
+    for (replies, step, reason) in cases {
+        assert_eq!(
+            send(&mut scripted(replies), &image),
+            Err(UpdateFault::Refused { step, reason }),
+            "{step:?}"
+        );
+    }
+}
+
+#[test]
+fn a_refusal_of_the_device_reads_as_its_step_and_its_reason() {
+    let words = |step, reason| UpdateFault::Refused { step, reason }.to_string();
+    assert_eq!(
+        words(Step::Chunk { offset: 4090 }, Refusal::Order),
+        "the device refused the chunk at offset 4090, because the image so far ends at another offset"
+    );
+    assert_eq!(
+        words(Step::Open, Refusal::Length),
+        "the device refused the update, because an image holds at least the 288 bytes that the update check reads"
+    );
+    assert_eq!(
+        words(Step::Finish, Refusal::Length),
+        "the device refused the end of the image, because the image holds fewer bytes than the length of the update"
+    );
+    assert_eq!(
+        words(Step::Chunk { offset: 0 }, Refusal::Image),
+        "the device refused the chunk at offset 0, because the update check refuses its first bytes for the chip revision of the device"
+    );
+    assert_eq!(
+        words(Step::Finish, Refusal::Closed),
+        "the device refused the end of the image, because it holds no open update"
+    );
+}
+
+#[test]
+fn a_confirmation_of_another_end_falls_on_no_chunk() {
+    let mut client = scripted(Vec::from([
+        framed(&Message::Opened),
+        framed(&Message::Taken { end: 99 }),
+    ]));
+    assert_eq!(
+        send(&mut client, &app_image(600)),
+        Err(UpdateFault::Client(ClientFault::Silent))
     );
 }
 

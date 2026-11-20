@@ -5,6 +5,7 @@ use device_core::{
     input::{keys::KeySample, knob::KnobSample},
     settings::{RECORD_BYTES, RadioHost},
     time::Micros,
+    update::Revision,
 };
 
 /// The clock that stamps every sample and paces every wait.
@@ -316,6 +317,46 @@ pub trait CredentialsStore {
     ///
     /// Returns a fault when the store can't drop the record.
     fn forget(&mut self) -> Result<(), StoreFault>;
+}
+
+/// The update slot opened no update, took no bytes, or refused the finished image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpdateFault;
+
+/// The update slot of the flash, which takes a new app image while the running image stays.
+///
+/// The serial task writes the bytes of an image in order, after the update check of the core accepted its first bytes.
+/// The running image starts next until a finished update names the new one.
+pub trait UpdateIo {
+    /// The revision of the chip, which the update check compares with the revisions that an image accepts.
+    fn revision(&self) -> Revision;
+
+    /// Opens an update of an image of `length` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the slot opens no update.
+    fn begin(&mut self, length: u32) -> Result<(), UpdateFault>;
+
+    /// Writes the bytes after the bytes that the update took before.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the slot takes no bytes, after which the serial task abandons the update.
+    fn write(&mut self, bytes: &[u8]) -> Result<(), UpdateFault>;
+
+    /// Ends the update, checks the image, and makes the next start of the chip run it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the slot refuses the image, after which the serial task abandons the update.
+    fn finish(&mut self) -> Result<(), UpdateFault>;
+
+    /// Drops the open update, so the running image stays the one that starts next.
+    fn abandon(&mut self);
+
+    /// Starts the image of the finished update, which a firmware adapter does with a restart of the chip.
+    fn boot(&mut self);
 }
 
 /// The link dropped before the host took a report.

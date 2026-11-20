@@ -13,6 +13,39 @@ pub const CREDENTIALS_LIMIT: usize = 128;
 pub const FIRMWARE_LIMIT: usize = 32;
 /// The length of the longest message.
 pub const PAYLOAD_CAPACITY: usize = 3 + RECORD_LIMIT;
+/// The longest chunk of an app image, which fills the longest message after the format, the kind, and the four bytes of the offset.
+pub const CHUNK_LIMIT: usize = PAYLOAD_CAPACITY - 6;
+
+/// The bytes of one chunk of an app image, from 1 to [`CHUNK_LIMIT`] of them.
+///
+/// The debug form shows the length alone, because a chunk holds up to thousands of bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ImageChunk<'a>(&'a [u8]);
+
+impl<'a> ImageChunk<'a> {
+    #[must_use]
+    pub const fn new(bytes: &'a [u8]) -> Option<Self> {
+        if bytes.is_empty() || bytes.len() > CHUNK_LIMIT {
+            None
+        } else {
+            Some(Self(bytes))
+        }
+    }
+
+    #[must_use]
+    pub const fn bytes(self) -> &'a [u8] {
+        self.0
+    }
+}
+
+impl fmt::Debug for ImageChunk<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ImageChunk")
+            .field("length", &self.0.len())
+            .finish_non_exhaustive()
+    }
+}
 
 /// One of the profile slots of the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -131,6 +164,9 @@ pub enum Kind {
     Time,
     Credentials,
     Forget,
+    Update,
+    Chunk,
+    Finish,
     Welcome,
     Record,
     Action,
@@ -138,6 +174,9 @@ pub enum Kind {
     Refused,
     Kept,
     Forgotten,
+    Opened,
+    Taken,
+    Updated,
 }
 
 impl Kind {
@@ -152,6 +191,9 @@ impl Kind {
             Self::Time => 0x06,
             Self::Credentials => 0x07,
             Self::Forget => 0x08,
+            Self::Update => 0x09,
+            Self::Chunk => 0x0A,
+            Self::Finish => 0x0B,
             Self::Welcome => 0x81,
             Self::Record => 0x82,
             Self::Action => 0x83,
@@ -159,6 +201,9 @@ impl Kind {
             Self::Refused => 0x85,
             Self::Kept => 0x86,
             Self::Forgotten => 0x87,
+            Self::Opened => 0x88,
+            Self::Taken => 0x89,
+            Self::Updated => 0x8A,
         }
     }
 
@@ -173,6 +218,9 @@ impl Kind {
             0x06 => Self::Time,
             0x07 => Self::Credentials,
             0x08 => Self::Forget,
+            0x09 => Self::Update,
+            0x0A => Self::Chunk,
+            0x0B => Self::Finish,
             0x81 => Self::Welcome,
             0x82 => Self::Record,
             0x83 => Self::Action,
@@ -180,6 +228,9 @@ impl Kind {
             0x85 => Self::Refused,
             0x86 => Self::Kept,
             0x87 => Self::Forgotten,
+            0x88 => Self::Opened,
+            0x89 => Self::Taken,
+            0x8A => Self::Updated,
             _ => return None,
         })
     }
@@ -194,10 +245,18 @@ pub enum Refusal {
     Slot,
     /// The record fails the profile decoder or the credentials decoder of the core.
     Record,
-    /// The store failed to take the record or to forget the credentials.
+    /// The store failed to take the record or to forget the credentials, or the update slot failed to open, take, or finish the image.
     Store,
     /// The device takes no message of that kind from a host.
     Unexpected,
+    /// The first chunk fails the update check of the core for the revision of the chip.
+    Image,
+    /// The chunk starts elsewhere than where the image so far ends.
+    Order,
+    /// The image can't hold the bytes that the check reads, the chunk ends past the length of the update, or the finish comes before that length.
+    Length,
+    /// No update is open.
+    Closed,
 }
 
 impl Refusal {
@@ -208,6 +267,10 @@ impl Refusal {
             Self::Record => 3,
             Self::Store => 4,
             Self::Unexpected => 5,
+            Self::Image => 6,
+            Self::Order => 7,
+            Self::Length => 8,
+            Self::Closed => 9,
         }
     }
 
@@ -218,6 +281,10 @@ impl Refusal {
             3 => Self::Record,
             4 => Self::Store,
             5 => Self::Unexpected,
+            6 => Self::Image,
+            7 => Self::Order,
+            8 => Self::Length,
+            9 => Self::Closed,
             _ => return None,
         })
     }
@@ -242,6 +309,12 @@ pub enum Message<'a> {
     Credentials { record: CredentialsRecord<'a> },
     /// A host asks the device to forget the credentials that it keeps.
     Forget,
+    /// A host opens an update of the firmware with an app image of this many bytes, in place of an update that was open.
+    Update { length: u32 },
+    /// A host sends the bytes of the image that start at this offset.
+    Chunk { offset: u32, bytes: ImageChunk<'a> },
+    /// A host ends the image, so the device finishes the update and starts the image.
+    Finish,
     /// The device answers a greeting with its active slot, its filled slots, and its firmware name.
     Welcome {
         active: Slot,
@@ -260,6 +333,12 @@ pub enum Message<'a> {
     Kept,
     /// The device keeps no credentials.
     Forgotten,
+    /// The device opened the update, so the first chunk starts at offset zero.
+    Opened,
+    /// The device wrote a chunk, and the image holds this many bytes.
+    Taken { end: u32 },
+    /// The device took the whole image and starts it.
+    Updated,
 }
 
 /// Why a payload holds no message.
@@ -318,6 +397,12 @@ impl Message<'_> {
             Self::Refused { .. } => Kind::Refused,
             Self::Kept => Kind::Kept,
             Self::Forgotten => Kind::Forgotten,
+            Self::Update { .. } => Kind::Update,
+            Self::Chunk { .. } => Kind::Chunk,
+            Self::Finish => Kind::Finish,
+            Self::Opened => Kind::Opened,
+            Self::Taken { .. } => Kind::Taken,
+            Self::Updated => Kind::Updated,
         }
     }
 
@@ -331,8 +416,21 @@ impl Message<'_> {
         writer.byte(FORMAT)?;
         writer.byte(self.kind().code())?;
         match *self {
-            Self::Hello | Self::Forget | Self::Kept | Self::Forgotten => {}
+            Self::Hello
+            | Self::Forget
+            | Self::Kept
+            | Self::Forgotten
+            | Self::Finish
+            | Self::Opened
+            | Self::Updated => {}
             Self::Credentials { record } => writer.bytes(record.0)?,
+            Self::Update { length } | Self::Taken { end: length } => {
+                writer.bytes(&length.to_le_bytes())?;
+            }
+            Self::Chunk { offset, bytes } => {
+                writer.bytes(&offset.to_le_bytes())?;
+                writer.bytes(bytes.0)?;
+            }
             Self::Select { slot } | Self::Read { slot } | Self::Written { slot } => {
                 writer.byte(slot.0)?;
             }
@@ -412,6 +510,19 @@ pub fn decode(payload: &[u8]) -> Result<Message<'_>, MessageFault> {
         (Kind::Forget, []) => Message::Forget,
         (Kind::Kept, []) => Message::Kept,
         (Kind::Forgotten, []) => Message::Forgotten,
+        (Kind::Finish, []) => Message::Finish,
+        (Kind::Opened, []) => Message::Opened,
+        (Kind::Updated, []) => Message::Updated,
+        (Kind::Update, [l0, l1, l2, l3]) => Message::Update {
+            length: u32::from_le_bytes([*l0, *l1, *l2, *l3]),
+        },
+        (Kind::Taken, [e0, e1, e2, e3]) => Message::Taken {
+            end: u32::from_le_bytes([*e0, *e1, *e2, *e3]),
+        },
+        (Kind::Chunk, [o0, o1, o2, o3, bytes @ ..]) => Message::Chunk {
+            offset: u32::from_le_bytes([*o0, *o1, *o2, *o3]),
+            bytes: ImageChunk::new(bytes).ok_or(length)?,
+        },
         (Kind::Credentials, record) => Message::Credentials {
             record: CredentialsRecord::new(record).ok_or(length)?,
         },
@@ -478,7 +589,13 @@ pub fn decode(payload: &[u8]) -> Result<Message<'_>, MessageFault> {
             | Kind::Refused
             | Kind::Forget
             | Kind::Kept
-            | Kind::Forgotten,
+            | Kind::Forgotten
+            | Kind::Update
+            | Kind::Chunk
+            | Kind::Finish
+            | Kind::Opened
+            | Kind::Taken
+            | Kind::Updated,
             _,
         ) => return Err(length),
     })

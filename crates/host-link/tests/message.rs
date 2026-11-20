@@ -1,6 +1,9 @@
-use host_link::message::{
-    CREDENTIALS_LIMIT, CredentialsRecord, FORMAT, Kind, Level, Message, MessageFault, Offset,
-    PAYLOAD_CAPACITY, RECORD_LIMIT, Refusal, Slot, decode,
+use host_link::{
+    FRAME_CAPACITY, frame,
+    message::{
+        CHUNK_LIMIT, CREDENTIALS_LIMIT, CredentialsRecord, FORMAT, ImageChunk, Kind, Level,
+        Message, MessageFault, Offset, PAYLOAD_CAPACITY, RECORD_LIMIT, Refusal, Slot, decode,
+    },
 };
 
 /// A passphrase that exists in these tests alone.
@@ -24,8 +27,12 @@ fn credentials(bytes: &[u8]) -> CredentialsRecord<'_> {
     CredentialsRecord::new(bytes).unwrap_or_else(|| unreachable!("test records fit the limit"))
 }
 
+fn chunk(bytes: &[u8]) -> ImageChunk<'_> {
+    ImageChunk::new(bytes).unwrap_or_else(|| unreachable!("test chunks fit the limit"))
+}
+
 /// The kinds that this format holds, in the order of their codes.
-const KINDS: [Kind; 15] = [
+const KINDS: [Kind; 21] = [
     Kind::Hello,
     Kind::Select,
     Kind::Write,
@@ -34,6 +41,9 @@ const KINDS: [Kind; 15] = [
     Kind::Time,
     Kind::Credentials,
     Kind::Forget,
+    Kind::Update,
+    Kind::Chunk,
+    Kind::Finish,
     Kind::Welcome,
     Kind::Record,
     Kind::Action,
@@ -41,6 +51,9 @@ const KINDS: [Kind; 15] = [
     Kind::Refused,
     Kind::Kept,
     Kind::Forgotten,
+    Kind::Opened,
+    Kind::Taken,
+    Kind::Updated,
 ];
 
 fn encoded(message: &Message<'_>) -> Vec<u8> {
@@ -54,6 +67,7 @@ fn encoded(message: &Message<'_>) -> Vec<u8> {
 fn every_message_kind_decodes_to_what_it_encoded() {
     let record = [0x50, 0x34, 0x4B, 0x50, 0x01, 0x00, 0x7F];
     let held = credentials_bytes();
+    let longest = [0x5A; CHUNK_LIMIT];
     let messages = [
         Message::Hello,
         Message::Select { slot: slot(3) },
@@ -102,6 +116,37 @@ fn every_message_kind_decodes_to_what_it_encoded() {
             kind: Kind::Forget,
             reason: Refusal::Store,
         },
+        Message::Update {
+            length: 0x00C0_0000,
+        },
+        Message::Chunk {
+            offset: 0,
+            bytes: chunk(&[0xE9]),
+        },
+        Message::Chunk {
+            offset: u32::MAX,
+            bytes: chunk(&longest),
+        },
+        Message::Finish,
+        Message::Opened,
+        Message::Taken { end: 2045 },
+        Message::Updated,
+        Message::Refused {
+            kind: Kind::Update,
+            reason: Refusal::Length,
+        },
+        Message::Refused {
+            kind: Kind::Chunk,
+            reason: Refusal::Image,
+        },
+        Message::Refused {
+            kind: Kind::Chunk,
+            reason: Refusal::Order,
+        },
+        Message::Refused {
+            kind: Kind::Finish,
+            reason: Refusal::Closed,
+        },
     ];
     for message in messages {
         let bytes = encoded(&message);
@@ -119,10 +164,39 @@ fn each_kind_has_a_code_of_its_own() {
     assert_eq!(
         codes,
         [
-            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86,
-            0x87
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x81, 0x82, 0x83,
+            0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A
         ]
     );
+}
+
+#[test]
+fn an_image_chunk_carries_1_to_2045_bytes_and_fills_the_longest_message_at_its_limit() {
+    assert_eq!(CHUNK_LIMIT, 2045);
+    assert!(ImageChunk::new(&[]).is_none());
+    assert!(ImageChunk::new(&[0x5A; CHUNK_LIMIT + 1]).is_none());
+    let longest = [0x5A; CHUNK_LIMIT];
+    let message = Message::Chunk {
+        offset: 0x0102_0304,
+        bytes: chunk(&longest),
+    };
+    let payload = encoded(&message);
+    assert_eq!(payload.len(), PAYLOAD_CAPACITY);
+    let mut out = vec![0; FRAME_CAPACITY];
+    assert!(frame::encode(&payload, &mut out).is_ok());
+    let Ok(Message::Chunk { offset, bytes }) = decode(&payload) else {
+        unreachable!("the payload holds a chunk");
+    };
+    assert_eq!((offset, bytes.bytes()), (0x0102_0304, &longest[..]));
+    let long = [
+        Vec::from([FORMAT, 0x0A, 0, 0, 0, 0]),
+        vec![0x5A; CHUNK_LIMIT + 1],
+    ]
+    .concat();
+    assert_eq!(decode(&long), Err(MessageFault::Length { kind: 0x0A }));
+    let shown = format!("{:?}", chunk(&[0xE9, 0x08, 0x02]));
+    assert!(shown.contains("length: 3"), "{shown}");
+    assert!(!shown.contains("233"), "{shown}");
 }
 
 #[test]
@@ -210,6 +284,41 @@ fn the_layouts_put_each_field_in_its_place() {
     assert_eq!(encoded(&Message::Forget), [FORMAT, 0x08]);
     assert_eq!(encoded(&Message::Kept), [FORMAT, 0x86]);
     assert_eq!(encoded(&Message::Forgotten), [FORMAT, 0x87]);
+    assert_eq!(
+        encoded(&Message::Update {
+            length: 0x0403_0201
+        }),
+        [FORMAT, 0x09, 1, 2, 3, 4]
+    );
+    assert_eq!(
+        encoded(&Message::Chunk {
+            offset: 0x0A0B_0C0D,
+            bytes: chunk(&[0xE9, 0x08])
+        }),
+        [FORMAT, 0x0A, 0x0D, 0x0C, 0x0B, 0x0A, 0xE9, 0x08]
+    );
+    assert_eq!(encoded(&Message::Finish), [FORMAT, 0x0B]);
+    assert_eq!(encoded(&Message::Opened), [FORMAT, 0x88]);
+    assert_eq!(
+        encoded(&Message::Taken { end: 2045 }),
+        [FORMAT, 0x89, 0xFD, 0x07, 0, 0]
+    );
+    assert_eq!(encoded(&Message::Updated), [FORMAT, 0x8A]);
+    let refusals = [
+        (Refusal::Image, 6),
+        (Refusal::Order, 7),
+        (Refusal::Length, 8),
+        (Refusal::Closed, 9),
+    ];
+    for (reason, code) in refusals {
+        assert_eq!(
+            encoded(&Message::Refused {
+                kind: Kind::Chunk,
+                reason
+            }),
+            [FORMAT, 0x85, 0x0A, code]
+        );
+    }
 }
 
 #[test]
@@ -222,7 +331,7 @@ fn a_foreign_format_an_unknown_kind_or_a_short_payload_is_refused() {
 
 #[test]
 fn a_payload_of_the_wrong_length_is_refused() {
-    let cases: [&[u8]; 12] = [
+    let cases: [&[u8]; 21] = [
         &[FORMAT, 0x01, 0],
         &[FORMAT, 0x02],
         &[FORMAT, 0x02, 0, 0],
@@ -230,11 +339,20 @@ fn a_payload_of_the_wrong_length_is_refused() {
         &[FORMAT, 0x05, 50],
         &[FORMAT, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         &[FORMAT, 0x08, 0],
+        &[FORMAT, 0x09, 0, 0, 0],
+        &[FORMAT, 0x09, 0, 0, 0, 0, 0],
+        &[FORMAT, 0x0A, 0, 0, 0],
+        &[FORMAT, 0x0A, 0, 0, 0, 0],
+        &[FORMAT, 0x0B, 0],
         &[FORMAT, 0x83, 0x34],
         &[FORMAT, 0x84],
         &[FORMAT, 0x85, 0x03],
         &[FORMAT, 0x86, 0],
         &[FORMAT, 0x87, 0],
+        &[FORMAT, 0x88, 0],
+        &[FORMAT, 0x89, 0, 0, 0],
+        &[FORMAT, 0x89, 0, 0, 0, 0, 0],
+        &[FORMAT, 0x8A, 0],
     ];
     for bytes in cases {
         assert_eq!(
@@ -251,7 +369,7 @@ fn a_payload_of_the_wrong_length_is_refused() {
 
 #[test]
 fn a_field_outside_its_range_is_refused() {
-    let cases: [&[u8]; 8] = [
+    let cases: [&[u8]; 10] = [
         &[FORMAT, 0x02, 4],
         &[FORMAT, 0x04, 0xFF],
         &[FORMAT, 0x05, 101, 0],
@@ -260,6 +378,8 @@ fn a_field_outside_its_range_is_refused() {
         &[FORMAT, 0x81, 0, 0b1_0000],
         &[FORMAT, 0x85, 0x03, 0],
         &[FORMAT, 0x85, 0x7E, 1],
+        &[FORMAT, 0x85, 0x0A, 10],
+        &[FORMAT, 0x85, 0x0C, 6],
     ];
     for bytes in cases {
         assert_eq!(

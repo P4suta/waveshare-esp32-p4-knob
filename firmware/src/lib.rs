@@ -14,3 +14,4 @@ pub mod sampler;
 pub mod serial;
 pub mod store;
 pub mod time;
+pub mod update;

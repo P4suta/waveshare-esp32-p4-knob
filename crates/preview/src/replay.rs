@@ -1,5 +1,5 @@
 use crate::{
-    board::{Bench, Output, PowerManager},
+    board::{Bench, Output, PowerManager, UpdateStep},
     script::{PowerInput, Step},
 };
 use device_core::{binding::Profile, hid::Report};
@@ -11,7 +11,7 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 13] = [
+pub const OUTPUTS: [&str; 14] = [
     "amplifier",
     "brightness",
     "credentials",
@@ -25,6 +25,7 @@ pub const OUTPUTS: [&str; 13] = [
     "report",
     "sound",
     "store",
+    "update",
 ];
 
 /// The replay ended before the panel showed a frame.
@@ -69,6 +70,8 @@ impl Recording {
     /// A `pair` line names the number of the radio host whose bond the radio forgot.
     /// A `credentials` line names the octets of the network name and the characters of the passphrase, or `open`, of a kept record.
     /// It shows no byte of either, and it states each forget of the store.
+    /// An `update` line names the length that an update opened, the count of the bytes that one write took, or the end of the update.
+    /// An end shows as `finished` or `abandoned`, and `boots` marks the ask to start the finished image, which the simulator leaves unanswered.
     #[must_use]
     pub fn log(&self) -> String {
         self.lines.iter().map(|line| format!("{line}\n")).collect()
@@ -215,6 +218,13 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
                 format!("{at} credentials kept {} {passphrase}", lengths.ssid)
             }
             Output::CredentialsForgotten { at } => format!("{at} credentials forgotten"),
+            Output::Update { at, step } => match step {
+                UpdateStep::Opened(length) => format!("{at} update opened {length}"),
+                UpdateStep::Wrote(count) => format!("{at} update wrote {count}"),
+                UpdateStep::Finished => format!("{at} update finished"),
+                UpdateStep::Abandoned => format!("{at} update abandoned"),
+                UpdateStep::Boots => format!("{at} update boots"),
+            },
             Output::Midi { at, packet } => {
                 let bytes: String = packet.iter().map(|byte| format!("{byte:02x}")).collect();
                 format!("{at} midi {bytes}")

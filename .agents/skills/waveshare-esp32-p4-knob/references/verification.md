@@ -328,6 +328,10 @@ A first module that accepted every image failed 13 of the 14 tests on an asserti
 Five temporary changes failed them: a highest revision of 0xFFFF taken as set, a first segment of 255 bytes, and the character 127.
 The other two were a segment count read after the segment header and a segment count without a check.
 Two temporary changes of `xtask` failed its image tests: a lowest revision compared as a bound and a wrong segment count taken as a missing descriptor.
+The transfer tests refuse an opened length below the checked bytes, each chunk away from the end of the bytes so far, and a chunk past the opened length.
+They refuse a first chunk that fails the check for the chip revision and a finish before the opened length, and they find no check of a later chunk.
+A first type that accepted every chunk failed all four tests on an assertion.
+Two temporary changes failed them: a first chunk without the check and a finish that accepts a short image.
 The binding tests reject a pin field outside the wire macro, and the fast gate applies them to the firmware source.
 The runtime cases reject a detent that sends no stroke or two, also when its samples wait out a stalled frame.
 They reject a report that leaves before the host took the one before, and a report without a link.
@@ -529,6 +533,9 @@ The message tests also carry a credentials record of 0 to 128 bytes as given and
 They reject a debug form of a credentials message that shows the passphrase as text, in hexadecimal, or as a list of numbers.
 The derived debug form of the first record type showed the passphrase as a list of numbers and failed that test.
 Four temporary changes failed them: a record at the limit refused, a debug form with the bytes, the code of `Kept` on `Forgotten`, and an encoder that drops the record.
+The message tests pin the codes `0x09` to `0x0B` and `0x88` to `0x8A`, the four little-endian bytes of each length, offset, and count, and reasons 6 to 9.
+They carry a chunk of 1 to 2,045 bytes, whose longest message fills the longest payload, and they refuse an empty and a longer chunk.
+A stub without the new layouts failed five of them on an assertion, and a chunk type that took an empty chunk failed two.
 The link tests reject a rule that merges a down and an up into no change or reports a change twice.
 They reject a lost report that leaves the link up, and one that shows a change on a link that stays down.
 They reject a delivery that completes without a taken report, or that ends as lost after the host took the report.
@@ -691,6 +698,11 @@ They refuse a keep and a forget of a failing store as store faults, forget the k
 The fake of the credentials store reads each record through the decoder of the core for its lengths.
 A serial task that skips the decoder hears a refusal of the store for that reason.
 Three temporary changes failed them: a serial task without the decoder, a forget answered as a keep, and a store fault answered as a refused record.
+The update cases send an image of three chunks to the update slot and find the image, each confirmation, and one ask to start it.
+They refuse a header for the revision that the port reports, a chunk out of order, a chunk past the opened length, and a short image at finish.
+Each such refusal changes nothing, and a departure, a new opening, and a refused write or finish of the slot abandon the open update.
+A serial task that refused every update message failed all eight cases on an assertion.
+Two temporary changes failed them: a departure that keeps the update and a refused write that keeps it.
 The text tests turn the built-in profile into text and back unchanged, build a written profile, and refuse an unknown usage, trigger, and home layer.
 The client tests greet, select, read, and write through the production tasks on the host board, and they refuse an empty slot and a damaged record.
 A scripted channel shows that a late answer of an earlier request falls on no later request.
@@ -709,6 +721,9 @@ Three temporary changes failed the others: a kept carriage return, an option wor
 A test runs the program with a network name of the byte `0xFF` and requires a usage fault with exit status 1.
 It failed with the exit status 101 of a panic, because the program read its words through `env::args`.
 The parser tests took their words as text, so no test had crossed the process boundary with a word that isn't UTF-8.
+The update tests of `knobctl` send an image to the tasks in five frames within the frame limit and find it in the update slot.
+They name the step of each refusal with the offset of a refused chunk, and a confirmation of another end falls on no chunk.
+A stub that sent nothing failed all four tests on an assertion, and a send that kept offset zero failed two.
 The daemon tests select once for each change of app, fall back to the default slot, send each change of volume once, and run only mapped commands.
 They fall back to the default slot for a slot that the welcome names as empty or that the device refuses.
 A reconnected daemon selects nothing that the welcome names as active.
@@ -761,6 +776,9 @@ They reject a `credentials` line with other lengths than the kept records.
 They reject a log that shows the synthetic name or passphrase as text, in hexadecimal, or as a list of numbers.
 A first fake that logged the record in hexadecimal failed that test.
 Three temporary changes failed it too: every kept record logged as open, a line without the name length, and a forget that the fake never notes.
+The update line test finds the opened length, each write, the finish, the ask to start, and an abandon at a departure.
+Its log lines came before the test, so a stub of the lines showed its failure first.
+A departure that keeps the update failed it too.
 They reject an image from a replay that showed no frame.
 The plan tests reject an unknown option, a missing value, a repeated option, a file to write without a script, and a frame count without a window.
 The input tests reject a turn from a wheel movement that holds no number and a panel point from a position past the panel.
@@ -822,6 +840,7 @@ The update target reached 33 coverage points, so its runs from an empty corpus s
 The random test of the core reaches each class of verdict, and a corpus with the first bytes of a built image would carry the target past the header.
 Before that pass, the update target ran once with a check that read past the header, and it stopped on the read.
 The suite ran again after the credentials kinds joined the host link, and the frame target reached 288 coverage points without a crash.
+After the update kinds joined, the frame target reached 321 coverage points without a crash.
 The update target then also placed each input after a header, a segment header, and a descriptor magic that pass the checks.
 The texts of the descriptor met fuzzed bytes, and the target reached 164 coverage points in place of 33.
 It stopped on a descriptor read past the end of the descriptor, which a passing header alone reaches.
@@ -867,9 +886,11 @@ No device has sent an instrument message, and no host has matched the three enco
 No broker and no Home Assistant has taken a topic or a payload of the dial, so no session has seen an automation run at a detent.
 No radio has joined a network with the stored credentials.
 No device has kept credentials from `knobctl` in its storage partition.
+No device has taken an image from `knobctl update`, and no session has measured the stack of the update thread while the framework checks a finished image.
+The emulator variant holds no update slot, so an update there fails at its opening.
 The refusal of a zero octet in a network name rests on the layout of the station configuration.
 No session has shown how the closed Wi-Fi library reads a name with a zero octet.
-No device has written an image over the air, and no device task or `knobctl` command calls the update check yet.
+No device has written an image over the air.
 The descriptor of every built image names the project `libespidf`, so the check can't tell the `knob` program from the bring-up program.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
@@ -958,6 +979,7 @@ The pairing brought the host size to 6,928 bytes and the emulated size to 5,240 
 The credentials store brought the host size to 7,000 bytes, and the emulated size stayed at 5,240 bytes.
 The storage adapter of the credentials brought the emulated size to 5,264 bytes.
 The free main stack after the emulated run fell from 48,220 to 45,368 bytes with that adapter, and earlier runs varied by about 100 bytes.
+The update slots brought the host size to 7,088 bytes and the emulated size to 5,344 bytes, and the free main stack read 47,852 bytes.
 A change that pushes the host size past 8,192 bytes moves the shared state of the tasks out of the run future before the bound grows.
 That state takes 1,208 bytes on the host, and a static of the firmware would also take it off the main stack of the device.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.

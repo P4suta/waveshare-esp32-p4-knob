@@ -1,7 +1,7 @@
 //! The task that answers the messages of a program on the host.
 
 use crate::{
-    ports::{ByteLink, CredentialsStore, LinkLost, ProfileStore, Timebase},
+    ports::{ByteLink, CredentialsStore, LinkLost, ProfileStore, Timebase, UpdateIo},
     slots::{LinkMemory, Restart, Slots},
     state::System,
 };
@@ -9,18 +9,24 @@ use device_core::{
     app::Event,
     diagnostics::LinkCounters,
     profile::{self, RECORD_CAPACITY},
+    update::{self, Transfer, TransferFault},
     wifi,
 };
 use embassy_futures::select::{Either, select};
 use host_link::{
     frame::{self, Decoder, Feed},
-    message::{self, CREDENTIALS_LIMIT, Kind, Message, MessageFault, Refusal, Slot},
+    message::{self, CHUNK_LIMIT, CREDENTIALS_LIMIT, Kind, Message, MessageFault, Refusal, Slot},
 };
 use pcf85063::Kept;
 
 const _: () = assert!(
     wifi::RECORD_CAPACITY <= CREDENTIALS_LIMIT,
     "a host message has to carry the longest credentials record"
+);
+
+const _: () = assert!(
+    update::PREFIX_BYTES <= CHUNK_LIMIT,
+    "the first chunk has to carry the bytes that the update check reads"
 );
 
 /// Changes the counters of the host link that the shared state keeps.
@@ -50,22 +56,100 @@ enum Answer<'r> {
     },
     /// The store took a profile, so the run ends after the reply.
     Restart(Message<'r>),
+    /// The update slot took a whole image, so the board starts it after the reply.
+    Boot(Message<'r>),
 }
 
 const fn refused(kind: Kind, reason: Refusal) -> Answer<'static> {
     Answer::Reply(Message::Refused { kind, reason })
 }
 
+/// The reason of the refusal for a message that the transfer refused.
+const fn reason(fault: TransferFault) -> Refusal {
+    match fault {
+        TransferFault::Prefix { .. } | TransferFault::Long { .. } | TransferFault::Short { .. } => {
+            Refusal::Length
+        }
+        TransferFault::Order { .. } => Refusal::Order,
+        TransferFault::Image(_) => Refusal::Image,
+    }
+}
+
+/// The update port with the update that a host opened and hasn't finished.
+struct Updating<U> {
+    port: U,
+    open: Option<Transfer>,
+}
+
+impl<U: UpdateIo> Updating<U> {
+    /// Opens an update of an image of `length` bytes in place of the open one.
+    fn open(&mut self, length: u32) -> Answer<'static> {
+        self.abandon();
+        let Ok(transfer) = Transfer::open(length) else {
+            return refused(Kind::Update, Refusal::Length);
+        };
+        if self.port.begin(length).is_err() {
+            return refused(Kind::Update, Refusal::Store);
+        }
+        self.open = Some(transfer);
+        Answer::Reply(Message::Opened)
+    }
+
+    /// Writes a chunk that the transfer takes, and a chunk that the transfer refuses changes nothing.
+    fn take(&mut self, offset: u32, chunk: &[u8]) -> Answer<'static> {
+        let Some(transfer) = self.open else {
+            return refused(Kind::Chunk, Refusal::Closed);
+        };
+        let next = match transfer.take(offset, chunk, self.port.revision()) {
+            Ok(next) => next,
+            Err(fault) => return refused(Kind::Chunk, reason(fault)),
+        };
+        if self.port.write(chunk).is_err() {
+            // A refused write leaves the slot unknown, so the host has to open the update again.
+            self.abandon();
+            return refused(Kind::Chunk, Refusal::Store);
+        }
+        self.open = Some(next);
+        Answer::Reply(Message::Taken { end: next.taken() })
+    }
+
+    /// Finishes a whole image, and a short image leaves the update open.
+    fn finish(&mut self) -> Answer<'static> {
+        let Some(transfer) = self.open else {
+            return refused(Kind::Finish, Refusal::Closed);
+        };
+        if let Err(fault) = transfer.finish() {
+            return refused(Kind::Finish, reason(fault));
+        }
+        if self.port.finish().is_err() {
+            self.abandon();
+            return refused(Kind::Finish, Refusal::Store);
+        }
+        self.open = None;
+        Answer::Boot(Message::Updated)
+    }
+
+    /// Drops the open update, so the running image stays the one that starts next.
+    fn abandon(&mut self) {
+        if self.open.take().is_some() {
+            self.port.abandon();
+        }
+    }
+}
+
 /// Decides the answer to one message under the slots and the active slot.
 ///
 /// A written record has to pass the profile decoder before the store takes it.
 /// A credentials record has to pass the credentials decoder before its store keeps it, and the decoded value stays inside this call.
+/// An update writes each chunk that the transfer of the core took, in order.
+/// The slot takes no byte of an image before its first bytes pass the update check.
 fn answer<'r>(
     message: Message<'_>,
     slots: Slots<'_>,
     active: u8,
     store: &mut impl ProfileStore,
     credentials: &mut impl CredentialsStore,
+    updating: &mut Updating<impl UpdateIo>,
     record: &'r mut [u8; RECORD_CAPACITY],
 ) -> Answer<'r> {
     match message {
@@ -123,14 +207,28 @@ fn answer<'r>(
                 Answer::Reply(Message::Forgotten)
             }
         }
+        Message::Update { length } => updating.open(length),
+        Message::Chunk { offset, bytes } => updating.take(offset, bytes.bytes()),
+        Message::Finish => updating.finish(),
         Message::Welcome { .. }
         | Message::Record { .. }
         | Message::Action { .. }
         | Message::Written { .. }
         | Message::Refused { .. }
         | Message::Kept
-        | Message::Forgotten => refused(message.kind(), Refusal::Unexpected),
+        | Message::Forgotten
+        | Message::Opened
+        | Message::Taken { .. }
+        | Message::Updated => refused(message.kind(), Refusal::Unexpected),
     }
+}
+
+/// The ports that the serial task owns.
+pub struct HostPorts<B, P, C, U> {
+    pub serial: B,
+    pub profiles: P,
+    pub credentials: C,
+    pub update: U,
 }
 
 /// Frames one message and writes it to the program that holds the channel.
@@ -151,18 +249,27 @@ async fn send(
 
 /// Answers each message of the program on the host and passes each host action of the core to it.
 ///
-/// A departure of the program drops the frame that it began, and a message that finds no program goes nowhere.
+/// A departure of the program drops the frame that it began and abandons an open update, and a message that finds no program goes nowhere.
 /// The run ends once the store took a written profile, even when its confirmation finds no program.
+/// A finished update asks the board to start the new image after its confirmation, even when that confirmation finds no program.
 /// A host time reaches the core and the real-time clock with the instant of its arrival.
 pub async fn serial_task(
     system: &System,
     time: &impl Timebase,
-    mut serial: impl ByteLink,
-    mut store: impl ProfileStore,
-    mut credentials: impl CredentialsStore,
+    ports: HostPorts<impl ByteLink, impl ProfileStore, impl CredentialsStore, impl UpdateIo>,
     slots: Slots<'_>,
     memory: LinkMemory<'_>,
 ) -> Restart {
+    let HostPorts {
+        mut serial,
+        profiles: mut store,
+        mut credentials,
+        update,
+    } = ports;
+    let mut updating = Updating {
+        port: update,
+        open: None,
+    };
     let LinkMemory {
         frame,
         out,
@@ -176,6 +283,7 @@ pub async fn serial_task(
             Either::First(Ok(count)) => count,
             Either::First(Err(LinkLost)) => {
                 decoder.reset();
+                updating.abandon();
                 tally(system, |counters| {
                     counters.departures = counters.departures.saturating_add(1);
                 });
@@ -213,6 +321,7 @@ pub async fn serial_task(
                     system.active.get(),
                     &mut store,
                     &mut credentials,
+                    &mut updating,
                     record,
                 ),
                 Err(MessageFault::Format(_)) => refused(Kind::Hello, Refusal::Format),
@@ -258,6 +367,10 @@ pub async fn serial_task(
                 Answer::Restart(reply) => {
                     let _gone = send(&mut serial, &reply, payload, out).await;
                     return Restart;
+                }
+                Answer::Boot(reply) => {
+                    let _gone = send(&mut serial, &reply, payload, out).await;
+                    updating.port.boot();
                 }
             }
         }

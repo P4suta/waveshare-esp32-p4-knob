@@ -1,7 +1,7 @@
 use crate::ports::{
     AudioIo, BluetoothIo, ByteLink, CaptureIo, CardIo, ClockIo, ControllerIo, CredentialsStore,
     HidIo, KeysIo, KnobIo, MidiIo, MotionIo, MotorIo, PanelIo, PlaybackIo, PowerIo, ProfileStore,
-    ProgramIo, SettingsStore, Timebase, UsbWatch,
+    ProgramIo, SettingsStore, Timebase, UpdateIo, UsbWatch,
 };
 
 /// The port types of one board.
@@ -22,6 +22,8 @@ pub trait Ports {
     type Profiles: ProfileStore;
     /// The store of the credentials of one Wi-Fi network, which a host hands over the serial link.
     type Credentials: CredentialsStore;
+    /// The update slots of the flash, which take a new app image that a host sends over the serial link.
+    type Update: UpdateIo;
     type Serial: ByteLink;
     type Program: ProgramIo;
     /// The link of the radio, which carries the reports while no USB host holds the device.
@@ -44,6 +46,7 @@ pub struct Board<P: Ports> {
     pub card: P::Card,
     pub profiles: P::Profiles,
     pub credentials: P::Credentials,
+    pub update: P::Update,
     pub serial: P::Serial,
     pub program: P::Program,
     pub radio: P::Radio,

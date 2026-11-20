@@ -8,6 +8,7 @@ use knobctl::{
     },
     text::{TextFault, from_text, to_text},
     transport::{Serial, Socket},
+    update::{self, UpdateFault},
     wifi::{Request, WifiFault, request},
 };
 use std::{
@@ -30,6 +31,7 @@ Commands:
   wifi SSID          keep the credentials of a network, with its passphrase on the first line of the input
   wifi --open SSID   keep the credentials of an open network
   wifi --forget      forget the kept credentials
+  update FILE        write the app image of a file to the device, which then starts it
 
 The device starts again after an apply, and knobctl waits for it to return.";
 
@@ -48,6 +50,7 @@ enum Fault {
     Record,
     Apply(ApplyFault),
     Wifi(WifiFault),
+    Update(UpdateFault),
 }
 
 impl fmt::Display for Fault {
@@ -62,6 +65,7 @@ impl fmt::Display for Fault {
             Self::Record => formatter.write_str("the device gave a record that no profile decodes"),
             Self::Apply(fault) => fault.fmt(formatter),
             Self::Wifi(fault) => fault.fmt(formatter),
+            Self::Update(fault) => fault.fmt(formatter),
         }
     }
 }
@@ -337,6 +341,16 @@ fn run(arguments: &[String]) -> Result<(), Fault> {
             .map_err(Fault::Apply)?;
             println!("slot {index} holds the profile");
             print_welcome(&welcome);
+        }
+        ["update", file] => {
+            let path = Path::new(file);
+            let image = fs::read(path).map_err(|error| Fault::File(path.to_owned(), error))?;
+            println!(
+                "writing an image of {} bytes, after which the device starts it",
+                image.len()
+            );
+            update::send(&mut client, &image).map_err(Fault::Update)?;
+            println!("the device took the image and starts it");
         }
         ["daemon", file] => return daemon(&channel, Path::new(file)),
         _ => return Err(Fault::Usage("name one command".to_owned())),

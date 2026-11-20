@@ -6,4 +6,5 @@ pub mod daemon;
 pub mod names;
 pub mod text;
 pub mod transport;
+pub mod update;
 pub mod wifi;

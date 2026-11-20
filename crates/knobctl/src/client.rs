@@ -4,7 +4,9 @@ use device_core::wifi::{self, Credentials};
 use host_link::{
     FRAME_CAPACITY,
     frame::{self, Decoder, Feed},
-    message::{self, CredentialsRecord, Kind, Message, PAYLOAD_CAPACITY, Refusal, Slot},
+    message::{
+        self, CredentialsRecord, ImageChunk, Kind, Message, PAYLOAD_CAPACITY, Refusal, Slot,
+    },
 };
 use std::{collections::VecDeque, fmt, io, time::Duration};
 
@@ -51,6 +53,14 @@ pub enum Answer {
     Kept,
     /// The device keeps no credentials.
     Forgotten,
+    /// The device opened an update.
+    Opened,
+    /// The device wrote a chunk, and the image holds this many bytes.
+    Taken {
+        end: u32,
+    },
+    /// The device took the whole image and starts it.
+    Updated,
 }
 
 /// Why a request got no answer that it expects.
@@ -64,7 +74,7 @@ pub enum ClientFault {
     Refused(Refusal),
     /// The slot is outside the slots of the device.
     Slot(u8),
-    /// The record is empty or too long for one message.
+    /// The record or the chunk is empty or too long for one message.
     Record,
 }
 
@@ -134,6 +144,9 @@ fn owned(message: Message<'_>) -> Answer {
         Message::Refused { kind, reason } => Answer::Refused { kind, reason },
         Message::Kept => Answer::Kept,
         Message::Forgotten => Answer::Forgotten,
+        Message::Opened => Answer::Opened,
+        Message::Taken { end } => Answer::Taken { end },
+        Message::Updated => Answer::Updated,
         Message::Hello
         | Message::Select { .. }
         | Message::Write { .. }
@@ -141,7 +154,10 @@ fn owned(message: Message<'_>) -> Answer {
         | Message::Volume { .. }
         | Message::Time { .. }
         | Message::Credentials { .. }
-        | Message::Forget => Answer::Refused {
+        | Message::Forget
+        | Message::Update { .. }
+        | Message::Chunk { .. }
+        | Message::Finish => Answer::Refused {
             kind: message.kind(),
             reason: Refusal::Unexpected,
         },
@@ -251,13 +267,19 @@ impl<T: Transport> Client<T> {
                 Some(Answer::Forgotten) if request == Kind::Forget => {
                     return Ok(Answer::Forgotten);
                 }
+                Some(Answer::Opened) if request == Kind::Update => return Ok(Answer::Opened),
+                Some(answer @ Answer::Taken { .. }) if request == Kind::Chunk => return Ok(answer),
+                Some(Answer::Updated) if request == Kind::Finish => return Ok(Answer::Updated),
                 Some(
                     Answer::Welcome { .. }
                     | Answer::Record { .. }
                     | Answer::Written { .. }
                     | Answer::Refused { .. }
                     | Answer::Kept
-                    | Answer::Forgotten,
+                    | Answer::Forgotten
+                    | Answer::Opened
+                    | Answer::Taken { .. }
+                    | Answer::Updated,
                 ) => {}
             }
         }
@@ -291,7 +313,10 @@ impl<T: Transport> Client<T> {
             | Answer::Written { .. }
             | Answer::Refused { .. }
             | Answer::Kept
-            | Answer::Forgotten => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Forgotten
+            | Answer::Opened
+            | Answer::Taken { .. }
+            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -322,7 +347,10 @@ impl<T: Transport> Client<T> {
                     Answer::Record { .. }
                     | Answer::Written { .. }
                     | Answer::Kept
-                    | Answer::Forgotten,
+                    | Answer::Forgotten
+                    | Answer::Opened
+                    | Answer::Taken { .. }
+                    | Answer::Updated,
                 ) => {}
             }
         }
@@ -353,7 +381,10 @@ impl<T: Transport> Client<T> {
             | Answer::Written { .. }
             | Answer::Refused { .. }
             | Answer::Kept
-            | Answer::Forgotten => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Forgotten
+            | Answer::Opened
+            | Answer::Taken { .. }
+            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -373,7 +404,10 @@ impl<T: Transport> Client<T> {
             | Answer::Action { .. }
             | Answer::Refused { .. }
             | Answer::Kept
-            | Answer::Forgotten => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Forgotten
+            | Answer::Opened
+            | Answer::Taken { .. }
+            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -400,7 +434,10 @@ impl<T: Transport> Client<T> {
             | Answer::Action { .. }
             | Answer::Written { .. }
             | Answer::Refused { .. }
-            | Answer::Forgotten => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Forgotten
+            | Answer::Opened
+            | Answer::Taken { .. }
+            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -419,7 +456,86 @@ impl<T: Transport> Client<T> {
             | Answer::Action { .. }
             | Answer::Written { .. }
             | Answer::Refused { .. }
-            | Answer::Kept => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Kept
+            | Answer::Opened
+            | Answer::Taken { .. }
+            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+
+    /// Opens an update of an image of `length` bytes on the device.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the device refuses the update or gives no answer.
+    pub fn open_update(&mut self, length: u32) -> Result<(), ClientFault> {
+        self.forget_stale();
+        self.send(&Message::Update { length })?;
+        match self.answer(Kind::Update)? {
+            Answer::Opened => Ok(()),
+            Answer::Welcome { .. }
+            | Answer::Record { .. }
+            | Answer::Action { .. }
+            | Answer::Written { .. }
+            | Answer::Refused { .. }
+            | Answer::Kept
+            | Answer::Forgotten
+            | Answer::Taken { .. }
+            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+
+    /// Sends the bytes of the image that start at an offset.
+    ///
+    /// A confirmation of another end belongs to an earlier chunk that waited too short, so it drops.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault for a chunk that no message holds, a chunk that the device refuses, and a missing confirmation.
+    pub fn send_chunk(&mut self, offset: u32, bytes: &[u8]) -> Result<(), ClientFault> {
+        let end = u32::try_from(bytes.len())
+            .ok()
+            .and_then(|length| offset.checked_add(length))
+            .ok_or(ClientFault::Record)?;
+        let bytes = ImageChunk::new(bytes).ok_or(ClientFault::Record)?;
+        self.forget_stale();
+        self.send(&Message::Chunk { offset, bytes })?;
+        loop {
+            match self.answer(Kind::Chunk)? {
+                Answer::Taken { end: taken } if taken == end => return Ok(()),
+                Answer::Taken { .. } => {}
+                Answer::Welcome { .. }
+                | Answer::Record { .. }
+                | Answer::Action { .. }
+                | Answer::Written { .. }
+                | Answer::Refused { .. }
+                | Answer::Kept
+                | Answer::Forgotten
+                | Answer::Opened
+                | Answer::Updated => return Err(ClientFault::Refused(Refusal::Unexpected)),
+            }
+        }
+    }
+
+    /// Ends the image, after which the device starts it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the device refuses the image or gives no answer.
+    pub fn finish_update(&mut self) -> Result<(), ClientFault> {
+        self.forget_stale();
+        self.send(&Message::Finish)?;
+        match self.answer(Kind::Finish)? {
+            Answer::Updated => Ok(()),
+            Answer::Welcome { .. }
+            | Answer::Record { .. }
+            | Answer::Action { .. }
+            | Answer::Written { .. }
+            | Answer::Refused { .. }
+            | Answer::Kept
+            | Answer::Forgotten
+            | Answer::Opened
+            | Answer::Taken { .. } => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 }

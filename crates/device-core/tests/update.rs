@@ -2,7 +2,9 @@
 
 use std::collections::BTreeSet;
 
-use device_core::update::{App, Field, ImageFault, PREFIX_BYTES, Part, Revision, Revisions, check};
+use device_core::update::{
+    App, Field, ImageFault, PREFIX_BYTES, Part, Revision, Revisions, Transfer, TransferFault, check,
+};
 
 /// The header, the header of the first segment, and the descriptor: 24, 8, and 256 bytes.
 const PREFIX: usize = 24 + 8 + 256;
@@ -666,4 +668,128 @@ fn arbitrary_bytes_give_a_verdict_that_no_later_byte_changes() {
     ] {
         assert!(reached.contains(expected), "{expected} in {reached:?}");
     }
+}
+
+/// The built image of release v5.5.6 grown to `length` bytes, whose later bytes count up.
+fn image_of(length: usize) -> Vec<u8> {
+    let mut image = BUILT_V5.to_vec();
+    image.extend((PREFIX..length).map(|index| index.to_le_bytes()[0]));
+    image
+}
+
+#[test]
+fn an_update_opens_with_a_length_that_holds_the_checked_bytes() -> Result<(), TransferFault> {
+    for length in [0, 1, 287] {
+        assert_eq!(
+            Transfer::open(length),
+            Err(TransferFault::Prefix { length }),
+            "{length}"
+        );
+    }
+    for length in [288, 600, u32::MAX] {
+        let opened = Transfer::open(length)?;
+        assert_eq!((opened.length(), opened.taken()), (length, 0), "{length}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_chunks_arrive_in_order_up_to_the_opened_length() -> Result<(), TransferFault> {
+    let image = image_of(600);
+    let first = Transfer::open(600)?.take(0, &image[..300], CHIP)?;
+    assert_eq!(first.taken(), 300);
+    for offset in [0, 299, 301, 600] {
+        assert_eq!(
+            first.take(offset, &image[300..400], CHIP),
+            Err(TransferFault::Order {
+                expected: 300,
+                offset
+            }),
+            "{offset}"
+        );
+    }
+    let longer = [&image[300..], &[0x00]].concat();
+    assert_eq!(
+        first.take(300, &longer, CHIP),
+        Err(TransferFault::Long {
+            length: 600,
+            end: 601
+        })
+    );
+    let whole = first.take(300, &image[300..], CHIP)?;
+    assert_eq!((whole.length(), whole.taken()), (600, 600));
+    assert_eq!(
+        whole.take(600, &[0x00], CHIP),
+        Err(TransferFault::Long {
+            length: 600,
+            end: 601
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn the_first_chunk_carries_the_checked_bytes_and_passes_the_check_for_the_chip()
+-> Result<(), TransferFault> {
+    let opened = Transfer::open(600)?;
+    let other_chip = built_with(|image| image.chip = 0x0005);
+    let cases: [(&[u8], u16, ImageFault); 4] = [
+        (
+            &BUILT_V5[..PREFIX - 1],
+            300,
+            ImageFault::Truncated(Part::Descriptor),
+        ),
+        (&other_chip, 300, ImageFault::Chip(0x0005)),
+        (
+            &BUILT_V5,
+            400,
+            ImageFault::NewChip {
+                highest: Revision::new(399),
+                chip: Revision::new(400),
+            },
+        ),
+        (
+            &BUILT_V5,
+            299,
+            ImageFault::OldChip {
+                lowest: Revision::new(300),
+                chip: Revision::new(299),
+            },
+        ),
+    ];
+    for (chunk, chip, fault) in cases {
+        assert_eq!(
+            opened.take(0, chunk, Revision::new(chip)),
+            Err(TransferFault::Image(fault)),
+            "{fault:?}"
+        );
+    }
+    let first = opened.take(0, &BUILT_V5, Revision::new(399))?;
+    assert_eq!(first.taken(), 288);
+    let rest = first.take(288, &[0x00; 312], Revision::new(0))?;
+    assert_eq!(rest.taken(), 600, "the check reads the first chunk alone");
+    Ok(())
+}
+
+#[test]
+fn an_image_finishes_once_it_holds_its_opened_length() -> Result<(), TransferFault> {
+    let image = image_of(600);
+    let opened = Transfer::open(600)?;
+    assert_eq!(
+        opened.finish(),
+        Err(TransferFault::Short {
+            length: 600,
+            taken: 0
+        })
+    );
+    let first = opened.take(0, &image[..300], CHIP)?;
+    assert_eq!(
+        first.finish(),
+        Err(TransferFault::Short {
+            length: 600,
+            taken: 300
+        })
+    );
+    assert_eq!(first.take(300, &image[300..], CHIP)?.finish(), Ok(()));
+    Ok(())
 }

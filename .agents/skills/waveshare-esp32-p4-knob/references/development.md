@@ -73,6 +73,11 @@ A fault other than a truncation holds for every image that starts with the check
 A caller can refuse an image of another chip from its first 24 bytes for that reason.
 The image check of `xtask` reads the app of each merged image through the same check.
 It still requires the lowest revision of the build and the framework release of the variant.
+The transfer of the update module takes the chunks of an image in order up to the length that a host opened.
+It refuses an opened length below the 288 checked bytes, so each whole image has passed the check.
+It refuses a chunk elsewhere than at the end of the bytes so far, then a chunk past the opened length, then a first chunk that fails the check.
+The first chunk has to carry the 288 checked bytes, the check takes the revision of the chip, and a later chunk meets no check.
+A finish of fewer bytes than the opened length fails, and a refusal changes nothing, so a host can send the right chunk next.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
 
 ## Stored records
@@ -191,10 +196,17 @@ The device sends a welcome, a record, a host action number, a write confirmation
 The device confirms a keep of the credentials as kind `0x86` and a forget as kind `0x87`, and neither confirmation holds a field.
 The decoder refuses another format, an unknown kind, a payload of another length than the layout of its kind, and a field outside its range.
 A credentials message carries its record whole, from 0 to 128 bytes, so the credentials decoder of the core judges an empty record too.
+A host opens an update with the length of its image as kind `0x09`, sends each chunk with its offset as `0x0A`, and ends it as `0x0B`.
+The device confirms an opened update as kind `0x88`, a written chunk with the bytes that the image holds as `0x89`, and a finished update as `0x8A`.
+A length, an offset, and the count of held bytes each take four little-endian bytes, and a chunk carries 1 to 2,045 bytes after its offset.
+A chunk of 2,045 bytes fills the longest message, so the frame limit and the decoder buffers of both sides keep their size.
+A refusal of an update names the check of the first bytes, the order, the length, a missing update, or the store as reason 6, 7, 8, 9, or 4.
+Reasons 6 to 9 come with the update kinds alone, so an earlier decoder refuses each refusal that carries one for its unknown kind.
 The new kinds keep format 1, because every earlier kind keeps its layout and an earlier decoder refuses an unknown kind.
 The [host link format record](../../../../docs/adr/add-host-link-kinds-under-format-1-until-a-release.md) states when a kind takes a new format.
 A slot, a volume level, and a local offset have types that hold their range, so an encoder never writes a message that the decoder refuses.
 A credentials record has such a type too, and its debug form shows its length alone, because the record holds the passphrase as given.
+A chunk has such a type too, and its debug form shows its length alone, because a chunk holds up to 2,045 bytes.
 
 `crates/co5300` and `crates/cst9217` are `no_std` crates without dependencies that hold the sequences of the panel and of the capacitive controller.
 A reset sequence holds line levels and waits, and every other sequence holds waits with commands or bus transfers.
@@ -242,6 +254,12 @@ The firmware fills the radio port with a placeholder whose link never comes up, 
 The firmware keeps the credentials record in the entry `credentials` of the namespace `knob` in the storage partition, and a forget removes that entry.
 A store whose partition failed to open refuses each keep and forget, and its logs name the error of the framework and never a byte of the record.
 The settings files turn on neither flash encryption nor storage encryption, so the partition holds the record as plain bytes.
+The update port takes `OtaSlots` of `update.rs`, which writes the free one of the two update slots through the update API of the vendored `esp-idf-svc`.
+An update of the update API borrows its one instance, so a thread of the adapter keeps both in its frame.
+Each call of the port hands the thread one order and waits for its outcome, so the device tasks wait for each flash write.
+The adapter opens each update for sequential writes, so the framework erases each sector of the slot when the writes reach it.
+It reads the chip revision from the chip report of the framework, which counts the major revision times 100 plus the minor revision, as the update check does.
+A finished update restarts the chip 300 ms after its confirmation, so the bootloader starts the new image.
 The [link decision record](../../../../docs/adr/carry-the-reports-over-the-usb-link-first-and-the-radio-link-otherwise.md) states why the USB link comes first.
 The bus task owns the shared bus, starts the capacitive controller, and reads it every 10 ms.
 Each later device of the bus joins that task between two readings, because the lint policy refuses shared interior mutability.
@@ -391,6 +409,11 @@ It hands a credentials record that the credentials decoder of the core accepts t
 It refuses a record that the decoder refuses as a record, and a keep or a forget that the store refuses as a store fault.
 The run goes on after a keep and after a forget, because no task reads the credentials yet.
 The serial task decodes a credentials record inside its synchronous answer, so the decoded value lives across no wait of `run`.
+The serial task drives the `UpdateIo` port through the transfer of the core, with the chip revision that the port reports.
+It begins the slot when a host opens an update, writes each chunk that the transfer took, and finishes the slot once the image is whole.
+The slot takes no byte of an image before its first bytes pass the update check.
+A new opening and a departure abandon an open update, and so do a refused write and a refused finish of the slot.
+A finished update asks the board to start the new image after its confirmation, and the simulator starts nothing, so its run goes on.
 It passes a volume and a wall time of the host to the core task without a reply.
 A selection of a filled slot reaches the core task, which takes the profile of that slot from the next event and shows the slot in each scene.
 The core task drops a host action when the queue of four host actions is full, so no wait for the host holds the core.
@@ -429,6 +452,9 @@ The command checks the name and the passphrase with the constructors of the core
 The program takes its words as UTF-8 text and refuses a word that isn't with a usage fault, though the core accepts such a name.
 A run through `mise x -- cargo run` handed the program the replacement character `U+FFFD` in place of such a byte, so the program couldn't refuse the word on that path.
 The terminal echoes a passphrase typed at the prompt, because the program reads standard input without turning the echo off.
+`update FILE` opens an update with the length of the file and sends the file in chunks of 2,045 bytes, each after the confirmation of the one before.
+It ends the image after the last chunk and reports each refusal of the device with its step and the offset of a refused chunk.
+A confirmation of another end belongs to an earlier chunk, so it drops.
 A layer of the text takes a `channel` from 1 to 16 and leaves it out for the first channel.
 A binding or a soft key takes a `midi` action, such as `{ midi = { relative = { controller = 16, encoding = "binary_offset" } } }`.
 A note takes `note` and `velocity`, a control change takes `controller` and `value`, and a program change takes its number.
@@ -480,7 +506,10 @@ A `brightness` line holds the parameter byte of each brightness command that the
 A `pixels` line states that the panel turned its pixels off, or on again after they were off.
 A `store` line holds the bytes of each record that the store took.
 A `credentials` line holds the octets of the network name and the characters of the passphrase, or `open`, of each record that the credentials store kept, and it marks each forget.
+An `update` line names the length that an update opened, the bytes of each write, or the end of the update as `finished` or `abandoned`.
+Its word `boots` marks the ask to start a finished image, and the simulator starts nothing.
 No script command reaches the serial channel, so the `--serial` option and a program such as `knobctl` drive the credentials store.
+The same option and program drive the update slots.
 An `amplifier` line states each switch of the amplifier.
 A `sound` line marks the first sample that enters the empty stream of the speaker, and the end of that row of samples.
 An `input` line marks each start and stop of the input path, as the end and the return of the silence of the inputs of the fake codec show them.

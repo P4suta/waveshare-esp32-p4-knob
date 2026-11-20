@@ -23,6 +23,7 @@ use device_core::{
     sound::{Loudness, Voice},
     system::{SettingsRow, SystemRow, SystemRows},
     tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
+    update::{self, Revision},
     wifi::{self, Credentials, Passphrase, Ssid},
 };
 use device_preview::{
@@ -44,7 +45,10 @@ use device_ui::{
 };
 use host_link::{
     FRAME_CAPACITY, frame,
-    message::{CredentialsRecord, Kind, Level as HostLevel, Message, Offset, Refusal, Slot},
+    message::{
+        CHUNK_LIMIT, CredentialsRecord, ImageChunk, Kind, Level as HostLevel, Message, Offset,
+        Refusal, Slot,
+    },
 };
 use p4knob_bsp::{
     audio::{SAMPLE_HZ, SIGNAL, SIGNAL_LOUDNESS, STREAM_LAG_MS, TICK, peak},
@@ -2625,6 +2629,348 @@ fn a_forget_drops_the_kept_credentials_and_the_host_hears_that_they_are_forgotte
         "a store without credentials forgets nothing and answers alike"
     );
     assert!(!bench.restarted());
+    Ok(())
+}
+
+/// The offset of `min_chip_rev_full` in the image header of `esp_app_format.h`.
+const LOWEST_AT: usize = 15;
+/// The offset of `max_chip_rev_full` in the same header.
+const HIGHEST_AT: usize = 17;
+
+/// An app image of `length` bytes whose first bytes pass the update check for the chip revisions from 300 to 399.
+///
+/// The texts of its descriptor are empty, and the bytes after the checked ones count up, so a cut or a shifted image differs.
+fn app_image(length: usize) -> Vec<u8> {
+    let mut image: Vec<u8> = (0..length).map(|index| index.to_le_bytes()[0]).collect();
+    image[..update::PREFIX_BYTES].fill(0);
+    image[0] = update::IMAGE_MAGIC;
+    image[update::SEGMENT_COUNT_AT] = 1;
+    image[update::CHIP_AT..update::CHIP_AT + 2].copy_from_slice(&update::ESP32P4.to_le_bytes());
+    image[LOWEST_AT..LOWEST_AT + 2].copy_from_slice(&300_u16.to_le_bytes());
+    image[HIGHEST_AT..HIGHEST_AT + 2].copy_from_slice(&399_u16.to_le_bytes());
+    let length_at = update::HEADER_BYTES + update::SEGMENT_LENGTH_AT;
+    let descriptor = u32::try_from(update::DESCRIPTOR_BYTES).unwrap_or(u32::MAX);
+    image[length_at..length_at + 4].copy_from_slice(&descriptor.to_le_bytes());
+    let magic_at = update::HEADER_BYTES + update::SEGMENT_HEADER_BYTES;
+    image[magic_at..magic_at + 4].copy_from_slice(&update::DESCRIPTOR_MAGIC.to_le_bytes());
+    image
+}
+
+/// The chunk message that carries the bytes from an offset.
+fn chunk_at(offset: usize, bytes: &[u8]) -> Message<'_> {
+    Message::Chunk {
+        offset: u32::try_from(offset).unwrap_or(u32::MAX),
+        bytes: ImageChunk::new(bytes)
+            .unwrap_or_else(|| unreachable!("test chunks fit one message")),
+    }
+}
+
+/// Sends the image from an offset on in chunks of the longest length.
+fn send_from(bench: &mut Bench<'_>, image: &[u8], from: usize) -> io::Result<()> {
+    for (index, bytes) in image[from..].chunks(CHUNK_LIMIT).enumerate() {
+        bench.host_sends(&chunk_at(from + index * CHUNK_LIMIT, bytes))?;
+    }
+    Ok(())
+}
+
+fn taken(end: usize) -> Vec<u8> {
+    payload(&Message::Taken {
+        end: u32::try_from(end).unwrap_or(u32::MAX),
+    })
+}
+
+fn opened() -> Vec<u8> {
+    payload(&Message::Opened)
+}
+
+fn updated() -> Vec<u8> {
+    payload(&Message::Updated)
+}
+
+/// The length of the bytes of the update slot, which a failed assertion prints in place of the bytes.
+fn length_of(bytes: Option<Vec<u8>>) -> Option<usize> {
+    bytes.map(|bytes| bytes.len())
+}
+
+#[test]
+fn an_image_from_the_host_reaches_the_update_slot_and_the_device_starts_it() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let image = app_image(5000);
+    bench.host_sends(&Message::Update { length: 5000 })?;
+    assert_eq!(
+        length_of(rig.update.written()),
+        Some(0),
+        "the slot opens before the first chunk"
+    );
+    send_from(&mut bench, &image, 0)?;
+    bench.host_sends(&Message::Finish)?;
+    assert_eq!(
+        bench.host_heard(),
+        [opened(), taken(2045), taken(4090), taken(5000), updated()]
+    );
+    assert!(rig.update.image() == Some(image), "another image");
+    assert_eq!(
+        length_of(rig.update.written()),
+        None,
+        "the finished update closed"
+    );
+    assert_eq!(rig.update.boots(), 1);
+    assert!(
+        !bench.restarted(),
+        "the fake starts no image, so the run goes on"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_header_that_the_update_check_refuses_for_the_chip_revision_writes_nothing() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig
+        .update
+        .set_revision(Revision::new(400)));
+    bench.host(Incoming::Arrive)?;
+    let image = app_image(600);
+    bench.host_sends(&Message::Update { length: 600 })?;
+    bench.host_sends(&chunk_at(0, &image))?;
+    rig.update.set_revision(Revision::new(399));
+    let mut foreign = image.clone();
+    foreign[update::CHIP_AT] = 0x05;
+    bench.host_sends(&chunk_at(0, &foreign))?;
+    bench.host_sends(&chunk_at(0, &image[..update::PREFIX_BYTES - 1]))?;
+    assert_eq!(
+        bench.host_heard(),
+        [
+            opened(),
+            refused(Kind::Chunk, Refusal::Image),
+            refused(Kind::Chunk, Refusal::Image),
+            refused(Kind::Chunk, Refusal::Image),
+        ]
+    );
+    assert_eq!(
+        length_of(rig.update.written()),
+        Some(0),
+        "a refused header writes nothing and leaves the update open"
+    );
+    bench.host_sends(&chunk_at(0, &image))?;
+    bench.host_sends(&Message::Finish)?;
+    assert_eq!(
+        bench.host_heard().get(4..),
+        Some(&[taken(600), updated()][..])
+    );
+    assert!(rig.update.image() == Some(image), "another image");
+    Ok(())
+}
+
+#[test]
+fn a_chunk_out_of_order_is_refused_and_changes_nothing() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let image = app_image(5000);
+    bench.host_sends(&Message::Update { length: 5000 })?;
+    bench.host_sends(&chunk_at(0, &image[..CHUNK_LIMIT]))?;
+    let misplaced = [0, CHUNK_LIMIT - 1, CHUNK_LIMIT + 1, 2 * CHUNK_LIMIT];
+    for offset in misplaced {
+        bench.host_sends(&chunk_at(offset, &image[offset..offset + 100]))?;
+    }
+    assert!(
+        rig.update.written().as_deref() == Some(&image[..CHUNK_LIMIT]),
+        "a refused chunk changed the written bytes"
+    );
+    send_from(&mut bench, &image, CHUNK_LIMIT)?;
+    bench.host_sends(&Message::Finish)?;
+    let order = refused(Kind::Chunk, Refusal::Order);
+    assert_eq!(
+        bench.host_heard(),
+        [
+            opened(),
+            taken(2045),
+            order.clone(),
+            order.clone(),
+            order.clone(),
+            order,
+            taken(4090),
+            taken(5000),
+            updated()
+        ]
+    );
+    assert!(rig.update.image() == Some(image), "another image");
+    Ok(())
+}
+
+#[test]
+fn a_chunk_past_the_opened_length_is_refused_and_changes_nothing() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let longer = app_image(2 * CHUNK_LIMIT);
+    let image = app_image(3000);
+    bench.host_sends(&Message::Update { length: 3000 })?;
+    bench.host_sends(&chunk_at(0, &longer[..CHUNK_LIMIT]))?;
+    bench.host_sends(&chunk_at(CHUNK_LIMIT, &longer[CHUNK_LIMIT..]))?;
+    bench.host_sends(&chunk_at(CHUNK_LIMIT, &longer[CHUNK_LIMIT..3001]))?;
+    assert!(
+        rig.update.written().as_deref() == Some(&image[..CHUNK_LIMIT]),
+        "a refused chunk changed the written bytes"
+    );
+    send_from(&mut bench, &image, CHUNK_LIMIT)?;
+    bench.host_sends(&Message::Finish)?;
+    let length = refused(Kind::Chunk, Refusal::Length);
+    assert_eq!(
+        bench.host_heard(),
+        [
+            opened(),
+            taken(2045),
+            length.clone(),
+            length,
+            taken(3000),
+            updated()
+        ]
+    );
+    assert!(rig.update.image() == Some(image), "another image");
+    Ok(())
+}
+
+#[test]
+fn a_short_image_at_finish_is_refused_and_the_update_stays_open() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let image = app_image(3000);
+    bench.host_sends(&Message::Update { length: 3000 })?;
+    bench.host_sends(&Message::Finish)?;
+    bench.host_sends(&chunk_at(0, &image[..CHUNK_LIMIT]))?;
+    bench.host_sends(&Message::Finish)?;
+    assert_eq!(
+        (length_of(rig.update.image()), rig.update.boots()),
+        (None, 0)
+    );
+    send_from(&mut bench, &image, CHUNK_LIMIT)?;
+    bench.host_sends(&Message::Finish)?;
+    let short = refused(Kind::Finish, Refusal::Length);
+    assert_eq!(
+        bench.host_heard(),
+        [
+            opened(),
+            short.clone(),
+            taken(2045),
+            short,
+            taken(3000),
+            updated()
+        ]
+    );
+    assert!(rig.update.image() == Some(image), "another image");
+    assert_eq!(rig.update.boots(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_departure_abandons_the_open_update_and_a_later_chunk_finds_none() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let image = app_image(3000);
+    bench.host_sends(&Message::Update { length: 3000 })?;
+    bench.host_sends(&chunk_at(0, &image[..CHUNK_LIMIT]))?;
+    bench.host(Incoming::Leave)?;
+    assert_eq!(
+        length_of(rig.update.written()),
+        None,
+        "the departure abandoned the update"
+    );
+    bench.host(Incoming::Arrive)?;
+    send_from(&mut bench, &image, CHUNK_LIMIT)?;
+    bench.host_sends(&Message::Finish)?;
+    assert_eq!(
+        bench.host_heard(),
+        [
+            opened(),
+            taken(2045),
+            refused(Kind::Chunk, Refusal::Closed),
+            refused(Kind::Finish, Refusal::Closed)
+        ]
+    );
+    assert_eq!(
+        (length_of(rig.update.image()), rig.update.boots()),
+        (None, 0)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_new_update_abandons_the_open_one_and_starts_again_at_offset_zero() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let first = app_image(3000);
+    let second = app_image(600);
+    bench.host_sends(&Message::Update { length: 3000 })?;
+    bench.host_sends(&chunk_at(0, &first[..CHUNK_LIMIT]))?;
+    bench.host_sends(&Message::Update { length: 600 })?;
+    assert_eq!(
+        length_of(rig.update.written()),
+        Some(0),
+        "the new update starts empty"
+    );
+    bench.host_sends(&chunk_at(CHUNK_LIMIT, &first[CHUNK_LIMIT..]))?;
+    bench.host_sends(&chunk_at(0, &second))?;
+    bench.host_sends(&Message::Finish)?;
+    assert_eq!(
+        bench.host_heard(),
+        [
+            opened(),
+            taken(2045),
+            opened(),
+            refused(Kind::Chunk, Refusal::Order),
+            taken(600),
+            updated()
+        ]
+    );
+    assert!(rig.update.image() == Some(second), "another image");
+    Ok(())
+}
+
+#[test]
+fn a_length_without_the_checked_bytes_or_a_failing_slot_is_refused() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let image = app_image(600);
+    let checked = u32::try_from(update::PREFIX_BYTES).unwrap_or(u32::MAX);
+    bench.host_sends(&Message::Update {
+        length: checked - 1,
+    })?;
+    rig.update.break_writes(true);
+    bench.host_sends(&Message::Update { length: 600 })?;
+    rig.update.break_writes(false);
+    bench.host_sends(&Message::Update { length: 600 })?;
+    rig.update.break_writes(true);
+    bench.host_sends(&chunk_at(0, &image))?;
+    rig.update.break_writes(false);
+    bench.host_sends(&chunk_at(0, &image))?;
+    bench.host_sends(&Message::Update { length: 600 })?;
+    bench.host_sends(&chunk_at(0, &image))?;
+    rig.update.break_writes(true);
+    bench.host_sends(&Message::Finish)?;
+    rig.update.break_writes(false);
+    bench.host_sends(&Message::Finish)?;
+    assert_eq!(
+        bench.host_heard(),
+        [
+            refused(Kind::Update, Refusal::Length),
+            refused(Kind::Update, Refusal::Store),
+            opened(),
+            refused(Kind::Chunk, Refusal::Store),
+            refused(Kind::Chunk, Refusal::Closed),
+            opened(),
+            taken(600),
+            refused(Kind::Finish, Refusal::Store),
+            refused(Kind::Finish, Refusal::Closed)
+        ]
+    );
+    assert_eq!(
+        (
+            length_of(rig.update.image()),
+            length_of(rig.update.written()),
+            rig.update.boots()
+        ),
+        (None, None, 0),
+        "each refusal of the slot abandoned its update"
+    );
     Ok(())
 }
 

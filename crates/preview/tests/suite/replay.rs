@@ -6,10 +6,11 @@ use device_core::{
     registry::DESK,
     settings::{Home, RECORD_BYTES, Setting, Settings, encode},
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
+    update,
     wifi::{self, Credentials, Passphrase, Ssid},
 };
 use device_preview::{
-    board::{FRAME_BYTES, Incoming, canvas},
+    board::{Bench, FRAME_BYTES, Incoming, canvas},
     replay::{NoFrame, OUTPUTS, Recording, digest, play, replay, session, take},
     script::parse,
 };
@@ -17,7 +18,7 @@ use device_ui::{
     canvas::{Canvas, PIXELS},
     screen::{BatteryView, ProgramSheet},
 };
-use host_link::message::{CredentialsRecord, Message};
+use host_link::message::{CHUNK_LIMIT, CredentialsRecord, ImageChunk, Message};
 use p4knob_bsp::timing::KNOB_SAMPLE_US;
 use std::io;
 
@@ -257,11 +258,11 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
     let built_in: Vec<&str> = OUTPUTS
         .iter()
         .copied()
-        .filter(|kind| *kind != "midi" && *kind != "credentials")
+        .filter(|kind| !["midi", "credentials", "update"].contains(kind))
         .collect();
     assert_eq!(
         kinds, built_in,
-        "the built-in profile binds no MIDI action, and no script reaches the serial channel that carries credentials"
+        "the built-in profile binds no MIDI action, and no script reaches the serial channel that carries credentials and images"
     );
     let steps = parse("wait 600\nturn cw\n").map_err(io::Error::other)?;
     let mixed = replay(&mixer(), &steps)?.log();
@@ -494,6 +495,59 @@ fn a_credentials_line_shows_the_lengths_of_what_the_store_kept_and_never_its_byt
                 "credentials kept 13 18",
                 "credentials kept 13 open",
                 "credentials forgotten"
+            ]
+        );
+        Ok(())
+    })
+}
+
+/// An app image of `length` bytes whose first bytes pass the update check for every chip revision, because the header sets no revision.
+fn app_image(length: usize) -> Vec<u8> {
+    let mut image = vec![0; length];
+    image[0] = update::IMAGE_MAGIC;
+    image[update::SEGMENT_COUNT_AT] = 1;
+    image[update::CHIP_AT..update::CHIP_AT + 2].copy_from_slice(&update::ESP32P4.to_le_bytes());
+    let length_at = update::HEADER_BYTES + update::SEGMENT_LENGTH_AT;
+    let descriptor = u32::try_from(update::DESCRIPTOR_BYTES).unwrap_or(u32::MAX);
+    image[length_at..length_at + 4].copy_from_slice(&descriptor.to_le_bytes());
+    let magic_at = update::HEADER_BYTES + update::SEGMENT_HEADER_BYTES;
+    image[magic_at..magic_at + 4].copy_from_slice(&update::DESCRIPTOR_MAGIC.to_le_bytes());
+    image
+}
+
+/// Sends an image in chunks of the longest length.
+fn send_image(bench: &mut Bench<'_>, image: &[u8]) -> io::Result<()> {
+    for (index, bytes) in image.chunks(CHUNK_LIMIT).enumerate() {
+        let bytes = ImageChunk::new(bytes)
+            .ok_or_else(|| io::Error::other("the chunk outgrows a message"))?;
+        let offset = u32::try_from(index * CHUNK_LIMIT).map_err(io::Error::other)?;
+        bench.host_sends(&Message::Chunk { offset, bytes })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn an_update_line_shows_the_opened_length_each_write_and_the_outcome() -> io::Result<()> {
+    session(&DESK, |bench| {
+        bench.host(Incoming::Arrive)?;
+        bench.host_sends(&Message::Update { length: 2400 })?;
+        send_image(bench, &app_image(2400))?;
+        bench.host_sends(&Message::Finish)?;
+        bench.host_sends(&Message::Update { length: 600 })?;
+        send_image(bench, &app_image(600))?;
+        bench.host(Incoming::Leave)?;
+        let log = take(bench)?.lines.join("\n");
+        assert_eq!(
+            untimed(&log, "update"),
+            [
+                "update opened 2400",
+                "update wrote 2045",
+                "update wrote 355",
+                "update finished",
+                "update boots",
+                "update opened 600",
+                "update wrote 600",
+                "update abandoned"
             ]
         );
         Ok(())

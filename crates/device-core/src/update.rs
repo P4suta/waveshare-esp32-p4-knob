@@ -1,4 +1,4 @@
-//! The check of the first bytes of an app image that an over-the-air update would write.
+//! The check of the first bytes of an app image that an over-the-air update writes, and the order of the chunks that carry the image.
 //!
 //! The layout follows `esp_app_format.h` and `esp_app_desc.h` of framework release `v5.5.6`, and release `v6.1` keeps each field that the check reads in its place.
 //! An image opens with a header of 24 bytes and the header of its first segment in 8 bytes.
@@ -222,6 +222,103 @@ pub fn check(image: &[u8], chip: Revision) -> Result<App<'_>, ImageFault> {
             Field::Framework,
         )?,
     })
+}
+
+/// An update that a host opened, with the length of its image and the bytes that the device took so far.
+///
+/// The device takes the bytes in order, and the first chunk has to carry the [`PREFIX_BYTES`] bytes that [`check`] reads.
+/// A refusal changes nothing, so the host can send the right chunk next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Transfer {
+    length: u32,
+    taken: u32,
+}
+
+/// Why the device refuses to open an update, to take a chunk, or to finish an image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferFault {
+    /// The opened length can't hold the bytes that the check reads.
+    Prefix { length: u32 },
+    /// The chunk starts elsewhere than at the end of the bytes so far.
+    Order { expected: u32, offset: u32 },
+    /// The chunk ends past the opened length.
+    Long { length: u32, end: u64 },
+    /// The first chunk fails the check of the first bytes for the chip revision.
+    Image(ImageFault),
+    /// The image holds fewer bytes than its opened length.
+    Short { length: u32, taken: u32 },
+}
+
+impl Transfer {
+    /// Opens an update of an image of `length` bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransferFault::Prefix`] for a length below [`PREFIX_BYTES`], so each whole image has passed the check.
+    pub const fn open(length: u32) -> Result<Self, TransferFault> {
+        if length < PREFIX_BYTES as u32 {
+            Err(TransferFault::Prefix { length })
+        } else {
+            Ok(Self { length, taken: 0 })
+        }
+    }
+
+    #[must_use]
+    pub const fn length(self) -> u32 {
+        self.length
+    }
+
+    #[must_use]
+    pub const fn taken(self) -> u32 {
+        self.taken
+    }
+
+    /// Takes the chunk that starts at `offset`, and checks the first bytes of the image in the first chunk for the chip revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransferFault::Order`] for a chunk that starts elsewhere than at the end of the bytes so far.
+    /// Returns [`TransferFault::Long`] next for a chunk that ends past the opened length.
+    /// Returns [`TransferFault::Image`] last for a first chunk that fails [`check`].
+    pub fn take(self, offset: u32, chunk: &[u8], chip: Revision) -> Result<Self, TransferFault> {
+        if offset != self.taken {
+            return Err(TransferFault::Order {
+                expected: self.taken,
+                offset,
+            });
+        }
+        let end = u64::from(offset).saturating_add(chunk.len() as u64);
+        let taken = u32::try_from(end)
+            .ok()
+            .filter(|taken| *taken <= self.length)
+            .ok_or(TransferFault::Long {
+                length: self.length,
+                end,
+            })?;
+        if self.taken == 0 {
+            check(chunk, chip).map_err(TransferFault::Image)?;
+        }
+        Ok(Self {
+            length: self.length,
+            taken,
+        })
+    }
+
+    /// Ends the image.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransferFault::Short`] while the image holds fewer bytes than its opened length.
+    pub const fn finish(self) -> Result<(), TransferFault> {
+        if self.taken < self.length {
+            Err(TransferFault::Short {
+                length: self.length,
+                taken: self.taken,
+            })
+        } else {
+            Ok(())
+        }
+    }
 }
 
 /// Reads the characters before the first zero byte of a text field.

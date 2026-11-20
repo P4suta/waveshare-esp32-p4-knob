@@ -8,7 +8,7 @@ use crate::{
         BluetoothIo, CardIo, HidIo, KeysIo, KnobIo, MidiIo, ProgramIo, SettingsStore, Timebase,
         UsbWatch,
     },
-    serial::serial_task,
+    serial::{HostPorts, serial_task},
     slots::{LinkMemory, Restart, Slots},
     state::{BusReport, Outgoing, Scene, System},
     store::{load, save},
@@ -62,6 +62,7 @@ pub async fn run<P: Ports>(
         card,
         profiles,
         credentials,
+        update,
         serial,
         program,
         radio,
@@ -90,7 +91,13 @@ pub async fn run<P: Ports>(
         program,
     };
     let core = app_task(&system, slots, settings, ports, written, radio_present);
-    let host = serial_task(&system, &time, serial, profiles, credentials, slots, memory);
+    let host_ports = HostPorts {
+        serial,
+        profiles,
+        credentials,
+        update,
+    };
+    let host = serial_task(&system, &time, host_ports, slots, memory);
     match select(join3(inputs, core, outputs), host).await {
         Either::First(((never, ..), ..)) => match never {},
         Either::Second(restart) => restart,

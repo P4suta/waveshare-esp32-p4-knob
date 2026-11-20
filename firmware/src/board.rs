@@ -13,6 +13,7 @@ use crate::{
     serial::SerialLink,
     store::{NvsCredentials, NvsProfiles, NvsStore},
     time::SystemTime,
+    update::OtaSlots,
 };
 use device_core::diagnostics::ProgramStart;
 use device_runtime::board::{Board, Ports};
@@ -57,6 +58,7 @@ impl Ports for Onboard {
     type Card = SdCard;
     type Profiles = NvsProfiles;
     type Credentials = NvsCredentials;
+    type Update = OtaSlots;
     type Serial = SerialLink;
     type Program = Program;
     type Radio = NoRadio;
@@ -189,6 +191,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             ),
             profiles,
             credentials,
+            update: OtaSlots::start(),
             serial: SerialLink::new(usb),
             program: Program::new(ProgramStart {
                 usb: usb_started,

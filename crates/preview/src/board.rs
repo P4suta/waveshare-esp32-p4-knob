@@ -10,6 +10,7 @@ use device_core::{
     profile::{self, RECORD_CAPACITY},
     settings::{RECORD_BYTES, RadioHost, Settings, decode, encode},
     time::Micros,
+    update::Revision,
     wifi::{self, Lengths},
 };
 use device_runtime::{
@@ -19,7 +20,7 @@ use device_runtime::{
         ControllerFault, ControllerIo, CredentialsStore, Drive, HidIo, KeysIo, KnobIo, LinkLost,
         MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, PanelFault, PanelIo, PlaybackFault,
         PlaybackIo, PowerFault, PowerIo, ProfileStore, ProgramIo, SettingsStore, StoreFault,
-        Timebase, UsbWatch,
+        Timebase, UpdateFault, UpdateIo, UsbWatch,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
@@ -1386,6 +1387,143 @@ impl CredentialsStore for FakeCredentials<'_> {
     }
 }
 
+/// What the update slot took, which a line of the replay log shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateStep {
+    /// An update opened with the length of its image.
+    Opened(u32),
+    /// The open update took this many bytes.
+    Wrote(usize),
+    /// The slot took the whole image.
+    Finished,
+    /// The open update ended without an image.
+    Abandoned,
+    /// The serial task asked the board to start the image of the finished update, and the fake starts nothing.
+    Boots,
+}
+
+/// The update slot behind its port, with the image that the bench keeps there.
+pub struct UpdateSlot {
+    /// The length that the open update named, with the bytes that it took so far.
+    open: Cell<Option<(u32, Vec<u8>)>>,
+    /// The image of the last finished update.
+    image: Cell<Option<Vec<u8>>>,
+    refuses: Cell<bool>,
+    revision: Cell<Revision>,
+    boots: Cell<u32>,
+}
+
+impl UpdateSlot {
+    /// A slot on a chip of revision 3.1, which the fuse image of the emulator also names.
+    const fn new() -> Self {
+        Self {
+            open: Cell::new(None),
+            image: Cell::new(None),
+            refuses: Cell::new(false),
+            revision: Cell::new(Revision::new(301)),
+            boots: Cell::new(0),
+        }
+    }
+
+    /// The bytes that the open update took so far, or none without an open update.
+    pub fn written(&self) -> Option<Vec<u8>> {
+        let open = self.open.take();
+        self.open.set(open.clone());
+        open.map(|(_, taken)| taken)
+    }
+
+    /// The image of the last finished update.
+    pub fn image(&self) -> Option<Vec<u8>> {
+        let image = self.image.take();
+        self.image.set(image.clone());
+        image
+    }
+
+    /// How often the serial task asked the board to start the image of a finished update.
+    pub fn boots(&self) -> u32 {
+        self.boots.get()
+    }
+
+    /// Makes the slot open, write, and finish nothing, or lets it do all three again.
+    pub fn break_writes(&self, broken: bool) {
+        self.refuses.set(broken);
+    }
+
+    /// Gives the chip another revision, which the next check of a first chunk takes.
+    pub fn set_revision(&self, revision: Revision) {
+        self.revision.set(revision);
+    }
+}
+
+/// An update port that keeps its image in the update slot of the rig and notes each step.
+///
+/// A finish of fewer bytes than the opened length fails, as the framework fails the check of a cut image.
+pub struct FakeUpdates<'a> {
+    slot: &'a UpdateSlot,
+    steps: Sender<UpdateStep>,
+}
+
+impl FakeUpdates<'_> {
+    fn note(&self, step: UpdateStep) {
+        // A dropped bench needs no note.
+        let _ = self.steps.send(step);
+    }
+}
+
+impl UpdateIo for FakeUpdates<'_> {
+    fn revision(&self) -> Revision {
+        self.slot.revision.get()
+    }
+
+    fn begin(&mut self, length: u32) -> Result<(), UpdateFault> {
+        if self.slot.refuses.get() {
+            return Err(UpdateFault);
+        }
+        self.slot.open.set(Some((length, Vec::new())));
+        self.note(UpdateStep::Opened(length));
+        Ok(())
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), UpdateFault> {
+        let Some((length, mut taken)) = self.slot.open.take() else {
+            return Err(UpdateFault);
+        };
+        let refused = self.slot.refuses.get();
+        if !refused {
+            taken.extend_from_slice(bytes);
+        }
+        self.slot.open.set(Some((length, taken)));
+        if refused {
+            return Err(UpdateFault);
+        }
+        self.note(UpdateStep::Wrote(bytes.len()));
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), UpdateFault> {
+        let Some((length, taken)) = self.slot.open.take() else {
+            return Err(UpdateFault);
+        };
+        if self.slot.refuses.get() || u32::try_from(taken.len()).ok() != Some(length) {
+            self.slot.open.set(Some((length, taken)));
+            return Err(UpdateFault);
+        }
+        self.slot.image.set(Some(taken));
+        self.note(UpdateStep::Finished);
+        Ok(())
+    }
+
+    fn abandon(&mut self) {
+        self.slot.open.set(None);
+        self.note(UpdateStep::Abandoned);
+    }
+
+    fn boot(&mut self) {
+        self.slot.boots.set(self.slot.boots.get() + 1);
+        self.note(UpdateStep::Boots);
+    }
+}
+
 /// The serial channel to a program on the host.
 pub struct Line {
     up: Cell<bool>,
@@ -1904,6 +2042,7 @@ pub struct Rig {
     pub store: Store,
     pub profiles: Shelf,
     pub credentials: Vault,
+    pub update: UpdateSlot,
     pub midi: Instrument,
     pub usb: UsbPort,
     pub card: CardSlot,
@@ -1928,6 +2067,7 @@ impl Rig {
             store: Store::new(),
             profiles: Shelf::new(),
             credentials: Vault::new(),
+            update: UpdateSlot::new(),
             midi: Instrument::new(),
             usb: UsbPort::new(),
             card: CardSlot::new(),
@@ -2063,6 +2203,7 @@ impl<'a> Ports for Fakes<'a> {
     type Card = FakeCard<'a>;
     type Profiles = FakeProfiles<'a>;
     type Credentials = FakeCredentials<'a>;
+    type Update = FakeUpdates<'a>;
     type Serial = FakeSerial<'a>;
     type Program = FakeProgram<'a>;
     type Radio = FakeRadio<'a>;
@@ -2084,6 +2225,7 @@ pub struct Wires {
     drives: Receiver<(u64, Drive)>,
     saves: Receiver<[u8; RECORD_BYTES]>,
     credentials: Receiver<Keeping>,
+    updates: Receiver<UpdateStep>,
     midi: Receiver<(u64, [u8; 4])>,
     serial: Sender<Incoming>,
     written: Receiver<Vec<u8>>,
@@ -2105,6 +2247,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (motor_drives, drives) = channel();
     let (stored, saves) = channel();
     let (credentials_changes, credentials) = channel();
+    let (update_steps, updates) = channel();
     let (taken_packets, midi) = channel();
     let (serial, incoming) = channel();
     let (serial_writes, written) = channel();
@@ -2170,6 +2313,10 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 vault: &rig.credentials,
                 changes: credentials_changes,
             },
+            update: FakeUpdates {
+                slot: &rig.update,
+                steps: update_steps,
+            },
             serial: FakeSerial {
                 line: &rig.line,
                 incoming,
@@ -2203,6 +2350,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             drives,
             saves,
             credentials,
+            updates,
             midi,
             serial,
             written,
@@ -2274,6 +2422,8 @@ pub enum Output {
     CredentialsKept { at: u64, lengths: Lengths },
     /// The credentials store forgot its record.
     CredentialsForgotten { at: u64 },
+    /// The update slot took a step of an update.
+    Update { at: u64, step: UpdateStep },
     /// The instrument interface took an event packet.
     Midi { at: u64, packet: [u8; 4] },
     /// The amplifier turned on or off.
@@ -2339,7 +2489,9 @@ pub struct Bench<'a> {
     pub input: Vec<(u64, bool)>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
-    /// Every stored record, change of the credentials store, brightness, switch of the pixels, frame, drive, and report with its time, in that order within one poll.
+    /// Every output with its time.
+    /// One poll gives the stored records, the changes of the credentials store, and the steps of the update slot first.
+    /// The brightnesses, the switches of the pixels, the frames, the drives, and the reports follow in that order.
     pub outputs: Vec<Output>,
     /// Whether the pixels of the panel light, which a start turns on.
     lit: bool,
@@ -2408,6 +2560,9 @@ impl<'a> Bench<'a> {
                     Keeping::Kept(lengths) => Output::CredentialsKept { at: now, lengths },
                     Keeping::Forgotten => Output::CredentialsForgotten { at: now },
                 });
+            }
+            for step in self.wires.updates.try_iter() {
+                self.outputs.push(Output::Update { at: now, step });
             }
             for step in self.wires.panel_steps.try_iter() {
                 if let PanelStep::Write(opcode, parameters) = &step
