@@ -173,6 +173,17 @@ fn command(words: &[&str]) -> Vec<String> {
     words.iter().map(|&word| word.to_owned()).collect()
 }
 
+/// The directories of the checkout that the runner makes before the first container of a suite.
+///
+/// cargo-mutants 27.1.0 makes the last component of its output path alone, so the parent of each output path has to exist first.
+#[must_use]
+pub const fn output_directories(suite: Suite) -> &'static [&'static str] {
+    match suite {
+        Suite::Mutations => &[MUTANTS_ROOT],
+        Suite::Proofs | Suite::Fuzz | Suite::Miri => &[],
+    }
+}
+
 /// The tool commands that one suite runs inside the image, in order.
 #[must_use]
 pub fn commands(suite: Suite, inventory: &Inventory) -> Vec<Vec<String>> {

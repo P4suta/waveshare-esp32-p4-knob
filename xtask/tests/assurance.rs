@@ -1,5 +1,7 @@
+use std::path::Path;
 use xtask::assurance::{
     Inventory, InventoryFault, Sources, Suite, build_arguments, commands, harnesses, inventory,
+    output_directories,
 };
 
 const INVENTORY: &str = r#"
@@ -228,6 +230,32 @@ fn each_suite_runs_its_tool_over_each_selection_with_the_pinned_bounds() {
         assert_eq!(Suite::parse(name).map(Suite::name), Some(name));
     }
     assert_eq!(Suite::parse("lint"), None);
+}
+
+#[test]
+fn the_runner_makes_the_parent_of_each_output_path_of_a_suite() {
+    let parsed = parsed();
+    let mut outputs = 0;
+    for suite in Suite::ALL {
+        let directories = output_directories(suite);
+        for command in commands(suite, &parsed) {
+            let words = words(&command);
+            for pair in words.windows(2) {
+                if let [flag, path] = pair
+                    && *flag == "--output"
+                {
+                    outputs += 1;
+                    let parent = Path::new(path).parent().and_then(Path::to_str);
+                    assert!(
+                        parent.is_some_and(|parent| directories.contains(&parent)),
+                        "{} writes {path}, and the runner makes {directories:?}",
+                        suite.name()
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(outputs, 2, "each mutation shard writes its outcomes");
 }
 
 #[test]

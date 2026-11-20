@@ -1057,7 +1057,7 @@ The profile target first stayed green under the flipped home byte for 100,000 ru
 Its coverage count still grew, and no target had run under a defect before.
 It now also edits the body of the built-in desk profile, and it then caught a channel write that changes only channels from 3 upward.
 
-Earlier runs found six more faults in the suites themselves.
+Runs of the suites found seven more faults in the suites themselves.
 The Debian 12 image built but couldn't start the Kani bundle, which needs version 2.39 of the C library, because the build never started the tool.
 The build now starts each tool once, and the same start fails on the Debian 12 image.
 Kani resolves an exact harness name with the path of its module, and the command test had checked the words alone.
@@ -1065,6 +1065,13 @@ A fuzz run kept its corpus in the checkout, so a later run started from untracke
 Each mutation shard wrote its outcomes into the root of the checkout, where the next shard replaced them, and nothing checked the checkout after a run.
 Each shard also copied 21.9 GB of build trees in nine minutes, and the shards stayed within the time limit, so only the shard log showed the size.
 A sysroot that the image build prepared outside the project failed the interpreter runs, because no interpreter run followed that image change.
+On 2026-11-21 the first mutation shard failed with `create output parent directory "target/mutants/shard-0"`.
+cargo-mutants 27.1.0 makes the last component of its output path alone, and the checkout held no `target/mutants`.
+The violated contract was the outcome directory of each shard, which the runner names and never made.
+The command test checked the words of each command and not the directories that the commands write into.
+The pass of 2026-11-17 found the directory in place, as the code of the tool implies, and no command of the project made it.
+The runner now makes the parent of each output path before the first container, and a command test refuses an output path whose parent no suite directory names.
+That test failed on its assertion with a stub before the directories existed.
 The earlier passes over the encoder left mutants that kept the behavior: `>=` for `>` at the clamp and the sign, and `^` for `|` in a status byte and the sign bit.
 The encoder now takes a range match and the packets take addition, and the encodings proof covers the rewrite.
 `mise x -- just check-assurance` refuses a missing, failed, or stale receipt of each suite, and the plan's host image doesn't exist yet.

@@ -100,6 +100,9 @@ pub fn image() -> Result<(), TaskError> {
 /// Each container takes the time limit of the policy for one command, so a long suite never meets that limit as a whole.
 pub fn bounded(suite: Suite) -> Result<(), TaskError> {
     let image = image_identity()?;
+    for directory in assurance::output_directories(suite) {
+        fs::create_dir_all(directory).map_err(|error| at(Path::new(directory), error))?;
+    }
     let receipt = receipts::run(Path::new("."), suite, &image, |index, sources| {
         contained(suite, index, image.as_str(), sources)
     })
