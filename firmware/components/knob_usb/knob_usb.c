@@ -59,6 +59,8 @@ static QueueHandle_t s_midi;
 static atomic_uint s_midi_failed;
 /* Whether a host holds the instrument interface, which the device task sets at each round and clears at each down. */
 static atomic_bool s_midi_open;
+/* The count of downs that the report in the input endpoint carries, which only the device task reads and writes. */
+static uint32_t s_endpoint_downs;
 /* Whether the device task counted the down of the present configuration, which a bus reset and a departure clear.
  * A suspend leaves it, because the stack reports the suspend in its own readiness. */
 static atomic_bool s_configured;
@@ -133,12 +135,15 @@ void tud_suspend_cb(bool remote_wakeup_en)
     link_down();
 }
 
+/* A report in the endpoint survives a suspend, so its late outcome counts only while its link holds. */
 void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report, uint16_t length)
 {
     (void)instance;
     (void)report;
     (void)length;
-    atomic_fetch_add(&s_taken, 1);
+    if (s_endpoint_downs == atomic_load(&s_downs)) {
+        atomic_fetch_add(&s_taken, 1);
+    }
 }
 
 void tud_hid_report_failed_cb(uint8_t instance, hid_report_type_t report_type, uint8_t const *report,
@@ -148,7 +153,9 @@ void tud_hid_report_failed_cb(uint8_t instance, hid_report_type_t report_type, u
     (void)report_type;
     (void)report;
     (void)transferred;
-    atomic_fetch_add(&s_failed, 1);
+    if (s_endpoint_downs == atomic_load(&s_downs)) {
+        atomic_fetch_add(&s_failed, 1);
+    }
 }
 
 /* Moves the bytes of the serial interface between the bus and both serial queues.
@@ -227,8 +234,11 @@ static void device_step(void)
         (void)xQueueReceive(s_reports, &report, 0);
     }
     if (tud_mounted() && tud_hid_ready() && xQueueReceive(s_reports, &report, 0) == pdTRUE &&
-        report.downs == atomic_load(&s_downs) && !tud_hid_report(report.id, report.bytes, report.length)) {
-        atomic_fetch_add(&s_failed, 1);
+        report.downs == atomic_load(&s_downs)) {
+        s_endpoint_downs = report.downs;
+        if (!tud_hid_report(report.id, report.bytes, report.length)) {
+            atomic_fetch_add(&s_failed, 1);
+        }
     }
     midi_step();
     serial_step();
@@ -307,8 +317,12 @@ uint32_t knob_usb_failed(void)
 
 bool knob_usb_midi_send(const uint8_t *packets, size_t count, uint32_t downs)
 {
-    if (s_midi == NULL || packets == NULL || count == 0 || count > KNOB_USB_MIDI_PACKETS ||
-        !atomic_load(&s_midi_open)) {
+    if (s_midi == NULL || packets == NULL || count == 0 || count > KNOB_USB_MIDI_PACKETS) {
+        return false;
+    }
+    if (!atomic_load(&s_midi_open)) {
+        /* A set that finds no host on the interface counts as dropped, as the count promises. */
+        atomic_fetch_add(&s_midi_failed, 1);
         return false;
     }
     midi_set_t set = {.downs = downs, .count = (uint8_t)count};

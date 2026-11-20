@@ -1198,6 +1198,9 @@ No host test runs the broker adapter, and the bench broker takes every message a
 The second review found that a cable delivery had no bound, so a host that never polled the input endpoint would have held the report task for good.
 The violated contract was the report port, which counts a report that the link can't deliver as lost.
 The delivery rule of the board crate now counts a report that waits one second as lost, and its test came first.
+The second review found that a refused set of instrument packets counted nowhere, although the count of dropped sets promises to include it.
+It also found that a report in the input endpoint survived a suspend, and its late completion would have counted as the completion of the next delivery.
+The violated contracts were that count and the report port, and the component cases had taken the uncounted refusal for the expected outcome and modeled no completion.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.

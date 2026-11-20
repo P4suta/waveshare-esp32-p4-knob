@@ -528,6 +528,7 @@ A report that the host doesn't take within one second counts as lost too, so a h
 The USB component empties its report queue on the device task when the host leaves, suspends, or configures the bus.
 A bus reset clears the configuration and the report in the endpoint without a callback of the stack, so each configuration counts a down.
 The count of downs on the USB sheet includes each configuration, so a first plug-in shows one down.
+A completion or a failure of a report counts only while the link of that report holds, because a report in the endpoint survives a suspend.
 Each report carries the count of downs that its sender read, because a report can enter the queue after that reset.
 The device task discards a report with an earlier count before the next host arrives, and no counter changes, so no report of an earlier link reaches a later host.
 A port that fails to start leaves a link that stays down, and the tasks keep running.
@@ -617,6 +618,7 @@ The core task reads those counters on the same tick too and signals a scene for 
 The display task names the profile of each slot for the sheet `Profiles` from the slots that the run holds.
 The USB component queues each set of packets with the count of downs at its arrival and discards a set of an earlier link.
 It refuses a set while no host holds the instrument interface, by a flag that the device task sets at each round and clears at each down.
+It counts such a refused set as dropped.
 Its device task drops a set without a host on the interface or without room for its first packet.
 A set whose first packet left keeps its remaining packets for the next round, so a note-off follows its note-on.
 The card port takes the adapter of `card.rs`, which holds the six card wires and passes their numbers and regulator channel 4 to the C component `knob_card`.

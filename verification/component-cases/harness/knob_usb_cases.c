@@ -341,6 +341,7 @@ static void start(void)
     atomic_store(&s_midi_failed, 0);
     atomic_store(&s_midi_open, false);
     atomic_store(&s_configured, false);
+    s_endpoint_downs = 0;
     s_midi_holding = false;
     s_midi_sent = 0;
     queues_made = 0;
@@ -720,7 +721,31 @@ static void a_set_while_no_host_holds_the_instrument_interface_is_refused(void)
     device_step();
     REQUIRE(!knob_usb_midi_send(kick[1], 1, knob_usb_downs()));
     REQUIRE(uxQueueMessagesWaiting(s_midi) == 0);
-    REQUIRE(knob_usb_midi_failed() == 0);
+    REQUIRE(knob_usb_midi_failed() == 3);
+    REQUIRE(!knob_usb_midi_send(kick[1], 0, knob_usb_downs()));
+    REQUIRE(knob_usb_midi_failed() == 3);
+}
+
+/* The report waits in the endpoint across a suspend, and the host takes it after the end of the suspend. */
+static void a_completion_of_a_report_from_before_a_down_counts_nowhere(void)
+{
+    start();
+    host_arrives();
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.sent == 1);
+    uint32_t taken = knob_usb_taken();
+    host_suspends();
+    host_resumes();
+    tud_hid_report_complete_cb(0, press, sizeof press);
+    REQUIRE(knob_usb_taken() == taken);
+    tud_hid_report_failed_cb(0, HID_REPORT_TYPE_INPUT, press, 0);
+    REQUIRE(knob_usb_failed() == 0);
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.sent == 2);
+    tud_hid_report_complete_cb(0, press, sizeof press);
+    REQUIRE(knob_usb_taken() == taken + 1);
 }
 
 static void a_set_stamped_before_a_down_never_reaches_the_instrument_stream(void)
@@ -785,6 +810,7 @@ int main(void)
     RUN(a_pair_that_finds_room_for_its_note_on_alone_sends_its_note_off_next);
     RUN(a_set_without_room_for_its_first_packet_or_without_a_host_drops_and_counts);
     RUN(a_set_while_no_host_holds_the_instrument_interface_is_refused);
+    RUN(a_completion_of_a_report_from_before_a_down_counts_nowhere);
     RUN(a_set_stamped_before_a_down_never_reaches_the_instrument_stream);
     RUN(a_set_of_no_packet_or_of_too_many_or_past_a_full_queue_is_refused);
     return 0;
