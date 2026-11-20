@@ -115,6 +115,18 @@ A run of 6,000 seeds with 800 inputs each passed in a release build.
 The fuzz target `app_events` checks the same contracts with inputs that its bytes describe.
 It found the dropped release within 20,000 runs and passed 100,000 runs without it.
 
+`crates/device-runtime/tests/suite/random.rs` drives four seeds of 120 random inputs through the production tasks on the bench.
+It runs them under the built-in profile and under a profile with holds, a temporary layer, and the dial of Home Assistant.
+The inputs cover detents, keys, resting and moving contacts, the cable link, the radio hosts, the network, the broker, and the status of Home Assistant.
+They also cover console lines, host messages, an update that the host leaves after its first chunk, and steps of a disturbed clock.
+Each seed runs twice, and the two runs have to give equal logs of outputs.
+After the inputs lift with the cable link up and 6 s pass, the last report of each identifier on the cable link has to release.
+The test failed under the planted consumer press without its release, and a run of 150 seeds passed in a release build.
+A first version left a report unanswered across a drop of its link, and the report task waited for that answer for the rest of the run.
+The port contract asks the adapter to fail such a report as a lost link, so the test answers a report in flight that way before it drops the link.
+A check of the pixels past the round edge stayed green under a copy and a blend that ignored the edge.
+No run reached the minute that moves the frame, and no screen draws past the edge, so the tests of the interface crate keep that rule.
+
 ## Peripheral registry
 
 `verification/peripherals.toml` names each peripheral of the board with its port, its fake, and its end-to-end cases.
