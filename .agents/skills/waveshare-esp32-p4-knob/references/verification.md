@@ -220,6 +220,10 @@ A check after a failed second start has to meet the answer of the check before i
 The card check between the starts kept channel 4 for the card, so the second start failed at its claim with `ESP_ERR_INVALID_ARG` and the run failed.
 The shared claim of the supply component let the second start meet `ESP_ERR_TIMEOUT` again, and both checks answered `silent`.
 A crash line or a bootloader error fails the run with that line.
+A failed verdict also names how the emulator ended, by its status or by a stop of the probe, and the last five lines of its error stream.
+A stand-in emulator that named the machine and then reported a missing chip image failed the probe with that ending.
+Its fault read `probe never started; the emulator ended with exit status: 1`, followed by the line about the missing image.
+The test of the ending failed on its assertions with a stub before the ending existed.
 The emulated chip models no radio, USB port, display link, or external RAM.
 The probe covers startup, timers, and code that runs before a peripheral has to answer.
 Read the framework source for every driver default on a new peripheral path, because a rejected value can stop the program before any hardware answers.

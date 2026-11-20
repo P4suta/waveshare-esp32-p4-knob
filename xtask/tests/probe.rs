@@ -1,7 +1,7 @@
 use xtask::probe::{
     CardCheck, Direction, Observation, ProbeFault, RadioStart, Report, TIMER_SLACK_MILLISECONDS,
-    console_emulator_arguments, emulated_fuses, emulator_arguments, required_reports, settled,
-    verdict,
+    console_emulator_arguments, emulated_fuses, emulator_arguments, emulator_ending,
+    required_reports, settled, verdict,
 };
 
 const LOWEST_REVISION: u16 = 300;
@@ -463,4 +463,27 @@ fn the_console_run_carries_the_serial_port_over_the_standard_streams() {
         })
         .collect();
     assert_eq!(console, expected, "only the serial port changes");
+}
+
+#[test]
+fn the_ending_of_the_emulator_names_its_status_and_the_last_lines_of_its_error_stream() {
+    assert_eq!(
+        emulator_ending(Some("exit status: 1"), "a\nb\nc\nd\ne\nf\n"),
+        "the emulator ended with exit status: 1, and its error stream ended with: b | c | d | e | f"
+    );
+    assert_eq!(
+        emulator_ending(None, ""),
+        "the emulator ran until the probe stopped it, and its error stream stayed empty"
+    );
+    assert_eq!(
+        emulator_ending(Some("signal: 11 (SIGSEGV)"), "  \n\n"),
+        "the emulator ended with signal: 11 (SIGSEGV), and its error stream stayed empty"
+    );
+    assert_eq!(
+        emulator_ending(
+            None,
+            "qemu-system-riscv32: Could not find ROM image 'esp32p4-rom.bin'\n"
+        ),
+        "the emulator ran until the probe stopped it, and its error stream ended with: qemu-system-riscv32: Could not find ROM image 'esp32p4-rom.bin'"
+    );
 }

@@ -2,10 +2,10 @@ use crate::{TaskError, at, digest, run};
 use object::{Object, ObjectSymbol};
 use p4knob_bsp::stack::{MAIN_STACK_BYTES, TASKS_FUTURE_BYTES};
 use std::{
-    env, fs,
+    env, fmt, fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -19,7 +19,7 @@ use xtask::{
     image::{self, Expectation},
     probe::{
         CardCheck, RadioStart, console_emulator_arguments, console_typing_due, device_settled,
-        device_verdict, emulated_fuses, emulator_arguments, settled, verdict,
+        device_verdict, emulated_fuses, emulator_arguments, emulator_ending, settled, verdict,
     },
 };
 
@@ -472,13 +472,59 @@ fn emulator() -> Result<PathBuf, TaskError> {
     }
 }
 
+/// What an emulator run printed on its serial port, and how the emulator ended.
+struct Run {
+    transcript: String,
+    /// The words of [`emulator_ending`], which a failed verdict names.
+    ending: String,
+}
+
+impl Run {
+    /// Names the fault of a verdict with the ending of the emulator.
+    fn fault(&self, transcript: &Path, fault: impl fmt::Display) -> TaskError {
+        at(transcript, format!("{fault}; {}", self.ending))
+    }
+}
+
+/// Reads the error stream of the emulator on a thread of its own, so a full pipe never stops the emulator.
+fn collected(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        // A read fault ends the stream with the bytes so far, which the ending shows.
+        let _ = stream.read_to_end(&mut bytes);
+        bytes
+    })
+}
+
+/// Stops an emulator that still runs, and names how it ended with the end of its error stream.
+fn ended(
+    emulator: &Path,
+    child: &mut Child,
+    exit: Option<String>,
+    errors: thread::JoinHandle<Vec<u8>>,
+) -> Result<String, TaskError> {
+    match child.kill() {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+        Err(error) => return Err(at(emulator, error)),
+    }
+    child.wait().map_err(|error| at(emulator, error))?;
+    let errors = errors
+        .join()
+        .map_err(|_| at(emulator, "the reader of the error stream stopped"))?;
+    Ok(emulator_ending(
+        exit.as_deref(),
+        &String::from_utf8_lossy(&errors),
+    ))
+}
+
 fn emulate(
     emulator: &Path,
     image: &Path,
     fuses: &Path,
     transcript: &Path,
     settled: fn(&str) -> bool,
-) -> Result<String, TaskError> {
+) -> Result<Run, TaskError> {
     fs::write(fuses, emulated_fuses()).map_err(|error| at(fuses, error))?;
     match fs::remove_file(transcript) {
         Ok(()) => {}
@@ -492,10 +538,18 @@ fn emulate(
             text(transcript)?,
         ))
         .stdin(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| at(emulator, error))?;
+    let errors = collected(
+        child
+            .stderr
+            .take()
+            .ok_or_else(|| at(emulator, "the emulator gave no error stream"))?,
+    );
     let started = Instant::now();
     let mut seen = String::new();
+    let mut exit = None;
     while started.elapsed() < EMULATION_LIMIT && !settled(&seen) {
         thread::sleep(EMULATION_POLL);
         seen = match fs::read(transcript) {
@@ -503,21 +557,16 @@ fn emulate(
             Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
             Err(error) => return Err(at(transcript, error)),
         };
-        if child
-            .try_wait()
-            .map_err(|error| at(emulator, error))?
-            .is_some()
-        {
+        if let Some(status) = child.try_wait().map_err(|error| at(emulator, error))? {
+            exit = Some(status.to_string());
             break;
         }
     }
-    match child.kill() {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-        Err(error) => return Err(at(emulator, error)),
-    }
-    child.wait().map_err(|error| at(emulator, error))?;
-    Ok(seen)
+    let ending = ended(emulator, &mut child, exit, errors)?;
+    Ok(Run {
+        transcript: seen,
+        ending,
+    })
 }
 
 /// Runs an image whose serial port the run reads and types into, and writes what the port printed to the transcript.
@@ -529,17 +578,21 @@ fn emulate_console(
     fuses: &Path,
     transcript: &Path,
     settled: fn(&str) -> bool,
-) -> Result<String, TaskError> {
+) -> Result<Run, TaskError> {
     fs::write(fuses, emulated_fuses()).map_err(|error| at(fuses, error))?;
     let mut child = Command::new(emulator)
         .args(console_emulator_arguments(text(image)?, text(fuses)?))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| at(emulator, error))?;
-    let (Some(mut input), Some(mut output)) = (child.stdin.take(), child.stdout.take()) else {
+    let (Some(mut input), Some(mut output), Some(error_stream)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
         return Err(at(emulator, "the emulator gave no standard streams"));
     };
+    let errors = collected(error_stream);
     let (printed, chunks) = mpsc::channel();
     let reader = thread::spawn(move || {
         let mut chunk = [0; 4_096];
@@ -556,6 +609,7 @@ fn emulate_console(
     let mut bytes = Vec::new();
     let mut seen = String::new();
     let mut typed = 0;
+    let mut exit = None;
     while started.elapsed() < EMULATION_LIMIT && !settled(&seen) {
         thread::sleep(EMULATION_POLL);
         bytes.extend(chunks.try_iter().flatten().flatten());
@@ -567,27 +621,22 @@ fn emulate_console(
                 .map_err(|error| at(emulator, error))?;
             typed += 1;
         }
-        if child
-            .try_wait()
-            .map_err(|error| at(emulator, error))?
-            .is_some()
-        {
+        if let Some(status) = child.try_wait().map_err(|error| at(emulator, error))? {
+            exit = Some(status.to_string());
             break;
         }
     }
-    match child.kill() {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-        Err(error) => return Err(at(emulator, error)),
-    }
-    child.wait().map_err(|error| at(emulator, error))?;
+    let ending = ended(emulator, &mut child, exit, errors)?;
     drop(input);
     reader
         .join()
         .map_err(|_| at(emulator, "the reader of the serial port stopped"))?;
     bytes.extend(chunks.try_iter().flatten().flatten());
     fs::write(transcript, &bytes).map_err(|error| at(transcript, error))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok(Run {
+        transcript: String::from_utf8_lossy(&bytes).into_owned(),
+        ending,
+    })
 }
 
 /// Runs the probe program on the emulated chip and judges what it printed.
@@ -601,8 +650,9 @@ pub fn probe() -> Result<(), TaskError> {
     let transcript = Path::new(IMAGES).join("probe.log");
     merged(variant, &release, PROBE_BINARY, &EMULATED_FLASH, &image)?;
     let fuses = Path::new(IMAGES).join("probe-fuses.bin");
-    let seen = emulate(&emulator, &image, &fuses, &transcript, settled)?;
-    let observation = verdict(&seen, LOWEST_REVISION).map_err(|fault| at(&transcript, fault))?;
+    let run = emulate(&emulator, &image, &fuses, &transcript, settled)?;
+    let observation =
+        verdict(&run.transcript, LOWEST_REVISION).map_err(|fault| run.fault(&transcript, fault))?;
     let word = |start: &RadioStart| match start {
         RadioStart::Started => "started",
         RadioStart::Failed(_) => "failed",
@@ -637,9 +687,9 @@ pub fn probe() -> Result<(), TaskError> {
     let image = Path::new(IMAGES).join(format!("{PROGRAM}-probe.bin"));
     let transcript = Path::new(IMAGES).join(format!("{PROGRAM}-probe.log"));
     merged(variant, &release, PROGRAM, &EMULATED_FLASH, &image)?;
-    let seen = emulate_console(&emulator, &image, &fuses, &transcript, device_settled)?;
-    let device =
-        device_verdict(&seen, TASKS_FUTURE_BYTES).map_err(|fault| at(&transcript, fault))?;
+    let run = emulate_console(&emulator, &image, &fuses, &transcript, device_settled)?;
+    let device = device_verdict(&run.transcript, TASKS_FUTURE_BYTES)
+        .map_err(|fault| run.fault(&transcript, fault))?;
     println!(
         "phase=probe program={PROGRAM} future_bytes={} main_stack_free={} reads={} waits={} boot_key_high={} power_key_high={} usb_started={} guard_started={} store_opened={} transcript={} verdict=passed",
         device.future_bytes,

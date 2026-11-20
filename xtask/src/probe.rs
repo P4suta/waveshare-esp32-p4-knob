@@ -626,6 +626,36 @@ pub fn device_verdict(
     })
 }
 
+/// The last lines of the error stream of an emulator that a failed verdict names.
+const ENDING_LINES: usize = 5;
+
+/// Names how an emulator run ended, with the status of an emulator that ended on its own and the last lines of its error stream.
+///
+/// A verdict that fails names it, because an emulator that stops before the program prints names its cause there alone.
+#[must_use]
+pub fn emulator_ending(exit: Option<&str>, errors: &str) -> String {
+    let how = exit.map_or_else(
+        || "the emulator ran until the probe stopped it".to_owned(),
+        |status| format!("the emulator ended with {status}"),
+    );
+    let lines: Vec<&str> = errors
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let last = lines
+        .get(lines.len().saturating_sub(ENDING_LINES)..)
+        .unwrap_or_default();
+    if last.is_empty() {
+        format!("{how}, and its error stream stayed empty")
+    } else {
+        format!(
+            "{how}, and its error stream ended with: {}",
+            last.join(" | ")
+        )
+    }
+}
+
 /// The fuse contents of a chip of revision 3.1 whose block version marks the converter as calibrated.
 ///
 /// Without that block version, startup calibrates the analog converter itself, which the emulator doesn't model.
