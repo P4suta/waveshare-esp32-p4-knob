@@ -192,6 +192,7 @@ The device confirms a keep of the credentials as kind `0x86` and a forget as kin
 The decoder refuses another format, an unknown kind, a payload of another length than the layout of its kind, and a field outside its range.
 A credentials message carries its record whole, from 0 to 128 bytes, so the credentials decoder of the core judges an empty record too.
 The new kinds keep format 1, because every earlier kind keeps its layout and an earlier decoder refuses an unknown kind.
+The [host link format record](../../../../docs/adr/add-host-link-kinds-under-format-1-until-a-release.md) states when a kind takes a new format.
 A slot, a volume level, and a local offset have types that hold their range, so an encoder never writes a message that the decoder refuses.
 A credentials record has such a type too, and its debug form shows its length alone, because the record holds the passphrase as given.
 
@@ -234,6 +235,7 @@ The link task passes the stored host to the radio before it watches a link, and 
 It sends the releases to a radio host that carries before the move, and it counts the radio as lost until the next host comes up.
 After a move, the adapter reports the link of the chosen host alone, so a change that the earlier host left never counts.
 A pairing takes the same releases and counts the radio as lost until a new host bonds in the place of the chosen one.
+The radio adapter keeps the bond of the chosen host until a new host bonds, so a pairing that ends without a new host leaves the earlier host in place.
 The core forgets what was down on a lost link.
 A link that stops carrying while its host stays takes the releases of every report from the link task first.
 The firmware fills the radio port with a placeholder whose link never comes up, until the wireless issues start the coprocessor.

@@ -55,7 +55,7 @@ fn radio_start() {
 /// Starts the display link on the second core and reports whether the driver took the clock source.
 ///
 /// The driver stops the program when it rejects the source.
-/// The emulator never reports a locked clock generator, so a call that is still waiting has passed that check.
+/// The emulator never reports a locked clock generator, so a call that's still waiting has passed that check.
 /// The waiting call yields without sleeping, so it runs on the core that the main task doesn't use.
 fn display_clock(link: DSI<'static>) -> Result<(), EspError> {
     let (outcome, observed) = sync_channel(1);

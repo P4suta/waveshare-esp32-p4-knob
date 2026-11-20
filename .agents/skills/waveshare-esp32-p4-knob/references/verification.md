@@ -955,5 +955,7 @@ The pairing brought the host size to 6,928 bytes and the emulated size to 5,240 
 The credentials store brought the host size to 7,000 bytes, and the emulated size stayed at 5,240 bytes.
 The storage adapter of the credentials brought the emulated size to 5,264 bytes.
 The free main stack after the emulated run fell from 48,220 to 45,368 bytes with that adapter, and earlier runs varied by about 100 bytes.
+A change that pushes the host size past 8,192 bytes moves the shared state of the tasks out of the run future before the bound grows.
+That state takes 1,208 bytes on the host, and a static of the firmware would also take it off the main stack of the device.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.
