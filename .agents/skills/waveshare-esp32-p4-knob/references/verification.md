@@ -1114,6 +1114,9 @@ The refusal of a zero octet in a network name rests on the layout of the station
 No session has shown how the closed Wi-Fi library reads a name with a zero octet.
 No device has written an image over the air.
 No device has confirmed an updated image, and no device has returned to the image before an update.
+The guide first named `state=unknown` for the first start after a console write, a reading of the update API alone.
+The bootloader writes a valid entry for the first update slot when it starts that slot from blank update data, so the guide names `state=valid` since then.
+No check reads the bootloader or a device, so the wrong line passed every gate until a reading of the bootloader source.
 The descriptor of every built image names the project `libespidf`, so the check can't tell the `knob` program from the bring-up program.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.

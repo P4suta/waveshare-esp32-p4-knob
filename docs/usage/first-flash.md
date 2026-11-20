@@ -58,7 +58,9 @@ The program prints a start line with the levels of both keys and the start of th
 The level of the `PWR` key at rest settles its open polarity, and the `BOOT` key reads high at rest.
 Three status lines follow at intervals of 1.5 s with the counts of switch reads, clock waits, panel resets, and lost samples.
 Each status line also gives the fewest free bytes of the main stack so far, and the device record keeps the last one.
-The line `knob image state=unknown confirmed=no` follows them, because a write over the console leaves no slot state for the running image.
+The line `knob image state=valid confirmed=no` follows them.
+The bootloader of release `v5.5.6` [writes a valid entry](https://github.com/espressif/esp-idf/blob/v5.5.6/components/bootloader_support/src/bootloader_utility.c#L486-L500) for the first update slot when it starts that slot from blank update data.
+That line is an inference from the source, because no device has printed it.
 The growth of the read count between two status lines gives the period of the sampler callback, which the program sets to 500 µs.
 
 Type `help` and a line end in the window of `espflash monitor`, and check that a line that starts with `console commands` follows.
@@ -196,6 +198,7 @@ The new image confirms itself about 4.5 s after its tasks start, and a reset bef
 Wait ten seconds and flip the plug to the console side.
 The boot log of the framework names the `App version` and the `ELF file SHA256` of the running image.
 Write both, and the line `knob image` that follows the status statements, which reads `state=valid confirmed=no` after a confirmed update.
+No device has printed that line after an update, so it stays an inference from the update API and the bootloader source.
 A version of the image before points at a rollback, and the device record keeps the boot log for that case.
 
 ## Network credentials from the Mac
