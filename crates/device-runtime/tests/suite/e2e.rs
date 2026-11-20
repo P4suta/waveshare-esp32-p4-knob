@@ -4917,12 +4917,36 @@ fn packets(bench: &Bench<'_>) -> Vec<[u8; 4]> {
 const KICK: [[u8; 4]; 2] = [[0x09, 0x99, 36, 100], [0x08, 0x89, 36, 64]];
 
 #[test]
-fn a_relative_step_reaches_the_instrument_interface_as_one_packet() -> io::Result<()> {
+fn a_set_without_a_usb_host_never_reaches_the_instrument_interface() -> io::Result<()> {
     bench!(_rig, bench, mixer());
     bench.advance_us(CONTROLLER_START_US)?;
     bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        packets(&bench),
+        Vec::<[u8; 4]>::new(),
+        "a step without a USB host"
+    );
+    bench.link(true)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        packets(&bench),
+        [[0x0B, 0xB9, 16, 65]],
+        "the step after the USB link came up"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_relative_step_reaches_the_instrument_interface_as_one_packet() -> io::Result<()> {
+    bench!(_rig, bench, mixer());
+    bench.advance_us(CONTROLLER_START_US)?;
+    bench.link(true)?;
+    bench.detent(Turn::Clockwise)?;
     assert_eq!(packets(&bench), [[0x0B, 0xB9, 16, 65]]);
-    assert_eq!(bench.sent, [], "a MIDI step sends no report");
+    assert_eq!(
+        bench.sent, RELEASES,
+        "a MIDI step sends no report after the releases of the link"
+    );
     Ok(())
 }
 
@@ -4930,6 +4954,7 @@ fn a_relative_step_reaches_the_instrument_interface_as_one_packet() -> io::Resul
 fn a_note_reaches_the_instrument_interface_as_a_pair() -> io::Result<()> {
     bench!(_rig, bench, mixer());
     bench.advance_us(CONTROLLER_START_US)?;
+    bench.link(true)?;
     bench.rest(CENTER, 60_000)?;
     bench.lift()?;
     assert_eq!(packets(&bench), KICK);
@@ -4944,6 +4969,7 @@ fn a_note_reaches_the_instrument_interface_as_a_pair() -> io::Result<()> {
 fn a_pair_without_room_for_both_packets_drops_whole() -> io::Result<()> {
     bench!(rig, bench, mixer());
     bench.advance_us(CONTROLLER_START_US)?;
+    bench.link(true)?;
     rig.midi.room(1);
     bench.rest(CENTER, 60_000)?;
     bench.lift()?;

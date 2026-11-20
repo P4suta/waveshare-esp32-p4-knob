@@ -2420,21 +2420,28 @@ impl CardIo for FakeCard<'_> {
     }
 }
 
-/// The instrument interface of the USB port, with the room that its queue has for the packets of one transition.
+/// The instrument interface of the USB port, with the room that its queue has for the packets of one transition and whether a USB host holds it.
 pub struct Instrument {
     room: Cell<usize>,
+    hosted: Cell<bool>,
 }
 
 impl Instrument {
     const fn new() -> Self {
         Self {
             room: Cell::new(Packets::MOST),
+            hosted: Cell::new(false),
         }
     }
 
     /// Gives the queue room for this many packets of one transition.
     pub fn room(&self, packets: usize) {
         self.room.set(packets);
+    }
+
+    /// Lets a USB host hold the interface or leave it, as the USB link of the bench comes up or goes down.
+    pub fn host(&self, held: bool) {
+        self.hosted.set(held);
     }
 }
 
@@ -2446,7 +2453,8 @@ pub struct FakeMidi<'a> {
 
 impl MidiIo for FakeMidi<'_> {
     fn send(&mut self, packets: &[[u8; 4]]) -> Result<(), MidiRefused> {
-        if packets.len() > self.instrument.room.get() {
+        // The USB component refuses a set while no host holds the interface, as the port contract asks.
+        if !self.instrument.hosted.get() || packets.len() > self.instrument.room.get() {
             return Err(MidiRefused);
         }
         let at = self.clock.now().0;
@@ -3427,6 +3435,7 @@ impl<'a> Bench<'a> {
     ///
     /// Returns an error when the tasks dropped the link port.
     pub fn queue_link(&self, up: bool) -> io::Result<()> {
+        self.rig.midi.host(up);
         self.wires
             .link
             .send(up)

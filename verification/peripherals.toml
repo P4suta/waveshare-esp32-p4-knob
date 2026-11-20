@@ -142,6 +142,7 @@ name = "instrument interface"
 port = "MidiIo"
 fake = "FakeMidi"
 cases = [
+  "a_set_without_a_usb_host_never_reaches_the_instrument_interface",
   "a_relative_step_reaches_the_instrument_interface_as_one_packet",
   "a_note_reaches_the_instrument_interface_as_a_pair",
   "a_pair_without_room_for_both_packets_drops_whole",

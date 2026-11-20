@@ -269,7 +269,8 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
         kinds, built_in,
         "the built-in profile binds no MIDI action, and no script carries credentials, their joins, a client of a broker, or images over the serial channel"
     );
-    let steps = parse("wait 600\nturn cw\n").map_err(io::Error::other)?;
+    // The instrument interface takes packets while a USB host holds the link.
+    let steps = parse("link up\nwait 600\nturn cw\n").map_err(io::Error::other)?;
     let mixed = replay(&mixer(), &steps)?.log();
     let packets = lines(&mixed, "midi");
     assert_eq!(packets.len(), 1, "{mixed}");

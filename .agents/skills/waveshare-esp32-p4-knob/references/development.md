@@ -720,6 +720,7 @@ The chip of the bench names the node `p4knob-0a1b2c`.
 The bench holds both radio parts.
 The preparation of a case takes the Bluetooth part off with `RadioHosts::remove` or the Wi-Fi part with `Network::remove_radio`.
 The fake of the radio drops a change of a host other than the chosen one, as the port contract asks.
+The fake of the instrument port refuses each set while no USB host holds the link of the bench, as the USB component does.
 The fake of the program reads at the period of the sampler and gives no free stack, because the host holds no main task to measure.
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.

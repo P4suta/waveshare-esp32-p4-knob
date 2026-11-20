@@ -1201,6 +1201,9 @@ The delivery rule of the board crate now counts a report that waits one second a
 The second review found that a refused set of instrument packets counted nowhere, although the count of dropped sets promises to include it.
 It also found that a report in the input endpoint survived a suspend, and its late completion would have counted as the completion of the next delivery.
 The violated contracts were that count and the report port, and the component cases had taken the uncounted refusal for the expected outcome and modeled no completion.
+The second review also found that the bench fake of the instrument port took packets without a USB host.
+The instrument cases then proved a delivery that the firmware no longer makes.
+The fake now refuses such a set, and the instrument cases bring the USB link up first.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.
