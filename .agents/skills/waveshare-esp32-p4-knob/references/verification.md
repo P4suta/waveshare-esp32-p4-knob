@@ -702,6 +702,9 @@ They refuse each form of words outside the three.
 They reject a fault or a request whose text or debug form shows the synthetic passphrase as text, in hexadecimal, or as a list of numbers.
 A first fault that kept the line failed that test.
 Three temporary changes failed the others: a kept carriage return, an option word taken as a network name, and a line that loses its trailing spaces.
+A test runs the program with a network name of the byte `0xFF` and requires a usage fault with exit status 1.
+It failed with the exit status 101 of a panic, because the program read its words through `env::args`.
+The parser tests took their words as text, so no test had crossed the process boundary with a word that isn't UTF-8.
 The daemon tests select once for each change of app, fall back to the default slot, send each change of volume once, and run only mapped commands.
 They fall back to the default slot for a slot that the welcome names as empty or that the device refuses.
 A reconnected daemon selects nothing that the welcome names as active.

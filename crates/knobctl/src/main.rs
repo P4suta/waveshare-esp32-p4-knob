@@ -344,9 +344,22 @@ fn run(arguments: &[String]) -> Result<(), Fault> {
     Ok(())
 }
 
+/// Takes the words of the program as UTF-8 text, and refuses a word that isn't instead of stopping.
+fn words() -> Result<Vec<String>, Fault> {
+    env::args_os()
+        .skip(1)
+        .map(|word| {
+            word.into_string().map_err(|_| {
+                Fault::Usage(
+                    "an argument isn't UTF-8, and knobctl takes its words as UTF-8 text".to_owned(),
+                )
+            })
+        })
+        .collect()
+}
+
 fn main() -> ExitCode {
-    let arguments: Vec<String> = env::args().skip(1).collect();
-    match run(&arguments) {
+    match words().and_then(|arguments| run(&arguments)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(fault) => {
             eprintln!("error: {fault}");

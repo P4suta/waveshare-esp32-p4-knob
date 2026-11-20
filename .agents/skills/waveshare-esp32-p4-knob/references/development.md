@@ -422,7 +422,9 @@ A departure of the program resets the frame decoder, and a reply or a host actio
 `wifi --open SSID` hands it an open network, and `wifi --forget` asks it to forget its credentials.
 The line ends at its first line feed, a carriage return before that feed leaves with it, and every other byte belongs to the passphrase.
 The command checks the name and the passphrase with the constructors of the core before it opens the channel, and neither its output nor its faults show the passphrase.
-The program takes its arguments as UTF-8 text, so it passes no network name that isn't UTF-8, though the core accepts one.
+The program takes its words as UTF-8 text and refuses a word that isn't with a usage fault, though the core accepts such a name.
+Through `mise x`, a word that isn't UTF-8 reaches the program with the replacement character `U+FFFD` in place of each such byte, so the program can't refuse it there.
+The terminal echoes a passphrase typed at the prompt, because the program reads standard input without turning the echo off.
 A layer of the text takes a `channel` from 1 to 16 and leaves it out for the first channel.
 A binding or a soft key takes a `midi` action, such as `{ midi = { relative = { controller = 16, encoding = "binary_offset" } } }`.
 A note takes `note` and `velocity`, a control change takes `controller` and `value`, and a program change takes its number.
