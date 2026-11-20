@@ -418,7 +418,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    /// The tools in the order of the tool list.
+    /// Every tool.
     pub const ALL: [Self; 5] = [
         Self::Clock,
         Self::Countdown,
@@ -426,6 +426,8 @@ impl Tool {
         Self::Focus,
         Self::Alarm,
     ];
+    /// The tools that run and pause, in the order of the timers list.
+    pub const TIMERS: [Self; 3] = [Self::Countdown, Self::Stopwatch, Self::Focus];
 }
 
 /// What the view of a tool shows, in whole seconds.

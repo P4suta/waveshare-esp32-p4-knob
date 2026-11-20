@@ -3,25 +3,40 @@
 use crate::{
     ports::{ByteLink, CredentialsStore, LinkLost, ProfileStore, Timebase, UpdateIo},
     slots::{HostMemory, Restart, Slots},
-    state::System,
+    state::{HostAsk, System},
 };
 use device_core::{
     app::Event,
+    binding::Name,
     diagnostics::LinkCounters,
+    host::{Dial, DialEvent, Gauge, GaugeLabel, Gauges},
     profile::{self, RECORD_CAPACITY},
     update::{self, Transfer, TransferFault},
     wifi,
 };
-use embassy_futures::select::{Either, select};
+use embassy_futures::select::{Either3, select3};
 use host_link::{
     frame::{self, Decoder, Feed},
-    message::{self, CHUNK_LIMIT, CREDENTIALS_LIMIT, Kind, Message, MessageFault, Refusal, Slot},
+    message::{
+        self, CHUNK_LIMIT, CREDENTIALS_LIMIT, DIAL_LABEL_LIMIT, GAUGE_LABEL_LIMIT, GAUGES_LIMIT,
+        GaugeList, Kind, Message, MessageFault, Refusal, Slot,
+    },
 };
 use pcf85063::Kept;
 
 const _: () = assert!(
     wifi::RECORD_CAPACITY <= CREDENTIALS_LIMIT,
     "a host message has to carry the longest credentials record"
+);
+
+const _: () = assert!(
+    DIAL_LABEL_LIMIT == Name::CAPACITY && GAUGE_LABEL_LIMIT == GaugeLabel::CAPACITY,
+    "a host message carries each label that the core takes and no longer one"
+);
+
+const _: () = assert!(
+    GAUGES_LIMIT == Gauges::MOST,
+    "a host message carries as many gauges as the core takes"
 );
 
 const _: () = assert!(
@@ -58,6 +73,10 @@ enum Answer<'r> {
     Restart(Message<'r>),
     /// The update slot took a whole image, so the board starts it after the reply.
     Boot(Message<'r>),
+    /// Hand the core a dial that the core accepted, and confirm it to the host.
+    Dial(Dial),
+    /// Hand the core a change of the dial that the host shows.
+    Event(Event),
 }
 
 const fn refused(kind: Kind, reason: Refusal) -> Answer<'static> {
@@ -73,6 +92,20 @@ const fn reason(fault: TransferFault) -> Refusal {
         TransferFault::Order { .. } => Refusal::Order,
         TransferFault::Image(_) => Refusal::Image,
     }
+}
+
+/// The gauges of a message as the core takes them, or none when the core refuses a label.
+fn gauges_of(list: GaugeList<'_>) -> Option<Gauges> {
+    let mut given = list.gauges();
+    let first = given.next()?;
+    let first = Gauge::new(first.label, first.percent.percent())?;
+    let mut held = [first; Gauges::MOST];
+    let mut count = 1;
+    for (place, gauge) in held.iter_mut().skip(1).zip(given) {
+        *place = Gauge::new(gauge.label, gauge.percent.percent())?;
+        count += 1;
+    }
+    Gauges::new(held.get(..count)?)
 }
 
 /// The update port with the update that a host opened and hasn't finished.
@@ -144,6 +177,7 @@ impl<U: UpdateIo> Updating<U> {
 /// A kept or forgotten record wakes the network task, which reads the store again.
 /// An update writes each chunk that the transfer of the core took, in order.
 /// The slot takes no byte of an image before its first bytes pass the update check.
+/// A dial and the gauges pass the constructors of the core, and the gauges that pass take the place of the earlier ones in the shared state.
 fn answer<'r>(
     message: Message<'_>,
     system: &System,
@@ -213,6 +247,24 @@ fn answer<'r>(
         Message::Update { length } => updating.open(length),
         Message::Chunk { offset, bytes } => updating.take(offset, bytes.bytes()),
         Message::Finish => updating.finish(),
+        Message::Dial {
+            lowest,
+            highest,
+            value,
+            label,
+        } => match Dial::new(label.bytes(), lowest, highest, value) {
+            Ok(dial) => Answer::Dial(dial),
+            Err(_) => refused(Kind::Dial, Refusal::Dial),
+        },
+        Message::Set { value } => Answer::Event(Event::DialSet(value)),
+        Message::Close => Answer::Event(Event::DialClosed),
+        Message::Gauges { gauges } => match gauges_of(gauges) {
+            Some(gauges) => {
+                system.gauges.set(system.gauges.get().given(gauges));
+                Answer::Nothing
+            }
+            None => refused(Kind::Gauges, Refusal::Gauge),
+        },
         Message::Welcome { .. }
         | Message::Record { .. }
         | Message::Action { .. }
@@ -222,7 +274,11 @@ fn answer<'r>(
         | Message::Forgotten
         | Message::Opened
         | Message::Taken { .. }
-        | Message::Updated => refused(message.kind(), Refusal::Unexpected),
+        | Message::Updated
+        | Message::Shown
+        | Message::Turned { .. }
+        | Message::Tapped { .. }
+        | Message::Closed => refused(message.kind(), Refusal::Unexpected),
     }
 }
 
@@ -250,9 +306,11 @@ async fn send(
     serial.write(out.get(..framed).unwrap_or_default()).await
 }
 
-/// Answers each message of the program on the host and passes each host action of the core to it.
+/// Answers each message of the program on the host and passes each host action and each detent, press, and close of the dial to it.
 ///
 /// A departure of the program drops the frame that it began and abandons an open update, and a message that finds no program goes nowhere.
+/// A departure also closes the dial of the host and marks its gauges as the gauges of a host that left.
+/// The close of the dial leaves after the asks that wait, so a press before the close reaches the host first.
 /// The run ends once the store took a written profile, even when its confirmation finds no program.
 /// A finished update asks the board to start the new image after its confirmation, even when that confirmation finds no program.
 /// A host time reaches the core and the real-time clock with the instant of its arrival.
@@ -282,18 +340,37 @@ pub async fn serial_task(
     let mut decoder = Decoder::new(frame);
     let mut chunk = [0; CHUNK];
     loop {
-        let count = match select(serial.read(&mut chunk), system.asks.receive()).await {
-            Either::First(Ok(count)) => count,
-            Either::First(Err(LinkLost)) => {
+        let waited = select3(
+            serial.read(&mut chunk),
+            system.asks.receive(),
+            system.dial_closed.wait(),
+        )
+        .await;
+        let count = match waited {
+            Either3::First(Ok(count)) => count,
+            Either3::First(Err(LinkLost)) => {
                 decoder.reset();
                 updating.abandon();
                 tally(system, |counters| {
                     counters.departures = counters.departures.saturating_add(1);
                 });
+                system.gauges.set(system.gauges.get().left());
+                system.events.send(Event::HostLeft).await;
                 continue;
             }
-            Either::Second(id) => {
-                let _gone = send(&mut serial, &Message::Action { id }, payload, out).await;
+            Either3::Second(ask) => {
+                let told = match ask {
+                    HostAsk::Action(id) => Message::Action { id },
+                    HostAsk::Dial(DialEvent::Turned { clockwise, value }) => {
+                        Message::Turned { clockwise, value }
+                    }
+                    HostAsk::Dial(DialEvent::Tapped { value }) => Message::Tapped { value },
+                };
+                let _gone = send(&mut serial, &told, payload, out).await;
+                continue;
+            }
+            Either3::Third(()) => {
+                let _gone = send(&mut serial, &Message::Closed, payload, out).await;
                 continue;
             }
         };
@@ -375,6 +452,11 @@ pub async fn serial_task(
                     let _gone = send(&mut serial, &reply, payload, out).await;
                     updating.port.boot();
                 }
+                Answer::Dial(dial) => {
+                    system.events.send(Event::DialOpened(dial)).await;
+                    let _gone = send(&mut serial, &Message::Shown, payload, out).await;
+                }
+                Answer::Event(event) => system.events.send(event).await,
             }
         }
     }

@@ -12,6 +12,7 @@ use device_core::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
     },
+    host::{Dial, Gauge, Gauges, HostGauges},
     input::{contact::Point, target::Target},
     layout,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
@@ -23,7 +24,7 @@ use device_core::{
     },
     shift::Shift,
     sound::{Loudness, Voice},
-    system::{Radios, SettingsRow, SystemRow, SystemRows, WirelessRow, WirelessRows},
+    system::{Radios, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow, WirelessRows},
     tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
     update::{self, Revision},
     wifi::{
@@ -43,16 +44,17 @@ use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
     screen::{
-        AudioSheet, BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView,
-        Level, LinkSheet, MicrophonesSheet, ProfilesSheet, ProgramSheet, RingMenu, SettingsList,
-        Shelf, SystemList, ToolView, UsbSheet, ValueList, WifiSheet, WirelessList,
+        AudioSheet, BatteryView, BusSheet, CardSheet, DialView, DisplayList, Entry, GaugesSheet,
+        KeyGrid, LayerView, Level, LinkSheet, MicrophonesSheet, ProfilesSheet, ProgramSheet,
+        RingMenu, SettingsList, Shelf, SystemList, ToolView, UsbSheet, ValueList, WifiSheet,
+        WirelessList,
     },
 };
 use host_link::{
     FRAME_CAPACITY, frame,
     message::{
-        CHUNK_LIMIT, CredentialsRecord, ImageChunk, Kind, Level as HostLevel, Message, Offset,
-        Refusal, Slot,
+        CHUNK_LIMIT, CredentialsRecord, DialLabel, Gauge as HostGauge, GaugeList, ImageChunk, Kind,
+        Level as HostLevel, Message, Offset, Refusal, Slot,
     },
 };
 use p4knob_bsp::{
@@ -3626,12 +3628,14 @@ fn a_countdown_that_ends_plays_the_signal_whatever_the_vibration_setting() -> io
     open_row(&mut bench, SystemRow::Tools)?;
     bench.press(Key::Boot)?;
     bench.detent(Turn::Clockwise)?;
+    // The timers row opens the timers list with the countdown highlighted.
+    bench.press(Key::Boot)?;
     bench.press(Key::Boot)?;
     for _ in 0..4 {
         bench.detent(Turn::Counterclockwise)?;
     }
     bench.press(Key::Boot)?;
-    for _ in 0..3 {
+    for _ in 0..4 {
         bench.press(Key::Power)?;
     }
     assert_eq!(
@@ -4275,11 +4279,15 @@ const ARMED_AT_21_35: Settings = armed_at(21 * 60 + 35);
 /// The tool `Alarm` armed at 06:55, one step before its default time.
 const ARMED_AT_06_55: Settings = armed_at(6 * 60 + 55);
 
-/// Opens the tool `Alarm`, the last row of the tool list, from the layer view of the built-in profile.
+/// Opens the tool `Alarm` from the layer view of the built-in profile.
 fn open_alarm(bench: &mut Bench<'_>) -> io::Result<()> {
     open_row(bench, SystemRow::Tools)?;
     bench.press(Key::Boot)?;
-    for _ in 1..Tool::ALL.len() {
+    let place = ToolRow::ALL
+        .iter()
+        .position(|row| *row == ToolRow::Tool(Tool::Alarm))
+        .ok_or_else(|| io::Error::other("the tool list holds the alarm"))?;
+    for _ in 0..place {
         bench.detent(Turn::Clockwise)?;
     }
     bench.press(Key::Boot)
@@ -4855,11 +4863,20 @@ fn a_detent_ticks_the_speaker_once_at_the_stored_loudness() -> io::Result<()> {
     ticks_at(|rig| rig.store.keep(&LOUD), Loudness::Loud)
 }
 
-/// Opens the countdown tool from the layer view, sets it to one minute, and starts it.
+/// Returns from the countdown tool through the timers list, the tool list, and the system list to the layer view.
+fn leave_the_countdown(bench: &mut Bench<'_>) -> io::Result<()> {
+    for _ in 0..4 {
+        bench.press(Key::Power)?;
+    }
+    Ok(())
+}
+
+/// Opens the countdown tool from the layer view through the timers list, sets it to one minute, and starts it.
 fn start_a_minute(bench: &mut Bench<'_>) -> io::Result<()> {
     open_row(bench, SystemRow::Tools)?;
     bench.press(Key::Boot)?;
     bench.detent(Turn::Clockwise)?;
+    bench.press(Key::Boot)?;
     bench.press(Key::Boot)?;
     for _ in 0..4 {
         bench.detent(Turn::Counterclockwise)?;
@@ -4883,9 +4900,7 @@ fn a_countdown_that_ends_plays_three_tones_whatever_the_sound_setting() -> io::R
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     start_a_minute(&mut bench)?;
-    for _ in 0..3 {
-        bench.press(Key::Power)?;
-    }
+    leave_the_countdown(&mut bench)?;
     bench.advance_us(1_000_000)?;
     assert_eq!(bench.sounds, [], "the sound is off, so no step ticked");
     assert_eq!(bench.amplifier, []);
@@ -5196,9 +5211,7 @@ fn a_tick_during_the_signal_makes_no_sound_and_a_tick_after_it_plays() -> io::Re
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     start_a_minute(&mut bench)?;
-    for _ in 0..3 {
-        bench.press(Key::Power)?;
-    }
+    leave_the_countdown(&mut bench)?;
     bench.advance_us(1_000_000)?;
     let ticks = bench.sounds.len();
     let drives = bench.motor.len();
@@ -5261,9 +5274,7 @@ fn audio_frame_at(counters: AudioCounters, shift: Shift) -> io::Result<Vec<u8>> 
 /// Starts a countdown of one minute, returns to the layer view, and opens the audio page.
 fn open_the_audio_page_over_a_countdown(bench: &mut Bench<'_>) -> io::Result<()> {
     start_a_minute(bench)?;
-    for _ in 0..3 {
-        bench.press(Key::Power)?;
-    }
+    leave_the_countdown(bench)?;
     open_the_audio_page(bench)
 }
 
@@ -5380,9 +5391,7 @@ fn the_audio_page_counts_the_ticks_that_played_and_no_tick_that_a_signal_discard
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     start_a_minute(&mut bench)?;
-    for _ in 0..3 {
-        bench.press(Key::Power)?;
-    }
+    leave_the_countdown(&mut bench)?;
     bench.advance_us(1_000_000)?;
     let drives = bench.motor.len();
     // The countdown started less than three seconds ago, so its end lies within the next minute.
@@ -5750,9 +5759,7 @@ fn an_end_over_the_microphones_page_stops_the_input_path_until_the_page_shows_ag
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     start_a_minute(&mut bench)?;
-    for _ in 0..3 {
-        bench.press(Key::Power)?;
-    }
+    leave_the_countdown(&mut bench)?;
     open_the_microphones_page(&mut bench)?;
     bench.advance_us(300_000)?;
     assert!(rig.input.runs());
@@ -5949,6 +5956,264 @@ fn program_readings_under_another_view_draw_no_frame() -> io::Result<()> {
         bench.frames.len(),
         frames,
         "readings that change under the layer view draw nothing"
+    );
+    Ok(())
+}
+
+/// The frame of a drawing as the panel takes it upright at the middle offset.
+fn drawn_frame(draw: impl FnOnce(&mut Canvas<'_>)) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    draw(&mut canvas);
+    Ok(canvas
+        .turned_pixels(Rotation::Upright, Shift::MIDDLE)
+        .flat_map(u16::to_le_bytes)
+        .collect())
+}
+
+/// The dial of the host in the cases, from 0 to 100 at a value.
+fn lamp(value: i16) -> io::Result<Dial> {
+    Dial::new(b"Lamp", 0, 100, value).map_err(|fault| io::Error::other(format!("{fault:?}")))
+}
+
+fn dial_frame(value: i16) -> io::Result<Vec<u8>> {
+    let dial = lamp(value)?;
+    drawn_frame(|canvas| DialView { dial }.draw(canvas))
+}
+
+/// The message of a host that shows a dial between two bounds at a value.
+fn dial_message(label: &[u8], lowest: i16, highest: i16, value: i16) -> io::Result<Message<'_>> {
+    Ok(Message::Dial {
+        lowest,
+        highest,
+        value,
+        label: DialLabel::new(label).ok_or_else(|| io::Error::other("the label fits the link"))?,
+    })
+}
+
+/// Shows the dial of the cases at a value on the volume layer of a linked bench.
+fn show_lamp(bench: &mut Bench<'_>, value: i16) -> io::Result<()> {
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&dial_message(b"Lamp", 0, 100, value)?)
+}
+
+fn home_frame() -> io::Result<Vec<u8>> {
+    layer_frame(&DESK, DESK.home(), Icon::VolumeUp)
+}
+
+#[test]
+fn a_host_dial_replaces_the_layer_view_and_each_detent_and_tap_reaches_the_host() -> io::Result<()>
+{
+    bench!(_rig, bench, DESK);
+    show_lamp(&mut bench, 30)?;
+    assert_eq!(bench.host_heard(), [payload(&Message::Shown)]);
+    assert!(
+        bench.frames.last() == Some(&dial_frame(30)?),
+        "the dial replaces the layer view"
+    );
+    let sent = bench.sent.len();
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(100_000)?;
+    assert!(bench.frames.last() == Some(&dial_frame(31)?));
+    bench.rest(CENTER, 60_000)?;
+    bench.lift()?;
+    bench.advance_us(100_000)?;
+    assert_eq!(
+        bench.host_heard(),
+        [
+            payload(&Message::Shown),
+            payload(&Message::Turned {
+                clockwise: true,
+                value: 31
+            }),
+            payload(&Message::Tapped { value: 31 }),
+        ]
+    );
+    assert_eq!(
+        bench.sent.len(),
+        sent,
+        "the bindings of the volume layer send nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_power_key_closes_the_host_dial_and_the_host_hears_it() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    show_lamp(&mut bench, 30)?;
+    bench.press(Key::Power)?;
+    assert_eq!(
+        bench.host_heard(),
+        [payload(&Message::Shown), payload(&Message::Closed)]
+    );
+    assert!(bench.frames.last() == Some(&home_frame()?));
+    Ok(())
+}
+
+#[test]
+fn a_departure_of_the_program_closes_the_host_dial() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    show_lamp(&mut bench, 30)?;
+    bench.host(Incoming::Leave)?;
+    assert!(
+        bench.frames.last() == Some(&home_frame()?),
+        "the layer view returns"
+    );
+    bench.host(Incoming::Arrive)?;
+    bench.advance_us(100_000)?;
+    assert_eq!(
+        bench.host_heard(),
+        [payload(&Message::Shown)],
+        "no program hears of the close"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_dial_that_the_core_refuses_comes_back_refused_and_changes_no_view() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.host(Incoming::Arrive)?;
+    let frames = bench.frames.len();
+    bench.host_sends(&dial_message(b"Lamp", 10, 5, 7)?)?;
+    bench.host_sends(&dial_message(&[b'L', 0x7F], 0, 100, 7)?)?;
+    bench.host_sends(&dial_message(b"Lamp", 0, 100, 101)?)?;
+    let refusal = refused(Kind::Dial, Refusal::Dial);
+    assert_eq!(
+        bench.host_heard(),
+        [refusal.clone(), refusal.clone(), refusal]
+    );
+    assert_eq!(bench.frames.len(), frames, "no dial shows");
+    Ok(())
+}
+
+#[test]
+fn a_host_value_and_a_host_close_change_the_dial_without_a_reply() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    show_lamp(&mut bench, 30)?;
+    bench.host_sends(&Message::Set { value: 55 })?;
+    assert!(bench.frames.last() == Some(&dial_frame(55)?));
+    bench.host_sends(&Message::Set { value: 500 })?;
+    assert!(
+        bench.frames.last() == Some(&dial_frame(100)?),
+        "a value past the bounds takes the nearer bound"
+    );
+    bench.host_sends(&Message::Close)?;
+    assert!(bench.frames.last() == Some(&home_frame()?));
+    assert_eq!(bench.host_heard(), [payload(&Message::Shown)]);
+    Ok(())
+}
+
+/// The frame of a gauges message of a host of labels and percentages.
+fn gauges_message(gauges: &[(&[u8], u8)], out: &mut [u8]) -> io::Result<Vec<u8>> {
+    let list: Vec<HostGauge<'_>> = gauges
+        .iter()
+        .map(|(label, percent)| HostGauge {
+            label,
+            percent: HostLevel::new(*percent).unwrap_or(HostLevel::FULL),
+        })
+        .collect();
+    let gauges =
+        GaugeList::write(&list, out).ok_or_else(|| io::Error::other("the gauges fit the link"))?;
+    Ok(framed(&Message::Gauges { gauges }))
+}
+
+/// The gauges of the core for labels and percentages.
+fn core_gauges(gauges: &[(&[u8], u8)]) -> io::Result<Gauges> {
+    let list: Option<Vec<Gauge>> = gauges
+        .iter()
+        .map(|(label, percent)| Gauge::new(label, *percent))
+        .collect();
+    list.and_then(|list| Gauges::new(&list))
+        .ok_or_else(|| io::Error::other("the gauges are valid"))
+}
+
+fn gauges_frame(gauges: HostGauges) -> io::Result<Vec<u8>> {
+    drawn_frame(|canvas| GaugesSheet { gauges }.draw(canvas))
+}
+
+/// Opens the gauges sheet from the layer view through the last row of the tool list.
+fn open_gauges(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Tools)?;
+    bench.press(Key::Boot)?;
+    for _ in 1..ToolRow::ALL.len() {
+        bench.detent(Turn::Clockwise)?;
+    }
+    bench.press(Key::Boot)
+}
+
+const LOAD: [(&[u8], u8); 2] = [(b"CPU", 37), (b"Memory", 70)];
+
+#[test]
+fn host_gauges_show_on_the_gauges_sheet_and_a_departure_marks_them() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_gauges(&mut bench)?;
+    assert!(
+        bench.frames.last() == Some(&gauges_frame(HostGauges::Unset)?),
+        "the sheet states that no host gave gauges"
+    );
+    bench.host(Incoming::Arrive)?;
+    let mut out = [0; 64];
+    bench.host(Incoming::Bytes(gauges_message(&LOAD, &mut out)?))?;
+    bench.advance_us(1_100_000)?;
+    let given = core_gauges(&LOAD)?;
+    assert!(
+        bench.frames.last() == Some(&gauges_frame(HostGauges::Live(given))?),
+        "the sheet shows the gauges within a second"
+    );
+    bench.host(Incoming::Leave)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last() == Some(&gauges_frame(HostGauges::Left(given))?),
+        "the sheet marks the gauges of a host that left"
+    );
+    assert_eq!(bench.host_heard(), NOTHING, "gauges take no reply");
+    Ok(())
+}
+
+#[test]
+fn host_gauges_under_the_layer_view_draw_no_frame() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US + 1_000_000)?;
+    bench.host(Incoming::Arrive)?;
+    let frames = bench.frames.len();
+    for percent in [10, 20, 30] {
+        let mut out = [0; 64];
+        bench.host(Incoming::Bytes(gauges_message(
+            &[(b"CPU", percent)],
+            &mut out,
+        )?))?;
+        bench.advance_us(1_000_000)?;
+    }
+    assert_eq!(
+        bench.frames.len(),
+        frames,
+        "gauges that change under the layer view draw nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_gauge_label_that_the_core_refuses_comes_back_refused_and_keeps_no_gauge() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_gauges(&mut bench)?;
+    bench.host(Incoming::Arrive)?;
+    let mut out = [0; 64];
+    bench.host(Incoming::Bytes(gauges_message(
+        &[(b"CPU", 37), (&[b'M', 0x7F], 70)],
+        &mut out,
+    )?))?;
+    bench.advance_us(1_100_000)?;
+    assert_eq!(bench.host_heard(), [refused(Kind::Gauges, Refusal::Gauge)]);
+    assert!(
+        bench.frames.last() == Some(&gauges_frame(HostGauges::Unset)?),
+        "the sheet keeps no gauge of the refused message"
     );
     Ok(())
 }

@@ -5,7 +5,7 @@ use device_core::{
     registry::DESK,
     settings::{Home, Setting},
     system::{
-        BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, WirelessRow,
+        BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow,
         WirelessRows,
     },
     tools::Tool,
@@ -283,20 +283,38 @@ fn the_diagnostics_list_holds_five_pages_or_fewer_and_every_other_page_has_a_row
             Sheet::Audio,
             Sheet::Microphones,
             Sheet::Program,
-            Sheet::Wifi
+            Sheet::Wifi,
+            Sheet::Gauges
         ],
-        "the device list opens the first three pages and the wireless list the last one"
+        "the device list opens the first three pages, the wireless list the fourth, and the tool list the last one"
     );
     assert!(Sheet::LISTED.iter().all(|page| Sheet::ALL.contains(page)));
 }
 
 #[test]
-fn the_tools_list_holds_five_rows_or_fewer() {
-    assert!(
-        Tool::ALL.len() <= SystemRows::MOST,
-        "the tools list holds {} rows",
-        Tool::ALL.len()
+fn the_tool_list_and_the_timers_list_hold_five_rows_or_fewer_and_reach_each_tool_once() {
+    assert_eq!(
+        ToolRow::ALL.as_slice(),
+        [
+            ToolRow::Tool(Tool::Clock),
+            ToolRow::Timers,
+            ToolRow::Tool(Tool::Alarm),
+            ToolRow::Gauges
+        ]
+        .as_slice()
     );
+    assert_eq!(
+        Tool::TIMERS,
+        [Tool::Countdown, Tool::Stopwatch, Tool::Focus]
+    );
+    for rows in [ToolRow::ALL.len(), Tool::TIMERS.len()] {
+        assert!(rows <= SystemRows::MOST, "a list holds {rows} rows");
+    }
+    for tool in Tool::ALL {
+        let ways = usize::from(ToolRow::ALL.contains(&ToolRow::Tool(tool)))
+            + usize::from(Tool::TIMERS.contains(&tool));
+        assert_eq!(ways, 1, "{tool:?}");
+    }
 }
 
 #[test]

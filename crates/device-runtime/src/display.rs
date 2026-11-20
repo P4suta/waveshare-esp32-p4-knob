@@ -15,6 +15,7 @@ use device_core::{
         AudioCounters, BusAnswers, LinkCounters, MicrophoneReading, ProgramReading, UsbCounters,
         WifiReading,
     },
+    host::HostGauges,
     power::Battery,
     settings::Settings,
     shift::Shift,
@@ -67,7 +68,7 @@ async fn show(
     panel: &mut impl PanelIo,
     pixels: &mut [u8; PIXELS],
     slots: Slots<'_>,
-    scene: Scene,
+    scene: &Scene,
 ) -> Result<(), PanelFault> {
     let mut canvas = Canvas::new(pixels);
     let profile = slots.get(scene.slot).unwrap_or(slots.first());
@@ -87,6 +88,7 @@ async fn show(
             microphones: scene.microphones,
             program: scene.program,
             wifi: scene.wifi,
+            gauges: scene.gauges,
             radios: scene.radios,
             shelf: Shelf {
                 names: core::array::from_fn(|index| {
@@ -112,7 +114,7 @@ async fn show(
 }
 
 /// The brightness that the light and the settings of a scene ask of the panel, or none when no pixel lights.
-fn brightness(scene: Scene) -> Option<Brightness> {
+fn brightness(scene: &Scene) -> Option<Brightness> {
     scene
         .light
         .brightness(scene.settings)
@@ -138,7 +140,7 @@ async fn apply(
     panel: &mut impl PanelIo,
     pixels: &mut [u8; PIXELS],
     slots: Slots<'_>,
-    scene: Scene,
+    scene: &Scene,
     taken: &mut Taken,
 ) -> Result<(), PanelFault> {
     let Some(wanted) = brightness(scene) else {
@@ -188,6 +190,7 @@ pub async fn display_task(
         microphones: MicrophoneReading::START,
         program: ProgramReading::UNREAD,
         wifi: WifiReading::START,
+        gauges: HostGauges::Unset,
         radios: Radios::NONE,
     };
     loop {
@@ -196,7 +199,7 @@ pub async fn display_task(
         }
         // The start lights the pixels, so a dark scene starts at the kept brightness and turns them off after.
         let mut taken = Taken {
-            brightness: brightness(scene).unwrap_or_else(|| kept(scene.settings)),
+            brightness: brightness(&scene).unwrap_or_else(|| kept(scene.settings)),
             lit: true,
         };
         system
@@ -207,7 +210,7 @@ pub async fn display_task(
                 if let Some(entered) = system.scene.try_take() {
                     scene = entered;
                 }
-                if apply(&mut panel, pixels, slots, scene, &mut taken)
+                if apply(&mut panel, pixels, slots, &scene, &mut taken)
                     .await
                     .is_err()
                 {

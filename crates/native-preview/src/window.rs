@@ -95,7 +95,7 @@ pub fn show(
             canvas(&mut panel)?,
             memory.lend()?
         ));
-        let mut bench = Bench::new(root, &rig, wires)?;
+        let mut bench = Bench::new(root, &rig, &system, wires)?;
         play(&mut bench, steps)?;
         steps = &[];
         let mut desk = Desk {

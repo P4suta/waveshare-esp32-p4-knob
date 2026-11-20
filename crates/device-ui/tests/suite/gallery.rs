@@ -6,7 +6,7 @@ use crate::support::{Frame, at, every_pixel};
 /// The digest of each sample frame, which whoever changes a frame records after viewing its exported image.
 ///
 /// `mise x -- just screens` exports the images and prints the digests.
-const RECORDED: [(&str, &str); 31] = [
+const RECORDED: [(&str, &str); 36] = [
     (
         "shapes",
         "c29a4e1ea14e2dc2ade6ffdc7f6b7c28b9ea61170aded9838b4d7f666c0e1f2d",
@@ -17,7 +17,7 @@ const RECORDED: [(&str, &str); 31] = [
     ),
     (
         "icons",
-        "24ccbee653541e89eaef37243caf54bff82bd50f49b923cfe2099971e163bae0",
+        "0039cdea9805ecadba329547b8c6675eebf2a8fab0cdd550890e9dcf310ff695",
     ),
     (
         "layer-with-level",
@@ -105,7 +105,7 @@ const RECORDED: [(&str, &str); 31] = [
     ),
     (
         "tool-list",
-        "fd6803a8a5dc968f9f2f440555b55a2c3d464efccac42cf4e8de56502ccebaf6",
+        "a21d123e8608e90557372ac24f95a26226544f9e0af35e9a455a029dcf9bef41",
     ),
     (
         "clock",
@@ -130,6 +130,26 @@ const RECORDED: [(&str, &str); 31] = [
     (
         "alarm-on",
         "568edc8e09db9571dc32c591be2dd07cc8c796efa0435627d1e7f9aeeb65db82",
+    ),
+    (
+        "timers-list",
+        "acc5308e082df9386f20ce06fabd7bf9d7adf584280588379fbc9b54edf60cad",
+    ),
+    (
+        "host-dial",
+        "a4d66bba0226cc89c1bef3408da2f98d55e1e8ede9003cc82098275649f60043",
+    ),
+    (
+        "gauges-sheet",
+        "2d6149c0299f9bce32ad309f085bf0ab7cb5e1048b5a4811b8532e5442dd1fd5",
+    ),
+    (
+        "gauges-host-left",
+        "dd9a1a1d1fb07bb275207a973ef9ef18656b257326a684815276373f4ca950bf",
+    ),
+    (
+        "gauges-empty",
+        "3fd3bfc20bffeab89ad138a4d3ecde9f0115012b896bea7a601ba12ddc15481d",
     ),
 ];
 

@@ -8,12 +8,13 @@ use device_core::{
         Answer, AudioCounters, BusAnswers, CardAnswer, CodecPath, LinkCounters, MicrophoneReading,
         PeakLevel, ProgramReading, Sheet, TimeSync, UsbCounters, WifiReading,
     },
+    host::{Dial, HostGauges},
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     power::{Battery, Charge},
     profile::SLOTS,
     settings::{Haptics, Rotation, Setting, Settings, Sound},
-    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, WirelessRow},
+    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow},
     tools::{Focus, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
     wifi::Station,
 };
@@ -966,21 +967,55 @@ const fn tool_entry(tool: Tool) -> Entry<'static> {
     Entry { icon, label }
 }
 
-/// The tool list with one tool highlighted.
+/// The tool list with one row highlighted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ToolList {
-    pub chosen: Tool,
+    pub chosen: ToolRow,
 }
 
 impl ToolList {
     const TITLE: &'static str = "Tools";
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let rows = Tool::ALL.map(|tool| Row {
+        let rows = ToolRow::ALL.map(|row| Row {
+            entry: match row {
+                ToolRow::Tool(tool) => tool_entry(tool),
+                ToolRow::Timers => Entry {
+                    icon: Icon::Timer,
+                    label: TimersList::TITLE,
+                },
+                ToolRow::Gauges => page_entry(Sheet::Gauges),
+            },
+            value: "",
+        });
+        let chosen = ToolRow::ALL
+            .iter()
+            .position(|row| *row == self.chosen)
+            .unwrap_or(0);
+        ListView {
+            title: Self::TITLE,
+            rows: &rows,
+            chosen,
+        }
+        .draw(canvas);
+    }
+}
+
+/// The timers list of the tools that run and pause, with one tool highlighted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimersList {
+    pub chosen: Tool,
+}
+
+impl TimersList {
+    const TITLE: &'static str = "Timers";
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let rows = Tool::TIMERS.map(|tool| Row {
             entry: tool_entry(tool),
             value: "",
         });
-        let chosen = Tool::ALL
+        let chosen = Tool::TIMERS
             .iter()
             .position(|tool| *tool == self.chosen)
             .unwrap_or(0);
@@ -1153,9 +1188,11 @@ fn in_cells(canvas: &mut Canvas<'_>, digits: &str, baseline: i32, width: i32) {
     }
 }
 
-/// The layout that the tool views and the battery view share: a name over large digits and a state under them.
+/// The layout that the tool views, the battery view, and the dial share: a name over large digits and a state under them.
 struct Stated<'a> {
     name: &'a str,
+    /// The widest that the name grows before it takes a smaller style.
+    name_width: u16,
     digits: &'a str,
     state: &'a str,
 }
@@ -1176,7 +1213,7 @@ impl Stated<'_> {
             self.name,
             Self::NAME,
             Align::Middle,
-            Self::NAME_WIDTH,
+            self.name_width,
             Ink::White,
         );
         in_cells(canvas, self.digits, Self::DIGITS_ROW, Self::DIGITS_WIDTH);
@@ -1201,6 +1238,7 @@ impl ToolView {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         Stated {
             name: tool_entry(self.readout.tool()).label,
+            name_width: Stated::NAME_WIDTH,
             digits: self.digits().as_str(),
             state: self.state(),
         }
@@ -1337,6 +1375,10 @@ const fn page_entry(sheet: Sheet) -> Entry<'static> {
         Sheet::Wifi => Entry {
             icon: Icon::Wifi,
             label: WifiSheet::TITLE,
+        },
+        Sheet::Gauges => Entry {
+            icon: Icon::Speed,
+            label: GaugesSheet::TITLE,
         },
     }
 }
@@ -2024,6 +2066,7 @@ impl BatteryView {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         Stated {
             name: Self::NAME,
+            name_width: Stated::NAME_WIDTH,
             digits: self.digits().as_str(),
             state: self.state(),
         }
@@ -2052,5 +2095,154 @@ impl BatteryView {
             Battery::Absent => "No battery",
             Battery::Unread => "Not read",
         }
+    }
+}
+
+/// The dial of a host: its label over its value, its bounds under the value, and the share of its range along the rim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DialView {
+    pub dial: Dial,
+}
+
+impl DialView {
+    /// The widest that the label grows, so twelve of the widest characters fit in the smaller style of a row.
+    const LABEL_WIDTH: u16 = 360;
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        Stated {
+            name: self.dial.label().as_str(),
+            name_width: Self::LABEL_WIDTH,
+            digits: self.digits().as_str(),
+            state: self.bounds().as_str(),
+        }
+        .draw(canvas);
+        rim(canvas, Level::percent(self.dial.share()));
+    }
+
+    /// The value with its sign.
+    #[must_use]
+    pub fn digits(&self) -> Line {
+        Line::new().count(self.dial.value())
+    }
+
+    /// The lowest and the highest bound.
+    #[must_use]
+    pub fn bounds(&self) -> Line {
+        Line::new()
+            .count(self.dial.lowest())
+            .text(" to ")
+            .count(self.dial.highest())
+    }
+}
+
+/// The sheet of the gauges that a host gives: each gauge as words over a bar, and the departure of the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GaugesSheet {
+    pub gauges: HostGauges,
+}
+
+impl GaugesSheet {
+    const TITLE: &'static str = "Gauges";
+    /// The baseline of the state line under the title.
+    const STATE_ROW: i32 = 140;
+    const STATE_WIDTH: u16 = 300;
+    /// The baselines of the words of the gauges, from the top.
+    const ROWS: [i32; 4] = [192, 254, 316, 378];
+    const ROW_WIDTH: u16 = 360;
+    /// The rows from the baseline of the words of a gauge to the top of its bar.
+    const BAR_DROP: i32 = 12;
+    const BAR_WIDTH: i32 = 260;
+    const BAR_HEIGHT: i32 = 16;
+    /// The space between the outline of a bar and its filled share.
+    const BAR_INSET: i32 = 4;
+
+    /// The words of the state line under the title and of each gauge in its order.
+    ///
+    /// The state line states that no host gave gauges or that the host of the gauges left, and the first line under it says where gauges come from.
+    #[must_use]
+    pub fn lines(&self) -> [Line; 5] {
+        let mut lines = [Line::new(); 5];
+        let (state, gauges) = match &self.gauges {
+            HostGauges::Unset => {
+                lines[0] = Line::new().text("No gauges");
+                lines[1] = Line::new().text("A host sends them");
+                return lines;
+            }
+            HostGauges::Live(gauges) => ("", gauges),
+            HostGauges::Left(gauges) => ("Host left", gauges),
+        };
+        lines[0] = Line::new().text(state);
+        for (line, gauge) in lines.iter_mut().skip(1).zip(gauges.as_slice()) {
+            *line = Line::new()
+                .text(gauge.label().as_str())
+                .text(" ")
+                .digits(u64::from(gauge.percent()))
+                .text("%");
+        }
+        lines
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        canvas.text_within(
+            &SMALL_STYLES,
+            Self::TITLE,
+            BusSheet::TITLE_PLACE,
+            Align::Middle,
+            BusSheet::TITLE_WIDTH,
+            Ink::White,
+        );
+        let [state, words @ ..] = self.lines();
+        canvas.text_within(
+            &ROW_STYLES,
+            state.as_str(),
+            Position::px(MIDDLE, Self::STATE_ROW),
+            Align::Middle,
+            Self::STATE_WIDTH,
+            Ink::White,
+        );
+        for (line, row) in words.iter().zip(Self::ROWS) {
+            canvas.text_within(
+                &ROW_STYLES,
+                line.as_str(),
+                Position::px(MIDDLE, row),
+                Align::Middle,
+                Self::ROW_WIDTH,
+                Ink::White,
+            );
+        }
+        let gauges = match &self.gauges {
+            HostGauges::Unset => return,
+            HostGauges::Live(gauges) | HostGauges::Left(gauges) => gauges.as_slice(),
+        };
+        for (gauge, row) in gauges.iter().zip(Self::ROWS) {
+            Self::bar(canvas, row + Self::BAR_DROP, gauge.percent());
+        }
+    }
+
+    /// Draws the outline of a bar and fills the share of its percentage inside the outline.
+    fn bar(canvas: &mut Canvas<'_>, top: i32, percent: u8) {
+        let outline = Rectangle {
+            left: Length::px(MIDDLE - Self::BAR_WIDTH / 2),
+            top: Length::px(top),
+            width: Length::px(Self::BAR_WIDTH),
+            height: Length::px(Self::BAR_HEIGHT),
+        };
+        let corner = Self::BAR_HEIGHT / 2;
+        canvas.rounded_rectangle(outline, Length::px(corner), Ink::White);
+        let inner = Rectangle {
+            left: Length::px(MIDDLE - Self::BAR_WIDTH / 2 + STROKE),
+            top: Length::px(top + STROKE),
+            width: Length::px(Self::BAR_WIDTH - 2 * STROKE),
+            height: Length::px(Self::BAR_HEIGHT - 2 * STROKE),
+        };
+        canvas.rounded_rectangle(inner, Length::px(corner - STROKE), Ink::Black);
+        let room = Self::BAR_WIDTH - 2 * Self::BAR_INSET;
+        let share = Rectangle {
+            left: Length::px(MIDDLE - Self::BAR_WIDTH / 2 + Self::BAR_INSET),
+            top: Length::px(top + Self::BAR_INSET),
+            width: Length::px(room * i32::from(Level::percent(percent).value()) / 100),
+            height: Length::px(Self::BAR_HEIGHT - 2 * Self::BAR_INSET),
+        };
+        canvas.rounded_rectangle(share, Length::px(corner - Self::BAR_INSET), Ink::White);
     }
 }

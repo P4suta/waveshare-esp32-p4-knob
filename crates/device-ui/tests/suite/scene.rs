@@ -6,13 +6,14 @@ use device_core::{
         MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, Sheet,
         TimeSync, UsbCounters, WifiReading,
     },
+    host::{Dial, Gauge, GaugeLabel, Gauges, HostGauges},
     icon::Icon,
     layout::GRID_CELLS,
     power::{Battery, Charge, StateOfCharge},
     profile::SLOTS,
     registry::DESK,
     settings::{Setting, Settings},
-    system::{BluetoothRow, Radios, SystemRows, WirelessRow},
+    system::{BluetoothRow, Radios, SystemRows, ToolRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, Tool},
     wifi::Station,
 };
@@ -51,6 +52,7 @@ fn pixels_on(profile: &Profile, view: View, volume: Option<u8>, radios: Radios) 
             microphones: MicrophoneReading::START,
             program: ProgramReading::UNREAD,
             wifi: WifiReading::START,
+            gauges: HostGauges::Unset,
             radios,
         },
     );
@@ -154,8 +156,11 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
             views.push((View::Keys { page, chosen }, Settings::DEFAULT));
         }
     }
-    for chosen in Tool::ALL {
+    for chosen in ToolRow::ALL {
         views.push((View::Tools { chosen }, Settings::DEFAULT));
+    }
+    for chosen in Tool::TIMERS {
+        views.push((View::Timers { chosen }, Settings::DEFAULT));
     }
     for readout in WIDEST_READOUTS {
         views.push((View::Tool(readout), Settings::DEFAULT));
@@ -328,10 +333,67 @@ fn cuts_with(profile: &Profile, view: View, settings: Settings, program: Program
             microphones: WIDEST_MICROPHONES,
             program,
             wifi: WIDEST_WIFI,
+            gauges: HostGauges::Unset,
             radios: Radios::BOTH,
         },
     );
     canvas.cut()
+}
+
+/// Whether the dial or the gauges sheet loses the end of a text under the labels that a host gave.
+fn cuts_by_host(view: View, gauges: HostGauges) -> bool {
+    let mut frame = Frame::new();
+    let mut canvas = frame.canvas();
+    scene::draw(
+        &mut canvas,
+        &DESK,
+        view,
+        Settings::DEFAULT,
+        Status {
+            volume: None,
+            battery: FULL_AND_IDLE,
+            bus: WIDEST_BUS,
+            usb: WIDEST_USB,
+            card: WIDEST_CARD,
+            link: WIDEST_LINK,
+            shelf: WIDEST_SHELF,
+            audio: WIDEST_AUDIO,
+            microphones: WIDEST_MICROPHONES,
+            program: WIDEST_PROGRAM,
+            wifi: WIDEST_WIFI,
+            gauges,
+            radios: Radios::BOTH,
+        },
+    );
+    canvas.cut()
+}
+
+#[test]
+fn no_label_of_a_host_cuts_a_text_of_the_dial_or_of_the_gauges_sheet() {
+    for character in b' '..=b'~' {
+        let label = [character; Name::CAPACITY];
+        let Ok(dial) = Dial::new(&label, i16::MIN, i16::MAX, i16::MIN) else {
+            unreachable!("a label of printable characters is valid");
+        };
+        assert!(
+            !cuts_by_host(View::Dial(dial), HostGauges::Unset),
+            "a dial labeled {:?}",
+            char::from(character)
+        );
+        let widest = Gauge::new(&[character; GaugeLabel::CAPACITY], 100);
+        let list = widest.and_then(|gauge| Gauges::new(&[gauge; Gauges::MOST]));
+        let Some(list) = list else {
+            unreachable!("a gauge of printable characters is valid");
+        };
+        for gauges in [HostGauges::Live(list), HostGauges::Left(list)] {
+            assert!(
+                !cuts_by_host(View::Sheet(Sheet::Gauges), gauges),
+                "gauges labeled {:?}",
+                char::from(character)
+            );
+        }
+    }
+    assert!(!cuts_by_host(View::Sheet(Sheet::Gauges), HostGauges::Unset));
 }
 
 #[test]

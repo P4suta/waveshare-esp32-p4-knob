@@ -224,8 +224,13 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
     ))?
     .log();
     assert_eq!(untimed(&radioed, "pair"), ["pair 1"]);
+    // A program on the host shows a dial, turns it, closes it, and leaves its gauges behind.
+    let hosted = record(
+        "host up\nwait 600\ndial show 0 100 30 Lamp\nturn cw\npress power\ngauges CPU 37\nwait 1100\nhost down\nwait 100\n",
+    )?
+    .log();
     let mut kinds: Vec<&str> = Vec::new();
-    for log in [&dimmed, &sounded, &listened, &radioed] {
+    for log in [&dimmed, &sounded, &listened, &radioed, &hosted] {
         assert!(log.ends_with('\n'));
         let mut previous = 0;
         for line in log.lines() {
@@ -262,7 +267,7 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
         .collect();
     assert_eq!(
         kinds, built_in,
-        "the built-in profile binds no MIDI action, and no script reaches the serial channel that carries credentials, their joins, and images"
+        "the built-in profile binds no MIDI action, and no script carries credentials, their joins, or images over the serial channel"
     );
     let steps = parse("wait 600\nturn cw\n").map_err(io::Error::other)?;
     let mixed = replay(&mixer(), &steps)?.log();
@@ -272,6 +277,49 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
         packets.iter().all(|line| line.ends_with(" midi 0bb91041")),
         "{packets:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_dial_line_shows_each_message_of_the_dial_that_the_device_sends_to_the_program()
+-> io::Result<()> {
+    let log = record_of(
+        "host up\nwait 600\ndial show 0 100 30 Lamp\nturn cw\ntap 233 233\npress power\nwait 100\n",
+    )?;
+    assert_eq!(
+        untimed(&log, "dial"),
+        [
+            "dial shown",
+            "dial turned cw 31",
+            "dial tapped 31",
+            "dial closed"
+        ]
+    );
+    let refused = record_of("host up\nwait 600\ndial show 5 5 5 Lamp\nwait 100\n")?;
+    assert_eq!(untimed(&refused, "dial"), ["dial refused"]);
+    let unheard = record_of("wait 600\ndial show 0 100 30 Lamp\nturn ccw\nwait 100\n")?;
+    assert_eq!(
+        untimed(&unheard, "dial"),
+        Vec::<&str>::new(),
+        "a dial before a program arrives goes nowhere"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_gauges_line_shows_the_gauges_that_the_device_holds_and_marks_a_host_that_left()
+-> io::Result<()> {
+    let log =
+        record_of("host up\nwait 600\ngauges CPU 37 Memory 70\nwait 100\nhost down\nwait 100\n")?;
+    assert_eq!(
+        untimed(&log, "gauges"),
+        [
+            "gauges live CPU 37 Memory 70",
+            "gauges left CPU 37 Memory 70"
+        ]
+    );
+    let refused = record_of("host up\nwait 600\ngauges Café 10\nwait 100\n")?;
+    assert_eq!(untimed(&refused, "gauges"), ["gauges refused"]);
     Ok(())
 }
 

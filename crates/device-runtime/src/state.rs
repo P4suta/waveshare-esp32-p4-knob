@@ -6,6 +6,7 @@ use device_core::{
         ProgramReading, UsbCounters, WifiReading,
     },
     hid::Report,
+    host::{DialEvent, HostGauges},
     power::Battery,
     settings::{Haptics, RadioHost, Settings, Sound},
     shift::Shift,
@@ -18,8 +19,17 @@ use pcf85063::Kept;
 
 /// The most inputs that wait for the core at once.
 pub const EVENTS: usize = 16;
-/// The most host actions that wait for the serial task at once.
+/// The most asks of the core that wait for the serial task at once.
 pub const ASKS: usize = 4;
+
+/// What the core asks of the program on the host, which the serial task passes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostAsk {
+    /// Run the command that the host maps to this number.
+    Action(u16),
+    /// Hear a detent or a press of the dial of the host.
+    Dial(DialEvent),
+}
 
 /// One report on its way to the link, with the link state that the core knew when it asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +70,8 @@ pub struct Scene {
     pub program: ProgramReading,
     /// The link to the network and the last synchronization of the clock that the core task read last.
     pub wifi: WifiReading,
+    /// The gauges that a host gave, which the core task read last.
+    pub gauges: HostGauges,
     /// The radio parts that the board holds, which the system list and the wireless list follow.
     pub radios: Radios,
 }
@@ -118,10 +130,16 @@ pub struct System {
     pub selections: Signal<NoopRawMutex, u8>,
     /// The output volume that the host reported last, in percent, and zero for a silenced output.
     pub volumes: Signal<NoopRawMutex, u8>,
-    /// The host actions that the core asked for, which the serial task passes to the host.
+    /// The host actions and the detents and presses of the dial that the core asked for, which the serial task passes to the host.
     ///
-    /// The core drops a host action when the queue is full, so no wait for the host holds the core.
-    pub asks: Channel<NoopRawMutex, u16, ASKS>,
+    /// The core drops an ask when the queue is full, so no wait for the host holds the core.
+    pub asks: Channel<NoopRawMutex, HostAsk, ASKS>,
+    /// The `PWR` key closed the dial of the host, which the serial task sends to the host after the asks that wait.
+    ///
+    /// The close has a slot of its own, so a full queue of asks never drops it.
+    pub dial_closed: Signal<NoopRawMutex, ()>,
+    /// The gauges that a host gave and whether that host left, which the serial task keeps and the core task reads once a second.
+    pub gauges: Cell<HostGauges>,
     /// The counters of the host link, which the serial task keeps and the core task reads once a second.
     pub link: Cell<LinkCounters>,
     /// The output path and the counters of the sounds, which the audio task keeps and the core task reads once a second.
@@ -168,6 +186,8 @@ impl System {
             selections: Signal::new(),
             volumes: Signal::new(),
             asks: Channel::new(),
+            dial_closed: Signal::new(),
+            gauges: Cell::new(HostGauges::Unset),
             link: Cell::new(LinkCounters::START),
             audio: Cell::new(AudioCounters::START),
             microphones: Cell::new(MicrophoneReading::START),

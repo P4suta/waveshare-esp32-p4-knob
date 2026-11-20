@@ -69,6 +69,7 @@ icons! {
     ScreenRotation = 15,
     SdCard = 38,
     Settings = 16,
+    Speed = 40,
     SwapHoriz = 24,
     SwapVert = 17,
     Tab = 25,

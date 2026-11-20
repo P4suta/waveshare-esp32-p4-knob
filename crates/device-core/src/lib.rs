@@ -6,6 +6,7 @@ pub mod binding;
 pub mod console;
 pub mod diagnostics;
 pub mod hid;
+pub mod host;
 pub mod icon;
 pub mod input;
 pub mod layout;

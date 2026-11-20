@@ -23,13 +23,15 @@ pub enum Sheet {
     Program,
     /// The link to the network of the kept credentials and the last synchronization of the clock, which the wireless list opens.
     Wifi,
+    /// The gauges that a host gives, which the tool list opens.
+    Gauges,
 }
 
 impl Sheet {
     /// The pages of the diagnostics list in its order, which holds five rows or fewer like every list.
     pub const LISTED: [Self; 5] = [Self::Bus, Self::Usb, Self::Card, Self::Link, Self::Profiles];
     /// Every page, with the pages of the diagnostics list first.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Bus,
         Self::Usb,
         Self::Card,
@@ -39,6 +41,7 @@ impl Sheet {
         Self::Microphones,
         Self::Program,
         Self::Wifi,
+        Self::Gauges,
     ];
 
     /// The name that the peripheral registry gives the page.
@@ -54,6 +57,7 @@ impl Sheet {
             Self::Microphones => "microphones",
             Self::Program => "program",
             Self::Wifi => "wifi",
+            Self::Gauges => "gauges",
         }
     }
 }

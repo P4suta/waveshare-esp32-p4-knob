@@ -1,8 +1,9 @@
 use host_link::{
     FRAME_CAPACITY, frame,
     message::{
-        CHUNK_LIMIT, CREDENTIALS_LIMIT, CredentialsRecord, FORMAT, ImageChunk, Kind, Level,
-        Message, MessageFault, Offset, PAYLOAD_CAPACITY, RECORD_LIMIT, Refusal, Slot, decode,
+        CHUNK_LIMIT, CREDENTIALS_LIMIT, CredentialsRecord, DIAL_LABEL_LIMIT, DialLabel, FORMAT,
+        GAUGE_LABEL_LIMIT, GAUGES_LIMIT, Gauge, GaugeList, ImageChunk, Kind, Level, Message,
+        MessageFault, Offset, PAYLOAD_CAPACITY, RECORD_LIMIT, Refusal, Slot, decode,
     },
 };
 
@@ -31,8 +32,31 @@ fn chunk(bytes: &[u8]) -> ImageChunk<'_> {
     ImageChunk::new(bytes).unwrap_or_else(|| unreachable!("test chunks fit the limit"))
 }
 
+fn dial_label(bytes: &[u8]) -> DialLabel<'_> {
+    DialLabel::new(bytes).unwrap_or_else(|| unreachable!("test labels fit the limit"))
+}
+
+fn percent(value: u8) -> Level {
+    Level::new(value).unwrap_or_else(|| unreachable!("test percentages lie within 100"))
+}
+
+/// The layout of a gauge list, written by the test from its gauges.
+fn gauge_bytes(gauges: &[(&[u8], u8)]) -> Vec<u8> {
+    let mut bytes = Vec::from([u8::try_from(gauges.len()).unwrap_or(u8::MAX)]);
+    for (label, percent) in gauges {
+        bytes.push(*percent);
+        bytes.push(u8::try_from(label.len()).unwrap_or(u8::MAX));
+        bytes.extend_from_slice(label);
+    }
+    bytes
+}
+
+fn gauge_list(bytes: &[u8]) -> GaugeList<'_> {
+    GaugeList::new(bytes).unwrap_or_else(|| unreachable!("test gauge lists hold their layout"))
+}
+
 /// The kinds that this format holds, in the order of their codes.
-const KINDS: [Kind; 21] = [
+const KINDS: [Kind; 29] = [
     Kind::Hello,
     Kind::Select,
     Kind::Write,
@@ -44,6 +68,10 @@ const KINDS: [Kind; 21] = [
     Kind::Update,
     Kind::Chunk,
     Kind::Finish,
+    Kind::Dial,
+    Kind::Set,
+    Kind::Close,
+    Kind::Gauges,
     Kind::Welcome,
     Kind::Record,
     Kind::Action,
@@ -54,6 +82,10 @@ const KINDS: [Kind; 21] = [
     Kind::Opened,
     Kind::Taken,
     Kind::Updated,
+    Kind::Shown,
+    Kind::Turned,
+    Kind::Tapped,
+    Kind::Closed,
 ];
 
 fn encoded(message: &Message<'_>) -> Vec<u8> {
@@ -68,7 +100,44 @@ fn every_message_kind_decodes_to_what_it_encoded() {
     let record = [0x50, 0x34, 0x4B, 0x50, 0x01, 0x00, 0x7F];
     let held = credentials_bytes();
     let longest = [0x5A; CHUNK_LIMIT];
+    let gauges = gauge_bytes(&[(b"CPU", 37), (b"Memory", 100), (b"Swap use", 0), (b"G", 5)]);
     let messages = [
+        Message::Dial {
+            lowest: -20,
+            highest: 40,
+            value: 21,
+            label: dial_label(b"Room temp"),
+        },
+        Message::Dial {
+            lowest: i16::MIN,
+            highest: i16::MAX,
+            value: i16::MIN,
+            label: dial_label(&[b'W'; DIAL_LABEL_LIMIT]),
+        },
+        Message::Set { value: -1 },
+        Message::Close,
+        Message::Gauges {
+            gauges: gauge_list(&gauges),
+        },
+        Message::Shown,
+        Message::Turned {
+            clockwise: true,
+            value: 31,
+        },
+        Message::Turned {
+            clockwise: false,
+            value: i16::MIN,
+        },
+        Message::Tapped { value: 31 },
+        Message::Closed,
+        Message::Refused {
+            kind: Kind::Dial,
+            reason: Refusal::Dial,
+        },
+        Message::Refused {
+            kind: Kind::Gauges,
+            reason: Refusal::Gauge,
+        },
         Message::Hello,
         Message::Select { slot: slot(3) },
         Message::Write {
@@ -164,10 +233,184 @@ fn each_kind_has_a_code_of_its_own() {
     assert_eq!(
         codes,
         [
-            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x81, 0x82, 0x83,
-            0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
+            0x0F, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x8B, 0x8C, 0x8D,
+            0x8E
         ]
     );
+}
+
+#[test]
+fn a_dial_label_holds_1_to_12_bytes_and_a_gauge_list_1_to_4_gauges_of_short_labels() {
+    assert_eq!(DIAL_LABEL_LIMIT, 12);
+    assert!(DialLabel::new(&[]).is_none());
+    assert!(DialLabel::new(&[b'a'; DIAL_LABEL_LIMIT + 1]).is_none());
+    assert_eq!(
+        DialLabel::new(&[b'a'; DIAL_LABEL_LIMIT]).map(DialLabel::bytes),
+        Some(&[b'a'; DIAL_LABEL_LIMIT][..])
+    );
+    assert_eq!((GAUGES_LIMIT, GAUGE_LABEL_LIMIT), (4, 8));
+    let longest = [b'W'; GAUGE_LABEL_LIMIT];
+    let five: Vec<(&[u8], u8)> = vec![(&longest, 1); GAUGES_LIMIT + 1];
+    let refused: [Vec<u8>; 9] = [
+        Vec::new(),
+        gauge_bytes(&[]),
+        gauge_bytes(&five),
+        gauge_bytes(&[(b"", 10)]),
+        gauge_bytes(&[(&[b'W'; GAUGE_LABEL_LIMIT + 1], 10)]),
+        gauge_bytes(&[(b"CPU", 101)]),
+        [gauge_bytes(&[(b"CPU", 10)]), Vec::from([0])].concat(),
+        gauge_bytes(&[(b"CPU", 10)])[..4].to_vec(),
+        Vec::from([2, 10, 3, b'C', b'P', b'U']),
+    ];
+    for bytes in refused {
+        assert_eq!(GaugeList::new(&bytes), None, "{bytes:02x?}");
+    }
+    let four: Vec<(&[u8], u8)> = vec![(&longest, 100); GAUGES_LIMIT];
+    let bytes = gauge_bytes(&four);
+    let gauges: Vec<Gauge<'_>> = gauge_list(&bytes).gauges().collect();
+    assert_eq!(
+        gauges,
+        vec![
+            Gauge {
+                label: &longest,
+                percent: Level::FULL
+            };
+            GAUGES_LIMIT
+        ]
+    );
+}
+
+#[test]
+fn a_written_gauge_list_holds_the_layout_of_its_gauges() {
+    let gauges = [
+        Gauge {
+            label: b"CPU",
+            percent: percent(37),
+        },
+        Gauge {
+            label: b"Memory",
+            percent: percent(52),
+        },
+    ];
+    let mut out = [0; 32];
+    let written = GaugeList::write(&gauges, &mut out).map(|list| list.bytes().to_vec());
+    assert_eq!(written, Some(gauge_bytes(&[(b"CPU", 37), (b"Memory", 52)])));
+    assert_eq!(GaugeList::write(&gauges, &mut [0; 13]), None, "no room");
+    assert_eq!(GaugeList::write(&[], &mut out), None, "no gauge");
+    let long = [Gauge {
+        label: &[b'W'; GAUGE_LABEL_LIMIT + 1],
+        percent: Level::FULL,
+    }];
+    assert_eq!(GaugeList::write(&long, &mut out), None, "a long label");
+    let five = [gauges[0]; GAUGES_LIMIT + 1];
+    assert_eq!(GaugeList::write(&five, &mut out), None, "a fifth gauge");
+}
+
+/// A small generator of pseudo-random values, so each run of the property tests takes the same inputs.
+struct Generator(u64);
+
+impl Generator {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        usize::try_from(self.next() % u64::try_from(bound).unwrap_or(1)).unwrap_or(0)
+    }
+
+    fn word(&mut self) -> i16 {
+        i16::from_le_bytes([self.byte(), self.byte()])
+    }
+
+    fn byte(&mut self) -> u8 {
+        self.next().to_le_bytes()[0]
+    }
+
+    fn bytes(&mut self, length: usize) -> Vec<u8> {
+        (0..length).map(|_| self.byte()).collect()
+    }
+}
+
+/// One message of each kind that the dial and the gauges add, with fields from the generator.
+fn generated(generator: &mut Generator, held: &mut Vec<Vec<u8>>) {
+    let label = 1 + generator.below(DIAL_LABEL_LIMIT);
+    held.push(generator.bytes(label));
+    let count = 1 + generator.below(GAUGES_LIMIT);
+    let gauges: Vec<(Vec<u8>, u8)> = (0..count)
+        .map(|_| {
+            let length = 1 + generator.below(GAUGE_LABEL_LIMIT);
+            (
+                generator.bytes(length),
+                u8::try_from(generator.below(101)).unwrap_or(0),
+            )
+        })
+        .collect();
+    let borrowed: Vec<(&[u8], u8)> = gauges
+        .iter()
+        .map(|(label, percent)| (label.as_slice(), *percent))
+        .collect();
+    held.push(gauge_bytes(&borrowed));
+}
+
+/// The bytes of the format, the kind, and the bounds and the value of a dial, which come before its label.
+const DIAL_HEAD: usize = 8;
+
+#[test]
+fn generated_dial_and_gauge_messages_decode_to_what_they_encoded_and_a_cut_or_a_surplus_is_refused()
+{
+    let mut generator = Generator(0x9E37_79B9_7F4A_7C15);
+    for _ in 0..500 {
+        let mut held = Vec::new();
+        generated(&mut generator, &mut held);
+        let dial = Message::Dial {
+            lowest: generator.word(),
+            highest: generator.word(),
+            value: generator.word(),
+            label: dial_label(&held[0]),
+        };
+        let bytes = encoded(&dial);
+        assert_eq!(decode(&bytes), Ok(dial), "{bytes:02x?}");
+        for cut in 2..=DIAL_HEAD {
+            assert!(decode(&bytes[..cut]).is_err(), "a dial cut at {cut}");
+        }
+        let long = [&bytes[..DIAL_HEAD], &[b'W'; DIAL_LABEL_LIMIT + 1]].concat();
+        assert!(decode(&long).is_err(), "a label past the limit");
+        // The count and the lengths of a gauge list fix its end, as the fixed layouts do.
+        let fixed = [
+            Message::Set {
+                value: generator.word(),
+            },
+            Message::Gauges {
+                gauges: gauge_list(&held[1]),
+            },
+            Message::Turned {
+                clockwise: generator.below(2) == 1,
+                value: generator.word(),
+            },
+            Message::Tapped {
+                value: generator.word(),
+            },
+        ];
+        for message in fixed {
+            let bytes = encoded(&message);
+            assert_eq!(decode(&bytes), Ok(message), "{bytes:02x?}");
+            for cut in 2..bytes.len() {
+                assert!(
+                    decode(&bytes[..cut]).is_err(),
+                    "a payload cut at {cut} of {bytes:02x?}"
+                );
+            }
+            let longer = [bytes.clone(), Vec::from([generator.byte()])].concat();
+            assert!(
+                decode(&longer).is_err(),
+                "{longer:02x?} carries a surplus byte"
+            );
+        }
+    }
 }
 
 #[test]
@@ -322,6 +565,69 @@ fn the_layouts_put_each_field_in_its_place() {
 }
 
 #[test]
+fn the_dial_and_gauge_layouts_put_each_field_in_its_place() {
+    assert_eq!(
+        encoded(&Message::Dial {
+            lowest: -20,
+            highest: 0x0140,
+            value: 0x0115,
+            label: dial_label(b"Temp"),
+        }),
+        [
+            FORMAT, 0x0C, 0xEC, 0xFF, 0x40, 0x01, 0x15, 0x01, b'T', b'e', b'm', b'p'
+        ]
+    );
+    assert_eq!(
+        encoded(&Message::Set { value: -2 }),
+        [FORMAT, 0x0D, 0xFE, 0xFF]
+    );
+    assert_eq!(encoded(&Message::Close), [FORMAT, 0x0E]);
+    let gauges = gauge_bytes(&[(b"CPU", 37), (b"Memory", 52)]);
+    assert_eq!(
+        encoded(&Message::Gauges {
+            gauges: gauge_list(&gauges)
+        }),
+        [
+            FORMAT, 0x0F, 2, 37, 3, b'C', b'P', b'U', 52, 6, b'M', b'e', b'm', b'o', b'r', b'y'
+        ]
+    );
+    assert_eq!(encoded(&Message::Shown), [FORMAT, 0x8B]);
+    assert_eq!(
+        encoded(&Message::Turned {
+            clockwise: true,
+            value: 0x0102
+        }),
+        [FORMAT, 0x8C, 1, 0x02, 0x01]
+    );
+    assert_eq!(
+        encoded(&Message::Turned {
+            clockwise: false,
+            value: -1
+        }),
+        [FORMAT, 0x8C, 0, 0xFF, 0xFF]
+    );
+    assert_eq!(
+        encoded(&Message::Tapped { value: 300 }),
+        [FORMAT, 0x8D, 0x2C, 0x01]
+    );
+    assert_eq!(encoded(&Message::Closed), [FORMAT, 0x8E]);
+    assert_eq!(
+        encoded(&Message::Refused {
+            kind: Kind::Dial,
+            reason: Refusal::Dial
+        }),
+        [FORMAT, 0x85, 0x0C, 10]
+    );
+    assert_eq!(
+        encoded(&Message::Refused {
+            kind: Kind::Gauges,
+            reason: Refusal::Gauge
+        }),
+        [FORMAT, 0x85, 0x0F, 11]
+    );
+}
+
+#[test]
 fn a_foreign_format_an_unknown_kind_or_a_short_payload_is_refused() {
     assert_eq!(decode(&[]), Err(MessageFault::Empty));
     assert_eq!(decode(&[FORMAT]), Err(MessageFault::Empty));
@@ -331,7 +637,25 @@ fn a_foreign_format_an_unknown_kind_or_a_short_payload_is_refused() {
 
 #[test]
 fn a_payload_of_the_wrong_length_is_refused() {
-    let cases: [&[u8]; 21] = [
+    let cases: [&[u8]; 36] = [
+        &[FORMAT, 0x0C, 0, 0, 0, 0, 0],
+        &[FORMAT, 0x0C, 0, 0, 0, 0, 0, 0],
+        &[
+            FORMAT, 0x0C, 0, 0, 1, 0, 0, 0, b'a', b'b', b'c', b'd', b'e', b'f', b'g', b'h', b'i',
+            b'j', b'k', b'l', b'm',
+        ],
+        &[FORMAT, 0x0D, 0],
+        &[FORMAT, 0x0D, 0, 0, 0],
+        &[FORMAT, 0x0E, 0],
+        &[FORMAT, 0x0F],
+        &[FORMAT, 0x0F, 1, 10, 3, b'C', b'P'],
+        &[FORMAT, 0x0F, 1, 10, 3, b'C', b'P', b'U', 0],
+        &[FORMAT, 0x0F, 2, 10, 3, b'C', b'P', b'U'],
+        &[FORMAT, 0x8B, 0],
+        &[FORMAT, 0x8C, 1, 0],
+        &[FORMAT, 0x8C, 1, 0, 0, 0],
+        &[FORMAT, 0x8D, 0],
+        &[FORMAT, 0x8E, 0],
         &[FORMAT, 0x01, 0],
         &[FORMAT, 0x02],
         &[FORMAT, 0x02, 0, 0],
@@ -369,7 +693,7 @@ fn a_payload_of_the_wrong_length_is_refused() {
 
 #[test]
 fn a_field_outside_its_range_is_refused() {
-    let cases: [&[u8]; 10] = [
+    let cases: [&[u8]; 17] = [
         &[FORMAT, 0x02, 4],
         &[FORMAT, 0x04, 0xFF],
         &[FORMAT, 0x05, 101, 0],
@@ -378,8 +702,19 @@ fn a_field_outside_its_range_is_refused() {
         &[FORMAT, 0x81, 0, 0b1_0000],
         &[FORMAT, 0x85, 0x03, 0],
         &[FORMAT, 0x85, 0x7E, 1],
-        &[FORMAT, 0x85, 0x0A, 10],
-        &[FORMAT, 0x85, 0x0C, 6],
+        &[FORMAT, 0x85, 0x0A, 12],
+        &[FORMAT, 0x85, 0x10, 6],
+        &[FORMAT, 0x0F, 0],
+        &[
+            FORMAT, 0x0F, 5, 1, 1, b'a', 1, 1, b'b', 1, 1, b'c', 1, 1, b'd', 1, 1, b'e',
+        ],
+        &[FORMAT, 0x0F, 1, 101, 3, b'C', b'P', b'U'],
+        &[FORMAT, 0x0F, 1, 10, 0],
+        &[
+            FORMAT, 0x0F, 1, 10, 9, b'a', b'b', b'c', b'd', b'e', b'f', b'g', b'h', b'i',
+        ],
+        &[FORMAT, 0x8C, 2, 0, 0],
+        &[FORMAT, 0x85, 0x8F, 1],
     ];
     for bytes in cases {
         assert_eq!(

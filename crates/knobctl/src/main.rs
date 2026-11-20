@@ -4,15 +4,19 @@ use knobctl::{
     apply::{ApplyFault, apply},
     client::{Answer, Client, ClientFault, Transport, Welcome},
     daemon::{
-        ConfigFault, Daemon, Deed, Look, config, front_app, front_asn, utc_offset, volume_settings,
+        ConfigFault, Daemon, Deed, Load, Look, config, front_app, front_asn, load_average,
+        memory_size, memory_use, processor_load, processors, taken_pages, utc_offset,
+        volume_settings,
     },
+    dial::{self, DialWordsFault},
     text::{TextFault, from_text, to_text},
     transport::{Serial, Socket},
     update::{self, UpdateFault},
     wifi::{Request, WifiFault, request},
 };
 use std::{
-    env, fmt, fs, io,
+    env, fmt, fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Child, Command, ExitCode},
     thread,
@@ -27,13 +31,16 @@ Commands:
   select SLOT        select the profile in a slot
   export SLOT [FILE] write the profile of a slot as text to a file or the output
   apply FILE SLOT    write the profile of a text file into a slot and read it back
-  daemon CONFIG      follow the frontmost app, show the volume, and run host actions
+  daemon CONFIG      follow the frontmost app, show the volume and the load, and run host actions
+  dial --label TEXT [--value N] [--min N] [--max N]
+                     show a dial and print a line for each turn and tap until the device closes it
   wifi SSID          keep the credentials of a network, with its passphrase on the first line of the input
   wifi --open SSID   keep the credentials of an open network
   wifi --forget      forget the kept credentials
   update FILE        write the app image of a file to the device, which then starts it
 
-The device starts again after an apply, and knobctl waits for it to return.";
+The device starts again after an apply, and knobctl waits for it to return.
+A dial runs from 0 to 100 by default and starts at its lowest bound.";
 
 /// How long an apply waits for the device to return after its restart.
 const RETURN_WAIT: Duration = Duration::from_secs(20);
@@ -51,12 +58,14 @@ enum Fault {
     Apply(ApplyFault),
     Wifi(WifiFault),
     Update(UpdateFault),
+    Dial(DialWordsFault),
 }
 
 impl fmt::Display for Fault {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Usage(problem) => write!(formatter, "{problem}\n\n{HELP}"),
+            Self::Dial(fault) => fault.fmt(formatter),
             Self::Channel(path, error) => write!(formatter, "{}: {error}", path.display()),
             Self::Client(fault) => fault.fmt(formatter),
             Self::Text(path, fault) => write!(formatter, "{}: {fault}", path.display()),
@@ -152,8 +161,20 @@ fn printed(program: &str, arguments: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Reads the frontmost app, the output volume, and the local offset from the tools of macOS, with the system clock.
-fn look() -> Look {
+/// Reads the load of the Mac from `sysctl` and `vm_stat`, or none when a tool prints no reading.
+fn load() -> Option<Load> {
+    let average = printed("sysctl", &["-n", "vm.loadavg"]).and_then(|text| load_average(&text))?;
+    let count = printed("sysctl", &["-n", "hw.logicalcpu"]).and_then(|text| processors(&text))?;
+    let memory = printed("sysctl", &["-n", "hw.memsize"]).and_then(|text| memory_size(&text))?;
+    let pages = printed("vm_stat", &[]).and_then(|text| taken_pages(&text))?;
+    Some(Load {
+        processor: processor_load(average, count),
+        memory: memory_use(pages, memory)?,
+    })
+}
+
+/// Reads the frontmost app, the output volume, the local offset, and the load that the daemon wants from the tools of macOS, with the system clock.
+fn look(at: Duration, wants_load: bool) -> Look {
     let app = printed("lsappinfo", &["front"]).and_then(|front| {
         let asn = front_asn(&front)?.to_owned();
         printed("lsappinfo", &["info", "-only", "bundleid", &asn]).and_then(|info| front_app(&info))
@@ -169,6 +190,8 @@ fn look() -> Look {
         app,
         volume,
         time: seconds.zip(offset),
+        load: wants_load.then(load).flatten(),
+        at,
     }
 }
 
@@ -197,6 +220,7 @@ fn daemon(channel: &Channel, path: &Path) -> Result<(), Fault> {
     let mut daemon =
         Daemon::new(config(&text).map_err(|fault| Fault::Config(path.to_owned(), fault))?);
     let mut children = Vec::new();
+    let started = Instant::now();
     loop {
         let (mut client, welcome) = loop {
             match returned(channel) {
@@ -208,7 +232,8 @@ fn daemon(channel: &Channel, path: &Path) -> Result<(), Fault> {
         daemon.connected(&welcome);
         let mut gone = false;
         while !gone {
-            for deed in daemon.look(&look()) {
+            let at = started.elapsed();
+            for deed in daemon.look(&look(at, daemon.wants_load(at))) {
                 let sent = match deed {
                     Deed::Select(slot) => client.select(slot).inspect_err(|fault| {
                         if matches!(fault, ClientFault::Refused(_)) {
@@ -221,6 +246,9 @@ fn daemon(channel: &Channel, path: &Path) -> Result<(), Fault> {
                     }),
                     Deed::Time { seconds, offset } => {
                         client.send(&Message::Time { seconds, offset })
+                    }
+                    Deed::Gauges(load) => {
+                        client.send_gauges(&[("Load", load.processor), ("Memory", load.memory)])
                     }
                     Deed::Run(_) => Ok(()),
                 };
@@ -267,6 +295,37 @@ fn wifi(channel: &Channel, words: &[&str]) -> Result<(), Fault> {
     Ok(())
 }
 
+/// Shows the dial that the words name and prints a line for each turn and tap until the device closes the dial.
+///
+/// A reader that stops reading ends the program, which closes the dial first.
+/// A program that ends otherwise leaves the channel, and the departure closes the dial on the device.
+fn dial(channel: &Channel, words: &[&str]) -> Result<(), Fault> {
+    let shown = dial::request(words).map_err(|fault| match fault {
+        DialWordsFault::Usage(problem) => Fault::Usage(problem),
+        DialWordsFault::Dial(_) => Fault::Dial(fault),
+    })?;
+    let mut client = Client::new(channel.open()?);
+    client.show_dial(&shown)?;
+    let mut output = io::stdout().lock();
+    loop {
+        let Some(answer) = client.next_dial_event(LOOK_PERIOD)? else {
+            continue;
+        };
+        let Some(line) = dial::line(&answer) else {
+            eprintln!("the device closed the dial");
+            return Ok(());
+        };
+        if writeln!(output, "{line}")
+            .and_then(|()| output.flush())
+            .is_err()
+        {
+            // A closed output keeps no reader, so the dial closes with the program.
+            let _gone = client.close_dial();
+            return Ok(());
+        }
+    }
+}
+
 fn returned(channel: &Channel) -> Result<(Client<Opened>, Welcome), Fault> {
     let deadline = Instant::now() + RETURN_WAIT;
     loop {
@@ -304,6 +363,9 @@ fn run(arguments: &[String]) -> Result<(), Fault> {
     let command: Vec<&str> = rest.iter().map(String::as_str).collect();
     if let ["wifi", words @ ..] = command.as_slice() {
         return wifi(&channel, words);
+    }
+    if let ["dial", words @ ..] = command.as_slice() {
+        return dial(&channel, words);
     }
     let mut client = Client::new(channel.open()?);
     match command.as_slice() {

@@ -169,9 +169,26 @@ cases = [
   "a_host_time_sets_the_clock_that_the_panel_shows",
   "the_host_link_page_counts_the_frames_the_refused_frames_and_the_departures",
   "link_counters_under_the_layer_view_draw_no_frame",
+  "a_host_dial_replaces_the_layer_view_and_each_detent_and_tap_reaches_the_host",
+  "the_power_key_closes_the_host_dial_and_the_host_hears_it",
+  "a_departure_of_the_program_closes_the_host_dial",
+  "a_dial_that_the_core_refuses_comes_back_refused_and_changes_no_view",
+  "a_host_value_and_a_host_close_change_the_dial_without_a_reply",
+  "host_gauges_show_on_the_gauges_sheet_and_a_departure_marks_them",
+  "host_gauges_under_the_layer_view_draw_no_frame",
+  "a_gauge_label_that_the_core_refuses_comes_back_refused_and_keeps_no_gauge",
 ]
-simulator = { options = ["--serial"] }
-diagnostics = { pages = ["link"] }
+simulator = { commands = [
+  "host",
+  "dial",
+  "gauges",
+], outputs = [
+  "dial",
+  "gauges",
+], options = [
+  "--serial",
+] }
+diagnostics = { pages = ["link", "gauges"] }
 settings = { none = "The serial port takes no setting of the core." }
 firmware = { adapter = "SerialLink" }
 

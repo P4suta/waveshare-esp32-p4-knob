@@ -6,9 +6,9 @@ use crate::{
     icon::{Icon, IconSize},
     screen::{
         AudioSheet, BatteryView, BluetoothList, BusSheet, CardSheet, DeviceList, DiagnosticsList,
-        DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet,
-        ProfilesSheet, ProgramSheet, RingMenu, Row, Shelf, SystemList, ToolList, ToolView,
-        UsbSheet, WifiSheet, WirelessList,
+        DialView, DisplayList, Entry, GaugesSheet, KeyGrid, LayerView, Level, LinkSheet, ListView,
+        MicrophonesSheet, ProfilesSheet, ProgramSheet, RingMenu, Row, Shelf, SystemList,
+        TimersList, ToolList, ToolView, UsbSheet, WifiSheet, WirelessList,
     },
     text::{Align, TextStyle},
 };
@@ -19,9 +19,10 @@ use device_core::{
         MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, Sheet,
         TimeSync, UsbCounters, WifiReading,
     },
+    host::{Dial, Gauge, Gauges, HostGauges},
     power::{Battery, Charge, StateOfCharge},
     settings::{RadioHost, Setting, Settings},
-    system::{BluetoothRow, DeviceRow, SystemRow, WirelessRow},
+    system::{BluetoothRow, DeviceRow, SystemRow, ToolRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
     wifi::Station,
 };
@@ -34,7 +35,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 31] = [
+pub const SAMPLES: [Sample; 36] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -279,7 +280,7 @@ pub const SAMPLES: [Sample; 31] = [
         name: "tool-list",
         draw: |canvas| {
             ToolList {
-                chosen: Tool::Countdown,
+                chosen: ToolRow::Timers,
             }
             .draw(canvas);
         },
@@ -368,7 +369,67 @@ pub const SAMPLES: [Sample; 31] = [
             }
         },
     },
+    Sample {
+        name: "timers-list",
+        draw: |canvas| {
+            TimersList {
+                chosen: Tool::Stopwatch,
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "host-dial",
+        draw: |canvas| {
+            if let Ok(dial) = Dial::new(b"Room temp", -20, 40, 21) {
+                DialView { dial }.draw(canvas);
+            }
+        },
+    },
+    Sample {
+        name: "gauges-sheet",
+        draw: |canvas| {
+            gauges(canvas, false);
+        },
+    },
+    Sample {
+        name: "gauges-host-left",
+        draw: |canvas| {
+            gauges(canvas, true);
+        },
+    },
+    Sample {
+        name: "gauges-empty",
+        draw: |canvas| {
+            GaugesSheet {
+                gauges: HostGauges::Unset,
+            }
+            .draw(canvas);
+        },
+    },
 ];
+
+/// The sheet of four gauges of the load of a host, which stays or left.
+fn gauges(canvas: &mut Canvas<'_>, left: bool) {
+    let (Some(cpu), Some(memory), Some(swap), Some(disk)) = (
+        Gauge::new(b"CPU", 37),
+        Gauge::new(b"Memory", 70),
+        Gauge::new(b"Swap", 5),
+        Gauge::new(b"Disk", 100),
+    ) else {
+        return;
+    };
+    if let Some(gauges) = Gauges::new(&[cpu, memory, swap, disk]) {
+        GaugesSheet {
+            gauges: if left {
+                HostGauges::Left(gauges)
+            } else {
+                HostGauges::Live(gauges)
+            },
+        }
+        .draw(canvas);
+    }
+}
 
 fn tool(canvas: &mut Canvas<'_>, readout: Readout) {
     ToolView { readout }.draw(canvas);

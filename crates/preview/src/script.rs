@@ -1,5 +1,6 @@
 use crate::board::{Key, Part, Turn};
 use device_core::{input::contact::Point, layout::PANEL, power::Charge};
+use host_link::message::{DIAL_LABEL_LIMIT, GAUGE_LABEL_LIMIT, GAUGES_LIMIT};
 use std::fmt;
 
 /// The most lines that one script holds.
@@ -18,10 +19,68 @@ pub const MOST_LOST: u32 = 100_000;
 pub const FULL_BATTERY: u32 = 100;
 
 /// The first word of every script command.
-pub const COMMANDS: [&str; 16] = [
+pub const COMMANDS: [&str; 19] = [
     "wait", "turn", "press", "link", "touch", "lift", "tap", "swipe", "battery", "tilt", "voice",
-    "fail", "lose", "radio", "network", "console",
+    "fail", "lose", "radio", "network", "console", "host", "dial", "gauges",
 ];
+
+/// The words of a label on a script line, up to the longest label of a dial that the host link carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Label {
+    bytes: [u8; DIAL_LABEL_LIMIT],
+    length: usize,
+}
+
+impl Label {
+    /// Takes up to [`DIAL_LABEL_LIMIT`] bytes, and the device judges their characters.
+    #[must_use]
+    pub fn new(text: &str) -> Option<Self> {
+        let mut bytes = [0; DIAL_LABEL_LIMIT];
+        bytes
+            .get_mut(..text.len())?
+            .copy_from_slice(text.as_bytes());
+        (!text.is_empty()).then_some(Self {
+            bytes,
+            length: text.len(),
+        })
+    }
+
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.get(..self.length).unwrap_or_default()
+    }
+}
+
+/// What a `dial` line asks of the dial, as a program on the host would.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialStep {
+    /// Shows a dial between two bounds at a value, with the rest of the line as its label.
+    Show {
+        lowest: i16,
+        highest: i16,
+        value: i16,
+        label: Label,
+    },
+    /// Sets the value of the dial.
+    Set { value: i16 },
+    /// Closes the dial.
+    Close,
+}
+
+/// The gauges of a `gauges` line, each a label of one word and a percentage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GaugeLine {
+    gauges: [(Label, u8); GAUGES_LIMIT],
+    count: usize,
+}
+
+impl GaugeLine {
+    /// The label and the percentage of each gauge in order.
+    #[must_use]
+    pub fn gauges(&self) -> &[(Label, u8)] {
+        self.gauges.get(..self.count).unwrap_or_default()
+    }
+}
 
 /// One step of an event script.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +117,12 @@ pub enum Step {
     Network { up: bool },
     /// Types the rest of the line on the console, where each written `\t` stands for a tab.
     Console(String),
+    /// Lets a program on the host arrive on the serial channel or leave it.
+    Host { up: bool },
+    /// Lets the program on the host show, set, or close a dial.
+    Dial(DialStep),
+    /// Lets the program on the host give its gauges.
+    Gauges(GaugeLine),
 }
 
 /// What a `battery` line sets on the power manager.
@@ -230,6 +295,37 @@ fn step<'a>(command: &str, words: &mut impl Iterator<Item = &'a str>) -> Result<
                 _ => return Err(Reason::Malformed),
             },
         },
+        "host" => Step::Host {
+            up: match word(words)? {
+                "up" => true,
+                "down" => false,
+                _ => return Err(Reason::Malformed),
+            },
+        },
+        "dial" => Step::Dial(match word(words)? {
+            "show" => {
+                let lowest = signed(word(words)?)?;
+                let highest = signed(word(words)?)?;
+                let value = signed(word(words)?)?;
+                // The label takes the rest of the line, so no word of the line is surplus.
+                let rest: Vec<&str> = words.by_ref().collect();
+                if rest.is_empty() {
+                    return Err(Reason::Missing);
+                }
+                DialStep::Show {
+                    lowest,
+                    highest,
+                    value,
+                    label: Label::new(&rest.join(" ")).ok_or(Reason::Range)?,
+                }
+            }
+            "set" => DialStep::Set {
+                value: signed(word(words)?)?,
+            },
+            "close" => DialStep::Close,
+            _ => return Err(Reason::Malformed),
+        }),
+        "gauges" => Step::Gauges(gauge_line(words)?),
         _ => return Err(Reason::Unknown),
     };
     if words.next().is_some() {
@@ -260,6 +356,37 @@ fn number(text: &str, lowest: u32, highest: u32) -> Result<u32, Reason> {
         .ok()
         .filter(|value| (lowest..=highest).contains(value))
         .ok_or(Reason::Range)
+}
+
+/// Reads a 16-bit integer that holds digits alone after an optional minus sign.
+fn signed(text: &str) -> Result<i16, Reason> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(Reason::Malformed);
+    }
+    text.parse().map_err(|_| Reason::Range)
+}
+
+/// Reads one to four gauges, each a label of one word and a percentage.
+fn gauge_line<'a>(words: &mut impl Iterator<Item = &'a str>) -> Result<GaugeLine, Reason> {
+    let mut line = GaugeLine {
+        gauges: [(Label::new("-").ok_or(Reason::Malformed)?, 0); GAUGES_LIMIT],
+        count: 0,
+    };
+    while let Some(label) = words.next() {
+        let place = line.gauges.get_mut(line.count).ok_or(Reason::Surplus)?;
+        let percent = number(word(words)?, 0, 100)
+            .and_then(|percent| u8::try_from(percent).map_err(|_| Reason::Range))?;
+        if label.len() > GAUGE_LABEL_LIMIT {
+            return Err(Reason::Range);
+        }
+        *place = (Label::new(label).ok_or(Reason::Range)?, percent);
+        line.count += 1;
+    }
+    if line.count == 0 {
+        return Err(Reason::Missing);
+    }
+    Ok(line)
 }
 
 /// Reads a point of the panel from two numbers.

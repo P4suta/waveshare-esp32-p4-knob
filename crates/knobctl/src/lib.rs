@@ -3,6 +3,7 @@
 pub mod apply;
 pub mod client;
 pub mod daemon;
+pub mod dial;
 pub mod names;
 pub mod text;
 pub mod transport;

@@ -8,6 +8,7 @@ use device_core::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
         Report, ReportId,
     },
+    host::{Dial, DialEvent},
     icon::Icon,
     input::{
         contact::{ContactSample, GestureTiming, Panel, Point},
@@ -21,7 +22,9 @@ use device_core::{
     settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
     shift::Shift,
     sound::{Cue, Loudness},
-    system::{BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, WirelessRow},
+    system::{
+        BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow,
+    },
     time::Micros,
     tools::{Alarm, MinuteOfDay, Phase, Readout, TimeOfDay, Tool, WallTime},
 };
@@ -261,10 +264,18 @@ enum Logged {
     Send(Report),
     /// A binding asked the host to run the command of this number.
     Host(u16),
-    /// The tool list became the view or moved its highlight to this tool.
-    Tools(Tool),
+    /// The tool list became the view or moved its highlight to this row.
+    Tools(ToolRow),
+    /// The timers list became the view or moved its highlight to this tool.
+    Timers(Tool),
     /// A tool became the view or changed what it shows.
     Tool(Readout),
+    /// The dial of a host became the view or changed its value.
+    DialView(Dial),
+    /// The transition told the host of the dial about a detent or a press.
+    DialEvent(DialEvent),
+    /// The `PWR` key closed the dial, and the host has to hear it.
+    DialClosed,
     /// A countdown, a phase, or the alarm ended, so the motor plays its signal.
     Signal,
     /// The battery view became the view.
@@ -401,6 +412,8 @@ impl Bench {
             cue,
             pair,
             clock,
+            dial,
+            dial_closed,
         } = transition.effects;
         self.cues.extend(cue);
         self.clocks.extend(clock);
@@ -425,9 +438,15 @@ impl Bench {
             View::Values { setting, chosen } => Logged::Values(setting, chosen),
             View::Keys { page, chosen } => Logged::Keys(page, chosen),
             View::Tools { chosen } => Logged::Tools(chosen),
+            View::Timers { chosen } => Logged::Timers(chosen),
             View::Tool(readout) => Logged::Tool(readout),
+            View::Dial(dial) => Logged::DialView(dial),
             View::Battery => Logged::Battery,
         }));
+        effects.extend(dial.map(Logged::DialEvent));
+        if dial_closed {
+            effects.push(Logged::DialClosed);
+        }
         if signal {
             effects.push(Logged::Signal);
         }
@@ -585,7 +604,11 @@ impl Bench {
                 | Logged::Keys(..)
                 | Logged::Host(_)
                 | Logged::Tools(_)
+                | Logged::Timers(_)
                 | Logged::Tool(..)
+                | Logged::DialView(_)
+                | Logged::DialEvent(_)
+                | Logged::DialClosed
                 | Logged::Signal
                 | Logged::Light(_)
                 | Logged::Shift(_)
@@ -617,7 +640,11 @@ impl Bench {
                 | Logged::Keys(..)
                 | Logged::Host(_)
                 | Logged::Tools(_)
+                | Logged::Timers(_)
                 | Logged::Tool(..)
+                | Logged::DialView(_)
+                | Logged::DialEvent(_)
+                | Logged::DialClosed
                 | Logged::Signal
                 | Logged::Light(_)
                 | Logged::Shift(_)
@@ -2346,6 +2373,73 @@ fn any_input_order_leaves_no_modifier_down_at_the_host_without_a_finger() {
     assert!(checks > 300, "{checks}");
 }
 
+#[test]
+fn any_input_order_with_a_host_dial_leaves_no_modifier_down_under_the_dial_and_tells_only_its_dial()
+{
+    let mut bench = Bench::linked(Bench::offline_under(holding(), SWITCH));
+    let mut host = Host::default();
+    let mut seen = bench.effects.len();
+    let mut state = 0xD1A1_0517_u32;
+    let (mut told, mut under) = (0, 0);
+    for _ in 0..10_000 {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let before = bench.app.view();
+        let pick = (state >> 24) % 16;
+        let value = i16::try_from((state >> 8) % 140).unwrap_or(0) - 20;
+        match pick {
+            0..=2 => bench.detent(true),
+            3 | 4 => bench.detent(false),
+            5 | 6 => bench.press(CENTER, 60_000),
+            7 | 8 => bench.lift(),
+            9 => bench.key(BOOT_KEY),
+            10 => bench.key(POWER_KEY),
+            11 => {
+                bench.dispatch(Event::DialOpened(lamp(value.clamp(0, 100))));
+            }
+            12 => {
+                bench.dispatch(Event::DialSet(value));
+            }
+            13 => {
+                bench.dispatch(Event::DialClosed);
+            }
+            14 => {
+                bench.dispatch(Event::HostLeft);
+            }
+            _ => bench.tick(100_000),
+        }
+        for effect in &bench.effects[seen..] {
+            if let Logged::Send(report) = effect {
+                host.take(*report);
+            }
+            if matches!(effect, Logged::DialEvent(_) | Logged::DialClosed) {
+                assert!(
+                    matches!(before, View::Dial(_)),
+                    "the host heard of a dial under {before:?} after input {pick}"
+                );
+                told += 1;
+            }
+        }
+        if matches!(bench.app.view(), View::Dial(_)) {
+            bench.settle();
+            for effect in &bench.effects[seen..] {
+                if let Logged::Send(report) = effect {
+                    host.take(*report);
+                }
+            }
+            assert_eq!(
+                host.down,
+                Modifiers::NONE,
+                "a modifier stayed down at the host under the dial after input {pick}"
+            );
+            under += 1;
+        }
+        seen = bench.effects.len();
+    }
+    assert!(told > 300, "{told}");
+    assert!(under > 500, "{under}");
+    assert!(host.holds > 20, "{}", host.holds);
+}
+
 /// The middle of the ring place of one layer of the test profile.
 fn place(layer: u8) -> Point {
     match layout::ring(3).get(usize::from(layer)).copied().flatten() {
@@ -3272,15 +3366,44 @@ impl Bench {
             "the steps reach the tools row"
         );
         self.key(BOOT_KEY);
-        let steps = Tool::ALL
+        // A tool that runs and pauses waits on the timers list behind the row of that list.
+        let listed = if ToolRow::ALL.contains(&ToolRow::Tool(tool)) {
+            ToolRow::Tool(tool)
+        } else {
+            ToolRow::Timers
+        };
+        let steps = ToolRow::ALL
             .iter()
-            .position(|listed| *listed == tool)
+            .position(|row| *row == listed)
             .unwrap_or(0);
         for _ in 0..steps {
             self.detent(true);
         }
-        assert_eq!(self.app.view(), View::Tools { chosen: tool });
+        assert_eq!(self.app.view(), View::Tools { chosen: listed });
         self.key(BOOT_KEY);
+        if listed == ToolRow::Timers {
+            let steps = Tool::TIMERS
+                .iter()
+                .position(|timer| *timer == tool)
+                .unwrap_or(0);
+            for _ in 0..steps {
+                self.detent(true);
+            }
+            assert_eq!(self.app.view(), View::Timers { chosen: tool });
+            self.key(BOOT_KEY);
+        }
+    }
+
+    /// The power key presses that lead from the view of a tool back to the layer view.
+    fn leave_tool(&mut self, tool: Tool) {
+        let lists = if ToolRow::ALL.contains(&ToolRow::Tool(tool)) {
+            3
+        } else {
+            4
+        };
+        for _ in 0..lists {
+            self.key(POWER_KEY);
+        }
     }
 
     fn readout(&self) -> Option<Readout> {
@@ -3293,6 +3416,8 @@ impl Bench {
             | View::Values { .. }
             | View::Keys { .. }
             | View::Tools { .. }
+            | View::Timers { .. }
+            | View::Dial(_)
             | View::Battery
             | View::Settings { .. }
             | View::Device { .. }
@@ -3317,10 +3442,53 @@ impl Bench {
     }
 }
 
+/// The list whose row opens a tool, with that row highlighted.
+fn list_holding(tool: Tool) -> View {
+    if ToolRow::ALL.contains(&ToolRow::Tool(tool)) {
+        View::Tools {
+            chosen: ToolRow::Tool(tool),
+        }
+    } else {
+        View::Timers { chosen: tool }
+    }
+}
+
 #[test]
-fn the_tools_row_opens_the_tool_list_and_a_tool_and_the_power_key_returns() {
+fn the_tools_row_opens_the_tool_list_and_the_timers_row_opens_the_timers_list_and_the_power_key_returns()
+ {
     let mut bench = Bench::new();
-    bench.open_tool(Tool::Countdown);
+    bench.key(POWER_KEY);
+    let steps = SystemRows::of(&bench.profile, Radios::NONE)
+        .position(SystemRow::Tools)
+        .unwrap_or(0);
+    for _ in 0..steps {
+        bench.detent(true);
+    }
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: ToolRow::Tool(Tool::Clock)
+        },
+        "the tool list opens on the clock"
+    );
+    bench.detent(true);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: ToolRow::Timers
+        },
+        "the timers row follows the clock"
+    );
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Timers {
+            chosen: Tool::Countdown
+        },
+        "the timers list opens on the countdown"
+    );
+    bench.key(BOOT_KEY);
     assert_eq!(
         bench.readout(),
         Some(Readout::Countdown {
@@ -3333,8 +3501,15 @@ fn the_tools_row_opens_the_tool_list_and_a_tool_and_the_power_key_returns() {
     bench.key(POWER_KEY);
     assert_eq!(
         bench.app.view(),
-        View::Tools {
+        View::Timers {
             chosen: Tool::Countdown
+        }
+    );
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: ToolRow::Timers
         }
     );
     bench.key(POWER_KEY);
@@ -3343,6 +3518,41 @@ fn the_tools_row_opens_the_tool_list_and_a_tool_and_the_power_key_returns() {
         View::System {
             chosen: SystemRow::Tools
         }
+    );
+}
+
+#[test]
+fn the_gauges_row_opens_the_gauges_sheet_which_takes_no_step_no_key_and_no_tap() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Clock);
+    bench.key(POWER_KEY);
+    for _ in 0..ToolRow::ALL.len() {
+        bench.detent(true);
+    }
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: ToolRow::Gauges
+        },
+        "the gauges row ends the tool list"
+    );
+    bench.key(BOOT_KEY);
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Gauges));
+    let haptics = bench.haptics();
+    bench.detent(true);
+    bench.detent(false);
+    bench.key(BOOT_KEY);
+    bench.tap();
+    assert_eq!(bench.app.view(), View::Sheet(Sheet::Gauges));
+    assert_eq!(bench.haptics(), haptics, "the sheet ticks nothing");
+    assert_eq!(bench.sent(), [], "the sheet sends nothing");
+    bench.key(POWER_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: ToolRow::Gauges
+        },
+        "the power key returns to the gauges row"
     );
 }
 
@@ -3364,9 +3574,7 @@ fn a_countdown_that_ends_on_another_screen_signals_once_and_takes_the_view_until
         "a step sets a paused countdown in minutes"
     );
     bench.key(BOOT_KEY);
-    for _ in 0..3 {
-        bench.key(POWER_KEY);
-    }
+    bench.leave_tool(Tool::Countdown);
     assert_eq!(bench.app.view(), View::Layer(VOLUME));
     bench.tick(61 * SECOND_US);
     assert_eq!(bench.signals(), 1);
@@ -3621,9 +3829,7 @@ fn a_focus_phase_that_ends_takes_the_view_and_waits_for_a_start() {
     let mut bench = Bench::new();
     bench.open_tool(Tool::Focus);
     bench.key(BOOT_KEY);
-    for _ in 0..3 {
-        bench.key(POWER_KEY);
-    }
+    bench.leave_tool(Tool::Focus);
     bench.jump(25 * 60 * SECOND_US);
     assert_eq!(bench.signals(), 1);
     assert_eq!(
@@ -3735,7 +3941,7 @@ fn a_countdown_holds_between_one_and_ninety_nine_minutes() {
 }
 
 #[test]
-fn a_knob_step_on_the_tool_list_stops_at_both_ends() {
+fn a_knob_step_on_the_tool_list_and_on_the_timers_list_stops_at_both_ends() {
     let mut bench = Bench::new();
     bench.open_tool(Tool::Clock);
     bench.key(POWER_KEY);
@@ -3744,27 +3950,46 @@ fn a_knob_step_on_the_tool_list_stops_at_both_ends() {
     assert_eq!(
         bench.app.view(),
         View::Tools {
-            chosen: Tool::Clock
+            chosen: ToolRow::Tool(Tool::Clock)
         }
     );
-    for _ in 0..Tool::ALL.len() {
+    for _ in 0..ToolRow::ALL.len() {
         bench.detent(true);
     }
     assert_eq!(
         bench.app.view(),
         View::Tools {
-            chosen: Tool::Alarm
+            chosen: ToolRow::Gauges
         }
     );
     assert_eq!(
         bench.haptics(),
-        haptics + Tool::ALL.len() - 1,
+        haptics + ToolRow::ALL.len() - 1,
         "a step at an end ticks nothing"
+    );
+    let mut timers = Bench::new();
+    timers.open_tool(Tool::Countdown);
+    timers.key(POWER_KEY);
+    let haptics = timers.haptics();
+    timers.detent(false);
+    for _ in 0..Tool::TIMERS.len() {
+        timers.detent(true);
+    }
+    assert_eq!(
+        timers.app.view(),
+        View::Timers {
+            chosen: Tool::Focus
+        }
+    );
+    assert_eq!(
+        timers.haptics(),
+        haptics + Tool::TIMERS.len() - 1,
+        "a step at an end of the timers list ticks nothing"
     );
 }
 
 #[test]
-fn a_tap_on_the_tool_list_moves_its_highlight_and_opens_the_chosen_tool() {
+fn a_tap_on_the_tool_list_moves_its_highlight_and_opens_the_chosen_row() {
     let mut bench = Bench::new();
     bench.open_tool(Tool::Clock);
     bench.key(POWER_KEY);
@@ -3772,13 +3997,21 @@ fn a_tap_on_the_tool_list_moves_its_highlight_and_opens_the_chosen_tool() {
     assert_eq!(
         bench.app.view(),
         View::Tools {
-            chosen: Tool::Countdown
+            chosen: ToolRow::Timers
         }
     );
     bench.tap_at(row(1));
+    assert_eq!(
+        bench.app.view(),
+        View::Timers {
+            chosen: Tool::Countdown
+        }
+    );
+    bench.tap_at(row(2));
+    bench.tap_at(row(1));
     assert!(matches!(
         bench.app.view(),
-        View::Tool(Readout::Countdown { .. })
+        View::Tool(Readout::Stopwatch { .. })
     ));
 }
 
@@ -4330,9 +4563,7 @@ fn an_end_after_a_motion_wake_ends_with_one_input() {
         bench.tick(500_000);
         assert_eq!(
             bench.app.view(),
-            View::Tools {
-                chosen: Tool::Countdown
-            },
+            list_holding(Tool::Countdown),
             "one {input} ends the showing and does nothing else"
         );
         assert_eq!(bench.sent().len(), sent, "{input}");
@@ -4623,7 +4854,8 @@ fn the_pages_after_the_card_page_follow_in_order_and_take_no_key_no_step_and_no_
             "audio",
             "microphones",
             "program",
-            "wifi"
+            "wifi",
+            "gauges"
         ],
         "every page has a name, with the pages of the diagnostics list first"
     );
@@ -5066,7 +5298,7 @@ fn the_boot_key_arms_the_alarm_a_step_moves_a_disarmed_one_and_arming_and_leavin
     assert_eq!(
         bench.app.view(),
         View::Tools {
-            chosen: Tool::Alarm
+            chosen: ToolRow::Tool(Tool::Alarm)
         }
     );
     assert_eq!(
@@ -5352,4 +5584,236 @@ fn an_end_and_a_tick_of_one_transition_cue_the_signal() {
     assert!(effects.contains(&Logged::Signal), "{effects:?}");
     assert!(effects.contains(&Logged::Haptic), "{effects:?}");
     assert_eq!(bench.cues, [Cue::Signal]);
+}
+
+/// A dial of a host from 0 to 100 at a value.
+fn lamp(value: i16) -> Dial {
+    Dial::new(b"Lamp", 0, 100, value)
+        .unwrap_or_else(|fault| unreachable!("the test dial is valid: {fault:?}"))
+}
+
+const fn turned(clockwise: bool, value: i16) -> Logged {
+    Logged::DialEvent(DialEvent::Turned { clockwise, value })
+}
+
+const fn tapped(value: i16) -> Logged {
+    Logged::DialEvent(DialEvent::Tapped { value })
+}
+
+impl Bench {
+    fn show_dial(&mut self, dial: Dial) -> Vec<Logged> {
+        self.dispatch(Event::DialOpened(dial))
+    }
+
+    /// What the transitions told the host of the dial, in order.
+    fn told(&self) -> Vec<Logged> {
+        self.effects
+            .iter()
+            .copied()
+            .filter(|effect| matches!(effect, Logged::DialEvent(_) | Logged::DialClosed))
+            .collect()
+    }
+}
+
+#[test]
+fn a_host_dial_shows_in_place_of_the_layer_view_and_each_detent_reaches_the_host() {
+    let mut bench = Bench::new();
+    assert_eq!(bench.show_dial(lamp(30)), [Logged::DialView(lamp(30))]);
+    bench.detent(true);
+    assert_eq!(bench.app.view(), View::Dial(lamp(31)));
+    bench.detent(false);
+    bench.detent(false);
+    assert_eq!(
+        bench.told(),
+        [turned(true, 31), turned(false, 30), turned(false, 29)]
+    );
+    assert_eq!(bench.sent(), [], "the bindings of the layer send nothing");
+    assert_eq!(bench.haptics(), 3, "each moved value ticks");
+}
+
+#[test]
+fn a_detent_at_a_bound_keeps_the_value_ticks_nothing_and_still_reaches_the_host() {
+    let mut bench = Bench::new();
+    bench.show_dial(lamp(100));
+    bench.detent(true);
+    assert_eq!(bench.app.view(), View::Dial(lamp(100)));
+    assert_eq!(bench.haptics(), 0, "a detent at a bound ticks nothing");
+    bench.detent(false);
+    assert_eq!(bench.told(), [turned(true, 100), turned(false, 99)]);
+    assert_eq!(bench.haptics(), 1);
+}
+
+#[test]
+fn a_tap_a_long_rest_or_the_boot_key_presses_the_dial_and_a_path_does_nothing() {
+    let mut bench = Bench::new();
+    bench.show_dial(lamp(42));
+    bench.tap();
+    assert_eq!(
+        bench.told(),
+        [tapped(42)],
+        "the dial takes the tap at the lift, without the wait for a second tap that the layer binds"
+    );
+    bench.press(CENTER, 600_000);
+    bench.lift();
+    assert_eq!(
+        bench.app.view(),
+        View::Dial(lamp(42)),
+        "a long rest opens no menu"
+    );
+    bench.key(BOOT_KEY);
+    assert_eq!(
+        bench.app.view(),
+        View::Dial(lamp(42)),
+        "the boot key opens no menu"
+    );
+    bench.swipe(-120);
+    bench.tick(1_000_000);
+    assert_eq!(bench.told(), [tapped(42), tapped(42), tapped(42)]);
+    assert_eq!(
+        bench.app.view(),
+        View::Dial(lamp(42)),
+        "a path changes no layer"
+    );
+    assert_eq!(bench.sent(), [], "no binding of the layer runs");
+    assert_eq!(bench.haptics(), 3, "each press ticks");
+}
+
+#[test]
+fn the_power_key_closes_the_dial_for_the_host_and_the_next_one_opens_the_system_list() {
+    let mut bench = Bench::new();
+    bench.show_dial(lamp(5));
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    assert_eq!(bench.told(), [Logged::DialClosed]);
+    bench.key(POWER_KEY);
+    assert!(matches!(bench.app.view(), View::System { .. }));
+    let mut both = Bench::new();
+    both.show_dial(lamp(7));
+    both.key(BOTH_KEYS);
+    assert_eq!(
+        both.told(),
+        [tapped(7), Logged::DialClosed],
+        "both keys of one sample press the dial and then close it"
+    );
+    assert_eq!(both.app.view(), View::Layer(VOLUME));
+}
+
+#[test]
+fn a_dial_waits_under_the_screens_over_the_layer_view_and_shows_when_it_returns() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    let opened = bench.app.view();
+    assert_eq!(bench.show_dial(lamp(30)), [], "the system list stays");
+    bench.detent(true);
+    assert!(
+        matches!(bench.app.view(), View::System { .. }) && bench.app.view() != opened,
+        "a step moves the highlight of the list"
+    );
+    assert_eq!(bench.told(), [], "a step on the list reaches no host");
+    bench.key(POWER_KEY);
+    assert_eq!(bench.app.view(), View::Dial(lamp(30)));
+}
+
+#[test]
+fn a_value_a_close_or_a_departure_of_the_host_changes_the_dial_without_a_word_back() {
+    let mut bench = Bench::new();
+    bench.show_dial(lamp(30));
+    bench.dispatch(Event::DialSet(55));
+    assert_eq!(bench.app.view(), View::Dial(lamp(55)));
+    bench.dispatch(Event::DialSet(-3));
+    assert_eq!(
+        bench.app.view(),
+        View::Dial(lamp(0)),
+        "a value below the bounds takes the lowest bound"
+    );
+    bench.dispatch(Event::DialClosed);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    bench.dispatch(Event::DialSet(10));
+    assert_eq!(
+        bench.app.view(),
+        View::Layer(VOLUME),
+        "a value without a dial changes nothing"
+    );
+    bench.show_dial(lamp(30));
+    bench.dispatch(Event::HostLeft);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    assert_eq!(bench.told(), [], "the host hears nothing of its own close");
+}
+
+#[test]
+fn a_step_under_a_resting_finger_moves_the_dial_and_the_finger_taps_nothing() {
+    let mut bench = Bench::new();
+    bench.show_dial(lamp(30));
+    bench.press(CENTER, 100_000);
+    bench.detent(true);
+    bench.lift();
+    bench.tick(500_000);
+    assert_eq!(bench.told(), [turned(true, 31)]);
+}
+
+#[test]
+fn a_dark_panel_and_an_end_take_the_first_input_before_the_dial() {
+    let mut dark = Bench::quiet(5, 10);
+    dark.show_dial(lamp(30));
+    dark.jump(11 * SECOND_US);
+    assert_eq!(dark.app.light(), Light::Off);
+    dark.detent(true);
+    assert_eq!(dark.told(), [], "the step wakes the panel alone");
+    dark.detent(true);
+    assert_eq!(dark.told(), [turned(true, 31)]);
+    let mut ended = Bench::new();
+    ended.open_tool(Tool::Countdown);
+    for _ in 0..4 {
+        ended.detent(false);
+    }
+    ended.key(BOOT_KEY);
+    ended.leave_tool(Tool::Countdown);
+    ended.show_dial(lamp(30));
+    ended.jump(61 * SECOND_US);
+    assert!(matches!(
+        ended.app.view(),
+        View::Tool(Readout::Countdown { done: true, .. })
+    ));
+    ended.detent(true);
+    assert_eq!(ended.told(), [], "the step ends the showing alone");
+    assert_eq!(ended.app.view(), View::Dial(lamp(30)));
+}
+
+#[test]
+fn a_dial_that_opens_settles_a_waiting_tap_of_the_layer_on_the_layer() {
+    let mut bench = Bench::new();
+    bench.tap();
+    assert_eq!(bench.sent(), [], "the tap waits for a second tap");
+    bench.show_dial(lamp(30));
+    assert_eq!(
+        bench.sent().first(),
+        Some(&consumer(ConsumerUsage::MUTE)),
+        "the waiting tap runs its binding on the layer where it began"
+    );
+    assert_eq!(bench.told(), []);
+}
+
+#[test]
+fn a_departure_or_a_close_without_a_dial_leaves_the_quiet_period_of_a_temporary_layer_alone() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.tick(3 * SECOND_US);
+    bench.dispatch(Event::HostLeft);
+    bench.dispatch(Event::DialClosed);
+    bench.tick(2_100_000);
+    assert_eq!(
+        bench.app.view(),
+        View::Layer(VOLUME),
+        "the layer returns five seconds after the last input"
+    );
+}
+
+#[test]
+fn a_temporary_layer_stays_under_the_dial_and_returns_a_quiet_period_after_the_close() {
+    let mut bench = Bench::in_layer(QUICK);
+    bench.show_dial(lamp(1));
+    bench.tick(6 * SECOND_US);
+    bench.dispatch(Event::DialClosed);
+    assert_eq!(bench.app.view(), View::Layer(QUICK));
+    bench.tick(6 * SECOND_US);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
 }

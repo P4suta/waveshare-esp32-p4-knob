@@ -15,6 +15,128 @@ pub const FIRMWARE_LIMIT: usize = 32;
 pub const PAYLOAD_CAPACITY: usize = 3 + RECORD_LIMIT;
 /// The longest chunk of an app image, which fills the longest message after the format, the kind, and the four bytes of the offset.
 pub const CHUNK_LIMIT: usize = PAYLOAD_CAPACITY - 6;
+/// The longest label of a host dial.
+pub const DIAL_LABEL_LIMIT: usize = 12;
+/// The longest label of one gauge.
+pub const GAUGE_LABEL_LIMIT: usize = 8;
+/// The most gauges that one message carries.
+pub const GAUGES_LIMIT: usize = 4;
+
+/// The label of a host dial, from 1 to [`DIAL_LABEL_LIMIT`] bytes, which the core judges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DialLabel<'a>(&'a [u8]);
+
+impl<'a> DialLabel<'a> {
+    #[must_use]
+    pub const fn new(bytes: &'a [u8]) -> Option<Self> {
+        if bytes.is_empty() || bytes.len() > DIAL_LABEL_LIMIT {
+            None
+        } else {
+            Some(Self(bytes))
+        }
+    }
+
+    #[must_use]
+    pub const fn bytes(self) -> &'a [u8] {
+        self.0
+    }
+}
+
+/// One gauge of a host: a label of 1 to [`GAUGE_LABEL_LIMIT`] bytes, which the core judges, and a percentage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gauge<'a> {
+    pub label: &'a [u8],
+    pub percent: Level,
+}
+
+/// The gauges of one message: a count from 1 to [`GAUGES_LIMIT`], then each gauge as its percentage, the length of its label, and its label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GaugeList<'a>(&'a [u8]);
+
+/// Why the bytes of a gauge list hold no list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListFault {
+    /// The bytes end inside a gauge or go on past the last one.
+    Length,
+    /// The count, a percentage, or the length of a label lies outside its range.
+    Field,
+}
+
+/// Reads one gauge from the front of the bytes and returns it with the bytes after it.
+fn split_gauge(bytes: &[u8]) -> Result<(Gauge<'_>, &[u8]), ListFault> {
+    let [percent, length, rest @ ..] = bytes else {
+        return Err(ListFault::Length);
+    };
+    let percent = Level::new(*percent).ok_or(ListFault::Field)?;
+    let length = usize::from(*length);
+    if length == 0 || length > GAUGE_LABEL_LIMIT {
+        return Err(ListFault::Field);
+    }
+    let (label, rest) = rest.split_at_checked(length).ok_or(ListFault::Length)?;
+    Ok((Gauge { label, percent }, rest))
+}
+
+/// Checks the layout of a gauge list: a count within its range and as many whole gauges, with nothing after the last one.
+fn check_gauges(bytes: &[u8]) -> Result<(), ListFault> {
+    let Some((count, mut rest)) = bytes.split_first() else {
+        return Err(ListFault::Length);
+    };
+    if *count == 0 || usize::from(*count) > GAUGES_LIMIT {
+        return Err(ListFault::Field);
+    }
+    for _ in 0..*count {
+        rest = split_gauge(rest)?.1;
+    }
+    if rest.is_empty() {
+        Ok(())
+    } else {
+        Err(ListFault::Length)
+    }
+}
+
+impl<'a> GaugeList<'a> {
+    /// Takes the bytes of a gauge list whose layout holds.
+    #[must_use]
+    pub fn new(bytes: &'a [u8]) -> Option<Self> {
+        check_gauges(bytes).ok().map(|()| Self(bytes))
+    }
+
+    /// Writes the layout of 1 to [`GAUGES_LIMIT`] gauges into the output, or none for a label outside its lengths or an output without room.
+    #[must_use]
+    pub fn write<'o>(gauges: &[Gauge<'_>], out: &'o mut [u8]) -> Option<GaugeList<'o>> {
+        if gauges.is_empty() || gauges.len() > GAUGES_LIMIT {
+            return None;
+        }
+        let mut writer = Writer { out, at: 0 };
+        writer.byte(u8::try_from(gauges.len()).ok()?).ok()?;
+        for gauge in gauges {
+            if gauge.label.is_empty() || gauge.label.len() > GAUGE_LABEL_LIMIT {
+                return None;
+            }
+            writer.byte(gauge.percent.0).ok()?;
+            writer.byte(u8::try_from(gauge.label.len()).ok()?).ok()?;
+            writer.bytes(gauge.label).ok()?;
+        }
+        let Writer { out, at } = writer;
+        let written: &'o [u8] = out;
+        GaugeList::new(written.get(..at)?)
+    }
+
+    #[must_use]
+    pub const fn bytes(self) -> &'a [u8] {
+        self.0
+    }
+
+    /// The gauges in their order.
+    pub fn gauges(self) -> impl Iterator<Item = Gauge<'a>> {
+        let mut rest = self.0.get(1..).unwrap_or_default();
+        core::iter::from_fn(move || {
+            let (gauge, after) = split_gauge(rest).ok()?;
+            rest = after;
+            Some(gauge)
+        })
+    }
+}
 
 /// The bytes of one chunk of an app image, from 1 to [`CHUNK_LIMIT`] of them.
 ///
@@ -167,6 +289,10 @@ pub enum Kind {
     Update,
     Chunk,
     Finish,
+    Dial,
+    Set,
+    Close,
+    Gauges,
     Welcome,
     Record,
     Action,
@@ -177,6 +303,10 @@ pub enum Kind {
     Opened,
     Taken,
     Updated,
+    Shown,
+    Turned,
+    Tapped,
+    Closed,
 }
 
 impl Kind {
@@ -194,6 +324,10 @@ impl Kind {
             Self::Update => 0x09,
             Self::Chunk => 0x0A,
             Self::Finish => 0x0B,
+            Self::Dial => 0x0C,
+            Self::Set => 0x0D,
+            Self::Close => 0x0E,
+            Self::Gauges => 0x0F,
             Self::Welcome => 0x81,
             Self::Record => 0x82,
             Self::Action => 0x83,
@@ -204,6 +338,10 @@ impl Kind {
             Self::Opened => 0x88,
             Self::Taken => 0x89,
             Self::Updated => 0x8A,
+            Self::Shown => 0x8B,
+            Self::Turned => 0x8C,
+            Self::Tapped => 0x8D,
+            Self::Closed => 0x8E,
         }
     }
 
@@ -221,6 +359,10 @@ impl Kind {
             0x09 => Self::Update,
             0x0A => Self::Chunk,
             0x0B => Self::Finish,
+            0x0C => Self::Dial,
+            0x0D => Self::Set,
+            0x0E => Self::Close,
+            0x0F => Self::Gauges,
             0x81 => Self::Welcome,
             0x82 => Self::Record,
             0x83 => Self::Action,
@@ -231,6 +373,10 @@ impl Kind {
             0x88 => Self::Opened,
             0x89 => Self::Taken,
             0x8A => Self::Updated,
+            0x8B => Self::Shown,
+            0x8C => Self::Turned,
+            0x8D => Self::Tapped,
+            0x8E => Self::Closed,
             _ => return None,
         })
     }
@@ -257,6 +403,10 @@ pub enum Refusal {
     Length,
     /// No update is open.
     Closed,
+    /// The core refuses the label, the bounds, or the value of a dial.
+    Dial,
+    /// The core refuses the label of a gauge.
+    Gauge,
 }
 
 impl Refusal {
@@ -271,6 +421,8 @@ impl Refusal {
             Self::Order => 7,
             Self::Length => 8,
             Self::Closed => 9,
+            Self::Dial => 10,
+            Self::Gauge => 11,
         }
     }
 
@@ -285,6 +437,8 @@ impl Refusal {
             7 => Self::Order,
             8 => Self::Length,
             9 => Self::Closed,
+            10 => Self::Dial,
+            11 => Self::Gauge,
             _ => return None,
         })
     }
@@ -315,6 +469,19 @@ pub enum Message<'a> {
     Chunk { offset: u32, bytes: ImageChunk<'a> },
     /// A host ends the image, so the device finishes the update and starts the image.
     Finish,
+    /// A host shows a dial with its bounds, its value, and its label in place of the view of the layer.
+    Dial {
+        lowest: i16,
+        highest: i16,
+        value: i16,
+        label: DialLabel<'a>,
+    },
+    /// A host sets the value of the dial that it shows.
+    Set { value: i16 },
+    /// A host closes the dial that it shows.
+    Close,
+    /// A host shows its gauges on the gauges sheet.
+    Gauges { gauges: GaugeList<'a> },
     /// The device answers a greeting with its active slot, its filled slots, and its firmware name.
     Welcome {
         active: Slot,
@@ -339,6 +506,14 @@ pub enum Message<'a> {
     Taken { end: u32 },
     /// The device took the whole image and starts it.
     Updated,
+    /// The device took the dial of the host, which shows in place of the view of the layer.
+    Shown,
+    /// A detent turned the dial, which now holds this value.
+    Turned { clockwise: bool, value: i16 },
+    /// A tap or the `BOOT` key pressed the dial at this value.
+    Tapped { value: i16 },
+    /// The `PWR` key closed the dial.
+    Closed,
 }
 
 /// Why a payload holds no message.
@@ -403,6 +578,14 @@ impl Message<'_> {
             Self::Opened => Kind::Opened,
             Self::Taken { .. } => Kind::Taken,
             Self::Updated => Kind::Updated,
+            Self::Dial { .. } => Kind::Dial,
+            Self::Set { .. } => Kind::Set,
+            Self::Close => Kind::Close,
+            Self::Gauges { .. } => Kind::Gauges,
+            Self::Shown => Kind::Shown,
+            Self::Turned { .. } => Kind::Turned,
+            Self::Tapped { .. } => Kind::Tapped,
+            Self::Closed => Kind::Closed,
         }
     }
 
@@ -422,7 +605,27 @@ impl Message<'_> {
             | Self::Forgotten
             | Self::Finish
             | Self::Opened
-            | Self::Updated => {}
+            | Self::Updated
+            | Self::Close
+            | Self::Shown
+            | Self::Closed => {}
+            Self::Dial {
+                lowest,
+                highest,
+                value,
+                label,
+            } => {
+                for number in [lowest, highest, value] {
+                    writer.bytes(&number.to_le_bytes())?;
+                }
+                writer.bytes(label.0)?;
+            }
+            Self::Set { value } | Self::Tapped { value } => writer.bytes(&value.to_le_bytes())?,
+            Self::Turned { clockwise, value } => {
+                writer.byte(u8::from(clockwise))?;
+                writer.bytes(&value.to_le_bytes())?;
+            }
+            Self::Gauges { gauges } => writer.bytes(gauges.0)?,
             Self::Credentials { record } => writer.bytes(record.0)?,
             Self::Update { length } | Self::Taken { end: length } => {
                 writer.bytes(&length.to_le_bytes())?;
@@ -575,6 +778,36 @@ pub fn decode(payload: &[u8]) -> Result<Message<'_>, MessageFault> {
             kind: Kind::from_code(*refused).ok_or(field)?,
             reason: Refusal::from_code(*reason).ok_or(field)?,
         },
+        (Kind::Close, []) => Message::Close,
+        (Kind::Shown, []) => Message::Shown,
+        (Kind::Closed, []) => Message::Closed,
+        (Kind::Dial, [l0, l1, h0, h1, v0, v1, label @ ..]) => Message::Dial {
+            lowest: i16::from_le_bytes([*l0, *l1]),
+            highest: i16::from_le_bytes([*h0, *h1]),
+            value: i16::from_le_bytes([*v0, *v1]),
+            label: DialLabel::new(label).ok_or(length)?,
+        },
+        (Kind::Set, [v0, v1]) => Message::Set {
+            value: i16::from_le_bytes([*v0, *v1]),
+        },
+        (Kind::Tapped, [v0, v1]) => Message::Tapped {
+            value: i16::from_le_bytes([*v0, *v1]),
+        },
+        (Kind::Turned, [clockwise, v0, v1]) => Message::Turned {
+            clockwise: match clockwise {
+                0 => false,
+                1 => true,
+                _ => return Err(field),
+            },
+            value: i16::from_le_bytes([*v0, *v1]),
+        },
+        (Kind::Gauges, gauges) => Message::Gauges {
+            gauges: match check_gauges(gauges) {
+                Ok(()) => GaugeList(gauges),
+                Err(ListFault::Length) => return Err(length),
+                Err(ListFault::Field) => return Err(field),
+            },
+        },
         (
             Kind::Hello
             | Kind::Select
@@ -595,7 +828,14 @@ pub fn decode(payload: &[u8]) -> Result<Message<'_>, MessageFault> {
             | Kind::Finish
             | Kind::Opened
             | Kind::Taken
-            | Kind::Updated,
+            | Kind::Updated
+            | Kind::Dial
+            | Kind::Set
+            | Kind::Close
+            | Kind::Shown
+            | Kind::Turned
+            | Kind::Tapped
+            | Kind::Closed,
             _,
         ) => return Err(length),
     })

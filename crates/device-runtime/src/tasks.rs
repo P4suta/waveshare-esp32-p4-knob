@@ -12,7 +12,7 @@ use crate::{
     },
     serial::{HostPorts, serial_task},
     slots::{LinkMemory, Restart, Slots},
-    state::{BusReport, Outgoing, Scene, System},
+    state::{BusReport, HostAsk, Outgoing, Scene, System},
     store::{load, save},
 };
 use core::convert::Infallible;
@@ -23,6 +23,7 @@ use device_core::{
         ProgramReading, Sheet, UsbCounters, WifiReading, per_second,
     },
     hid::RELEASES,
+    host::HostGauges,
     link::{Transport, carrier, handover},
     power::Battery,
     settings::{RadioHost, Settings},
@@ -171,6 +172,7 @@ struct Counters {
     microphones: MicrophoneReading,
     program: ProgramReading,
     wifi: WifiReading,
+    gauges: HostGauges,
 }
 
 /// What the panel has to show for the state of the core and the last status of each source.
@@ -197,6 +199,7 @@ fn scene(
         microphones: counters.microphones,
         program: counters.program,
         wifi: counters.wifi,
+        gauges: counters.gauges,
         radios: app.radios(),
         shift: app.shift(),
     }
@@ -239,6 +242,7 @@ async fn app_task(
         microphones: MicrophoneReading::START,
         program: ProgramReading::UNREAD,
         wifi: WifiReading::START,
+        gauges: HostGauges::Unset,
     };
     let mut next_count = Micros(0);
     // The reads of the sampler at the reading before, so the next reading divides their growth by the time between the two.
@@ -283,6 +287,7 @@ async fn app_task(
                             stack_free: kept.stack_free,
                         },
                         wifi: system.wifi.get(),
+                        gauges: system.gauges.get(),
                     };
                     let view = app.view();
                     let shown = (read.usb != counters.usb && view == View::Sheet(Sheet::Usb))
@@ -292,7 +297,8 @@ async fn app_task(
                             && view == View::Sheet(Sheet::Microphones))
                         || (read.program != counters.program
                             && view == View::Sheet(Sheet::Program))
-                        || (read.wifi != counters.wifi && view == View::Sheet(Sheet::Wifi));
+                        || (read.wifi != counters.wifi && view == View::Sheet(Sheet::Wifi))
+                        || (read.gauges != counters.gauges && view == View::Sheet(Sheet::Gauges));
                     counters = read;
                     if shown {
                         system.scene.signal(scene(
@@ -349,7 +355,15 @@ async fn app_task(
         }
         if let Some(id) = effects.host {
             // A full queue drops the host action, so no wait for the host holds the core.
-            let _dropped = system.asks.try_send(id);
+            let _dropped = system.asks.try_send(HostAsk::Action(id));
+        }
+        if let Some(event) = effects.dial {
+            // A full queue drops the detent or the press, as it drops a host action.
+            let _dropped = system.asks.try_send(HostAsk::Dial(event));
+        }
+        if effects.dial_closed {
+            // The close keeps a slot of its own, so the host hears it even after a full queue.
+            system.dial_closed.signal(());
         }
         if let Some(sent) = effects.midi {
             // The port queues every packet of the transition or none without waiting, so a refused note drops whole.

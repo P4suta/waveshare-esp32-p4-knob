@@ -330,6 +330,13 @@ The core task reads the link once a second, and a frame follows only while the s
 A failed synchronization changes the reading but no word of the sheet, so it can repeat the same frame.
 The sheet names no byte of the network name, takes no key, no step, and no tap, and the `PWR` key returns to the wireless list with the row `Wi-Fi` highlighted.
 
+The sheet `Gauges` shows up to four gauges that a program on a host gave, each as its label and percentage over a bar filled to that percentage.
+It states `No gauges` over `A host sends them` until a host gives gauges, and new gauges take the place of the earlier ones.
+A departure of the program keeps the last gauges and states `Host left` over them.
+The core task reads the gauges once a second, and a frame follows only while the sheet shows and the gauges changed.
+The sheet takes no key, no step, and no tap, and the `PWR` key returns to the tool list with the row `Gauges` highlighted.
+[Pause, Stop, Hide](https://www.w3.org/TR/WCAG22/#pause-stop-hide) covers information that updates on its own beside other content, and the sheet shows the gauges alone and leaves with the `PWR` key.
+
 ## Battery view
 
 The row `Battery` of the device list shows the percentage that the power manager stated last, or dashes without a reading of a battery.
@@ -344,11 +351,33 @@ The row and the view change when a reading of the power manager differs from the
 The chosen row alone shows the percentage, so a knob step hides it, and the view shows the battery alone and leaves with the `PWR` key.
 The [battery decision record](../../../../docs/adr/read-the-battery-between-contact-readings-and-show-it-on-its-own-view.md) states why the battery takes its own view.
 
+## Host dial
+
+A program on a host can show a dial in place of the layer view, with a label, a lowest and a highest bound, and a value between them.
+The label follows the rule of a profile name, and the core refuses a dial whose lowest bound reaches the highest one or whose value lies outside the bounds.
+The view names the label over the value and states the bounds under it, and the rim shows the share of the range up to the value.
+A dial that opens while another screen shows waits under that screen and shows when the layer view returns.
+A knob step on the dial moves the value by one, ticks the motor, and sends the host the direction with the value after the step.
+A step at a bound keeps the value and ticks nothing, and the host still hears the step.
+The `BOOT` key and a tap send the host the value and tick the motor, and no binding of the layer runs while the dial shows.
+The dial expects neither `LongPress` nor a second tap, so a long rest counts as a tap, a path does nothing, and a finger that rests through a step taps nothing.
+The `PWR` key closes the dial and sends the close to the host, and the next press opens the system list.
+A value from the host takes the nearer bound when it lies outside the bounds.
+A close or a departure of the program closes the dial without a word back.
+A dial that opens or closes on the layer view lets go of a hold and first runs a tap that waited for a second tap on the layer.
+A temporary layer stays under the dial and gives way a quiet period after the close.
+A dark panel and an end take the first input before the dial, as on every screen.
+[No Keyboard Trap](https://www.w3.org/TR/WCAG22/#no-keyboard-trap) asks for a way away from a component with the same means, which the `PWR` key gives on the dial.
+The [host dial decision record](../../../../docs/adr/show-a-host-dial-in-place-of-the-layer-view-and-send-its-detents-to-the-host.md) states why the dial takes the place of the layer view and sends its steps to the host.
+
 ## Tool screens
 
-The row `Tools` opens the tool list with `Clock` highlighted, and the list holds `Clock`, `Timer`, `Stopwatch`, `Focus`, and `Alarm` in that order.
+The row `Tools` opens the tool list with `Clock` highlighted, and the list holds `Clock`, `Timers`, `Alarm`, and `Gauges` in that order.
 The tool list moves, takes taps, and ticks like the system list, and the `PWR` key returns to the system list with the row `Tools` highlighted.
-The `BOOT` key or a tap on the chosen row opens the view of that tool, and the `PWR` key returns to the tool list.
+The row `Timers` opens the timers list of `Timer`, `Stopwatch`, and `Focus` with `Timer` highlighted, and the `PWR` key returns to the tool list with the row `Timers` highlighted.
+The row `Gauges` opens the sheet `Gauges`, and the `PWR` key returns to the tool list with the row `Gauges` highlighted.
+The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the three timers share one row.
+The `BOOT` key or a tap on the chosen row of a tool opens its view, and the `PWR` key returns to the list of that row with the row highlighted.
 The view names the tool over its time and states under the time whether the tool runs, waits at its start, or pauses.
 Each digit keeps one cell, so a change of one digit moves no other character.
 The rim shows the share of the time that remains on the timer and in a phase, and the second of the minute on the clock and the stopwatch.
@@ -544,6 +573,7 @@ The project converts those sizes at 163 points per inch, which gives 2.5 mm and 
 The reading distance is a project judgment until a device session checks it.
 A text that exceeds its place takes the next smaller style, and a text too wide for the smallest style ends in three periods.
 The canvas records such a cut, and no view of the built-in profile cuts a text.
+No label of a host dial or of a gauge that the core accepts cuts a text either.
 The tables hold the printable characters from the space to the tilde, and any other character shows as a question mark.
 
 ## Screens

@@ -347,6 +347,17 @@ local_file = "upstream/material-symbols/settings.svg"
 sha256 = "57c311da27e3991ae90ba91884db3e6cd66aa4344868f47876430e4b796abd49"
 
 [[source]]
+url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/speed/materialsymbolsrounded/speed_fill1_48px.svg"
+title = "Material Symbols Rounded: speed"
+publisher = "Google"
+retrieved = "2026-11-20"
+revision = "google/material-design-icons commit 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7, committed 2026-10-23"
+license = "Apache-2.0"
+role = "Outline of the icon for the gauges of a host"
+local_file = "upstream/material-symbols/speed.svg"
+sha256 = "39415382c214aaccfb58520eca724e50ea716684d09f478724a20af52f25d2b9"
+
+[[source]]
 url = "https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/web/swap_horiz/materialsymbolsrounded/swap_horiz_fill1_48px.svg"
 title = "Material Symbols Rounded: swap_horiz"
 publisher = "Google"

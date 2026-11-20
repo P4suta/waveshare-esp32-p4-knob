@@ -1,11 +1,15 @@
 //! The host side of the host link: one request at a time, and the answer that belongs to it.
 
-use device_core::wifi::{self, Credentials};
+use device_core::{
+    host::Dial,
+    wifi::{self, Credentials},
+};
 use host_link::{
     FRAME_CAPACITY,
     frame::{self, Decoder, Feed},
     message::{
-        self, CredentialsRecord, ImageChunk, Kind, Message, PAYLOAD_CAPACITY, Refusal, Slot,
+        self, CredentialsRecord, DialLabel, GAUGE_LABEL_LIMIT, GAUGES_LIMIT, Gauge, GaugeList,
+        ImageChunk, Kind, Level, Message, PAYLOAD_CAPACITY, Refusal, Slot,
     },
 };
 use std::{collections::VecDeque, fmt, io, time::Duration};
@@ -61,6 +65,19 @@ pub enum Answer {
     },
     /// The device took the whole image and starts it.
     Updated,
+    /// The device took the dial, which shows in place of the view of the layer.
+    Shown,
+    /// A detent turned the dial, which now holds this value.
+    Turned {
+        clockwise: bool,
+        value: i16,
+    },
+    /// A tap or the `BOOT` key pressed the dial at this value.
+    Tapped {
+        value: i16,
+    },
+    /// The `PWR` key closed the dial.
+    Closed,
 }
 
 /// Why a request got no answer that it expects.
@@ -122,6 +139,8 @@ pub struct Client<T> {
     answers: VecDeque<Answer>,
     /// The host actions that arrived while a request waited.
     actions: VecDeque<u16>,
+    /// The turns, taps, and closes of the dial that arrived while a request waited.
+    dial_events: VecDeque<Answer>,
 }
 
 fn owned(message: Message<'_>) -> Answer {
@@ -147,6 +166,10 @@ fn owned(message: Message<'_>) -> Answer {
         Message::Opened => Answer::Opened,
         Message::Taken { end } => Answer::Taken { end },
         Message::Updated => Answer::Updated,
+        Message::Shown => Answer::Shown,
+        Message::Turned { clockwise, value } => Answer::Turned { clockwise, value },
+        Message::Tapped { value } => Answer::Tapped { value },
+        Message::Closed => Answer::Closed,
         Message::Hello
         | Message::Select { .. }
         | Message::Write { .. }
@@ -157,7 +180,11 @@ fn owned(message: Message<'_>) -> Answer {
         | Message::Forget
         | Message::Update { .. }
         | Message::Chunk { .. }
-        | Message::Finish => Answer::Refused {
+        | Message::Finish
+        | Message::Dial { .. }
+        | Message::Set { .. }
+        | Message::Close
+        | Message::Gauges { .. } => Answer::Refused {
             kind: message.kind(),
             reason: Refusal::Unexpected,
         },
@@ -171,6 +198,7 @@ impl<T: Transport> Client<T> {
             pending: Vec::new(),
             answers: VecDeque::new(),
             actions: VecDeque::new(),
+            dial_events: VecDeque::new(),
         }
     }
 
@@ -245,7 +273,7 @@ impl<T: Transport> Client<T> {
         }
     }
 
-    /// Waits for the answer to a request of a kind and keeps the host actions that arrive before it.
+    /// Waits for the answer to a request of a kind and keeps the host actions and the events of the dial that arrive before it.
     ///
     /// An answer to a request of another kind belongs to an earlier request that waited too short, so it drops.
     fn answer(&mut self, request: Kind) -> Result<Answer, ClientFault> {
@@ -270,6 +298,10 @@ impl<T: Transport> Client<T> {
                 Some(Answer::Opened) if request == Kind::Update => return Ok(Answer::Opened),
                 Some(answer @ Answer::Taken { .. }) if request == Kind::Chunk => return Ok(answer),
                 Some(Answer::Updated) if request == Kind::Finish => return Ok(Answer::Updated),
+                Some(Answer::Shown) if request == Kind::Dial => return Ok(Answer::Shown),
+                Some(event @ (Answer::Turned { .. } | Answer::Tapped { .. } | Answer::Closed)) => {
+                    self.dial_events.push_back(event);
+                }
                 Some(
                     Answer::Welcome { .. }
                     | Answer::Record { .. }
@@ -279,7 +311,8 @@ impl<T: Transport> Client<T> {
                     | Answer::Forgotten
                     | Answer::Opened
                     | Answer::Taken { .. }
-                    | Answer::Updated,
+                    | Answer::Updated
+                    | Answer::Shown,
                 ) => {}
             }
         }
@@ -316,7 +349,11 @@ impl<T: Transport> Client<T> {
             | Answer::Forgotten
             | Answer::Opened
             | Answer::Taken { .. }
-            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Updated
+            | Answer::Shown
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -350,7 +387,11 @@ impl<T: Transport> Client<T> {
                     | Answer::Forgotten
                     | Answer::Opened
                     | Answer::Taken { .. }
-                    | Answer::Updated,
+                    | Answer::Updated
+                    | Answer::Shown
+                    | Answer::Turned { .. }
+                    | Answer::Tapped { .. }
+                    | Answer::Closed,
                 ) => {}
             }
         }
@@ -384,7 +425,11 @@ impl<T: Transport> Client<T> {
             | Answer::Forgotten
             | Answer::Opened
             | Answer::Taken { .. }
-            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Updated
+            | Answer::Shown
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -407,7 +452,11 @@ impl<T: Transport> Client<T> {
             | Answer::Forgotten
             | Answer::Opened
             | Answer::Taken { .. }
-            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Updated
+            | Answer::Shown
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -437,7 +486,11 @@ impl<T: Transport> Client<T> {
             | Answer::Forgotten
             | Answer::Opened
             | Answer::Taken { .. }
-            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Updated
+            | Answer::Shown
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -459,7 +512,11 @@ impl<T: Transport> Client<T> {
             | Answer::Kept
             | Answer::Opened
             | Answer::Taken { .. }
-            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Updated
+            | Answer::Shown
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -481,7 +538,11 @@ impl<T: Transport> Client<T> {
             | Answer::Kept
             | Answer::Forgotten
             | Answer::Taken { .. }
-            | Answer::Updated => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Updated
+            | Answer::Shown
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 
@@ -512,9 +573,121 @@ impl<T: Transport> Client<T> {
                 | Answer::Kept
                 | Answer::Forgotten
                 | Answer::Opened
-                | Answer::Updated => return Err(ClientFault::Refused(Refusal::Unexpected)),
+                | Answer::Updated
+                | Answer::Shown
+                | Answer::Turned { .. }
+                | Answer::Tapped { .. }
+                | Answer::Closed => return Err(ClientFault::Refused(Refusal::Unexpected)),
             }
         }
+    }
+
+    /// Shows a dial on the device in place of the view of the layer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the device refuses the dial or gives no answer, as a device without dials does.
+    pub fn show_dial(&mut self, dial: &Dial) -> Result<(), ClientFault> {
+        let label = DialLabel::new(dial.label().as_str().as_bytes()).ok_or(ClientFault::Record)?;
+        self.forget_stale();
+        // The events of an earlier dial belong to no later one.
+        self.dial_events.clear();
+        self.send(&Message::Dial {
+            lowest: dial.lowest(),
+            highest: dial.highest(),
+            value: dial.value(),
+            label,
+        })?;
+        match self.answer(Kind::Dial)? {
+            Answer::Shown => Ok(()),
+            Answer::Welcome { .. }
+            | Answer::Record { .. }
+            | Answer::Action { .. }
+            | Answer::Written { .. }
+            | Answer::Refused { .. }
+            | Answer::Kept
+            | Answer::Forgotten
+            | Answer::Opened
+            | Answer::Taken { .. }
+            | Answer::Updated
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+
+    /// Sets the value of the dial that the device shows, which takes no answer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the channel fails.
+    pub fn set_dial(&mut self, value: i16) -> Result<(), ClientFault> {
+        self.send(&Message::Set { value })
+    }
+
+    /// Closes the dial that the device shows, which takes no answer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the channel fails.
+    pub fn close_dial(&mut self) -> Result<(), ClientFault> {
+        self.send(&Message::Close)
+    }
+
+    /// Waits up to `wait` for the next turn, tap, or close of the dial, and keeps the host actions that arrive before it.
+    ///
+    /// Every other answer belongs to an earlier request, so it drops.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the channel fails.
+    pub fn next_dial_event(&mut self, wait: Duration) -> Result<Option<Answer>, ClientFault> {
+        if let Some(event) = self.dial_events.pop_front() {
+            return Ok(Some(event));
+        }
+        loop {
+            match self.next_answer(wait)? {
+                None => return Ok(None),
+                Some(Answer::Action { id }) => self.actions.push_back(id),
+                Some(event @ (Answer::Turned { .. } | Answer::Tapped { .. } | Answer::Closed)) => {
+                    return Ok(Some(event));
+                }
+                Some(
+                    Answer::Welcome { .. }
+                    | Answer::Record { .. }
+                    | Answer::Written { .. }
+                    | Answer::Refused { .. }
+                    | Answer::Kept
+                    | Answer::Forgotten
+                    | Answer::Opened
+                    | Answer::Taken { .. }
+                    | Answer::Updated
+                    | Answer::Shown,
+                ) => {}
+            }
+        }
+    }
+
+    /// Gives the device up to four gauges, each a label and a percentage, which take no answer.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault for gauges that no message holds and when the channel fails.
+    pub fn send_gauges(&mut self, gauges: &[(&str, u8)]) -> Result<(), ClientFault> {
+        let list: Option<Vec<Gauge<'_>>> = gauges
+            .iter()
+            .map(|(label, percent)| {
+                Some(Gauge {
+                    label: label.as_bytes(),
+                    percent: Level::new(*percent)?,
+                })
+            })
+            .collect();
+        let mut out = [0; 1 + GAUGES_LIMIT * (2 + GAUGE_LABEL_LIMIT)];
+        let gauges = list
+            .and_then(|list| GaugeList::write(&list, &mut out))
+            .ok_or(ClientFault::Record)?;
+        self.send(&Message::Gauges { gauges })
     }
 
     /// Ends the image, after which the device starts it.
@@ -535,7 +708,11 @@ impl<T: Transport> Client<T> {
             | Answer::Kept
             | Answer::Forgotten
             | Answer::Opened
-            | Answer::Taken { .. } => Err(ClientFault::Refused(Refusal::Unexpected)),
+            | Answer::Taken { .. }
+            | Answer::Shown
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
         }
     }
 }

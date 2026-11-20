@@ -47,6 +47,7 @@ fn the_icons_keep_the_order_and_the_names_of_the_pinned_files() {
             "ScreenRotation",
             "SdCard",
             "Settings",
+            "Speed",
             "SwapHoriz",
             "SwapVert",
             "Tab",

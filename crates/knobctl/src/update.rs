@@ -78,7 +78,7 @@ fn because(formatter: &mut fmt::Formatter<'_>, step: Step, reason: Refusal) -> f
         Refusal::Closed => formatter.write_str("it holds no open update"),
         Refusal::Store => formatter.write_str("its update slot failed, and no update stays open"),
         Refusal::Format => formatter.write_str("it reads another format of the host link"),
-        Refusal::Slot | Refusal::Record | Refusal::Unexpected => {
+        Refusal::Slot | Refusal::Record | Refusal::Unexpected | Refusal::Dial | Refusal::Gauge => {
             formatter.write_str("it takes no such message from a host")
         }
     }

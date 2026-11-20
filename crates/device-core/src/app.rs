@@ -2,6 +2,7 @@ use crate::{
     binding::{Action, Hold, KnobFeel, LayerChange, Page, Profile, Trigger},
     diagnostics::Sheet,
     hid::{ConsumerReport, Report},
+    host::{Dial, DialEvent},
     input::{
         contact::{ContactSample, Expect, Gesture, GestureTiming, Gestures, Panel, Swipe},
         keys::{KeySample, KeyTiming, SideKeys},
@@ -14,7 +15,7 @@ use crate::{
     shift::Shift,
     sound::Cue,
     system::{
-        BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, WirelessRow,
+        BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow,
         WirelessRows, beside,
     },
     time::Micros,
@@ -80,6 +81,14 @@ pub enum Event {
     },
     /// The device moved after a still period.
     Motion(Micros),
+    /// A host showed a dial in place of the view of the layer, in place of any dial that it showed before.
+    DialOpened(Dial),
+    /// A host changed the value of the dial that it shows.
+    DialSet(i16),
+    /// A host closed the dial that it shows.
+    DialClosed,
+    /// The program on the host left the serial channel.
+    HostLeft,
 }
 
 /// What the panel shows.
@@ -97,10 +106,14 @@ pub enum View {
     Values { setting: Setting, chosen: u8 },
     /// One page of soft keys with one cell highlighted, from the first key to the sixth cell.
     Keys { page: u8, chosen: u8 },
-    /// The tool list with one tool highlighted.
-    Tools { chosen: Tool },
+    /// The tool list with one row highlighted.
+    Tools { chosen: ToolRow },
+    /// The timers list with one tool highlighted.
+    Timers { chosen: Tool },
     /// One tool with what it shows.
     Tool(Readout),
+    /// The dial of a host, which shows in place of the view of the layer.
+    Dial(Dial),
     /// The battery that the power manager states, which the scene of the runtime carries.
     Battery,
     /// The settings list with one row highlighted.
@@ -178,6 +191,10 @@ pub struct Effects {
     pub pair: bool,
     /// A network gave this wall time, so the real-time clock has to keep it as it keeps a host time.
     pub clock: Option<WallTime>,
+    /// Tell the host of its dial about a detent or a press.
+    pub dial: Option<DialEvent>,
+    /// The `PWR` key closed the dial of the host, so the host has to hear it after any detent or press of the same transition.
+    pub dial_closed: bool,
 }
 
 /// The next state with the effects of one event.
@@ -208,8 +225,10 @@ enum Screen {
     },
     /// One page of soft keys with one cell highlighted.
     Keys { page: u8, chosen: u8 },
-    /// The tool list with one tool highlighted.
-    Tools { chosen: Tool },
+    /// The tool list with one row highlighted.
+    Tools { chosen: ToolRow },
+    /// The timers list with one tool highlighted.
+    Timers { chosen: Tool },
     /// The view of one tool.
     Tool(Tool),
     /// The view of the battery.
@@ -320,6 +339,12 @@ pub struct App {
     forward_us: u64,
     /// The radio parts that the board holds, which the system list and the wireless list follow.
     radios: Radios,
+    /// The dial that a host shows in place of the view of the layer.
+    dial: Option<Dial>,
+    /// The detent or the press that the current transition owes the host of the dial.
+    dial_event: Option<DialEvent>,
+    /// The `PWR` key closed the dial during the current transition.
+    dial_closed: bool,
 }
 
 impl App {
@@ -351,6 +376,9 @@ impl App {
             stirred: false,
             forward_us: 0,
             radios: Radios::NONE,
+            dial: None,
+            dial_event: None,
+            dial_closed: false,
         }
     }
 
@@ -396,7 +424,10 @@ impl App {
                     && !self.dismissed(showing)
                 {
                     asked = Asked::tick(match self.screen {
-                        Screen::Layer => self.turn(profile, step),
+                        Screen::Layer => match self.dial {
+                            Some(dial) => self.turn_dial(dial, step),
+                            None => self.turn(profile, step),
+                        },
                         Screen::Menu { chosen } => {
                             self.browse(profile, chosen, step);
                             true
@@ -411,6 +442,7 @@ impl App {
                         | Screen::Sheet(_)
                         | Screen::Values { .. }
                         | Screen::Tools { .. }
+                        | Screen::Timers { .. }
                         | Screen::Tool(_)
                         | Screen::Battery => self.scroll(profile, step == KnobStep::Clockwise),
                         Screen::Keys { .. } => self.walk(profile, step == KnobStep::Clockwise),
@@ -498,6 +530,9 @@ impl App {
                 self.stirred |= self.light == Light::Off;
                 self.idle_us = 0;
             }
+            Event::DialOpened(dial) => self.place_dial(profile, Some(dial)),
+            Event::DialSet(value) => self.dial = self.dial.map(|dial| dial.with_value(value)),
+            Event::DialClosed | Event::HostLeft => self.place_dial(profile, None),
         }
         if self.gestures.engaged() {
             self.quiet_us = 0;
@@ -508,7 +543,11 @@ impl App {
         let temporary = profile
             .layer(self.layer)
             .is_some_and(|layer| layer.is_temporary());
-        if temporary && self.screen == Screen::Layer && self.quiet_us >= self.tuning.layer_return_us
+        // A temporary layer stays under the dial of a host, as it stays under every other screen.
+        if temporary
+            && self.screen == Screen::Layer
+            && self.dial.is_none()
+            && self.quiet_us >= self.tuning.layer_return_us
         {
             self.go(profile, Destination::Home);
         }
@@ -529,6 +568,8 @@ impl App {
         let strength = settings.haptics();
         let host = self.host.take();
         let midi = self.midi.take();
+        let dial = self.dial_event.take();
+        let dial_closed = core::mem::take(&mut self.dial_closed);
         let signal = core::mem::take(&mut self.signaled);
         self.light = self.lit();
         self.stirred &= self.light == Light::Full;
@@ -548,6 +589,8 @@ impl App {
                 card: asked.card,
                 pair: asked.pair,
                 clock,
+                dial,
+                dial_closed,
                 cue: if signal {
                     Some(Cue::Signal)
                 } else if asked.tick {
@@ -660,6 +703,10 @@ impl App {
             };
         }
         match self.screen {
+            Screen::Layer if self.dial.is_some() => Expect {
+                double_tap: false,
+                long_press: false,
+            },
             Screen::Layer => Expect {
                 double_tap: self.binding(profile, Trigger::DoubleTap) != Action::None,
                 long_press: true,
@@ -676,6 +723,7 @@ impl App {
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }
+            | Screen::Timers { .. }
             | Screen::Tool(_)
             | Screen::Battery => Expect {
                 double_tap: false,
@@ -688,7 +736,10 @@ impl App {
     fn confirm(&mut self, profile: &Profile) -> Asked {
         let mut asked = Asked::default();
         let to = match self.screen {
-            Screen::Layer => Destination::Menu,
+            Screen::Layer => match self.dial {
+                Some(dial) => return self.press_dial(dial),
+                None => Destination::Menu,
+            },
             Screen::Menu { chosen } => Destination::Layer(chosen),
             Screen::System {
                 chosen: SystemRow::Keys,
@@ -696,7 +747,7 @@ impl App {
             Screen::System {
                 chosen: SystemRow::Tools,
             } => Destination::Screen(Screen::Tools {
-                chosen: Tool::Clock,
+                chosen: ToolRow::Tool(Tool::Clock),
             }),
             Screen::System {
                 chosen: SystemRow::Settings,
@@ -755,7 +806,18 @@ impl App {
             }
             Screen::Sheet(_) => return asked,
             Screen::Battery => return asked,
-            Screen::Tools { chosen } => Destination::Screen(Screen::Tool(chosen)),
+            Screen::Tools {
+                chosen: ToolRow::Tool(tool),
+            }
+            | Screen::Timers { chosen: tool } => Destination::Screen(Screen::Tool(tool)),
+            Screen::Tools {
+                chosen: ToolRow::Timers,
+            } => Destination::Screen(Screen::Timers {
+                chosen: Tool::Countdown,
+            }),
+            Screen::Tools {
+                chosen: ToolRow::Gauges,
+            } => Destination::Screen(Screen::Sheet(Sheet::Gauges)),
             Screen::Tool(Tool::Alarm) => {
                 let alarm = self.kept.alarm();
                 self.kept = self.kept.with_alarm(Alarm {
@@ -797,7 +859,13 @@ impl App {
     /// Leaves the present screen without a choice, as the `PWR` key does.
     ///
     /// The layer view leads to the system list, whose first row the list highlights each time.
+    /// The dial of a host closes first, and the host hears of the close.
     fn back(&mut self, profile: &Profile) {
+        if self.screen == Screen::Layer && self.dial.is_some() {
+            self.dial_closed = true;
+            self.place_dial(profile, None);
+            return;
+        }
         let to = match self.screen {
             Screen::Layer => match SystemRows::of(profile, self.radios).as_slice().first() {
                 Some(first) => Screen::System { chosen: *first },
@@ -826,7 +894,13 @@ impl App {
             Screen::Tools { .. } => Screen::System {
                 chosen: SystemRow::Tools,
             },
-            Screen::Tool(tool) => Screen::Tools { chosen: tool },
+            Screen::Timers { .. } => Screen::Tools {
+                chosen: ToolRow::Timers,
+            },
+            Screen::Tool(tool) => Self::list_of_tool(tool),
+            Screen::Sheet(Sheet::Gauges) => Screen::Tools {
+                chosen: ToolRow::Gauges,
+            },
             Screen::Battery => Screen::Device {
                 chosen: DeviceRow::Battery,
             },
@@ -848,6 +922,17 @@ impl App {
             Screen::Sheet(page) => Screen::Diagnostics { chosen: page },
         };
         self.go(profile, Destination::Screen(to));
+    }
+
+    /// The list that holds a tool, with the tool highlighted: the tool list, or the timers list for a tool that runs and pauses.
+    fn list_of_tool(tool: Tool) -> Screen {
+        if ToolRow::ALL.contains(&ToolRow::Tool(tool)) {
+            Screen::Tools {
+                chosen: ToolRow::Tool(tool),
+            }
+        } else {
+            Screen::Timers { chosen: tool }
+        }
     }
 
     /// The list that holds a setting, with the setting highlighted.
@@ -902,17 +987,10 @@ impl App {
                     })
                 }
                 Screen::Tools { chosen } => {
-                    let place = Tool::ALL
-                        .iter()
-                        .position(|tool| *tool == chosen)
-                        .unwrap_or(0);
-                    let next = if forward {
-                        place.checked_add(1)
-                    } else {
-                        place.checked_sub(1)
-                    };
-                    next.and_then(|next| Tool::ALL.get(next))
-                        .map(|chosen| Screen::Tools { chosen: *chosen })
+                    beside(&ToolRow::ALL, chosen, forward).map(|chosen| Screen::Tools { chosen })
+                }
+                Screen::Timers { chosen } => {
+                    beside(&Tool::TIMERS, chosen, forward).map(|chosen| Screen::Timers { chosen })
                 }
                 Screen::Settings { chosen } => beside(&SettingsRow::ALL, chosen, forward)
                     .map(|chosen| Screen::Settings { chosen }),
@@ -1050,6 +1128,7 @@ impl App {
             | Screen::Sheet(_)
             | Screen::Values { .. }
             | Screen::Tools { .. }
+            | Screen::Timers { .. }
             | Screen::Tool(_)
             | Screen::Battery => return,
         };
@@ -1145,6 +1224,49 @@ impl App {
         feel.haptic()
     }
 
+    /// Opens, replaces, or closes the dial of a host.
+    ///
+    /// The dial takes the place of the layer view, so a dial that opens or closes there closes the gestures of the earlier view first.
+    /// A tap that waited for a second tap then runs its binding on the layer view, and the quiet period of a temporary layer starts again.
+    fn place_dial(&mut self, profile: &Profile, dial: Option<Dial>) {
+        if dial.is_some() != self.dial.is_some() {
+            if self.screen == Screen::Layer {
+                self.settle(profile);
+                self.pump = self.pump.let_go();
+            }
+            self.quiet_us = 0;
+        }
+        self.dial = dial;
+    }
+
+    /// Turns the dial by one detent, owes the host the detent with the value after it, and reports whether the value moved.
+    ///
+    /// A finger that rests through the step completes no tap when it lifts, as on the layer view.
+    fn turn_dial(&mut self, dial: Dial, step: KnobStep) -> bool {
+        if self.gestures.holds() {
+            self.gestures = self.gestures.consume();
+        }
+        self.quiet_us = 0;
+        self.last_step = None;
+        let clockwise = step == KnobStep::Clockwise;
+        let (turned, moved) = dial.turned(clockwise);
+        self.dial = Some(turned);
+        self.dial_event = Some(DialEvent::Turned {
+            clockwise,
+            value: turned.value(),
+        });
+        moved
+    }
+
+    /// Owes the host a press of the dial at its value, which ticks the motor like the press of a soft key.
+    fn press_dial(&mut self, dial: Dial) -> Asked {
+        self.quiet_us = 0;
+        self.dial_event = Some(DialEvent::Tapped {
+            value: dial.value(),
+        });
+        Asked::tick(true)
+    }
+
     /// Takes a completed gesture on the present screen, or as the end of the showing of an end.
     fn complete(&mut self, profile: &Profile, gesture: Option<Gesture>, showing: bool) -> Asked {
         let Some(gesture) = gesture else {
@@ -1154,10 +1276,17 @@ impl App {
             return Asked::default();
         }
         match self.screen {
-            Screen::Layer => {
-                self.act(profile, gesture);
-                Asked::default()
-            }
+            Screen::Layer => match (self.dial, gesture) {
+                (Some(dial), Gesture::Tap(_)) => self.press_dial(dial),
+                (Some(_), _) => {
+                    self.quiet_us = 0;
+                    Asked::default()
+                }
+                (None, _) => {
+                    self.act(profile, gesture);
+                    Asked::default()
+                }
+            },
             Screen::Menu { chosen } => {
                 self.quiet_us = 0;
                 if let Gesture::Tap(point) = gesture {
@@ -1207,11 +1336,18 @@ impl App {
                 }
             }
             Screen::Tools { chosen } => {
-                let place = Tool::ALL
+                let place = ToolRow::ALL
+                    .iter()
+                    .position(|row| *row == chosen)
+                    .unwrap_or(0);
+                self.touch(profile, gesture, ToolRow::ALL.len(), place)
+            }
+            Screen::Timers { chosen } => {
+                let place = Tool::TIMERS
                     .iter()
                     .position(|tool| *tool == chosen)
                     .unwrap_or(0);
-                self.touch(profile, gesture, Tool::ALL.len(), place)
+                self.touch(profile, gesture, Tool::TIMERS.len(), place)
             }
             Screen::Settings { chosen } => {
                 let place = SettingsRow::ALL
@@ -1382,7 +1518,7 @@ impl App {
             return View::Tool(self.tools.readout(tool, self.kept.alarm()));
         }
         match self.screen {
-            Screen::Layer => View::Layer(self.layer),
+            Screen::Layer => self.dial.map_or(View::Layer(self.layer), View::Dial),
             Screen::Menu { chosen } => View::Menu { chosen },
             Screen::System { chosen } => View::System { chosen },
             Screen::Display { chosen } => View::Display { chosen },
@@ -1391,6 +1527,7 @@ impl App {
             } => View::Values { setting, chosen },
             Screen::Keys { page, chosen } => View::Keys { page, chosen },
             Screen::Tools { chosen } => View::Tools { chosen },
+            Screen::Timers { chosen } => View::Timers { chosen },
             Screen::Tool(tool) => View::Tool(self.tools.readout(tool, self.kept.alarm())),
             Screen::Battery => View::Battery,
             Screen::Settings { chosen } => View::Settings { chosen },
@@ -1424,6 +1561,7 @@ impl App {
             | Screen::Values { .. }
             | Screen::Keys { .. }
             | Screen::Tools { .. }
+            | Screen::Timers { .. }
             | Screen::Tool(_)
             | Screen::Battery => self.kept,
         }

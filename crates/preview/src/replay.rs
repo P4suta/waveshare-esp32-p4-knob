@@ -1,9 +1,12 @@
 use crate::{
-    board::{Bench, Output, PowerManager, UpdateStep, WifiStep},
-    script::{PowerInput, Step},
+    board::{Bench, GaugesStep, Incoming, Output, PowerManager, Told, UpdateStep, WifiStep},
+    script::{DialStep, PowerInput, Step},
 };
-use device_core::{binding::Profile, hid::Report, wifi::Lengths};
+use device_core::{binding::Profile, hid::Report, host::HostGauges, wifi::Lengths};
 use device_runtime::ports::Drive;
+use host_link::message::{
+    DialLabel, GAUGE_LABEL_LIMIT, GAUGES_LIMIT, Gauge, GaugeList, Level, Message,
+};
 use sha2::{Digest, Sha256};
 use std::{fmt, io};
 
@@ -11,12 +14,14 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 17] = [
+pub const OUTPUTS: [&str; 19] = [
     "amplifier",
     "brightness",
     "console",
     "credentials",
+    "dial",
     "frame",
+    "gauges",
     "input",
     "midi",
     "motor",
@@ -78,6 +83,9 @@ impl Recording {
     /// A `wifi` line names the octets of the network name and the characters of the passphrase, or `open`, of each join, and it states each leave.
     /// It shows no byte of either.
     /// A `time` line names the seconds since the Unix epoch that the time server gave, or `none`.
+    /// A `dial` line names each message of the dial that the device sent to the program on the host.
+    /// It states `shown`, `refused`, a turn with its direction and value, a tap with its value, or `closed`.
+    /// A `gauges` line names the gauges that the device holds after each change, with `live` or `left` for a host that stays or left, or `refused` for a label that the core refused.
     #[must_use]
     pub fn log(&self) -> String {
         self.lines.iter().map(|line| format!("{line}\n")).collect()
@@ -101,6 +109,35 @@ fn length_words(lengths: Lengths) -> String {
         .passphrase
         .map_or_else(|| "open".to_owned(), |length| length.to_string());
     format!("{} {passphrase}", lengths.ssid)
+}
+
+/// The words of a message of the dial that the device sent.
+fn told_words(told: Told) -> String {
+    match told {
+        Told::Shown => "shown".to_owned(),
+        Told::Refused => "refused".to_owned(),
+        Told::Turned { clockwise, value } => {
+            format!("turned {} {value}", if clockwise { "cw" } else { "ccw" })
+        }
+        Told::Tapped { value } => format!("tapped {value}"),
+        Told::Closed => "closed".to_owned(),
+    }
+}
+
+/// The words of the gauges that the device holds or refused.
+fn gauge_words(step: GaugesStep) -> String {
+    let (state, gauges) = match step {
+        GaugesStep::Refused => return "refused".to_owned(),
+        GaugesStep::Held(HostGauges::Unset) => return "unset".to_owned(),
+        GaugesStep::Held(HostGauges::Live(gauges)) => ("live", gauges),
+        GaugesStep::Held(HostGauges::Left(gauges)) => ("left", gauges),
+    };
+    let each: Vec<String> = gauges
+        .as_slice()
+        .iter()
+        .map(|gauge| format!("{} {}", gauge.label().as_str(), gauge.percent()))
+        .collect();
+    format!("{state} {}", each.join(" "))
 }
 
 /// The digest of a frame in lowercase hexadecimal digits.
@@ -156,6 +193,42 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
         Step::Radio { up } => bench.radio(up),
         Step::Network { up } => bench.network(up),
         Step::Console(line) => bench.type_line(&line),
+        Step::Host { up } => bench.host(if up {
+            Incoming::Arrive
+        } else {
+            Incoming::Leave
+        }),
+        Step::Dial(DialStep::Show {
+            lowest,
+            highest,
+            value,
+            label,
+        }) => {
+            let label = DialLabel::new(label.bytes())
+                .ok_or_else(|| io::Error::other("a script label fits the link"))?;
+            bench.host_sends(&Message::Dial {
+                lowest,
+                highest,
+                value,
+                label,
+            })
+        }
+        Step::Dial(DialStep::Set { value }) => bench.host_sends(&Message::Set { value }),
+        Step::Dial(DialStep::Close) => bench.host_sends(&Message::Close),
+        Step::Gauges(line) => {
+            let gauges: Vec<Gauge<'_>> = line
+                .gauges()
+                .iter()
+                .map(|(label, percent)| Gauge {
+                    label: label.bytes(),
+                    percent: Level::new(*percent).unwrap_or(Level::FULL),
+                })
+                .collect();
+            let mut out = [0; 1 + GAUGES_LIMIT * (2 + GAUGE_LABEL_LIMIT)];
+            let gauges = GaugeList::write(&gauges, &mut out)
+                .ok_or_else(|| io::Error::other("the gauges of a script line fit the link"))?;
+            bench.host_sends(&Message::Gauges { gauges })
+        }
     }
 }
 
@@ -258,6 +331,8 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
             Output::Input { at, on } => {
                 format!("{at} input {}", if on { "on" } else { "off" })
             }
+            Output::Dial { at, told } => format!("{at} dial {}", told_words(told)),
+            Output::Gauges { at, step } => format!("{at} gauges {}", gauge_words(step)),
             Output::SoundStart { at } => format!("{at} sound starts"),
             Output::SoundEnd { at, burst } => {
                 let lost = match burst.lost {

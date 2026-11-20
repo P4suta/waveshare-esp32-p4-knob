@@ -25,12 +25,16 @@ The record holds at most one report to send, one haptic tick with its strength, 
 It holds at most one sound for the speaker, which is the signal of an end or a tick with the loudness in effect.
 The sound module turns a row of tones into samples, with a parabola for each half wave and a ramp at both ends of a tone.
 It also holds at most one set of instrument messages, which is one message or the note-on and note-off of one note.
+It also holds at most one step or press of the dial of a host and whether the `PWR` key closed that dial.
 The [light decision record](../../../../docs/adr/dim-and-turn-off-the-panel-and-wake-it-without-an-action.md) states how the core dims, darkens, and wakes the panel.
 It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
 The view is one layer, the ring menu, a list, the values of one setting, or a page of soft keys, each with its highlight.
-A list is the system list, the settings list, the display list, the device list, the diagnostics list, or the tool list.
+A list is the system list, the settings list, the display list, the device list, or the diagnostics list.
+It can also be the tool list, the timers list, the wireless list, or the Bluetooth list.
 The view can also be the battery view or one diagnostics sheet.
+It can also be the dial of a host, which takes the place of the layer view.
+The sheet `Gauges` counts among those sheets, and the tool list opens it.
 It can also be the readout of one tool, which names its time in whole seconds, so the view changes with each second that the panel has to show.
 The [tools decision record](../../../../docs/adr/reach-the-tools-from-the-system-list-and-run-them-with-the-side-keys.md) states how a person reaches the tools and meets an end.
 An end shows over the screen under it, so a change of that screen keeps the end, and the core moves the tools at the instant of each event.
@@ -90,6 +94,11 @@ It refuses an opened length below the 288 checked bytes, so each whole image has
 It refuses a chunk elsewhere than at the end of the bytes so far, then a chunk past the opened length, then a first chunk that fails the check.
 The first chunk has to carry the 288 checked bytes, the check takes the revision of the chip, and a later chunk meets no check.
 A finish of fewer bytes than the opened length fails, and a refusal changes nothing, so a host can send the right chunk next.
+The host module holds the dial of a host with a label, two bounds, and a value between them.
+The label follows the rule of a profile name, and the lowest bound lies below the highest one.
+A step moves the value by one and keeps it at a bound, and a value from the host takes the nearer bound.
+The module also holds one to four gauges of a host, each a label of one to eight printable ASCII characters with a percentage from 0 to 100.
+It marks the last gauges of a host that left, and it names the state before any host gives gauges.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
 
 ## Stored records
@@ -157,6 +166,7 @@ To add an icon, add its record to the inventory, retrieve the file, generate the
 The generator links the interface crate, so the icon list has to match the committed tables while the generator runs.
 The variant comes last, because the generator needs the interface crate and that crate refuses a table of another size.
 The icon sheet of the gallery holds a fixed count of places, and a constant assertion refuses an icon list that outgrows it.
+The icon `speed` of the sheet `Gauges` took the fortieth and last place of the icon sheet, so the next icon needs a larger sheet.
 The core owns the icon list, and each icon has a code that a stored profile keeps, so a new icon takes a new code.
 
 ## Board and chip crates
@@ -219,6 +229,17 @@ The [host link format record](../../../../docs/adr/add-host-link-kinds-under-for
 A slot, a volume level, and a local offset have types that hold their range, so an encoder never writes a message that the decoder refuses.
 A credentials record has such a type too, and its debug form shows its length alone, because the record holds the passphrase as given.
 A chunk has such a type too, and its debug form shows its length alone, because a chunk holds up to 2,045 bytes.
+A host shows a dial as kind `0x0C` with its lowest bound, its highest bound, and its value.
+A label of 1 to 12 bytes fills the rest of that message.
+It sets the value of the dial as kind `0x0D` and closes the dial as kind `0x0E`.
+A host gives one to four gauges as kind `0x0F`, whose first byte counts them.
+Each gauge follows as its percentage from 0 to 100, the length of its label, and a label of 1 to 8 bytes.
+The device confirms a dial as kind `0x8B` and sends a close by the `PWR` key as `0x8E`.
+It sends a step with its direction and the value after it as `0x8C` and a press with its value as `0x8D`.
+A bound and a value each take two little-endian bytes, and a direction takes 1 for a clockwise step and 0 for the other one.
+A refusal names a dial that the core refuses as reason 10 and gauges with a label that the core refuses as reason 11.
+The messages name no dial, so a close by the `PWR` key that crosses a new dial can reach the host after the confirmation of the new dial.
+A dial label and a gauge list have types that hold their lengths, and the core judges the characters of each label, the bounds, and the value.
 
 `crates/co5300` and `crates/cst9217` are `no_std` crates without dependencies that hold the sequences of the panel and of the capacitive controller.
 A reset sequence holds line levels and waits, and every other sequence holds waits with commands or bus transfers.
@@ -479,8 +500,16 @@ The slot takes no byte of an image before its first bytes pass the update check.
 A new opening and a departure abandon an open update, and so do a refused write and a refused finish of the slot.
 A finished update asks the board to start the new image after its confirmation, and the simulator starts nothing, so its run goes on.
 It passes a volume and a wall time of the host to the core task without a reply.
+It hands the core task a dial that the constructor of the core accepts before it confirms the dial, and it refuses another dial with reason 10.
+It passes a value and a close of the dial to the core task without a reply.
+It keeps gauges whose labels the core accepts in the shared state in place of the earlier ones.
+It refuses other gauges with reason 11, and the earlier ones stay.
+A departure of the program closes the dial and marks the gauges as the gauges of a host that left.
+The serial task sends each host action and each step and press of the dial from the queue of asks.
+The close of the `PWR` key has a signal of its own, and the serial task sends it after the asks that wait.
+The core task reads the gauges on its tick of one second and signals a scene for them only while the sheet `Gauges` shows.
 A selection of a filled slot reaches the core task, which takes the profile of that slot from the next event and shows the slot in each scene.
-The core task drops a host action when the queue of four host actions is full, so no wait for the host holds the core.
+The core task drops an ask for the host when the queue of four asks is full, so no wait for the host holds the core.
 The core task passes the instrument packets of each transition to the `MidiIo` port, which queues every packet or none without waiting.
 The core task reads the `UsbWatch` port on the first tick of each second and keeps the counters for the scene.
 It signals a scene for changed counters only while the sheet `USB` shows, so the counters of a busy link draw no frame elsewhere.
@@ -538,6 +567,7 @@ The knob program waits 300 ms after a profile write before it restarts the chip,
 The client sends one request at a time and takes the answer that matches that request, so a late answer of an earlier request drops.
 It keeps the host actions that arrive while a request waits.
 `daemon CONFIG` reads a TOML configuration with a default slot, the slot of each app by its bundle identifier, and the command words of each host action number.
+The configuration can also hold `gauge_interval_s`, the seconds between two sets of gauges, from 1 to 3,600 and 2 when left out.
 Every 500 ms it reads the frontmost app with `lsappinfo` and the output volume with `osascript`, and it selects the slot of that app once for each change.
 It sends the volume once for each change, and it runs the command words of a host action without a shell and never runs text from the device.
 It opens the channel again after the device leaves it, takes the active and filled slots of the welcome, and sends the volume again.
@@ -545,6 +575,14 @@ It sends the system time with the local offset that `date +%z` prints, such as `
 It sends the time again after an hour, after a change of the offset, and after the Mac sets its clock back.
 An offset that it can't read sends no time.
 An app whose slot the device holds empty or refuses takes the default slot.
+`dial --label TEXT` shows a dial and prints `turn +1 VALUE`, `turn -1 VALUE`, or `tap VALUE` on a line of its own for each step and press until the device closes the dial.
+`--min N` and `--max N` give the bounds, 0 and 100 when left out, and `--value N` gives the first value, the lowest bound when left out.
+The command judges the dial with the constructor of the core before it opens the channel, and it ends without a fault once the device closes the dial.
+An output without a reader ends the command, which closes the dial first, and any other end leaves the channel, whose departure closes the dial.
+The daemon sends the gauges `Load` and `Memory` after each welcome and then once in each interval of the gauges.
+`Load` divides the load average of the last minute that `sysctl -n vm.loadavg` prints by the logical processors of `hw.logicalcpu` and holds at 100.
+`Memory` takes the active, wired, and compressor pages that `vm_stat` prints as a share of the bytes of `hw.memsize`.
+The manual page of `vm_stat` on macOS 27.2.1 prefers `meminfo` for physical memory use, and no session has compared the two.
 The text form is TOML with one `[[layer]]` table for each layer, a `[layer.bindings]` table of triggers, and optional `[[macro]]` and `[[page]]` tables.
 It names keys, modifiers, consumer controls, icons, and triggers by name, and it takes a number such as `0x238` for a usage without a name.
 The key and control numbers follow the keyboard and consumer pages of the usage tables of the Human Interface Device class.
@@ -571,6 +609,9 @@ The fake input channel carries the microphones while the input path runs and the
 `network` brings the access point of the Wi-Fi network up or takes it down with `up` or `down`, and a network that goes down drops the joined link.
 The network of the bench answers each join while its access point is up, and it holds no time server until a case sets one.
 `console` types the rest of its line on the console, where each written `\t` stands for a tab.
+`host` lets a program arrive on the serial channel or leave it with `up` or `down`.
+`dial show LOWEST HIGHEST VALUE LABEL` shows a dial as that program, with the rest of the line as its label, and `dial set VALUE` and `dial close` change and close it.
+`gauges` gives one to four gauges as pairs of a label word of up to eight bytes and a percentage.
 The bench holds both radio parts.
 The preparation of a case takes the Bluetooth part off with `RadioHosts::remove` or the Wi-Fi part with `Network::remove_radio`.
 The fake of the radio drops a change of a host other than the chosen one, as the port contract asks.
@@ -589,7 +630,10 @@ A `time` line holds the seconds since the Unix epoch that the time server gave, 
 A `console` line holds the reply of the console as the device writes it.
 An `update` line names the length that an update opened, the bytes of each write, or the end of the update as `finished` or `abandoned`.
 Its word `boots` marks the ask to start a finished image, and the simulator starts nothing.
-No script command reaches the serial channel, so the `--serial` option and a program such as `knobctl` drive the credentials store.
+A `dial` line names each message of the dial that the device sent to the program: `shown`, `refused`, `turned` with `cw` or `ccw` and the value, `tapped` with the value, or `closed`.
+A `gauges` line names the gauges that the device holds after each change as `live` or `left` with each label and percentage, or `refused` for gauges that the core refused.
+Only the commands `host`, `dial`, and `gauges` reach the serial channel, and none of them writes credentials or an update.
+The `console` command and the `--serial` option with a program such as `knobctl` drive the credentials store.
 The same option and program drive the update slots.
 An `amplifier` line states each switch of the amplifier.
 A `sound` line marks the first sample that enters the empty stream of the speaker, and the end of that row of samples.

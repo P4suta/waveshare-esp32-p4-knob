@@ -6,15 +6,17 @@ press power
 turn cw 2
 wait 200
 press boot
-# One step highlights the timer, and the boot key opens it.
+# One step highlights the timers row, the boot key opens the timers list at the timer, and the boot key opens the timer.
 turn cw 1
 wait 200
+press boot
 press boot
 # Four steps back set the timer to one minute, and the boot key starts it.
 turn ccw 4
 wait 200
 press boot
-# Three presses of the power key return to the volume layer.
+# Four presses of the power key return to the volume layer.
+press power
 press power
 press power
 press power

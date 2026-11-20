@@ -3,9 +3,9 @@ use crate::{
     icon::Icon,
     screen::{
         AudioSheet, BatteryView, BluetoothList, BusSheet, CardSheet, DeviceList, DiagnosticsList,
-        DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet, MicrophonesSheet, ProfilesSheet,
-        ProgramSheet, RingMenu, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet,
-        ValueList, WifiSheet, WirelessList,
+        DialView, DisplayList, Entry, GaugesSheet, KeyGrid, LayerView, Level, LinkSheet,
+        MicrophonesSheet, ProfilesSheet, ProgramSheet, RingMenu, SettingsList, Shelf, SystemList,
+        TimersList, ToolList, ToolView, UsbSheet, ValueList, WifiSheet, WirelessList,
     },
 };
 use device_core::{
@@ -15,6 +15,7 @@ use device_core::{
         AudioCounters, BusAnswers, CardAnswer, LinkCounters, MicrophoneReading, ProgramReading,
         Sheet, UsbCounters, WifiReading,
     },
+    host::HostGauges,
     power::Battery,
     settings::Settings,
     system::{Radios, SystemRows, WirelessRows},
@@ -45,6 +46,8 @@ pub struct Status {
     pub program: ProgramReading,
     /// The link to the network and the last synchronization of the clock that the core task read last.
     pub wifi: WifiReading,
+    /// The gauges that a host gave, which the core task read last.
+    pub gauges: HostGauges,
     /// The radio parts that the board holds, which the system list and the wireless list follow.
     pub radios: Radios,
 }
@@ -153,6 +156,12 @@ pub fn draw(
             reading: status.wifi,
         }
         .draw(canvas),
+        View::Sheet(Sheet::Gauges) => GaugesSheet {
+            gauges: status.gauges,
+        }
+        .draw(canvas),
+        View::Dial(dial) => DialView { dial }.draw(canvas),
+        View::Timers { chosen } => TimersList { chosen }.draw(canvas),
         View::Wireless { chosen } => WirelessList {
             rows: WirelessRows::of(status.radios).as_slice(),
             chosen,

@@ -1,6 +1,7 @@
 use crate::{
     binding::Profile,
     settings::{Home, Setting},
+    tools::Tool,
 };
 
 /// One row of the system list.
@@ -157,6 +158,27 @@ impl DeviceRow {
         Self::Audio,
         Self::Microphones,
         Self::Program,
+    ];
+}
+
+/// One row of the tool list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolRow {
+    /// One tool with its view.
+    Tool(Tool),
+    /// The timers list of the tools that run and pause.
+    Timers,
+    /// The sheet of the gauges that a host gives.
+    Gauges,
+}
+
+impl ToolRow {
+    /// The rows of the tool list in their order, which keep the list within five rows.
+    pub const ALL: [Self; 4] = [
+        Self::Tool(Tool::Clock),
+        Self::Timers,
+        Self::Tool(Tool::Alarm),
+        Self::Gauges,
     ];
 }
 

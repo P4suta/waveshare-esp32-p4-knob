@@ -1,6 +1,8 @@
 use device_core::{
     binding::{Action, Layer, Name, Profile, Trigger},
     hid::ConsumerUsage,
+    host::Dial,
+    input::contact::Point,
     profile::{RECORD_CAPACITY, decode, encode},
     registry::DESK,
     update,
@@ -9,7 +11,8 @@ use device_core::{
 use device_preview::board::payload;
 use device_preview::{
     bench,
-    board::{Bench, Incoming},
+    board::{Bench, Incoming, Key, Turn},
+    replay::take,
 };
 use host_link::{
     FRAME_CAPACITY, frame,
@@ -17,7 +20,7 @@ use host_link::{
 };
 use knobctl::{
     apply::{ApplyFault, apply},
-    client::{Client, ClientFault, Transport, Welcome},
+    client::{Answer, Client, ClientFault, Transport, Welcome},
     update::{Step, UpdateFault, send},
 };
 use std::{collections::VecDeque, io, time::Duration};
@@ -453,6 +456,113 @@ fn a_confirmation_of_another_end_falls_on_no_chunk() {
         send(&mut client, &app_image(600)),
         Err(UpdateFault::Client(ClientFault::Silent))
     );
+}
+
+fn lamp() -> Dial {
+    Dial::new(b"Lamp", 0, 100, 30)
+        .unwrap_or_else(|fault| unreachable!("the test dial is valid: {fault:?}"))
+}
+
+#[test]
+fn a_dial_waits_for_its_confirmation_and_keeps_the_actions_that_arrive_before_its_events() {
+    let mut silent = scripted(Vec::from([Vec::new()]));
+    assert_eq!(
+        silent.show_dial(&lamp()),
+        Err(ClientFault::Silent),
+        "a device without dials answers nothing"
+    );
+    let mut refusing = scripted(Vec::from([framed(&Message::Refused {
+        kind: Kind::Dial,
+        reason: Refusal::Dial,
+    })]));
+    assert_eq!(
+        refusing.show_dial(&lamp()),
+        Err(ClientFault::Refused(Refusal::Dial))
+    );
+    let mut shown = scripted(Vec::from([[
+        framed(&Message::Shown),
+        framed(&Message::Action { id: 7 }),
+        framed(&Message::Tapped { value: 30 }),
+    ]
+    .concat()]));
+    assert_eq!(shown.show_dial(&lamp()), Ok(()));
+    assert_eq!(
+        shown.next_dial_event(Duration::ZERO),
+        Ok(Some(Answer::Tapped { value: 30 }))
+    );
+    assert_eq!(shown.take_action(), Some(7));
+    assert_eq!(shown.next_dial_event(Duration::ZERO), Ok(None));
+}
+
+#[test]
+fn a_shown_dial_reports_each_turn_and_tap_and_the_close_of_the_device_through_the_tasks()
+-> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(700_000)?;
+    bench.host(Incoming::Arrive)?;
+    let mut client = Client::new(OnBoard {
+        bench: &mut bench,
+        read: 0,
+    });
+    assert_eq!(client.show_dial(&lamp()), Ok(()));
+    let OnBoard { bench, read } = client.into_transport();
+    bench.detent(Turn::Clockwise)?;
+    bench.rest(Point { x: 233, y: 233 }, 60_000)?;
+    bench.lift()?;
+    bench.press(Key::Power)?;
+    let mut client = Client::new(OnBoard { bench, read });
+    let wait = Duration::from_millis(100);
+    assert_eq!(
+        client.next_dial_event(wait),
+        Ok(Some(Answer::Turned {
+            clockwise: true,
+            value: 31
+        }))
+    );
+    assert_eq!(
+        client.next_dial_event(wait),
+        Ok(Some(Answer::Tapped { value: 31 }))
+    );
+    assert_eq!(client.next_dial_event(wait), Ok(Some(Answer::Closed)));
+    assert_eq!(client.next_dial_event(wait), Ok(None));
+    Ok(())
+}
+
+#[test]
+fn the_client_gives_gauges_and_closes_its_dial_without_an_answer_through_the_tasks()
+-> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let mut client = Client::new(OnBoard {
+        bench: &mut bench,
+        read: 0,
+    });
+    assert_eq!(client.send_gauges(&[("Load", 37), ("Memory", 70)]), Ok(()));
+    assert_eq!(
+        client.send_gauges(&[("Long label", 1)]),
+        Err(ClientFault::Record),
+        "a label past eight bytes fits no message"
+    );
+    assert_eq!(client.show_dial(&lamp()), Ok(()));
+    assert_eq!(client.close_dial(), Ok(()));
+    let OnBoard { bench, read } = client.into_transport();
+    let taken = take(bench)?;
+    let told: Vec<&str> = taken
+        .lines
+        .iter()
+        .filter_map(|line| line.split_once(' ').map(|(_, rest)| rest))
+        .filter(|rest| rest.starts_with("dial") || rest.starts_with("gauges"))
+        .collect();
+    assert_eq!(told, ["gauges live Load 37 Memory 70", "dial shown"]);
+    bench.press(Key::Power)?;
+    let mut client = Client::new(OnBoard { bench, read });
+    assert_eq!(
+        client.next_dial_event(Duration::from_millis(100)),
+        Ok(None),
+        "the dial closed, so the power key opens the system list and the host hears nothing"
+    );
+    Ok(())
 }
 
 #[test]

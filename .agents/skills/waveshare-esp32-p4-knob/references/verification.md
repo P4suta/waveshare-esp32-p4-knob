@@ -115,6 +115,7 @@ A simulator facet names the script commands, the log outputs, and the options of
 The gate rejects a name that the simulator lacks, and a command or an output that no record names.
 The host serial, the profile store, and the clock name the `--serial` option, whose socket takes a host program.
 They deferred that facet to a host tool issue after the socket arrived, because only prose could name a socket then.
+The host serial also names the commands `host`, `dial`, and `gauges` and the outputs `dial` and `gauges`, through which a script plays a program on the host.
 A settings facet names the settings of the core that change its peripheral.
 The gate rejects a setting that the core lacks, and a setting that no record names.
 A firmware facet names the firmware adapter that fills the port of its record.
@@ -155,8 +156,11 @@ Its last frame shows the end over that layer, and its log shows the three pulses
 The log shows the row of the three tones between the two switches of the amplifier, because the sound setting is off.
 `panel-sleep` waits two minutes, so its log shows the dim brightness and the pixels off.
 Its step then wakes the panel, and its log shows the full brightness, the pixels on, and no report.
+`host-dial` lets a program show a dial in place of the volume layer, turns the dial twice, and taps it.
+Its log shows each message of the dial that the program heard.
+`host-gauges` opens the sheet `Gauges` through the tool list, takes two gauges from a program, and lets the program leave, so its last frame shows `Host left` over both gauges.
 The fixture test passed in a Linux container with the pinned toolchain, so each of the sixteen scripts gave the log of the development host there.
-Seven scripts took new logs after that run, and `timer-end` and `panel-sleep` came after it, so nine logs haven't run in the container.
+Seven scripts took new logs after that run, and `timer-end`, `panel-sleep`, `host-dial`, and `host-gauges` came after it, so eleven logs haven't run in the container.
 The container ran on the processor architecture of the development host.
 The simulator argument check runs `just sim` with paths that hold spaces and compares the written files with a replay in its own process.
 It fails when the recipe splits an argument, when the program accepts an unknown option, and when a faulty script writes a file.
@@ -403,7 +407,7 @@ They reject a frame for changed audio counters under the layer view.
 The screen tests reject an audio sheet with another word for a path or a counter on another line.
 The core tests reject an audio row that leaves the end of the device list and a `PWR` key on the audio page that returns elsewhere.
 They reject a diagnostics list of more than five pages and a page that neither that list nor the device list opens.
-They reject a tools list or a display list of more than five rows.
+They reject a tool list, a timers list, or a display list of more than five rows, and a tool that the two lists reach other than once.
 The microphone tests compare the level of every sample size with the formula of the decibel.
 The levels run from 0 dB below full scale for full scale to 90 dB for a size of one.
 They reject a merge of two readings that keeps the smaller peak and a loudest sample that takes one channel for the other.
@@ -567,6 +571,11 @@ Four temporary changes failed them: a record at the limit refused, a debug form 
 The message tests pin the codes `0x09` to `0x0B` and `0x88` to `0x8A`, the four little-endian bytes of each length, offset, and count, and reasons 6 to 9.
 They carry a chunk of 1 to 2,045 bytes, whose longest message fills the longest payload, and they refuse an empty and a longer chunk.
 A stub without the new layouts failed five of them on an assertion, and a chunk type that took an empty chunk failed two.
+The message tests pin the codes `0x0C` to `0x0F` and `0x8B` to `0x8E`, the place of each field, and reasons 10 and 11.
+They carry a dial label of 1 to 12 bytes and one to four gauges with labels of 1 to 8 bytes.
+They refuse an empty label, a longer one, an empty list of gauges, and a fifth gauge.
+A generated test encodes 500 dial and gauge messages from a seeded generator, decodes each to what it encoded, and refuses each one cut short or with a surplus byte.
+A stub without the new kinds failed eight of them on an assertion.
 The link tests reject a rule that merges a down and an up into no change or reports a change twice.
 They reject a lost report that leaves the link up, and one that shows a change on a link that stays down.
 They reject a delivery that completes without a taken report, or that ends as lost after the host took the report.
@@ -627,6 +636,22 @@ They cover a report in flight, a lost link, a preview of a setting, the key grid
 Three temporary changes failed them: a selection without the release, one that keeps the layer, and one that keeps the screen.
 A selection that only cancels the contact failed the tap test, because a cancel keeps a tap that waits for a second tap.
 The host action tests reject a host action that leaves twice, sends a report, or loses its number in a record.
+The dial tests of the core show a dial in place of the layer view and send each step and press to the host and no report.
+They keep the value at a bound without a tick, close the dial with the `PWR` key, and let a dial wait under the screens over the layer view.
+They let a dark panel and an end take the first input, and they run a tap that waited for a second tap.
+They keep a temporary layer until a quiet period after the close.
+A random walk of 10,000 inputs opens, changes, and closes a dial among its inputs.
+It fails when a modifier stays down at the host under the dial or a dial event leaves without a dial.
+It first ran after the dial worked, and a dial that lets no hold go failed it under a temporary change.
+A first core restarted the quiet period of a temporary layer at each departure and each close, also without a dial.
+The violated contract was the quiet period without input, and the dial tests had closed a showing dial alone, so no test gave a departure without one.
+A core case gives a departure and a close without a dial since then.
+The runtime cases show a dial for a program, send its steps, its tap, and the close of the `PWR` key, and close it at a departure.
+They return a refused dial and a refused gauge label with their reasons, change no view, and keep no gauge.
+They show gauges on the sheet `Gauges`, mark them at a departure, and draw no frame for changed gauges under the layer view.
+A departure that kept the dial and the gauges failed the departure cases, and gauges that drew under every view failed the case of the layer view.
+The screen tests pin the words of the dial and of the sheet `Gauges`.
+A scene test draws a dial label of twelve of each printable character at the widest bounds and four gauges of eight such characters, and it finds no cut text.
 The tool tests run each tool across a pause, a resumption, the end of a phase, and a backward instant.
 They give the wall clock a positive and a negative offset.
 Three temporary changes failed them: a backward instant that moves the start, a cycle without a long rest, and a signal that repeats.
@@ -675,6 +700,7 @@ The offset changed the logs of the two scripts that wait past a minute, and the 
 The grouping tests open the settings and the device lists, step them to both ends, and return each to its row of the system list.
 Three temporary changes failed the list screens: another icon, a vibration without its value, and a battery row without its percentage.
 The two random walks of the core grew to 12,000 and 13,000 inputs, because the deeper lists left fewer strokes and holds within the earlier lengths.
+The row `Timers` put the timer, the stopwatch, and the focus cycle one key press deeper, and ten runtime cases took the new way to them.
 The bus sheet cases show each answer of each chip and the clock answer after a written host time.
 Readings that change every tenth of a second draw no frame under the layer view and five frames in ten seconds under the sheet.
 Five temporary changes failed them, among them answers that draw under every view, a report for each reading, and a write without a reading after it.
@@ -790,6 +816,12 @@ The parser tests took their words as text, so no test had crossed the process bo
 The update tests of `knobctl` send an image to the tasks in five frames within the frame limit and find it in the update slot.
 They name the step of each refusal with the offset of a refused chunk, and a confirmation of another end falls on no chunk.
 A stub that sent nothing failed all four tests on an assertion, and a send that kept offset zero failed two.
+The process tests of `knobctl dial` run the program on the socket of a bench and read its lines.
+They end it by a close of the device, by a closed output, and by a signal that stops it.
+A loop that ignored the close of the device and one that ignored a closed output each failed them.
+A departure that kept the dial failed the case of the stopped program.
+No test fails without the close that the command sends on a closed output, because the departure closes the dial as well.
+The client tests show a dial through the tasks, keep the host actions that arrive before its events, and give gauges without an answer.
 The daemon tests select once for each change of app, fall back to the default slot, send each change of volume once, and run only mapped commands.
 They fall back to the default slot for a slot that the welcome names as empty or that the device refuses.
 A reconnected daemon selects nothing that the welcome names as active.
@@ -798,6 +830,8 @@ They send a time after a greeting, an hour, a change of the offset, a clock set 
 Five temporary changes failed them, among them a restart that keeps the last time and an offset with sixty minutes.
 The apply tests read the slot back after a write without a confirmation, refuse another record in the slot, and wait for no restart after a refused write.
 The reader tests hold the outputs of `lsappinfo` and `osascript` that this Mac printed on macOS 27.2.
+The load readers hold the outputs of `sysctl` and `vm_stat` that this Mac printed on macOS 27.2.1, and they refuse a printed form without its reading.
+The gauge tests read the load after a greeting and then once in each interval, and the configuration takes an interval from a second to an hour.
 The first reader expected a `CFBundleIdentifier` line, and the tool printed `bundleID` instead, so the test holds the printed output.
 The volume cases show the volume of the host on the volume layer, zero for a silenced output, and no level on another layer.
 A scene that shows the volume on every layer and a silenced output that keeps its level each failed them.
@@ -900,13 +934,14 @@ They also flipped the home byte of a profile and the format byte of a host messa
 The credentials target joined the fuzz suite on 2026-11-20, and the suite ran its four targets 100,000 times each with seed 104 in the same image.
 The credentials target reached 181 coverage points, and no target crashed.
 Before that pass, the credentials target ran once with a decoder that kept bytes left over, and its round trip failed.
-The fuzz suite wrote the first receipt, and `mise x -- just check-assurance` accepts it while it refuses the three suites without one.
+The fuzz suite wrote the first receipt, and later changes of its covered files left the receipt stale, so `mise x -- just check-assurance` refuses it as it refuses the three suites without one.
 The update target joined the suite later on 2026-11-20, and the suite ran its five targets 100,000 times each with seed 104 without a crash.
 The update target reached 33 coverage points, so its runs from an empty corpus stay in the checks of the image header.
 The random test of the core reaches each class of verdict, and a corpus with the first bytes of a built image would carry the target past the header.
 Before that pass, the update target ran once with a check that read past the header, and it stopped on the read.
 The suite ran again after the credentials kinds joined the host link, and the frame target reached 288 coverage points without a crash.
 After the update kinds joined, the frame target reached 321 coverage points without a crash.
+The frame target also builds dial, value, step, press, and gauge messages from its input since the kinds of the host dial joined, and the suite hasn't run since.
 The update target then also placed each input after a header, a segment header, and a descriptor magic that pass the checks.
 The texts of the descriptor met fuzzed bytes, and the target reached 164 coverage points in place of 33.
 It stopped on a descriptor read past the end of the descriptor, which a passing header alone reaches.
@@ -967,6 +1002,9 @@ No session has seen the instrument interface on a Mac or the stream of a host ap
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
 No device has shown the card page or mounted a card through the card component, and no session has shared regulator channel 4 with the radio.
 No device has shown the host link page or the profiles page, so no session has compared their lines with what `knobctl` sent and wrote.
+No device has shown the dial of a host or the sheet `Gauges`, and no hand has turned the knob under a dial of a host.
+No session has run `knobctl dial` with a device or the window of the simulator, and no session has run the daemon to send gauges.
+A program that a signal ends sends no close, so the dial closes on the device through the departure alone, which no session has shown on a Mac.
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
@@ -1058,13 +1096,18 @@ The size test bounds the future and the shared state together at 8,192 bytes.
 The test failed with 7,096 and 1,208 bytes while `run` still built its own shared state.
 The `knob` program keeps the shared state in the frame beside the future, so the main stack holds both as before.
 The network task and its ports brought the host size of the future to 6,296 bytes and the shared state to 1,248 bytes.
-The two take 7,544 of the 8,192 bytes of the bound.
+The two took 7,544 of the 8,192 bytes of the bound.
 The emulated size rose to 4,712 bytes, and the free main stack read 48,236 bytes.
 The radio parts brought the host size of the future to 6,320 bytes, and the shared state stayed at 1,248 bytes.
-The two take 7,568 of the 8,192 bytes of the bound.
+The two took 7,568 of the 8,192 bytes of the bound.
 The emulated size rose to 4,744 bytes, and the free main stack read 48,172 bytes.
-The console task and its port brought the host size of the future to 6,648 bytes, so the future and the shared state take 7,896 bytes.
+The console task and its port brought the host size of the future to 6,648 bytes, so the future and the shared state took 7,896 bytes.
 The emulated size rose to 4,880 bytes, and the free main stack read 47,692 bytes.
 The Bluetooth adapter brought the emulated size to 4,984 bytes, and the free main stack read 47,820 bytes.
+The dial and the gauges of a host brought the host size of the future to 6,904 bytes and the shared state to 1,376 bytes.
+The two passed the bound by 88 bytes, and the size test failed.
+The display task had copied the scene of 232 bytes into the futures of two of its steps, which borrow it since then.
+The host size of the future fell to 6,528 bytes, so the two take 7,904 of the 8,192 bytes of the bound.
+The emulated size fell to 4,904 bytes, and the free main stack read 47,480 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

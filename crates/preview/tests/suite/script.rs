@@ -2,8 +2,8 @@ use device_core::{input::contact::Point, power::Charge};
 use device_preview::{
     board::{Key, Part, Turn},
     script::{
-        COMMANDS, LINES, LONGEST_SWIPE_MS, LONGEST_WAIT_MS, MOST_DETENTS, MOST_LOST, PowerInput,
-        Reason, SHORTEST_SWIPE_MS, ScriptFault, Step, parse,
+        COMMANDS, DialStep, LINES, LONGEST_SWIPE_MS, LONGEST_WAIT_MS, Label, MOST_DETENTS,
+        MOST_LOST, PowerInput, Reason, SHORTEST_SWIPE_MS, ScriptFault, Step, parse,
     },
 };
 
@@ -97,6 +97,96 @@ fn a_script_names_each_step_in_order() {
     );
 }
 
+fn label(text: &str) -> Label {
+    Label::new(text).unwrap_or_else(|| unreachable!("the test labels fit a line"))
+}
+
+#[test]
+fn host_dial_and_gauges_lines_name_what_a_program_on_the_host_does() {
+    let text = "host up\n\
+                dial show -20 40 21 Room   temp\n\
+                dial set -3\n\
+                dial close\n\
+                gauges CPU 37 Memory 70\n\
+                host down\n";
+    let Ok(steps) = parse(text) else {
+        unreachable!("the script is valid: {:?}", parse(text));
+    };
+    assert_eq!(steps.len(), 6);
+    assert_eq!(steps[0], Step::Host { up: true });
+    assert_eq!(
+        steps[1],
+        Step::Dial(DialStep::Show {
+            lowest: -20,
+            highest: 40,
+            value: 21,
+            label: label("Room temp")
+        }),
+        "the rest of the line names the label with one space between its words"
+    );
+    assert_eq!(steps[2], Step::Dial(DialStep::Set { value: -3 }));
+    assert_eq!(steps[3], Step::Dial(DialStep::Close));
+    let Step::Gauges(line) = steps[4] else {
+        unreachable!("the fifth line gives gauges");
+    };
+    assert_eq!(line.gauges(), [(label("CPU"), 37), (label("Memory"), 70)]);
+    assert_eq!(steps[5], Step::Host { up: false });
+}
+
+#[test]
+fn a_faulty_host_dial_or_gauges_line_fails_with_its_reason() {
+    let cases = [
+        ("host\n", Reason::Missing),
+        ("host sideways\n", Reason::Malformed),
+        ("host up now\n", Reason::Surplus),
+        ("dial\n", Reason::Missing),
+        ("dial spin\n", Reason::Malformed),
+        ("dial show 0 100\n", Reason::Missing),
+        ("dial show 0 100 5\n", Reason::Missing),
+        ("dial show 0 100 x Lamp\n", Reason::Malformed),
+        ("dial show 0 100 --5 Lamp\n", Reason::Malformed),
+        ("dial show 0 40000 5 Lamp\n", Reason::Range),
+        ("dial show -40000 0 5 Lamp\n", Reason::Range),
+        ("dial show 0 100 5 Thirteen char\n", Reason::Range),
+        ("dial set\n", Reason::Missing),
+        ("dial set 1 2\n", Reason::Surplus),
+        ("dial close now\n", Reason::Surplus),
+        ("gauges\n", Reason::Missing),
+        ("gauges CPU\n", Reason::Missing),
+        ("gauges CPU x\n", Reason::Malformed),
+        ("gauges CPU 101\n", Reason::Range),
+        ("gauges Ninechars 5\n", Reason::Range),
+        ("gauges A 1 B 2 C 3 D 4 E 5\n", Reason::Surplus),
+    ];
+    for (text, reason) in cases {
+        assert_eq!(
+            parse(text),
+            Err(ScriptFault { line: 1, reason }),
+            "{text:?}"
+        );
+    }
+    for (accepted, rejected) in [
+        ("dial set 32767", "dial set 32768"),
+        ("dial set -32768", "dial set -32769"),
+        ("gauges CPU 100", "gauges CPU 101"),
+        ("gauges Eightchr 0", "gauges Ninechars 0"),
+    ] {
+        assert_eq!(
+            parse(accepted).map(|steps| steps.len()),
+            Ok(1),
+            "{accepted}"
+        );
+        assert_eq!(
+            parse(rejected),
+            Err(ScriptFault {
+                line: 1,
+                reason: Reason::Range
+            }),
+            "{rejected}"
+        );
+    }
+}
+
 #[test]
 fn spaces_around_the_words_of_a_line_change_nothing() {
     assert_eq!(
@@ -128,6 +218,9 @@ fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
         "radio up",
         "network down",
         "console info",
+        "host up",
+        "dial close",
+        "gauges CPU 1",
     ];
     let first_words: Vec<&str> = lines
         .iter()

@@ -5,11 +5,12 @@ use device_core::{
         MicrophoneReading, MotionAnswer, PowerRegisters, ProgramReading, ProgramStart, Sheet,
         TimeSync, UsbCounters, WifiReading,
     },
+    host::{Dial, Gauge, Gauges, HostGauges},
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
     power::{Battery, Charge, StateOfCharge},
     settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
-    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, WirelessRow},
+    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, ToolRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
     wifi::Station,
 };
@@ -18,9 +19,9 @@ use device_ui::{
     icon::Icon,
     screen::{
         AudioSheet, BatteryView, BluetoothList, BusSheet, CardSheet, DeviceList, DiagnosticsList,
-        DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, MicrophonesSheet,
-        ProfilesSheet, ProgramSheet, RingMenu, Row, SettingsList, Shelf, SystemList, ToolList,
-        ToolView, UsbSheet, ValueList, WifiSheet, WirelessList,
+        DialView, DisplayList, Entry, GaugesSheet, KeyGrid, LayerView, Level, LinkSheet, ListView,
+        MicrophonesSheet, ProfilesSheet, ProgramSheet, RingMenu, Row, SettingsList, Shelf,
+        SystemList, TimersList, ToolList, ToolView, UsbSheet, ValueList, WifiSheet, WirelessList,
     },
 };
 
@@ -748,6 +749,18 @@ fn every_screen_stays_on_the_round_panel() {
             done: false,
         }),
         tool(Readout::Clock(None)),
+        drawn(|canvas| {
+            DialView {
+                dial: dial(&[b'W'; 12], i16::MIN, i16::MAX, i16::MAX),
+            }
+            .draw(canvas);
+        }),
+        drawn(|canvas| {
+            GaugesSheet {
+                gauges: HostGauges::Left(gauges(&[gauge(&[b'W'; 8], 100); 4])),
+            }
+            .draw(canvas);
+        }),
     ];
     for (index, frame) in frames.iter().enumerate() {
         let mut frame_copy = Frame::new();
@@ -797,20 +810,163 @@ fn alarm(hour: u8, minute: u8, armed: bool, clock_set: bool, done: bool) -> Read
 }
 
 #[test]
-fn the_tool_list_names_each_tool_with_its_own_icon() {
+fn the_tool_list_names_the_clock_the_timers_the_alarm_and_the_gauges_with_their_icons() {
     let rows = [
         (Icon::Schedule, "Clock", ""),
-        (Icon::HourglassTop, "Timer", ""),
-        (Icon::Timer, "Stopwatch", ""),
-        (Icon::Target, "Focus", ""),
+        (Icon::Timer, "Timers", ""),
         (Icon::Alarm, "Alarm", ""),
+        (Icon::Speed, "Gauges", ""),
     ];
-    for (index, chosen) in Tool::ALL.into_iter().enumerate() {
+    for (index, chosen) in ToolRow::ALL.into_iter().enumerate() {
         assert!(
             drawn(|canvas| ToolList { chosen }.draw(canvas)) == listed("Tools", &rows, index),
             "{chosen:?}"
         );
     }
+}
+
+#[test]
+fn the_timers_list_names_the_timer_the_stopwatch_and_the_focus_cycle_with_their_icons() {
+    let rows = [
+        (Icon::HourglassTop, "Timer", ""),
+        (Icon::Timer, "Stopwatch", ""),
+        (Icon::Target, "Focus", ""),
+    ];
+    for (index, chosen) in Tool::TIMERS.into_iter().enumerate() {
+        assert!(
+            drawn(|canvas| TimersList { chosen }.draw(canvas)) == listed("Timers", &rows, index),
+            "{chosen:?}"
+        );
+    }
+}
+
+fn dial(label: &[u8], lowest: i16, highest: i16, value: i16) -> Dial {
+    Dial::new(label, lowest, highest, value)
+        .unwrap_or_else(|fault| unreachable!("the test dial is valid: {fault:?}"))
+}
+
+#[test]
+fn the_dial_states_its_value_with_its_sign_and_its_bounds_in_digits() {
+    let words = |shown: Dial| {
+        let view = DialView { dial: shown };
+        (
+            view.digits().as_str().to_owned(),
+            view.bounds().as_str().to_owned(),
+        )
+    };
+    assert_eq!(
+        words(dial(b"Lamp", 0, 100, 30)),
+        ("30".to_owned(), "0 to 100".to_owned())
+    );
+    assert_eq!(
+        words(dial(b"Room", -20, 40, -7)),
+        ("-7".to_owned(), "-20 to 40".to_owned())
+    );
+    assert_eq!(
+        words(dial(b"Wide", i16::MIN, i16::MAX, i16::MIN)),
+        ("-32768".to_owned(), "-32768 to 32767".to_owned())
+    );
+}
+
+#[test]
+fn the_dial_names_its_label_and_draws_its_share_along_the_rim() {
+    let frame = |shown: Dial| drawn(|canvas| DialView { dial: shown }.draw(canvas));
+    let empty = rim(&frame(dial(b"Lamp", 0, 100, 0)));
+    let half = rim(&frame(dial(b"Lamp", 0, 100, 50)));
+    let full = rim(&frame(dial(b"Lamp", 0, 100, 100)));
+    assert!(
+        empty > 1_000,
+        "the track shows at the lowest bound: {empty}"
+    );
+    assert!(half > empty + 5_000, "{half}");
+    assert!(full > half + 5_000, "{full}");
+    let middle = f64::from(half - empty) / f64::from(full - empty);
+    assert!((0.47..0.53).contains(&middle), "{middle:.3}");
+    assert!(
+        frame(dial(b"Lamp", 0, 100, 50)) != frame(dial(b"Fan", 0, 100, 50)),
+        "the label shows"
+    );
+}
+
+fn gauge(label: &[u8], percent: u8) -> Gauge {
+    Gauge::new(label, percent).unwrap_or_else(|| unreachable!("the test gauge is valid"))
+}
+
+fn gauges(list: &[Gauge]) -> Gauges {
+    Gauges::new(list).unwrap_or_else(|| unreachable!("the test gauges are valid"))
+}
+
+#[test]
+fn the_gauges_sheet_states_each_gauge_and_the_departure_of_its_host() {
+    let lines = |gauges: HostGauges| {
+        GaugesSheet { gauges }
+            .lines()
+            .map(|line| line.as_str().to_owned())
+    };
+    assert_eq!(
+        lines(HostGauges::Unset),
+        ["No gauges", "A host sends them", "", "", ""]
+    );
+    let two = gauges(&[gauge(b"CPU", 7), gauge(b"Memory", 100)]);
+    assert_eq!(
+        lines(HostGauges::Live(two)),
+        ["", "CPU 7%", "Memory 100%", "", ""]
+    );
+    assert_eq!(
+        lines(HostGauges::Left(two)),
+        ["Host left", "CPU 7%", "Memory 100%", "", ""]
+    );
+    let four = gauges(&[
+        gauge(b"A", 0),
+        gauge(b"B", 1),
+        gauge(b"C", 99),
+        gauge(b"D", 100),
+    ]);
+    assert_eq!(
+        lines(HostGauges::Live(four)),
+        ["", "A 0%", "B 1%", "C 99%", "D 100%"]
+    );
+}
+
+/// The lit pixels of a frame in the band of the bar of the first gauge.
+fn first_bar(frame: &[u8]) -> u32 {
+    let mut lit_pixels = 0;
+    for (x, y, inside) in every_pixel() {
+        if inside && (205..=219).contains(&y) && lit(frame, Point { x, y }) > 127 {
+            lit_pixels += 1;
+        }
+    }
+    lit_pixels
+}
+
+#[test]
+fn the_gauges_sheet_draws_the_bar_of_each_gauge_by_its_percentage() {
+    let sheet = |percent| {
+        drawn(|canvas| {
+            GaugesSheet {
+                gauges: HostGauges::Live(gauges(&[gauge(b"CPU", percent)])),
+            }
+            .draw(canvas);
+        })
+    };
+    let empty = first_bar(&sheet(0));
+    let half = first_bar(&sheet(50));
+    let full = first_bar(&sheet(100));
+    assert!(empty > 500, "the track shows at zero: {empty}");
+    assert!(half > empty + 500, "{half}");
+    assert!(full > half + 500, "{full}");
+    let middle = f64::from(half - empty) / f64::from(full - empty);
+    assert!((0.45..0.55).contains(&middle), "{middle:.3}");
+    assert_eq!(
+        first_bar(&drawn(|canvas| {
+            GaugesSheet {
+                gauges: HostGauges::Unset,
+            }
+            .draw(canvas);
+        })),
+        0,
+        "no host gave a gauge to draw"
+    );
 }
 
 #[test]

@@ -4,6 +4,7 @@ use device_core::{
     console::{LineBuffer, Reply},
     diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters},
     hid::Report,
+    host::HostGauges,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
     midi::Packets,
@@ -31,7 +32,7 @@ pub use device_ui::canvas::PIXELS;
 use host_link::{
     FRAME_CAPACITY,
     frame::{self, Decoder, Feed},
-    message::{Message, PAYLOAD_CAPACITY},
+    message::{self, Kind, Message, PAYLOAD_CAPACITY},
 };
 use p4knob_bsp::{
     audio::{SAMPLE_HZ, STREAM_BUFFER_FRAMES, STREAM_BUFFERS, STREAM_LAG_MS},
@@ -2298,7 +2299,7 @@ macro_rules! bench {
             $crate::board::canvas(&mut pixels)?,
             memory.lend()?
         ));
-        let mut $bench = $crate::board::Bench::new(root, &$rig, wires)?;
+        let mut $bench = $crate::board::Bench::new(root, &$rig, &system, wires)?;
     };
 }
 
@@ -2651,6 +2652,34 @@ pub enum Output {
     SoundStart { at: u64 },
     /// The bench found the stream empty after the last sample of a row left the speaker.
     SoundEnd { at: u64, burst: Burst },
+    /// The device told the program on the host about the dial of the program.
+    Dial { at: u64, told: Told },
+    /// The device holds other gauges of a host, or refused the gauges of a message.
+    Gauges { at: u64, step: GaugesStep },
+}
+
+/// What the device told the program on the host about its dial.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    /// The device took the dial.
+    Shown,
+    /// The core refused the dial.
+    Refused,
+    /// A detent turned the dial to a value.
+    Turned { clockwise: bool, value: i16 },
+    /// A tap or the `BOOT` key pressed the dial at a value.
+    Tapped { value: i16 },
+    /// The `PWR` key closed the dial.
+    Closed,
+}
+
+/// What became of the gauges of a host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GaugesStep {
+    /// The device holds these gauges, which a host gave or whose host left.
+    Held(HostGauges),
+    /// The core refused a label of the gauges of a message.
+    Refused,
 }
 
 /// One side of the knob.
@@ -2678,7 +2707,13 @@ pub struct Bench<'a> {
     restarted: bool,
     /// Every byte that the device wrote to the program on the host, in order.
     pub serial: Vec<u8>,
+    /// The bytes of the serial channel whose messages the outputs already hold.
+    heard: usize,
     rig: &'a Rig,
+    /// The state that the tasks share, whose gauges the bench reads after each poll.
+    system: &'a System,
+    /// The gauges that the device held after the last poll.
+    gauges: HostGauges,
     wires: Wires,
     woken: wake::Woken,
     waker: Waker,
@@ -2730,6 +2765,7 @@ impl<'a> Bench<'a> {
     pub fn new(
         root: Pin<&'a mut dyn Future<Output = Restart>>,
         rig: &'a Rig,
+        system: &'a System,
         wires: Wires,
     ) -> io::Result<Self> {
         let (woken, waker) = wake::Woken::new();
@@ -2737,7 +2773,10 @@ impl<'a> Bench<'a> {
             root,
             restarted: false,
             serial: Vec::new(),
+            heard: 0,
             rig,
+            system,
+            gauges: HostGauges::Unset,
             wires,
             woken,
             waker,
@@ -2795,6 +2834,7 @@ impl<'a> Bench<'a> {
                 self.outputs.push(Output::Console { at: now, reply });
                 self.console.push(reply);
             }
+            self.hear(now);
             for step in self.wires.wifi.try_iter() {
                 self.outputs.push(Output::Wifi { at: now, step });
                 self.wifi.push((now, step));
@@ -2892,6 +2932,50 @@ impl<'a> Bench<'a> {
             }
         }
         Err(stuck("the tasks never went quiet"))
+    }
+
+    /// Notes each message of the dial and each refusal of gauges that the device wrote since the last poll, then each change of the gauges that it holds.
+    fn hear(&mut self, now: u64) {
+        if self.serial.len() > self.heard {
+            let fresh = payloads(self.serial.get(self.heard..).unwrap_or_default());
+            for payload in &fresh {
+                let told = match message::decode(payload) {
+                    Ok(Message::Shown) => Told::Shown,
+                    Ok(Message::Turned { clockwise, value }) => Told::Turned { clockwise, value },
+                    Ok(Message::Tapped { value }) => Told::Tapped { value },
+                    Ok(Message::Closed) => Told::Closed,
+                    Ok(Message::Refused {
+                        kind: Kind::Dial, ..
+                    }) => Told::Refused,
+                    Ok(Message::Refused {
+                        kind: Kind::Gauges, ..
+                    }) => {
+                        self.outputs.push(Output::Gauges {
+                            at: now,
+                            step: GaugesStep::Refused,
+                        });
+                        continue;
+                    }
+                    Ok(_) | Err(_) => continue,
+                };
+                self.outputs.push(Output::Dial { at: now, told });
+            }
+            // A frame ends with its zero, so the bytes up to the last zero hold whole frames alone.
+            let ended = self
+                .serial
+                .iter()
+                .rposition(|byte| *byte == 0)
+                .map_or(self.heard, |last| last + 1);
+            self.heard = ended.max(self.heard);
+        }
+        let held = self.system.gauges.get();
+        if held != self.gauges {
+            self.gauges = held;
+            self.outputs.push(Output::Gauges {
+                at: now,
+                step: GaugesStep::Held(held),
+            });
+        }
     }
 
     /// The time of the bench clock in microseconds.

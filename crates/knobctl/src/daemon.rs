@@ -1,11 +1,20 @@
-//! The decisions of `knobctl daemon`: which slot the frontmost app takes, when the volume goes out, and which command a host action runs.
+//! The decisions of `knobctl daemon`: which slot the frontmost app takes, when the volume and the gauges go out, and which command a host action runs.
 
 use host_link::message::{Offset, Slot};
 use serde::Deserialize;
-use std::{collections::BTreeMap, fmt};
+use std::{collections::BTreeMap, fmt, num::NonZeroU32, time::Duration};
+
+/// The seconds between two sets of gauges of a configuration that names none.
+const GAUGE_INTERVAL_S: u64 = 2;
+/// The longest interval between two sets of gauges, an hour.
+const LONGEST_GAUGE_INTERVAL_S: u64 = 60 * 60;
+
+const fn default_gauge_interval_s() -> u64 {
+    GAUGE_INTERVAL_S
+}
 
 /// The configuration of the daemon.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     #[serde(default)]
@@ -16,6 +25,20 @@ pub struct Config {
     /// The words of the command line of each host action number.
     #[serde(default)]
     pub actions: BTreeMap<String, Vec<String>>,
+    /// The seconds between two sets of gauges of the load of the Mac, from 1 to 3,600.
+    #[serde(default = "default_gauge_interval_s")]
+    pub gauge_interval_s: u64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            default_slot: 0,
+            apps: BTreeMap::new(),
+            actions: BTreeMap::new(),
+            gauge_interval_s: GAUGE_INTERVAL_S,
+        }
+    }
 }
 
 /// Why a text holds no configuration.
@@ -28,6 +51,8 @@ pub enum ConfigFault {
     Action(String),
     /// A host action without a command.
     Command(String),
+    /// An interval of the gauges outside 1 to 3,600 seconds.
+    Interval(u64),
 }
 
 impl fmt::Display for ConfigFault {
@@ -37,6 +62,10 @@ impl fmt::Display for ConfigFault {
             Self::Slot(slot) => write!(formatter, "slot {slot} is outside the slots of the device"),
             Self::Action(key) => write!(formatter, "host action {key:?} is no number"),
             Self::Command(key) => write!(formatter, "host action {key} names no command"),
+            Self::Interval(seconds) => write!(
+                formatter,
+                "the gauges take an interval from 1 to {LONGEST_GAUGE_INTERVAL_S} seconds, not {seconds}"
+            ),
         }
     }
 }
@@ -64,7 +93,19 @@ pub fn config(text: &str) -> Result<Config, ConfigFault> {
             return Err(ConfigFault::Command(key.clone()));
         }
     }
+    if !(1..=LONGEST_GAUGE_INTERVAL_S).contains(&config.gauge_interval_s) {
+        return Err(ConfigFault::Interval(config.gauge_interval_s));
+    }
     Ok(config)
+}
+
+/// The load of the Mac as two percentages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Load {
+    /// The load average of the last minute for each logical processor, held at 100.
+    pub processor: u8,
+    /// The memory that apps, the kernel, and the compressor take of the whole memory.
+    pub memory: u8,
 }
 
 /// What the daemon saw at one look.
@@ -76,6 +117,10 @@ pub struct Look {
     pub volume: Option<(u8, bool)>,
     /// The seconds since the Unix epoch and the local offset, or none without a readable offset.
     pub time: Option<(u64, Offset)>,
+    /// The load of the Mac, or none when the daemon read none at this look.
+    pub load: Option<Load>,
+    /// The time of the look on a clock that never moves back, since the daemon started.
+    pub at: Duration,
 }
 
 /// What the daemon does after a look or a host action.
@@ -93,6 +138,8 @@ pub enum Deed {
         seconds: u64,
         offset: Offset,
     },
+    /// Shows the load of the Mac as gauges on the device.
+    Gauges(Load),
 }
 
 /// The state of the daemon between two looks.
@@ -105,6 +152,8 @@ pub struct Daemon {
     filled: [bool; Slot::COUNT as usize],
     /// The time that the daemon sent last since the device greeted.
     clock: Option<(u64, Offset)>,
+    /// The time of the look whose gauges went out last since the device greeted.
+    gauges_at: Option<Duration>,
 }
 
 impl Daemon {
@@ -116,7 +165,18 @@ impl Daemon {
             volume: None,
             filled: [true; Slot::COUNT as usize],
             clock: None,
+            gauges_at: None,
         }
+    }
+
+    /// Whether a look at an instant has to read the load of the Mac for the gauges.
+    ///
+    /// The first look after a greeting reads it, and then the first look once the interval of the configuration passed.
+    #[must_use]
+    pub fn wants_load(&self, at: Duration) -> bool {
+        let interval = Duration::from_secs(self.config.gauge_interval_s);
+        self.gauges_at
+            .is_none_or(|sent| at.saturating_sub(sent) >= interval)
     }
 
     /// How long the clock of the device runs on one time before the daemon sends another.
@@ -160,6 +220,12 @@ impl Daemon {
             self.clock = look.time;
             deeds.push(Deed::Time { seconds, offset });
         }
+        if let Some(load) = look.load
+            && self.wants_load(look.at)
+        {
+            self.gauges_at = Some(look.at);
+            deeds.push(Deed::Gauges(load));
+        }
         deeds
     }
 
@@ -191,6 +257,110 @@ impl Daemon {
         self.slot = None;
         self.volume = None;
         self.clock = None;
+        self.gauges_at = None;
+    }
+}
+
+/// A decimal number of the form `21.29` in hundredths, which drops digits past the second one after the point.
+fn hundredths(text: &str) -> Option<u32> {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    if whole.is_empty() || !digits(whole) || !digits(fraction) {
+        return None;
+    }
+    let mut cents = 0;
+    for (place, scale) in fraction.bytes().zip([10, 1]) {
+        cents += u32::from(place - b'0') * scale;
+    }
+    whole
+        .parse::<u32>()
+        .ok()?
+        .checked_mul(100)?
+        .checked_add(cents)
+}
+
+/// The load average of the last minute in hundredths that `sysctl -n vm.loadavg` prints first between braces.
+#[must_use]
+pub fn load_average(printed: &str) -> Option<u32> {
+    let inside = printed.trim().strip_prefix('{')?.strip_suffix('}')?;
+    hundredths(inside.split_whitespace().next()?)
+}
+
+/// The count that `sysctl -n hw.logicalcpu` prints, which has to be one or more.
+#[must_use]
+pub fn processors(printed: &str) -> Option<NonZeroU32> {
+    printed.trim().parse().ok()
+}
+
+/// The bytes of memory that `sysctl -n hw.memsize` prints.
+#[must_use]
+pub fn memory_size(printed: &str) -> Option<u64> {
+    printed.trim().parse().ok()
+}
+
+/// The pages that `vm_stat` counts as taken, with the size of a page from its first line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TakenPages {
+    /// The bytes of one page.
+    pub page_size: u64,
+    /// The pages in use that can leave memory, as `Pages active` counts them.
+    pub active: u64,
+    /// The pages that can't leave memory, as `Pages wired down` counts them.
+    pub wired: u64,
+    /// The pages that the in-memory compressor takes, as `Pages occupied by compressor` counts them.
+    pub compressor: u64,
+}
+
+/// The taken pages that `vm_stat` prints, or none when a count or the size of a page is missing.
+///
+/// Its first line names the size of a page, and each later line names a count with a period after it.
+#[must_use]
+pub fn taken_pages(printed: &str) -> Option<TakenPages> {
+    let page_size = printed
+        .lines()
+        .next()?
+        .split_once("(page size of ")?
+        .1
+        .strip_suffix(" bytes)")?
+        .parse()
+        .ok()?;
+    let count = |name: &str| {
+        printed.lines().find_map(|line| {
+            line.strip_prefix(name)?
+                .strip_prefix(':')?
+                .trim()
+                .strip_suffix('.')?
+                .parse()
+                .ok()
+        })
+    };
+    Some(TakenPages {
+        page_size,
+        active: count("Pages active")?,
+        wired: count("Pages wired down")?,
+        compressor: count("Pages occupied by compressor")?,
+    })
+}
+
+/// The load average of the last minute for each logical processor as a percentage, held at 100.
+#[must_use]
+pub const fn processor_load(hundredths: u32, processors: NonZeroU32) -> u8 {
+    let share = hundredths / processors.get();
+    if share > 100 { 100 } else { share as u8 }
+}
+
+/// The share of the memory that the taken pages fill as a percentage, rounded down and held at 100, or none without memory.
+#[must_use]
+pub const fn memory_use(pages: TakenPages, memory: u64) -> Option<u8> {
+    let taken = pages
+        .active
+        .saturating_add(pages.wired)
+        .saturating_add(pages.compressor)
+        .saturating_mul(pages.page_size);
+    match (taken as u128 * 100).checked_div(memory as u128) {
+        Some(share) if share > 100 => Some(100),
+        Some(share) => Some(share as u8),
+        None => None,
     }
 }
 
