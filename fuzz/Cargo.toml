@@ -48,4 +48,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "app_events"
+path = "fuzz_targets/app_events.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

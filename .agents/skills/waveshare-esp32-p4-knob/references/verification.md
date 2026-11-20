@@ -100,6 +100,21 @@ Each case compares what the host, the panel, and the motor took with the whole e
 A frame comparison uses the interface crate with the icon that the case names.
 The fakes model no electrical timing, so a case shows the order and the timing that the runtime asks for and nothing about the chips.
 
+## Random sequences
+
+`crates/device-core/tests/sequences.rs` drives 64 seeds of random input sequences through the app under the built-in profile and under a profile that binds each action kind.
+Each sequence holds 400 inputs that expand to the samples of the knob, the contacts, and the keys.
+Links come and go, the link answers at random, host events arrive, and a disturbed clock steps back.
+Each transition has to keep the report contract: no report without a link and no second report before the answer of the first.
+A new link sends releases alone until its releases of every identifier end, and a selection can repeat a release in that span.
+No transition may tell a host about a dial that it doesn't show.
+After the inputs lift, the link answers, and 30 s pass, the last report of each identifier has to release, and no temporary layer may show.
+The test failed under four planted defects: a consumer press without its release and a close that kept the dial.
+The other two were a report while another waited and a temporary layer that never gave way.
+A run of 6,000 seeds with 800 inputs each passed in a release build.
+The fuzz target `app_events` checks the same contracts with inputs that its bytes describe.
+It found the dropped release within 20,000 runs and passed 100,000 runs without it.
+
 ## Peripheral registry
 
 `verification/peripherals.toml` names each peripheral of the board with its port, its fake, and its end-to-end cases.
