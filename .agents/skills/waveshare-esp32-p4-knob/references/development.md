@@ -270,8 +270,8 @@ It restarts the chip when the run ends after a profile write.
 A placeholder faults at each call, and its issue replaces it with an adapter.
 The playback codec port takes the bus adapter too, which holds the amplifier line.
 It writes and reads one register in one transfer at the address of the codec in the board crate.
-The stream port takes the adapter of `audio.rs`, which holds the output channel of the stream driver.
-The board module builds a one-way output driver, so the output channel leads the stream clocks, and the adapter starts that channel at once.
+The stream port takes the adapter of `audio.rs`, which holds both channels of the stream driver.
+The board module builds the pair, and the adapter starts the input channel and then the output channel, because the input channel leads the stream clocks.
 The clocks run until the program ends, and the driver clears each buffer after its turn, so a stream without samples plays silence.
 The adapter packs at most one buffer of frames at each call and writes them without a wait.
 The driver takes what fits into the buffers that already played, so a call takes nothing while the ring is full.
@@ -279,6 +279,7 @@ A stream that fails to start takes no sample, and the bus adapter then refuses e
 The format names 16 bits, two channels, and a master clock of 256 samples, and constant assertions fail the build when the board crate states another value.
 The slots take the framework's Philips format with its left alignment, which the vendored hardware layer leaves off.
 They also require a ring of more than two buffers and a lowest accepted chip revision of 3.0, which the 160 MHz clock source needs.
+One more assertion requires at least six master clock cycles in a bit clock, which a following output channel needs.
 The motor port takes the adapter of `motor.rs`, which drives both inputs of the motor driver with the drive levels of the board crate.
 It drives the second input first, so a change from brake to coast passes no reverse drive.
 The adapter spins the motor only after the timer guard confirms that it runs, so a guard that failed to start leaves the motor silent.

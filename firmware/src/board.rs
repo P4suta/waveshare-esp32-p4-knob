@@ -27,9 +27,10 @@ use esp_idf_svc::{
 use p4knob_bsp::{
     bus,
     pins::{
-        AMPLIFIER_ENABLE, AUDIO_BIT_CLOCK, AUDIO_DATA_OUT, AUDIO_MASTER_CLOCK, AUDIO_WORD_SELECT,
-        BOOT_KEY, BUS_CLOCK, BUS_DATA, CARD_CLOCK, CARD_COMMAND, CARD_DATA, CONTROLLER_RESET,
-        KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, PANEL_RESET, POWER_KEY, RADIO_ENABLE,
+        AMPLIFIER_ENABLE, AUDIO_BIT_CLOCK, AUDIO_DATA_IN, AUDIO_DATA_OUT, AUDIO_MASTER_CLOCK,
+        AUDIO_WORD_SELECT, BOOT_KEY, BUS_CLOCK, BUS_DATA, CARD_CLOCK, CARD_COMMAND, CARD_DATA,
+        CONTROLLER_RESET, KNOB_CLOCKWISE, KNOB_COUNTERCLOCKWISE, MOTOR_INPUTS, PANEL_RESET,
+        POWER_KEY, RADIO_ENABLE,
     },
     wire,
 };
@@ -79,7 +80,7 @@ pub struct Started {
     pub guard_started: bool,
     /// Whether the settings store opened its partition, so that a kept setting outlives a restart.
     pub store_opened: bool,
-    /// Whether the stream of the speaker started, so that its clocks run for the playback codec.
+    /// Whether both channels of the stream started, so that its clocks run for both codecs.
     pub stream_started: bool,
 }
 
@@ -113,10 +114,11 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
     let resting = Resting {
         _line: output(wire!(pins.gpio54, RADIO_ENABLE), RADIO_ENABLE)?,
     };
-    let stream = Stream::start(I2sDriver::new_std_tx(
+    let stream = Stream::start(I2sDriver::new_std_bidir(
         peripherals.i2s1,
         &audio::format(),
         wire!(pins.gpio12, AUDIO_BIT_CLOCK),
+        wire!(pins.gpio11, AUDIO_DATA_IN),
         wire!(pins.gpio9, AUDIO_DATA_OUT),
         Some(wire!(pins.gpio13, AUDIO_MASTER_CLOCK)),
         wire!(pins.gpio10, AUDIO_WORD_SELECT),

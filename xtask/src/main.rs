@@ -1021,7 +1021,7 @@ fn bindings() -> Result<(), TaskError> {
     }
     if !streams.is_empty() {
         return Err(TaskError(format!(
-            "firmware builds a stream driver without the bit clock, the data out, the master clock, and the word select of the output builder in that order at {}",
+            "firmware builds a stream driver without the wires of its builder in their order at {}",
             streams.join(", ")
         )));
     }

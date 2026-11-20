@@ -160,6 +160,69 @@ let driver = I2sDriver::new_std_tx(
 }
 
 #[test]
+fn a_stream_pair_takes_the_wires_of_the_pair_builder_in_its_order() {
+    let fine = "\
+let driver = I2sDriver::new_std_bidir(
+    peripherals.i2s1,
+    &audio::format(),
+    wire!(pins.gpio12, AUDIO_BIT_CLOCK),
+    wire!(pins.gpio11, AUDIO_DATA_IN),
+    wire!(pins.gpio9, AUDIO_DATA_OUT),
+    Some(wire!(pins.gpio13, AUDIO_MASTER_CLOCK)),
+    wire!(pins.gpio10, AUDIO_WORD_SELECT),
+);
+";
+    assert_eq!(swapped_streams(fine), []);
+    let tight = fine.replacen("AUDIO_WORD_SELECT),\n);", "AUDIO_WORD_SELECT)\n);", 1);
+    assert_eq!(
+        swapped_streams(&tight),
+        [],
+        "a call without a trailing comma"
+    );
+    let crossed = fine
+        .replacen(
+            "wire!(pins.gpio11, AUDIO_DATA_IN)",
+            "wire!(pins.gpio9, AUDIO_DATA_OUT)",
+            1,
+        )
+        .replacen(
+            "wire!(pins.gpio9, AUDIO_DATA_OUT),\n    Some",
+            "wire!(pins.gpio11, AUDIO_DATA_IN),\n    Some",
+            1,
+        );
+    assert_eq!(
+        swapped_streams(&crossed),
+        [1],
+        "the data in comes ahead of the data out"
+    );
+    for (wire, other) in [
+        ("AUDIO_BIT_CLOCK", "AUDIO_WORD_SELECT"),
+        ("AUDIO_DATA_IN", "AUDIO_BIT_CLOCK"),
+        ("AUDIO_DATA_OUT", "AUDIO_MASTER_CLOCK"),
+        ("AUDIO_MASTER_CLOCK", "AUDIO_DATA_IN"),
+        ("AUDIO_WORD_SELECT", "AUDIO_DATA_OUT"),
+    ] {
+        assert_eq!(
+            swapped_streams(&fine.replacen(wire, other, 1)),
+            [1],
+            "{wire}"
+        );
+    }
+    let unclocked = fine.replacen(
+        "Some(wire!(pins.gpio13, AUDIO_MASTER_CLOCK))",
+        "AnyIOPin::none()",
+        1,
+    );
+    assert_eq!(swapped_streams(&unclocked), [1]);
+    let deaf = fine.replacen("    wire!(pins.gpio11, AUDIO_DATA_IN),\n", "", 1);
+    assert_eq!(
+        swapped_streams(&deaf),
+        [1],
+        "the pair builder takes the data in"
+    );
+}
+
+#[test]
 fn an_output_pin_outside_the_helper_is_reported_by_its_line() {
     let source = "\
 let input = PinDriver::input(wire!(pins.gpio2, POWER_KEY), Pull::Up)?;

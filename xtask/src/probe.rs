@@ -235,7 +235,7 @@ pub struct DeviceObservation {
 pub enum DeviceFault {
     Crashed(String),
     NeverStarted,
-    /// The stream of the speaker didn't start, so its driver refused the format or the wires of the board.
+    /// The stream didn't start both channels, so its driver refused the format or the wires of the board.
     NoStream,
     NoFuture,
     Future {
@@ -261,7 +261,7 @@ impl fmt::Display for DeviceFault {
             Self::Crashed(line) => write!(formatter, "program stopped with: {line}"),
             Self::NeverStarted => formatter.write_str("device program never started"),
             Self::NoStream => formatter.write_str(
-                "the stream of the speaker never started, so its driver refused the format or the wires",
+                "the stream never started both channels, so its driver refused the format or the wires",
             ),
             Self::NoFuture => formatter.write_str("device program reported no future size"),
             Self::Future { bytes, bound } => write!(

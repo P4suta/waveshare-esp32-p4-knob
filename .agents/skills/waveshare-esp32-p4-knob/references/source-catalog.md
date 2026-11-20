@@ -31,7 +31,7 @@ The panel driver establishes the reset, start, brightness, and display switch se
 The controller driver establishes the start sequence, the report layout, and the retry numbers.
 The generic layer establishes how the publisher's build mirrors a position.
 The framework files establish the bytes of each bus transfer, the command numbers, and the operations of the pixel stream panel.
-They also establish the clock sources and the Philips format of the audio stream, the write rule of its driver, and the follower of a two-way pair.
+They also establish the clock sources and the Philips format of the audio stream, the write rule of its driver, and the leader and the follower of a pair.
 The clock data sheets establish the registers of the real-time clock, its free byte, its oscillator flag, and the one access of each time transfer.
 The playback codec driver establishes the open, format, start, and stop sequences of the output path and the place of the amplifier switch in them.
 The input codec driver establishes the open, format, start, and stop sequences of the input path and the register that its start writes back.

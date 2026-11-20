@@ -588,6 +588,18 @@ sha256 = "b3572eec99e98fc69e47d4fb3ed7972589353d7ba64263f0f1644911aa5c9728"
 unverified = "Whether the publisher's build runs this release; no device has played a buffer, and the emulated chip sends none"
 
 [[source]]
+url = "https://raw.githubusercontent.com/espressif/esp-idf/880a203ae603d08a94d06aa01e0d6761958e5e9e/components/esp_driver_i2s/i2s_std.c"
+title = "Framework stream standard mode"
+publisher = "Espressif Systems"
+retrieved = "2026-11-20"
+model = "ESP-IDF"
+revision = "Release v5.5.6, repository commit 880a203ae603d08a94d06aa01e0d6761958e5e9e"
+license = "Apache-2.0"
+local_file = "upstream/esp-idf/components/esp_driver_i2s/i2s_std.c"
+sha256 = "487185980efafad1700e77d89c0277e27c33db24027b63b4d1270c4cb62cd9aa"
+unverified = "Whether the publisher's build runs this release; no device has shown which channel of a pair leads the clocks"
+
+[[source]]
 url = "https://raw.githubusercontent.com/espressif/esp-idf/880a203ae603d08a94d06aa01e0d6761958e5e9e/components/hal/esp32p4/include/hal/i2s_ll.h"
 title = "Framework stream clock sources of the chip"
 publisher = "Espressif Systems"

@@ -189,7 +189,7 @@ The probe covers startup, timers, and code that runs before a peripheral has to 
 Read the framework source for every driver default on a new peripheral path, because a rejected value can stop the program before any hardware answers.
 The command then runs the `knob` program on the emulated chip.
 It fails unless the transcript shows the start of the program and a future of `run` within the bound of the board crate.
-It fails unless the start line states that the stream of the speaker started, because the stream driver checks its format and its wires at that start.
+It fails unless the start line states that both channels of the stream started, because the stream driver checks its format and its wires at that start.
 It fails unless three status statements show a read count of the sampler that grows from each one to the following one.
 Each status statement also gives the fewest free bytes of the main stack, and the probe reports the last one.
 It also fails unless the wait count of the tasks grows from the first statement to the third one.
@@ -203,7 +203,7 @@ The violated contract was the rule of the program that the main stack holds the 
 No host check runs the start of the program, and the size test covers the future alone, so the emulator probe was the first check to run it.
 The storage partition opened on the emulated chip.
 The emulator models no USB controller, so the stack failed to start there, and the program kept its tasks running with the link down.
-The stream of the speaker started on the emulated chip.
+Both channels of the stream started on the emulated chip, and the framework logged that the output channel follows.
 That chip sends no buffer, and each write of a trial build found no room there.
 
 ## Contracts
@@ -445,8 +445,9 @@ The haptics tests reject a drive with other input levels than the hardware refer
 The pin tests reject an output wire without a first level, a first level other than the inactive or reset level, and a first level for an input.
 The binding gate rejects an output pin that the firmware builds outside the output helper.
 It also rejects a bus driver whose first pin argument binds no data wire or whose second one binds no clock wire.
-It rejects a stream driver whose builder takes another order than the bit clock, the data out, the master clock, and the word select.
-It rejects every other builder of that driver too, so a driver with the data in wire needs an order of its own in the gate.
+It rejects an output builder of the stream driver with another order than the bit clock, the data out, the master clock, and the word select.
+It rejects a pair builder with another order than the bit clock, the data in, the data out, the master clock, and the word select.
+It rejects every other builder of that driver too, so a new builder needs an order of its own in the gate.
 The rule found the stream driver of the bring-up program, which took its wires from named fields of a later call.
 That program now binds each wire at the builder inside a closure that its audio probe runs.
 Seven temporary changes failed the system list tests for their reason.
