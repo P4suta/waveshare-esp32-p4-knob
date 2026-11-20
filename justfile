@@ -46,6 +46,10 @@ firmware-clippy variant="all":
 firmware-probe:
     cargo run --locked --target-dir target/xtask -p xtask -- firmware-probe
 
+# Downloads the pinned emulator for this host, checks its digest, and unpacks it under target/emulator.
+emulator:
+    cargo run --locked --target-dir target/xtask -p xtask -- emulator
+
 # Builds the image of the bounded verification and records its identity under target.
 verification-image:
     cargo run --locked --target-dir target/xtask -p xtask -- verification-image

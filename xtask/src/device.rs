@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 use xtask::{
+    emulator,
     firmware::{
         ComponentInputs, Selection, Variant, components_manifest, flash_arguments,
         forbidden_symbol, manifest_file_name, missing_symbols, pin_settings, unmet_setting,
@@ -410,11 +411,12 @@ pub fn build(selection: Selection) -> Result<(), TaskError> {
 }
 
 fn emulator() -> Result<PathBuf, TaskError> {
-    let path =
-        env::var_os(EMULATOR_VARIABLE).map_or_else(|| PathBuf::from(EMULATOR), PathBuf::from);
+    let copy = emulator::installed(Path::new(emulator::ROOT));
+    let copy_exists = copy.is_file();
+    let path = emulator::chosen(env::var_os(EMULATOR_VARIABLE), &copy, copy_exists);
     let refusal = |reason: String| {
         TaskError(format!(
-            "emulator {} {reason}; set {EMULATOR_VARIABLE} to the Espressif {EMULATOR}",
+            "emulator {} {reason}; run mise x -- just emulator, or set {EMULATOR_VARIABLE} to the Espressif {EMULATOR}",
             path.display()
         ))
     };

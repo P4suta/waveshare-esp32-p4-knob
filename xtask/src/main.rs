@@ -19,14 +19,14 @@ use vendor_trace::{CODEC_SECTIONS, CONTROLLER_SECTIONS, PANEL_SECTIONS, Trace, c
 use xtask::{
     assets::{self, FIRST_CHARACTER, ICON_SIZES, LAST_CHARACTER, STYLES},
     assurance::Suite,
-    components, decisions,
+    components, decisions, emulator,
     firmware::{
         FlashFault, Selection, swapped_buses, swapped_streams, unbound_pins, unhelped_outputs,
     },
     foreign,
     private_copies::PrivateCopies,
     registry::{self, Board, Simulator, Sources},
-    screens,
+    retrieval, screens,
     sources::{Inventory, ObservedFile, PRESERVED_DIRECTORY},
     vendor::{Content, Entry, RECORD_FILE, Record, check_tree},
 };
@@ -35,7 +35,7 @@ mod dependencies;
 mod device;
 mod verify;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, check-assurance, fresh-check [revision], verify-container <proofs|mutations|fuzz|miri> <index>";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, emulator, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, check-assurance, fresh-check [revision], verify-container <proofs|mutations|fuzz|miri> <index>";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 /// The manifest of the copies that one machine keeps because their terms keep the bytes out of the repository.
 const PRIVATE_COPIES: &str = "private-copies.toml";
@@ -242,6 +242,8 @@ enum Task {
     Firmware(Selection),
     FirmwareClippy(Selection),
     FirmwareProbe,
+    /// Downloads and unpacks the pinned emulator for this host.
+    Emulator,
     VerificationImage,
     Bounded(Suite),
     /// Compares the receipt of each bounded suite with the checkout.
@@ -290,6 +292,7 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
             }
         }
         Some("firmware-probe") => Task::FirmwareProbe,
+        Some("emulator") => Task::Emulator,
         Some("verification-image") => Task::VerificationImage,
         Some("check-assurance") => Task::CheckAssurance,
         Some("fresh-check") => Task::FreshCheck(arguments.next().unwrap_or("HEAD").to_owned()),
@@ -626,15 +629,7 @@ fn retrieve(url: &str, destination: &Path, sha256: &str) -> Result<(), TaskError
             url,
         ],
     )?;
-    let actual = digest(&partial)?;
-    if actual != sha256 {
-        fs::remove_file(&partial).map_err(|error| at(&partial, error))?;
-        return Err(at(
-            destination,
-            format!("retrieved bytes have sha256 {actual}, which differs from the record"),
-        ));
-    }
-    fs::rename(&partial, destination).map_err(|error| at(destination, error))
+    retrieval::settle(&partial, destination, sha256).map_err(|fault| at(destination, fault))
 }
 
 /// The files of the directory that receives unsaved sources.
@@ -1116,6 +1111,49 @@ fn through_the_runner(arguments: &[&OsStr]) -> Result<Result<(), String>, TaskEr
 ///
 /// A pass removes the worktree, and a failed gate leaves it in place and names its path.
 /// Removal without force refuses a worktree that the gate changed, so such a change fails the check too.
+/// Downloads the pinned emulator for this host, checks its digest, and unpacks it under the target directory.
+///
+/// An installed copy of the pinned release stays, and an archive whose digest differs stays out of the target directory.
+fn install_emulator() -> Result<(), TaskError> {
+    let root = Path::new(emulator::ROOT);
+    let program = emulator::installed(root);
+    if program.is_file() {
+        println!(
+            "Emulator {} stays installed at {}",
+            emulator::RELEASE,
+            program.display()
+        );
+        return Ok(());
+    }
+    let chosen = emulator::asset(env::consts::OS, env::consts::ARCH).ok_or_else(|| {
+        TaskError(format!(
+            "release {} holds no emulator for {} on {}",
+            emulator::RELEASE,
+            env::consts::OS,
+            env::consts::ARCH
+        ))
+    })?;
+    let archive = root.join("downloads").join(chosen.name);
+    retrieve(&emulator::url(chosen), &archive, chosen.sha256)?;
+    let unpacked = root.join(emulator::RELEASE);
+    fs::create_dir_all(&unpacked).map_err(|error| at(&unpacked, error))?;
+    let text = |path: &Path| {
+        path.to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| at(path, "path is not UTF-8"))
+    };
+    run("tar", &["-xJf", &text(&archive)?, "-C", &text(&unpacked)?])?;
+    if !program.is_file() {
+        return Err(at(&program, "the unpacked archive holds no emulator here"));
+    }
+    println!(
+        "Emulator {} installed at {}",
+        emulator::RELEASE,
+        program.display()
+    );
+    Ok(())
+}
+
 fn fresh_check(revision: &str) -> Result<(), TaskError> {
     run(
         "git",
@@ -1340,6 +1378,7 @@ fn main() -> ExitCode {
         Task::Bounded(suite) => verify::bounded(suite),
         Task::CheckAssurance => verify::check_assurance(),
         Task::FreshCheck(revision) => fresh_check(&revision),
+        Task::Emulator => install_emulator(),
         Task::VerifyContainer(suite, index) => verify::inside(suite, index),
     });
     match outcome {

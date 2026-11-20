@@ -646,7 +646,11 @@ The variant adds `firmware/sdkconfig.defaults.emulator` to the `radio-a` setting
 The command merges an 8 MB image, because the emulator's 16 MB flash part needs a vendor driver that the ESP32-P4 build leaves out.
 It writes a fuse image with block version 1, because startup otherwise calibrates the analog converter, which the emulator doesn't model.
 The command needs `qemu-system-riscv32` from Espressif release `esp-develop-9.2.2-20261109` or a later one, which adds the `esp32p4` machine.
-Set `P4KNOB_EMULATOR` to the executable when the search path lacks it.
+`mise x -- just emulator` downloads the archive of that release for the host from the release of the publisher and checks its SHA-256.
+The task runner pins the digest of each platform archive, which equals both the checksum file of the release and the digest that GitHub lists for the asset.
+A file with another digest leaves the target directory, and a matching archive unpacks under `target/emulator` in a directory of its release.
+The probe takes the emulator that `P4KNOB_EMULATOR` names, then the installed copy, then the name on the search path.
+A copy under a temporary directory lost its chip image to the cleanup of that directory once, so the probe found an emulator that printed nothing.
 The command writes the serial transcript to `target/firmware/probe.log` and stops the emulator after the probe finishes, crashes, or runs for 120 seconds.
 It then runs the `knob` program on the emulated chip and writes its transcript to `target/firmware/knob-probe.log`.
 The probe program starts the coprocessor on a thread of its own and prints whether the start succeeded, failed, or still waits after 40 seconds.
