@@ -104,7 +104,7 @@ pub fn config(text: &str) -> Result<Config, ConfigFault> {
 pub struct Load {
     /// The load average of the last minute for each logical processor, held at 100.
     pub processor: u8,
-    /// The memory that apps, the kernel, and the compressor take of the whole memory.
+    /// The share of memory that isn't free.
     pub memory: u8,
 }
 
@@ -292,54 +292,22 @@ pub fn processors(printed: &str) -> Option<NonZeroU32> {
     printed.trim().parse().ok()
 }
 
-/// The bytes of memory that `sysctl -n hw.memsize` prints.
-#[must_use]
-pub fn memory_size(printed: &str) -> Option<u64> {
-    printed.trim().parse().ok()
-}
-
-/// The pages that `vm_stat` counts as taken, with the size of a page from its first line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TakenPages {
-    /// The bytes of one page.
-    pub page_size: u64,
-    /// The pages in use that can leave memory, as `Pages active` counts them.
-    pub active: u64,
-    /// The pages that can't leave memory, as `Pages wired down` counts them.
-    pub wired: u64,
-    /// The pages that the in-memory compressor takes, as `Pages occupied by compressor` counts them.
-    pub compressor: u64,
-}
-
-/// The taken pages that `vm_stat` prints, or none when a count or the size of a page is missing.
+/// The free percentage of memory that `sysctl -n kern.memorystatus_level` prints, from 0 to 100.
 ///
-/// Its first line names the size of a page, and each later line names a count with a period after it.
+/// The tool `memory_pressure` prints the same kernel value as its system-wide memory free percentage.
 #[must_use]
-pub fn taken_pages(printed: &str) -> Option<TakenPages> {
-    let page_size = printed
-        .lines()
-        .next()?
-        .split_once("(page size of ")?
-        .1
-        .strip_suffix(" bytes)")?
+pub fn free_memory(printed: &str) -> Option<u8> {
+    printed
+        .trim()
         .parse()
-        .ok()?;
-    let count = |name: &str| {
-        printed.lines().find_map(|line| {
-            line.strip_prefix(name)?
-                .strip_prefix(':')?
-                .trim()
-                .strip_suffix('.')?
-                .parse()
-                .ok()
-        })
-    };
-    Some(TakenPages {
-        page_size,
-        active: count("Pages active")?,
-        wired: count("Pages wired down")?,
-        compressor: count("Pages occupied by compressor")?,
-    })
+        .ok()
+        .filter(|percent| *percent <= 100)
+}
+
+/// The share of memory that isn't free, as a percentage.
+#[must_use]
+pub const fn memory_pressure(free: u8) -> u8 {
+    100_u8.saturating_sub(free)
 }
 
 /// The load average of the last minute for each logical processor as a percentage, held at 100.
@@ -347,21 +315,6 @@ pub fn taken_pages(printed: &str) -> Option<TakenPages> {
 pub const fn processor_load(hundredths: u32, processors: NonZeroU32) -> u8 {
     let share = hundredths / processors.get();
     if share > 100 { 100 } else { share as u8 }
-}
-
-/// The share of the memory that the taken pages fill as a percentage, rounded down and held at 100, or none without memory.
-#[must_use]
-pub const fn memory_use(pages: TakenPages, memory: u64) -> Option<u8> {
-    let taken = pages
-        .active
-        .saturating_add(pages.wired)
-        .saturating_add(pages.compressor)
-        .saturating_mul(pages.page_size);
-    match (taken as u128 * 100).checked_div(memory as u128) {
-        Some(share) if share > 100 => Some(100),
-        Some(share) => Some(share as u8),
-        None => None,
-    }
 }
 
 /// The local offset that `date +%z` prints as a sign, two digits of hours, and two digits of minutes.

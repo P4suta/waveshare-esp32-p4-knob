@@ -2,9 +2,8 @@ use host_link::message::Offset;
 use knobctl::{
     client::Welcome,
     daemon::{
-        ConfigFault, Daemon, Deed, Load, Look, TakenPages, config, front_app, front_asn,
-        load_average, memory_size, memory_use, processor_load, processors, taken_pages, utc_offset,
-        volume_settings,
+        ConfigFault, Daemon, Deed, Load, Look, config, free_memory, front_app, front_asn,
+        load_average, memory_pressure, processor_load, processors, utc_offset, volume_settings,
     },
 };
 use std::{num::NonZeroU32, time::Duration};
@@ -161,74 +160,23 @@ fn a_configuration_takes_a_gauge_interval_from_a_second_to_an_hour_and_two_secon
     );
 }
 
-/// The output that `vm_stat` printed on macOS 27.2.1 on 2026-11-20.
-const VM_STAT: &str = "\
-Mach Virtual Memory Statistics: (page size of 16384 bytes)
-Pages free:                                     9148.
-Pages active:                                 546335.
-Pages inactive:                               878455.
-Pages speculative:                              6633.
-Pages throttled:                                   0.
-Pages wired down:                             506893.
-Pages purgeable:                                   4.
-\"Translation faults\":                    74906332671.
-Pages copy-on-write:                      3192009288.
-Pages zero filled:                       33593632394.
-Pages reactivated:                       15307488405.
-Pages purged:                             1133063776.
-File-backed pages:                            471079.
-Anonymous pages:                              960344.
-Pages stored in compressor:                  2522157.
-Pages occupied by compressor:                1137754.
-Decompressions:                          12054353936.
-Compressions:                            13649215701.
-Pageins:                                  3116131455.
-Pageouts:                                   10068296.
-Swapins:                                   118602660.
-Swapouts:                                  164327047.
-Pages tagged:                                 259115.
-Pages tagged resident:                        219510.
-Pages tagged compressed:                       39605.
-Pages tag-storage:                             98304.
-Pages tag-storage holding tags:                 8687.
-Pages tag-storage free:                           59.
-Pages tag-storage non-tag pageable:            89454.
-Pages tag-storage non-tag wired:                   8.
-Bytes of compressed tags:                    6209216.
-Tagged compressions:                       119204427.
-Tagged decompressions:                     116159876.
-";
-
 #[test]
 fn the_readers_take_the_load_and_the_memory_that_this_mac_printed() {
-    // The outputs of `sysctl -n vm.loadavg`, `hw.logicalcpu`, and `hw.memsize` on macOS 27.2.1 on 2026-11-20.
+    // The outputs of `sysctl -n vm.loadavg` and `sysctl -n hw.logicalcpu` on macOS 27.2.1 on 2026-11-20.
     assert_eq!(load_average("{ 21.29 34.92 61.28 }\n"), Some(2129));
     let eighteen = processors("18\n");
     assert_eq!(eighteen.map(NonZeroU32::get), Some(18));
-    assert_eq!(memory_size("51539607552\n"), Some(51_539_607_552));
-    let pages = taken_pages(VM_STAT);
-    assert_eq!(
-        pages,
-        Some(TakenPages {
-            page_size: 16_384,
-            active: 546_335,
-            wired: 506_893,
-            compressor: 1_137_754,
-        })
-    );
-    let (Some(eighteen), Some(pages)) = (eighteen, pages) else {
-        unreachable!("the printed outputs hold their readings");
+    let Some(eighteen) = eighteen else {
+        unreachable!("the printed output holds its reading");
     };
     assert_eq!(
         processor_load(2129, eighteen),
         100,
         "a load past the processors holds at 100"
     );
-    assert_eq!(
-        memory_use(pages, 51_539_607_552),
-        Some(69),
-        "2,190,982 taken pages of 16,384 bytes fill 69.6 percent"
-    );
+    // The output of `sysctl -n kern.memorystatus_level` on macOS 27.2.1 on 2026-11-21, when `memory_pressure -Q` printed a free percentage of 47.
+    assert_eq!(free_memory("47\n"), Some(47));
+    assert_eq!(memory_pressure(47), 53, "the memory that isn't free");
 }
 
 #[test]
@@ -246,22 +194,16 @@ fn the_readers_refuse_a_printed_form_without_its_reading() {
     }
     assert_eq!(processors("0\n"), None);
     assert_eq!(processors("eighteen"), None);
-    assert_eq!(memory_size(""), None);
     let one = NonZeroU32::MIN;
     assert_eq!(processor_load(50, one.saturating_add(1)), 25);
     assert_eq!(processor_load(0, one), 0);
-    let without_size = VM_STAT.replace("(page size of 16384 bytes)", "");
-    assert_eq!(taken_pages(&without_size), None);
-    let without_wired = VM_STAT.replace("Pages wired down:", "Pages wired:");
-    assert_eq!(taken_pages(&without_wired), None);
-    let pages = TakenPages {
-        page_size: 4_096,
-        active: 1,
-        wired: 1,
-        compressor: 2,
-    };
-    assert_eq!(memory_use(pages, 0), None, "no memory");
-    assert_eq!(memory_use(pages, 4_096), Some(100), "more taken than whole");
+    assert_eq!(free_memory("0"), Some(0));
+    assert_eq!(free_memory("100\n"), Some(100));
+    for printed in ["", "x", "-1", "101", "47%", "4 7", "256"] {
+        assert_eq!(free_memory(printed), None, "{printed:?}");
+    }
+    assert_eq!(memory_pressure(0), 100, "no free memory");
+    assert_eq!(memory_pressure(100), 0, "all memory free");
 }
 
 /// The seconds and the offsets in minutes of the times among the deeds.

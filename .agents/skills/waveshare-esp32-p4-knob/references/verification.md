@@ -830,7 +830,11 @@ They send a time after a greeting, an hour, a change of the offset, a clock set 
 Five temporary changes failed them, among them a restart that keeps the last time and an offset with sixty minutes.
 The apply tests read the slot back after a write without a confirmation, refuse another record in the slot, and wait for no restart after a refused write.
 The reader tests hold the outputs of `lsappinfo` and `osascript` that this Mac printed on macOS 27.2.
-The load readers hold the outputs of `sysctl` and `vm_stat` that this Mac printed on macOS 27.2.1, and they refuse a printed form without its reading.
+The load readers hold the outputs of `sysctl` that this Mac printed on macOS 27.2.1, and they refuse a printed form without its reading.
+On 2026-11-21, `sysctl -n kern.memorystatus_level` and `memory_pressure -Q` both printed a free percentage of 47.
+A first reader took the active, wired, and compressor pages of `vm_stat` as a share of the memory, which isn't the memory pressure that the gauges issue asked for.
+The violated contract was that issue, and the reader tests pinned the formula of that reader to an output of `vm_stat`, so no test named the free percentage of the system.
+Stubs of the free percentage reader and of the pressure failed both reader tests on an assertion.
 The gauge tests read the load after a greeting and then once in each interval, and the configuration takes an interval from a second to an hour.
 The first reader expected a `CFBundleIdentifier` line, and the tool printed `bundleID` instead, so the test holds the printed output.
 The volume cases show the volume of the host on the volume layer, zero for a silenced output, and no level on another layer.

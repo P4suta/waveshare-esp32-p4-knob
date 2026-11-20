@@ -581,8 +581,9 @@ The command judges the dial with the constructor of the core before it opens the
 An output without a reader ends the command, which closes the dial first, and any other end leaves the channel, whose departure closes the dial.
 The daemon sends the gauges `Load` and `Memory` after each welcome and then once in each interval of the gauges.
 `Load` divides the load average of the last minute that `sysctl -n vm.loadavg` prints by the logical processors of `hw.logicalcpu` and holds at 100.
-`Memory` takes the active, wired, and compressor pages that `vm_stat` prints as a share of the bytes of `hw.memsize`.
-The manual page of `vm_stat` on macOS 27.2.1 prefers `meminfo` for physical memory use, and no session has compared the two.
+`Memory` shows the share of memory that isn't free, from the free percentage that `sysctl -n kern.memorystatus_level` prints.
+The tool `memory_pressure` prints the same kernel value as its [system-wide memory free percentage](https://github.com/apple-oss-distributions/system_cmds/blob/408bba7453608006b89772db185defbac8fe2fd0/memory_pressure/memory_pressure.c#L686).
+The kernel [declares the sysctl](https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/kern_memorystatus.c#L875) on that value.
 The text form is TOML with one `[[layer]]` table for each layer, a `[layer.bindings]` table of triggers, and optional `[[macro]]` and `[[page]]` tables.
 It names keys, modifiers, consumer controls, icons, and triggers by name, and it takes a number such as `0x238` for a usage without a name.
 The key and control numbers follow the keyboard and consumer pages of the usage tables of the Human Interface Device class.

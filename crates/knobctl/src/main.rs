@@ -4,9 +4,8 @@ use knobctl::{
     apply::{ApplyFault, apply},
     client::{Answer, Client, ClientFault, Transport, Welcome},
     daemon::{
-        ConfigFault, Daemon, Deed, Load, Look, config, front_app, front_asn, load_average,
-        memory_size, memory_use, processor_load, processors, taken_pages, utc_offset,
-        volume_settings,
+        ConfigFault, Daemon, Deed, Load, Look, config, free_memory, front_app, front_asn,
+        load_average, memory_pressure, processor_load, processors, utc_offset, volume_settings,
     },
     dial::{self, DialWordsFault},
     text::{TextFault, from_text, to_text},
@@ -161,15 +160,15 @@ fn printed(program: &str, arguments: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Reads the load of the Mac from `sysctl` and `vm_stat`, or none when a tool prints no reading.
+/// Reads the load of the Mac from `sysctl`, or none when it prints no reading.
 fn load() -> Option<Load> {
     let average = printed("sysctl", &["-n", "vm.loadavg"]).and_then(|text| load_average(&text))?;
     let count = printed("sysctl", &["-n", "hw.logicalcpu"]).and_then(|text| processors(&text))?;
-    let memory = printed("sysctl", &["-n", "hw.memsize"]).and_then(|text| memory_size(&text))?;
-    let pages = printed("vm_stat", &[]).and_then(|text| taken_pages(&text))?;
+    let free = printed("sysctl", &["-n", "kern.memorystatus_level"])
+        .and_then(|text| free_memory(&text))?;
     Some(Load {
         processor: processor_load(average, count),
-        memory: memory_use(pages, memory)?,
+        memory: memory_pressure(free),
     })
 }
 
