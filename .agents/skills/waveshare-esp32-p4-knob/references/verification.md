@@ -328,6 +328,11 @@ The scene tests reject a start whose line the program sheet cuts.
 The program cases reject a page without the start and the counters of the port and a rate that a late reading changes.
 They reject a start of the panel that goes uncounted and a frame for readings of the program under another view.
 The script tests reject a `fail` line without a known part and a `lose` line past its bounds.
+The first program page stated three drives of the reset line for each start of the panel.
+The probe transcript counted 2, 3, and 5 drives over its status lines, because each start on the emulated chip ended at its first drive.
+The violated contract was the rule that a reference states what each console counter counts.
+No check relates a sentence of a reference to a counter of the transcript, so a reading of the transcript found the difference.
+Both documents now state the drives of a start that passes the reset steps, and the program page gives the starts beside them.
 The audio page first went on the diagnostics list as its sixth row, past the five rows that the interaction reference gives each list.
 The tests named that bound for the system list, the settings list, the device list, and the values of each setting.
 No test named it for the diagnostics list, the tools list, or the display list, so no test failed.
@@ -724,7 +729,6 @@ No device has shown the host link page or the profiles page, so no session has c
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
-The adapter looks the main task up by name on each reading, and no session has measured what that scan of the task lists costs once a second.
 No device has taken a step of the input codec, so no session has seen the input path run.
 No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.

@@ -16,7 +16,7 @@ impl ChipReport {
     #[must_use]
     pub fn read() -> Self {
         let mut info = sys::esp_chip_info_t::default();
-        // SAFETY: `info` is a valid, writable structure for the duration of the call.
+        // SAFETY: `info` is a valid, writable structure during the call.
         unsafe { sys::esp_chip_info(&mut info) };
         // SAFETY: the function reads allocator counters and takes no arguments.
         let free_heap_bytes = unsafe { sys::esp_get_free_heap_size() };
@@ -38,4 +38,13 @@ pub fn main_stack_free() -> Option<u32> {
     }
     // SAFETY: `task` names the main task, which runs as long as the program does.
     Some(unsafe { sys::uxTaskGetStackHighWaterMark(task) })
+}
+
+/// The fewest bytes that have stayed free on the stack of the calling task since it started.
+///
+/// The framework's task header asks for sparing use of the lookup by name, so a caller on the task that it measures reads its own stack.
+#[must_use]
+pub fn own_stack_free() -> u32 {
+    // SAFETY: a null handle names the calling task, which runs for the length of the call.
+    unsafe { sys::uxTaskGetStackHighWaterMark(core::ptr::null_mut()) }
 }

@@ -152,7 +152,8 @@ A level that shows dashes points at the input channel of the stream, and a level
 
 Open `Device` and `Program` in the console orientation, and compare its first line with the outcomes of the start line.
 Compare the reads in a second with the growth of the read count between two status lines, and expect 2,000 for the sampler period of 500 µs.
-Compare the lost samples, and expect a third of the panel resets of the console as the panel starts, because each start drives the reset line three times.
+Compare the lost samples, and expect three panel resets of the console for each panel start, because a start that passes the reset steps drives the line three times.
+A ratio below three points at a start that a failed drive of the reset line ended.
 Write the fewest free bytes of the main stack from the page and from the last status line, and compare the guard repairs with the sum that the guard logs.
 Flip the plug to the USB side, where the page shows the same lines without the console.
 Lost samples that grow during use point at a core that falls behind the sampler, and guard repairs that grow point at the motor.

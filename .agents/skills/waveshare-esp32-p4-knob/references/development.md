@@ -473,8 +473,10 @@ It then runs the `knob` program on the emulated chip and writes its transcript t
 The program prints its start with both raw side key levels and the outcome of each start: the USB port, the timer guard, the store, and the stream.
 It also prints the size of the future of `run` and three status statements 1.5 seconds apart.
 A status statement counts the reads of the sampler, the waits of the tasks, the drives of the panel reset line, and the lost samples.
-The `Program` adapter takes the outcomes that the start line prints, and it reads the counters of the sampler, the guard, and the main stack on each call.
-The console counts three drives of the reset line for each start of the panel, while the sheet `Program` counts the starts.
+The `Program` adapter takes the outcomes that the start line prints, and it reads the counters of the sampler and the guard on each call.
+It reads the stack of the task that calls it, the main task that runs the device tasks, so it looks no task up by name.
+The console counts each drive of the reset line, three for a start that passes the reset steps, and a failed drive ends a start.
+The sheet `Program` counts the starts.
 
 ## Vendored sources
 

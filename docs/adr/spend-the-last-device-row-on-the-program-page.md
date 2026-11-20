@@ -17,18 +17,18 @@ The start and the counters of the program show on the console alone, which the U
 ## Decision
 
 The fifth row of the device list opens the program page, one sheet of five lines.
-The wireless pages and settings take the free row of the system list as one group of five rows or fewer.
+The free row of the system list opens the wireless group of `Bluetooth`, `Wi-Fi`, `Broker`, and `Update`.
+`Bluetooth` opens the three host slots and the pairing.
 
 ## Alternatives
 
 One row for the audio and microphones pages frees a device row and costs each page a press.
-Spreading the facts over the USB, audio, and profiles pages leaves the guard, the sampler, and the stack without a page.
+Spreading the facts over other pages leaves the guard, the sampler, and the stack without one.
 The console alone keeps the facts from a device in use.
 
 ## Consequences
 
-A later page about the device needs a group of its own.
-The system list holds five rows once the wireless group lands.
+A later page about the device needs a group of its own, and the system list fills with the wireless group.
 
 ## Confirmation
 
