@@ -407,7 +407,7 @@ Tests name the bound for those three lists since then, and the page took a row o
 They reject a sound that waits for the restart pause of a silent controller.
 They reject a first tone later than two controller periods after the first pulse of the motor signal.
 They reject a damaged or missing settings record that changes the defaults.
-The size test rejects a future of `run` beyond an eighth of the main stack of the board crate.
+The size test rejects a future of `run` and a shared state that together pass an eighth of the main stack of the board crate.
 The registry tests reject each missing field, each name that doesn't exist, and each item without a record.
 The built-in profile tests reject a preset that sends other bytes than its cited usage or chord.
 The app tests reject more strokes in one step than the longest run of the pump and a stroke that the pump drops.
@@ -980,7 +980,9 @@ The credentials store brought the host size to 7,000 bytes, and the emulated siz
 The storage adapter of the credentials brought the emulated size to 5,264 bytes.
 The free main stack after the emulated run fell from 48,220 to 45,368 bytes with that adapter, and earlier runs varied by about 100 bytes.
 The update slots brought the host size to 7,088 bytes and the emulated size to 5,344 bytes, and the free main stack read 47,852 bytes.
-A change that pushes the host size past 8,192 bytes moves the shared state of the tasks out of the run future before the bound grows.
-That state takes 1,208 bytes on the host, and a static of the firmware would also take it off the main stack of the device.
+The shared state of the tasks, 1,208 bytes on the host, then left the run future, which the caller now lends it to.
+The host size of the future fell to 5,888 bytes and the emulated size to 4,392 bytes, and the size test bounds the future and the shared state together at 8,192 bytes.
+The test failed with 7,096 and 1,208 bytes while `run` still built its own shared state.
+The `knob` program keeps the shared state in the frame beside the future, so the main stack holds both as before.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

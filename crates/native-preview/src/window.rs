@@ -1,6 +1,6 @@
 use device_core::registry::DESK;
 use device_preview::{
-    board::{Bench, Key, Memory, PIXELS, Rig, Slots, Turn, canvas, fakes, run, slots},
+    board::{Bench, Key, Memory, PIXELS, Rig, Slots, System, Turn, canvas, fakes, run, slots},
     image::{SIDE, window_pixels},
     input::{Wheel, catch_up_us, point},
     replay::{play, take},
@@ -87,7 +87,14 @@ pub fn show(
         let slots = Slots::new(&profiles).ok_or_else(|| io::Error::other("no first profile"))?;
         let mut memory = Memory::new();
         let mut panel = vec![0; PIXELS];
-        let root = pin!(run(board, slots, canvas(&mut panel)?, memory.lend()?));
+        let system = System::new();
+        let root = pin!(run(
+            board,
+            &system,
+            slots,
+            canvas(&mut panel)?,
+            memory.lend()?
+        ));
         let mut bench = Bench::new(root, &rig, wires)?;
         play(&mut bench, steps)?;
         steps = &[];

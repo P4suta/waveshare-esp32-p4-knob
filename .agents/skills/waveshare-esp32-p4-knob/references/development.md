@@ -310,7 +310,8 @@ It serves the asks for the input path wherever it serves the asks for the output
 The signal of the speaker and its tick have separate slots, as the two of the motor have.
 A changed sound setting reaches the audio task ahead of the sound of the same transition.
 A task that loses its peripheral starts it again after one second, and no task waits for the peripheral of another one.
-A test bounds the future of `run` at an eighth of the main stack that the board crate states.
+A test bounds the future of `run` and the shared state of the tasks together at an eighth of the main stack that the board crate states.
+The caller of `run` builds the shared state and lends it, so the future holds a reference in its place, and the `knob` program keeps it in the frame beside the future.
 The emulator probe rejects a future over that bound on the emulated chip.
 The [verification reference](verification.md) records the size of the future after each change that grew it.
 The `knob` program of the firmware takes the peripherals once and runs `run` with the built-in profile on the main task.

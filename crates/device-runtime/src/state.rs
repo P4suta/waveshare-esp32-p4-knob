@@ -133,6 +133,12 @@ pub struct System {
     pub pairings: Signal<NoopRawMutex, ()>,
 }
 
+impl Default for System {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl System {
     pub const fn new() -> Self {
         Self {

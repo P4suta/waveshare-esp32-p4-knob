@@ -1,6 +1,6 @@
 use device_core::{binding::Profile, profile::RECORD_CAPACITY, registry::DESK};
 use device_runtime::{
-    run,
+    System, run,
     slots::{LinkMemory, Restart, SLOTS, Slots, stored},
 };
 use device_ui::canvas::PIXELS;
@@ -107,7 +107,9 @@ fn start(frame: &mut [u8; PIXELS]) -> Result<Restart, EspError> {
         payload: sized(&mut payload)?,
         record: sized(&mut answer)?,
     };
-    let tasks = run(board, slots, frame, memory);
+    // The shared state of the tasks lives in this frame beside their future, which borrows it.
+    let system = System::new();
+    let tasks = run(board, &system, slots, frame, memory);
     println!("knob future bytes={}", size_of_val(&tasks));
     report_status();
     Ok(block_on(tasks))

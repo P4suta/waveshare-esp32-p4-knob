@@ -43,6 +43,7 @@ const COUNT_PERIOD_US: u64 = 1_000_000;
 /// The tasks borrow the frame that they draw and the buffers of the host link, so the returned future stays small.
 pub async fn run<P: Ports>(
     board: Board<P>,
+    system: &System,
     slots: Slots<'_>,
     pixels: &mut [u8; PIXELS],
     memory: LinkMemory<'_>,
@@ -67,21 +68,20 @@ pub async fn run<P: Ports>(
         program,
         radio,
     } = board;
-    let system = System::new();
     let written = load(&mut store);
     let settings = written.unwrap_or(Settings::DEFAULT);
     let radio_present = radio.present();
     let inputs = join4(
-        knob_task(&system, knob),
-        keys_task(&system, keys),
-        bus_task(&system, &time, bus),
-        tick_task(&system, &time),
+        knob_task(system, knob),
+        keys_task(system, keys),
+        bus_task(system, &time, bus),
+        tick_task(system, &time),
     );
     let outputs = join4(
-        hid_task(&system, hid, radio, settings.radio_host()),
-        display_task(&system, &time, panel, pixels, slots, settings),
-        motor_task(&system, &time, motor),
-        audio_task(&system, &time, audio, settings.sound()),
+        hid_task(system, hid, radio, settings.radio_host()),
+        display_task(system, &time, panel, pixels, slots, settings),
+        motor_task(system, &time, motor),
+        audio_task(system, &time, audio, settings.sound()),
     );
     let ports = CorePorts {
         store,
@@ -90,14 +90,14 @@ pub async fn run<P: Ports>(
         card,
         program,
     };
-    let core = app_task(&system, slots, settings, ports, written, radio_present);
+    let core = app_task(system, slots, settings, ports, written, radio_present);
     let host_ports = HostPorts {
         serial,
         profiles,
         credentials,
         update,
     };
-    let host = serial_task(&system, &time, host_ports, slots, memory);
+    let host = serial_task(system, &time, host_ports, slots, memory);
     match select(join3(inputs, core, outputs), host).await {
         Either::First(((never, ..), ..)) => match never {},
         Either::Second(restart) => restart,

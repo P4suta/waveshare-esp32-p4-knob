@@ -13,6 +13,7 @@ use device_core::{
     update::Revision,
     wifi::{self, Lengths},
 };
+pub use device_runtime::{System, run, slots::Slots};
 use device_runtime::{
     board::{Board, Ports},
     ports::{
@@ -24,7 +25,6 @@ use device_runtime::{
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
 };
-pub use device_runtime::{run, slots::Slots};
 pub use device_ui::canvas::PIXELS;
 use host_link::{
     FRAME_CAPACITY,
@@ -2109,8 +2109,10 @@ macro_rules! bench {
         let slots = $crate::board::slots(&mut board.profiles, $profile);
         let mut memory = $crate::board::Memory::new();
         let mut pixels = ::std::vec![0; $crate::board::PIXELS];
+        let system = $crate::board::System::new();
         let root = ::std::pin::pin!($crate::board::run(
             board,
+            &system,
             $crate::board::Slots::new(&slots)
                 .ok_or_else(|| ::std::io::Error::other("the first slot holds no profile"))?,
             $crate::board::canvas(&mut pixels)?,
