@@ -173,6 +173,9 @@ It checks the generated configuration for the host radio, both Bluetooth input t
 It also requires the main stack of the board crate there, because the future of the device tasks lives on that stack.
 It lists every entry point that the program fails to link for the radio, both Bluetooth input transports, USB, the display link, the card, audio, updates, and the message client.
 It rejects a program that links a Bluetooth controller symbol or a symbol of the second I2C driver generation.
+The image check reads the app of each merged image through the update check of the core.
+The update check also requires 1 to 16 segments, a set highest revision of 300 or more, the descriptor magic, and texts of printable ASCII.
+The firmware gate passed with that check over the bring-up and `knob` images of the three variants on 2026-11-20.
 Run `mise x -- just firmware-clippy` for strict Clippy on the firmware of every variant.
 A cross-compile and a link don't verify electrical behavior or radio connectivity.
 The [toolchain record](../../../../docs/verification/toolchain-spike.md) states what the spike observed.
@@ -231,6 +234,7 @@ They reject an unsaved file in the asset inventory, whose unsaved files no comma
 The decision record tests reject a missing date, a malformed date, a missing title, a missing or misplaced section, and an empty section.
 The command tests reject an unknown command, a missing command, a surplus argument, and a probe run without an emulator.
 The image tests reject a wrong size for the expected flash part, a wrong chip, a wrong revision, a wrong framework release, a missing partition table, and an overlapping bootloader.
+They also reject an app with 0 or 17 segments, an app whose highest revision lies below 300, and a version with a control character.
 The firmware gate tests reject an unmet setting, a forbidden symbol, and each missing required symbol, and they require a new manifest name after any component input changes.
 The probe tests reject a crash, each missing statement, an old chip revision, a timer outside its window, a rejected report map, and each missing report.
 They also fix the fuse image that marks the emulated chip as revision 3.1 with a calibrated converter.
@@ -310,6 +314,15 @@ A first module with derived debug forms and constructors that accepted every val
 Three temporary changes failed five of them: a key of letters and digits, a decoder without the check of bytes left over, and a debug form with the octets.
 A character range up to 127 failed three of them.
 The first module accepted a zero octet in a name, so both assertions on a zero octet failed until the constructor refused one.
+The update tests read the first bytes of the built `knob` images of releases `v5.5.6` and `v6.1`, and fixtures laid out by literal offsets from the headers.
+They reject each wrong magic, chip, segment count, first segment length, and descriptor magic, and a chip revision on either side of the revisions of an image.
+They reject a text without a zero byte in its field and a byte outside printable ASCII at both ends of a text.
+They cut the prefix at each of its 288 lengths, change each byte that the check doesn't read, and pin the order of the faults.
+A run over arbitrary bytes rejects a cut prefix whose verdict differs from the whole one other than by a truncation, and it has to reach each class of verdict.
+A first module that accepted every image failed 13 of the 14 tests on an assertion, and the random test passed until it required each class.
+Five temporary changes failed them: a highest revision of 0xFFFF taken as set, a first segment of 255 bytes, and the character 127.
+The other two were a segment count read after the segment header and a segment count without a check.
+Two temporary changes of `xtask` failed its image tests: a lowest revision compared as a bound and a wrong segment count taken as a missing descriptor.
 The binding tests reject a pin field outside the wire macro, and the fast gate applies them to the firmware source.
 The runtime cases reject a detent that sends no stroke or two, also when its samples wait out a stalled frame.
 They reject a report that leaves before the host took the one before, and a report without a link.
@@ -770,6 +783,10 @@ The credentials target joined the fuzz suite on 2026-11-20, and the suite ran it
 The credentials target reached 181 coverage points, and no target crashed.
 Before that pass, the credentials target ran once with a decoder that kept bytes left over, and its round trip failed.
 The fuzz suite wrote the first receipt, and `mise x -- just check-assurance` accepts it while it refuses the three suites without one.
+The update target joined the suite later on 2026-11-20, and the suite ran its five targets 100,000 times each with seed 104 without a crash.
+The update target reached 33 coverage points, so its runs from an empty corpus stay in the checks of the image header.
+The random test of the core reaches each class of verdict, and a corpus with the first bytes of a built image would carry the target past the header.
+Before that pass, the update target ran once with a check that read past the header, and it stopped on the read.
 The profile target first stayed green under the flipped home byte for 100,000 runs, because no input reached an accepted record.
 Its coverage count still grew, and no target had run under a defect before.
 It now also edits the body of the built-in desk profile, and it then caught a channel write that changes only channels from 3 upward.
@@ -802,6 +819,8 @@ No broker and no Home Assistant has taken a topic or a payload of the dial, so n
 No radio has joined a network with the stored credentials.
 The refusal of a zero octet in a network name rests on the layout of the station configuration.
 No session has shown how the closed Wi-Fi library reads a name with a zero octet.
+No device has written an image over the air, and no device task or `knobctl` command calls the update check yet.
+The descriptor of every built image names the project `libespidf`, so the check can't tell the `knob` program from the bring-up program.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
 No device has shown the card page or mounted a card through the card component, and no session has shared regulator channel 4 with the radio.

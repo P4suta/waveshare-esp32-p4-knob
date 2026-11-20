@@ -1,18 +1,11 @@
+use device_core::update::{
+    self, CHIP_AT, ESP32P4, HEADER_BYTES, IMAGE_MAGIC, Revision, SEGMENT_COUNT_AT,
+    SEGMENT_HEADER_BYTES, SEGMENT_LENGTH_AT,
+};
 use std::fmt;
 
 pub const FLASH_BYTES: usize = 32 * 1024 * 1024;
 pub const BOOTLOADER_OFFSET: usize = 0x2000;
-const HEADER_BYTES: usize = 24;
-const SEGMENT_HEADER_BYTES: usize = 8;
-const SEGMENT_LENGTH_OFFSET: usize = 4;
-const IMAGE_MAGIC: u8 = 0xE9;
-const SEGMENT_COUNT_OFFSET: usize = 1;
-const CHIP_OFFSET: usize = 12;
-const LOWEST_REVISION_OFFSET: usize = 15;
-const ESP32P4: u16 = 0x0012;
-const DESCRIPTOR_MAGIC: u32 = 0xABCD_5432;
-const FRAMEWORK_OFFSET: usize = 112;
-const FRAMEWORK_BYTES: usize = 32;
 const PARTITION_BYTES: usize = 32;
 const PARTITION_MAGIC: [u8; 2] = [0xAA, 0x50];
 const PARTITION_KIND_OFFSET: usize = 2;
@@ -55,6 +48,7 @@ pub enum ImageFault {
     Revision { actual: u16 },
     NoAppDescriptor,
     Framework { actual: String },
+    Update(update::ImageFault),
 }
 
 impl fmt::Display for ImageFault {
@@ -82,6 +76,12 @@ impl fmt::Display for ImageFault {
             Self::Framework { actual } => {
                 write!(formatter, "app reports framework release `{actual}`")
             }
+            Self::Update(fault) => {
+                write!(
+                    formatter,
+                    "app fails the update check of the core: {fault:?}"
+                )
+            }
         }
     }
 }
@@ -103,7 +103,7 @@ impl<'a> Firmware<'a> {
             return Err(ImageFault::Magic { part });
         }
         let firmware = Self { part, bytes };
-        let chip = firmware.u16_at(CHIP_OFFSET)?;
+        let chip = firmware.u16_at(CHIP_AT)?;
         if chip != ESP32P4 {
             return Err(ImageFault::Chip { part, actual: chip });
         }
@@ -133,12 +133,12 @@ impl<'a> Firmware<'a> {
     fn length(&self) -> Result<usize, ImageFault> {
         let segments = self
             .bytes
-            .get(SEGMENT_COUNT_OFFSET)
+            .get(SEGMENT_COUNT_AT)
             .copied()
             .ok_or_else(|| self.truncated())?;
         let mut length = HEADER_BYTES;
         for _ in 0..segments {
-            let data = usize::try_from(self.u32_at(length + SEGMENT_LENGTH_OFFSET)?)
+            let data = usize::try_from(self.u32_at(length + SEGMENT_LENGTH_AT)?)
                 .map_err(|_| self.truncated())?;
             length = length
                 .checked_add(SEGMENT_HEADER_BYTES)
@@ -147,12 +147,6 @@ impl<'a> Firmware<'a> {
                 .ok_or_else(|| self.truncated())?;
         }
         Ok(length)
-    }
-
-    fn first_segment(&self) -> Result<&'a [u8], ImageFault> {
-        self.bytes
-            .get(HEADER_BYTES + SEGMENT_HEADER_BYTES..)
-            .ok_or_else(|| self.truncated())
     }
 }
 
@@ -193,32 +187,40 @@ pub fn check(image: &[u8], expectation: &Expectation<'_>) -> Result<(), ImageFau
     if end > expectation.partition_table_offset {
         return Err(ImageFault::BootloaderOverlapsTable { end });
     }
-    let app = Firmware::at(
-        image,
-        first_app(image, expectation.partition_table_offset)?,
-        Part::App,
-    )?;
-    let revision = app.u16_at(LOWEST_REVISION_OFFSET)?;
+    let app = image
+        .get(first_app(image, expectation.partition_table_offset)?..)
+        .ok_or(ImageFault::Truncated { part: Part::App })?;
+    let app = update::check(app, Revision::new(expectation.lowest_revision)).map_err(app_fault)?;
+    let revision = app.revisions().lowest.full();
     if revision != expectation.lowest_revision {
         return Err(ImageFault::Revision { actual: revision });
     }
-    let descriptor = app.first_segment()?;
-    let magic = descriptor
-        .get(..4)
-        .and_then(|bytes| bytes.try_into().ok())
-        .map(u32::from_le_bytes);
-    if magic != Some(DESCRIPTOR_MAGIC) {
-        return Err(ImageFault::NoAppDescriptor);
-    }
-    let field = descriptor
-        .get(FRAMEWORK_OFFSET..FRAMEWORK_OFFSET + FRAMEWORK_BYTES)
-        .ok_or(ImageFault::NoAppDescriptor)?;
-    let text = field.split(|byte| *byte == 0).next().unwrap_or(field);
-    let framework = String::from_utf8_lossy(text);
-    if framework != expectation.framework {
+    if app.framework() != expectation.framework {
         return Err(ImageFault::Framework {
-            actual: framework.into_owned(),
+            actual: app.framework().to_owned(),
         });
     }
     Ok(())
+}
+
+/// Names a refusal of the app check of the core with the fault of the merged image that states it.
+fn app_fault(fault: update::ImageFault) -> ImageFault {
+    match fault {
+        update::ImageFault::Truncated(_) => ImageFault::Truncated { part: Part::App },
+        update::ImageFault::Magic(_) => ImageFault::Magic { part: Part::App },
+        update::ImageFault::Chip(actual) => ImageFault::Chip {
+            part: Part::App,
+            actual,
+        },
+        update::ImageFault::OldChip { lowest, .. } => ImageFault::Revision {
+            actual: lowest.full(),
+        },
+        update::ImageFault::FirstSegment(_) | update::ImageFault::DescriptorMagic(_) => {
+            ImageFault::NoAppDescriptor
+        }
+        update::ImageFault::NewChip { .. }
+        | update::ImageFault::Segments(_)
+        | update::ImageFault::Unterminated(_)
+        | update::ImageFault::Character { .. } => ImageFault::Update(fault),
+    }
 }

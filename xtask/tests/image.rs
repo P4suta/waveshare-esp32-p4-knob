@@ -1,3 +1,4 @@
+use device_core::update::{self, Field, Revision};
 use xtask::image::{BOOTLOADER_OFFSET, Expectation, FLASH_BYTES, ImageFault, Part, check};
 
 const TABLE: usize = 0x8000;
@@ -212,6 +213,51 @@ fn the_app_names_the_expected_framework_release() {
     assert_eq!(
         check(&layout.build(), &EXPECTATION),
         Err(ImageFault::NoAppDescriptor)
+    );
+}
+
+#[test]
+fn the_app_holds_1_to_16_segments() {
+    let mut layout = Layout::valid();
+    for count in [0, 17] {
+        layout.app[1] = count;
+        assert_eq!(
+            check(&layout.build(), &EXPECTATION),
+            Err(ImageFault::Update(update::ImageFault::Segments(count))),
+            "{count}"
+        );
+    }
+    layout.app[1] = 16;
+    assert_eq!(check(&layout.build(), &EXPECTATION), Ok(()));
+}
+
+#[test]
+fn the_app_accepts_the_lowest_revision_up_to_its_highest() {
+    let mut layout = Layout::valid();
+    layout.app[17..19].copy_from_slice(&299_u16.to_le_bytes());
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::Update(update::ImageFault::NewChip {
+            highest: Revision::new(299),
+            chip: Revision::new(300),
+        }))
+    );
+    layout.app[17..19].copy_from_slice(&300_u16.to_le_bytes());
+    assert_eq!(check(&layout.build(), &EXPECTATION), Ok(()));
+}
+
+#[test]
+fn the_app_names_its_version_in_printable_ascii() {
+    let mut descriptor = descriptor("v5.5.6");
+    descriptor[16..20].copy_from_slice(b"\x1b[2J");
+    let mut layout = Layout::valid();
+    layout.app = firmware_image(ESP32P4, 300, &[descriptor]);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::Update(update::ImageFault::Character {
+            field: Field::Version,
+            at: 0,
+        }))
     );
 }
 

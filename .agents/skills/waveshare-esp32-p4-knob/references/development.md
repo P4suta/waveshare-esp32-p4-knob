@@ -60,6 +60,18 @@ The debug forms of the credentials show lengths alone, no display form exists, a
 `Credentials::reveal` hands the bytes to the radio adapter, and the record encoder is the only other way out.
 The core accepts a name that isn't UTF-8, which the `&str` name and password of the vendored `esp-idf-svc` can't carry.
 The radio adapter writes the bytes of `wifi_sta_config_t` itself for that reason.
+The update module checks the first 288 bytes of an app image before an over-the-air update writes it.
+It follows `esp_app_format.h` and `esp_app_desc.h` of release `v5.5.6`, and release `v6.1` keeps each field that it reads in its place.
+It refuses another magic, a chip other than `0x0012`, a chip revision outside the revisions of the image, and a segment count outside 1 to 16.
+A highest revision of 0 or 0xFFFF sets no bound, as `IS_FIELD_SET` in `bootloader_common_loader.c` decides.
+The bootloader skips a set highest revision on a chip whose eFuse turns that check off, and the core applies it on every chip.
+It also refuses a first segment shorter than the descriptor and another descriptor magic.
+It refuses a version, a project name, or a framework release without a zero byte in its 32 bytes.
+Those texts hold printable ASCII alone, a choice of the core that keeps control characters off the screen and out of a terminal.
+A fault other than a truncation holds for every image that starts with the checked bytes.
+A caller can refuse an image of another chip from its first 24 bytes for that reason.
+The image check of `xtask` reads the app of each merged image through the same check.
+It still requires the lowest revision of the build and the framework release of the variant.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
 
 ## Stored records

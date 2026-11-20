@@ -18,6 +18,6 @@ core_harnesses = [
 mutation_files = ["crates/device-core/src/midi.rs"]
 mutation_shards = 4
 
-fuzz_targets = ["settings_record", "profile_record", "host_frames", "credentials_record"]
+fuzz_targets = ["settings_record", "profile_record", "host_frames", "credentials_record", "update_header"]
 
 miri_tests = ["midi", "record", "settings", "tools"]
