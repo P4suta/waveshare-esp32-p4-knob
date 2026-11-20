@@ -43,7 +43,7 @@ const PROBE_BINARY: &str = "probe";
 const EMULATOR: &str = "qemu-system-riscv32";
 const EMULATOR_VARIABLE: &str = "P4KNOB_EMULATOR";
 const EMULATED_MACHINE: &str = "esp32p4";
-const EMULATION_LIMIT: Duration = Duration::from_secs(60);
+const EMULATION_LIMIT: Duration = Duration::from_secs(120);
 const EMULATION_POLL: Duration = Duration::from_millis(200);
 const DEVICE_FLASH: Flash = Flash {
     size: "32mb",
@@ -468,21 +468,26 @@ pub fn probe() -> Result<(), TaskError> {
     let fuses = Path::new(IMAGES).join("probe-fuses.bin");
     let seen = emulate(&emulator, &image, &fuses, &transcript, settled)?;
     let observation = verdict(&seen, LOWEST_REVISION).map_err(|fault| at(&transcript, fault))?;
-    let radio = match &observation.radio {
+    let word = |start: &RadioStart| match start {
         RadioStart::Started => "started",
         RadioStart::Failed(_) => "failed",
         RadioStart::Waiting => "waiting",
     };
     println!(
-        "phase=probe cores={} revision={} timer_ms={} reports={} radio={radio} transcript={} verdict=passed",
+        "phase=probe cores={} revision={} timer_ms={} reports={} radio={} radio_again={} transcript={} verdict=passed",
         observation.cores,
         observation.revision,
         observation.elapsed_ms,
         observation.reports.len(),
+        word(&observation.radio),
+        word(&observation.radio_again),
         transcript.display()
     );
     if let RadioStart::Failed(error) = &observation.radio {
         println!("phase=probe radio_error=\"{error}\"");
+    }
+    if let RadioStart::Failed(error) = &observation.radio_again {
+        println!("phase=probe radio_again_error=\"{error}\"");
     }
     let release = cargo(variant, &toolchain, &["build", "--bin", PROGRAM])?
         .join(TARGET)

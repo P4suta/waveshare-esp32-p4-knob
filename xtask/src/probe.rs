@@ -17,6 +17,7 @@ const REJECTED_MAP: &str = "report map rejected";
 const DISPLAY_CLOCK: &str = "display clock accepted";
 /// The start of each statement about the start of the coprocessor.
 const RADIO: &str = "radio ";
+const RADIO_AGAIN: &str = "radio again ";
 const REPORT_PROTOCOL: u64 = 1;
 const CRASH_MARKERS: [&str; 4] = [
     "Guru Meditation Error",
@@ -73,6 +74,8 @@ pub struct Observation {
     pub elapsed_ms: u64,
     pub reports: Vec<Report>,
     pub radio: RadioStart,
+    /// The outcome of a second start after the first, which a retry of the radio meets.
+    pub radio_again: RadioStart,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,13 +83,25 @@ pub enum ProbeFault {
     Crashed(String),
     NeverStarted,
     NoChip,
-    Revision { found: u16, lowest: u16 },
+    Revision {
+        found: u16,
+        lowest: u16,
+    },
     NoTimer,
-    Timer { requested_ms: u64, elapsed_ms: u64 },
+    Timer {
+        requested_ms: u64,
+        elapsed_ms: u64,
+    },
     NoDisplayClock,
     ReportMapRejected,
     MissingReport(Report),
     NoRadioOutcome,
+    NoSecondRadioOutcome,
+    /// A retry after a failed start met another outcome, so the failed start kept what it took.
+    Retry {
+        first: RadioStart,
+        again: RadioStart,
+    },
     Unfinished,
 }
 
@@ -122,6 +137,12 @@ impl fmt::Display for ProbeFault {
             Self::NoRadioOutcome => {
                 formatter.write_str("probe reported no outcome of the start of the coprocessor")
             }
+            Self::NoSecondRadioOutcome => formatter
+                .write_str("probe reported no outcome of a second start of the coprocessor"),
+            Self::Retry { first, again } => write!(
+                formatter,
+                "a retry of the coprocessor met {again:?} after a first start that met {first:?}"
+            ),
             Self::Unfinished => formatter.write_str("probe never finished"),
         }
     }
@@ -138,6 +159,19 @@ fn statements(transcript: &str) -> impl Iterator<Item = &str> {
     transcript
         .lines()
         .filter_map(|line| line.trim_end().strip_prefix(PREFIX))
+}
+
+/// The first outcome of a start of the coprocessor under a prefix of the probe statements.
+fn radio_outcome(transcript: &str, prefix: &str) -> Option<RadioStart> {
+    statements(transcript)
+        .filter_map(|statement| statement.strip_prefix(prefix))
+        .find_map(|outcome| match outcome {
+            "started" => Some(RadioStart::Started),
+            "waiting" => Some(RadioStart::Waiting),
+            failed => failed
+                .strip_prefix("failed: ")
+                .map(|error| RadioStart::Failed(error.to_owned())),
+        })
 }
 
 fn field<T: std::str::FromStr>(statement: &str, key: &str) -> Option<T> {
@@ -216,16 +250,15 @@ pub fn verdict(transcript: &str, lowest_revision: u16) -> Result<Observation, Pr
     {
         return Err(ProbeFault::MissingReport(missing));
     }
-    let radio = statements(transcript)
-        .filter_map(|statement| statement.strip_prefix(RADIO))
-        .find_map(|outcome| match outcome {
-            "started" => Some(RadioStart::Started),
-            "waiting" => Some(RadioStart::Waiting),
-            failed => failed
-                .strip_prefix("failed: ")
-                .map(|error| RadioStart::Failed(error.to_owned())),
-        })
-        .ok_or(ProbeFault::NoRadioOutcome)?;
+    let radio = radio_outcome(transcript, RADIO).ok_or(ProbeFault::NoRadioOutcome)?;
+    let radio_again =
+        radio_outcome(transcript, RADIO_AGAIN).ok_or(ProbeFault::NoSecondRadioOutcome)?;
+    if matches!(radio, RadioStart::Failed(_)) && radio_again != radio {
+        return Err(ProbeFault::Retry {
+            first: radio,
+            again: radio_again,
+        });
+    }
     if !statements(transcript).any(|statement| statement == FINISHED) {
         return Err(ProbeFault::Unfinished);
     }
@@ -235,6 +268,7 @@ pub fn verdict(transcript: &str, lowest_revision: u16) -> Result<Observation, Pr
         elapsed_ms,
         reports,
         radio,
+        radio_again,
     })
 }
 

@@ -27,10 +27,10 @@ const RADIO_STACK_BYTES: usize = 8192;
 /// Without a coprocessor, the component retries the slave ten times and fails after about 26 seconds on the emulated chip.
 const RADIO_WAIT: Duration = Duration::from_secs(40);
 
-/// Starts the coprocessor on a thread of its own and reports what the start did within its wait.
+/// Starts the coprocessor on a thread of its own and reports what the start did within its wait, under a name of the statement.
 ///
 /// The emulated chip holds no coprocessor, so the outcome shows whether a failed start returns, waits, or stops the program.
-fn radio_start() {
+fn radio_start(name: &str) {
     let (outcome, observed) = sync_channel(1);
     let started = thread::Builder::new()
         .stack_size(RADIO_STACK_BYTES)
@@ -41,14 +41,14 @@ fn radio_start() {
             }
         });
     if let Err(error) = started {
-        println!("probe radio thread failed: {error}");
+        println!("probe {name} thread failed: {error}");
         return;
     }
     match observed.recv_timeout(RADIO_WAIT) {
-        Ok(Ok(())) => println!("probe radio started"),
-        Ok(Err(error)) => println!("probe radio failed: {error}"),
-        Err(RecvTimeoutError::Timeout) => println!("probe radio waiting"),
-        Err(RecvTimeoutError::Disconnected) => println!("probe radio thread stopped"),
+        Ok(Ok(())) => println!("probe {name} started"),
+        Ok(Err(error)) => println!("probe {name} failed: {error}"),
+        Err(RecvTimeoutError::Timeout) => println!("probe {name} waiting"),
+        Err(RecvTimeoutError::Disconnected) => println!("probe {name} thread stopped"),
     }
 }
 
@@ -109,6 +109,7 @@ fn main() {
         }
         None => println!("probe report map rejected"),
     }
-    radio_start();
+    radio_start("radio");
+    radio_start("radio again");
     println!("probe finished");
 }

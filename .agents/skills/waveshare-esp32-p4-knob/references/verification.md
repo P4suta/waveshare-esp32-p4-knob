@@ -199,6 +199,9 @@ It also requires the framework's report map parser to find the keyboard input an
 It requires the display link to take the board's reference clock source, because the framework stops the program on a source that the chip revision lacks.
 It requires an outcome of the start of the coprocessor and records it on its result line, and a start that stops the program fails the run.
 The emulated chip holds no coprocessor, so its start fails with `ESP_ERR_TIMEOUT` after about 26 seconds, as the [toolchain record](../../../../docs/verification/toolchain-spike.md#coprocessor-start-without-a-coprocessor) states.
+The probe starts the coprocessor twice, and a retry after a failed start has to meet the outcome of the first.
+That rule refused the publisher's component, whose failed start kept regulator channel 4, so its retry failed at once with `ESP_FAIL`.
+The vendored component now hands the channel and the bus host back, and both starts meet `ESP_ERR_TIMEOUT`.
 A crash line or a bootloader error fails the run with that line.
 The emulated chip models no radio, USB port, display link, or external RAM.
 The probe covers startup, timers, and code that runs before a peripheral has to answer.

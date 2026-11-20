@@ -95,9 +95,15 @@ It then sent the reset command of the bus without an answer and returned `ESP_ER
 The program went on to its end, so a failed start returns its error and stops nothing.
 The start kept the second core busy for that time, so the task watchdog reported the idle task of that core every five seconds.
 The watchdog of the configuration only reports, so the reports stopped nothing.
-The component stops the program when the bus host or its slot fails to start, through `ESP_ERROR_CHECK`, and the emulated chip passed both.
+The publisher's component stopped the program when the bus host or its slot failed to start, through `ESP_ERROR_CHECK`, and the emulated chip passed both.
 Its Wi-Fi transport also stops the program on a frame longer than its transfer buffer, through `abort`.
 Every other failure of the component returns an error to its caller.
+
+A second start after a failed one failed at once with `ESP_FAIL`, because the failed start had kept regulator channel 4 and the bus host.
+A retry of the radio could then never take the link, so the vendored copy now hands both back after a failed start.
+The vendored copy also returns the error of a failed bus host or slot start in place of stopping the program.
+After that change, the second start took channel 4 again and met the same `ESP_ERR_TIMEOUT` as the first, about 25 seconds later.
+The `radio-b` variant takes release 0.4.0 from the component registry, which keeps the publisher's paths.
 The regulator driver warned that the voltage of channel 4 was 0 when the component claimed it, and no device has shown what that warning means.
 
 ## Limits

@@ -20,6 +20,7 @@ probe report id=2 type=1 protocol=1 bytes=2
 probe report id=3 type=1 protocol=1 bytes=5
 probe report id=3 type=3 protocol=1 bytes=1
 probe radio failed: ESP_ERR_TIMEOUT (error code 263)
+probe radio again failed: ESP_ERR_TIMEOUT (error code 263)
 probe finished
 I (512) main_task: Returned from app_main()
 ";
@@ -46,6 +47,7 @@ fn a_complete_transcript_yields_the_observation() {
             elapsed_ms: 103,
             reports: Vec::from(required_reports()),
             radio: RadioStart::Failed("ESP_ERR_TIMEOUT (error code 263)".to_owned()),
+            radio_again: RadioStart::Failed("ESP_ERR_TIMEOUT (error code 263)".to_owned()),
         })
     );
 }
@@ -60,7 +62,11 @@ fn each_outcome_of_the_radio_start_reaches_the_observation() {
             RadioStart::Failed("ESP_FAIL (error code -1)".to_owned()),
         ),
     ] {
-        let transcript = replacing("probe radio failed: ESP_ERR_TIMEOUT (error code 263)", line);
+        let again = line.replacen("probe radio ", "probe radio again ", 1);
+        let transcript = replacing(
+            "probe radio failed: ESP_ERR_TIMEOUT (error code 263)\nprobe radio again failed: ESP_ERR_TIMEOUT (error code 263)",
+            &format!("{line}\n{again}"),
+        );
         assert_eq!(
             verdict(&transcript, LOWEST_REVISION).map(|observation| observation.radio),
             Ok(radio),
@@ -72,7 +78,7 @@ fn each_outcome_of_the_radio_start_reaches_the_observation() {
 #[test]
 fn a_radio_start_that_stops_the_program_fails_the_probe() {
     let stopped = replacing(
-        "probe radio failed: ESP_ERR_TIMEOUT (error code 263)\nprobe finished",
+        "probe radio failed: ESP_ERR_TIMEOUT (error code 263)\nprobe radio again failed: ESP_ERR_TIMEOUT (error code 263)\nprobe finished",
         "abort() was called at PC 0x4ff0a2b6 on core 0",
     );
     assert!(matches!(
@@ -85,6 +91,40 @@ fn a_radio_start_that_stops_the_program_fails_the_probe() {
             LOWEST_REVISION
         ),
         Err(ProbeFault::NoRadioOutcome)
+    );
+}
+
+#[test]
+fn a_retry_of_the_radio_meets_the_outcome_of_the_failed_start_before_it() {
+    let leaked = replacing(
+        "probe radio again failed: ESP_ERR_TIMEOUT (error code 263)",
+        "probe radio again failed: ESP_FAIL (error code -1)",
+    );
+    assert_eq!(
+        verdict(&leaked, LOWEST_REVISION),
+        Err(ProbeFault::Retry {
+            first: RadioStart::Failed("ESP_ERR_TIMEOUT (error code 263)".to_owned()),
+            again: RadioStart::Failed("ESP_FAIL (error code -1)".to_owned()),
+        })
+    );
+}
+
+#[test]
+fn a_second_radio_start_after_a_failed_one_has_to_return_and_leave_the_program_running() {
+    let stopped = replacing(
+        "probe radio again failed: ESP_ERR_TIMEOUT (error code 263)\nprobe finished",
+        "abort() was called at PC 0x4ff0a2b6 on core 0",
+    );
+    assert!(matches!(
+        verdict(&stopped, LOWEST_REVISION),
+        Err(ProbeFault::Crashed(_))
+    ));
+    assert_eq!(
+        verdict(
+            &without("probe radio again failed: ESP_ERR_TIMEOUT (error code 263)"),
+            LOWEST_REVISION
+        ),
+        Err(ProbeFault::NoSecondRadioOutcome)
     );
 }
 

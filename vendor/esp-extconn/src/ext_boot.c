@@ -3,6 +3,9 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <stdbool.h>
+#include <string.h>
+
 #include "esp_log.h"
 
 #include "driver/sdmmc_host.h"
@@ -54,8 +57,27 @@ static void reset_2_dl_mode(void)
     vTaskDelay(pdMS_TO_TICKS(30));
 }
 
-static sdmmc_card_t *sdmmc_init(void)
+/*
+ * Hands the bus host and the regulator channel back after a failed start, so that a later start can take them again.
+ */
+static void sdmmc_release(sd_pwr_ctrl_handle_t pwr_ctrl_handle, bool host_started)
 {
+    if (host_started) {
+        sdmmc_host_deinit();
+    }
+    if (pwr_ctrl_handle != NULL) {
+        sd_pwr_ctrl_del_on_chip_ldo(pwr_ctrl_handle);
+    }
+}
+
+/*
+ * The card of the coprocessor link, which each start fills again in place of a new allocation.
+ */
+static sdmmc_card_t s_card;
+
+static esp_err_t sdmmc_init(sdmmc_card_t **out)
+{
+    *out = NULL;
     sdmmc_host_t config = SDMMC_HOST_DEFAULT();
 
 #if CONFIG_ESP_EXT_CONN_VIA_SDIO
@@ -70,7 +92,7 @@ static sdmmc_card_t *sdmmc_init(void)
     esp_err_t err = sd_pwr_ctrl_new_on_chip_ldo(&ldo_config, &pwr_ctrl_handle);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to new an on-chip ldo power control driver");
-        return NULL;
+        return err;
     }
     config.pwr_ctrl_handle = pwr_ctrl_handle;
 
@@ -84,24 +106,29 @@ static sdmmc_card_t *sdmmc_init(void)
     slot_config.width = 4;
 
     err = sdmmc_host_init();
-    ESP_ERROR_CHECK(err);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start the SDMMC host: %s", esp_err_to_name(err));
+        sdmmc_release(pwr_ctrl_handle, false);
+        return err;
+    }
 
     err = sdmmc_host_init_slot(CONFIG_ESP_EXT_CONN_SDIO_SLOT, &slot_config);
-    ESP_ERROR_CHECK(err);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start the SDMMC slot: %s", esp_err_to_name(err));
+        sdmmc_release(pwr_ctrl_handle, true);
+        return err;
+    }
 
 #else
     // TOD0
     ESP_LOGE(TAG, "ERROR Configuration");
-    return NULL;
+    return ESP_ERR_NOT_SUPPORTED;
 #endif
 
-    sdmmc_card_t *card = (sdmmc_card_t *)calloc(1, sizeof(sdmmc_card_t));
-    if (card == NULL) {
-        return NULL;
-    }
+    memset(&s_card, 0, sizeof(s_card));
     esp_err_t ret = ESP_FAIL;
     for (int i = 0; i < 10; i++) {
-        ret = sdmmc_card_init(&config, card);
+        ret = sdmmc_card_init(&config, &s_card);
         if (ret == ESP_OK) {
             ESP_LOGI(TAG, "sdmmc init success 0x%X", ret);
             break;
@@ -109,10 +136,16 @@ static sdmmc_card_t *sdmmc_init(void)
         ESP_LOGW(TAG, "slave init failed 0x%X, retry...", ret);
         vTaskDelay(pdMS_TO_TICKS(500));
     }
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "The slave gave no answer: %s", esp_err_to_name(ret));
+        sdmmc_release(config.pwr_ctrl_handle, true);
+        return ret;
+    }
 
-    sdmmc_card_print_info(stdout, card);
+    sdmmc_card_print_info(stdout, &s_card);
 
-    return card;
+    *out = &s_card;
+    return ESP_OK;
 }
 
 static esp_err_t esp_fw_download(const uint8_t *fw)
@@ -176,13 +209,16 @@ esp_err_t esp_extconn_fw_init(esp_extconn_config_t *config)
 
 esp_err_t esp_extconn_boot(void)
 {
-    esp_err_t ret = ESP_FAIL;
     pins_init();
     reset_2_dl_mode();
 
-    sdmmc_card_t *card = sdmmc_init();
-    if (card != NULL) {
+    sdmmc_card_t *card = NULL;
+    esp_err_t ret = sdmmc_init(&card);
+    if (ret == ESP_OK) {
         ret = esp_extconn_sdio_init(card);
+        if (ret != ESP_OK) {
+            sdmmc_release(card->host.pwr_ctrl_handle, true);
+        }
     }
     return ret;
 }

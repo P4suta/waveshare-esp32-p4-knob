@@ -550,7 +550,7 @@ The command merges an 8 MB image, because the emulator's 16 MB flash part needs 
 It writes a fuse image with block version 1, because startup otherwise calibrates the analog converter, which the emulator doesn't model.
 The command needs `qemu-system-riscv32` from Espressif release `esp-develop-9.2.2-20261109` or a later one, which adds the `esp32p4` machine.
 Set `P4KNOB_EMULATOR` to the executable when the search path lacks it.
-The command writes the serial transcript to `target/firmware/probe.log` and stops the emulator after the probe finishes, crashes, or runs for 60 seconds.
+The command writes the serial transcript to `target/firmware/probe.log` and stops the emulator after the probe finishes, crashes, or runs for 120 seconds.
 It then runs the `knob` program on the emulated chip and writes its transcript to `target/firmware/knob-probe.log`.
 The probe program starts the coprocessor on a thread of its own and prints whether the start succeeded, failed, or still waits after 40 seconds.
 A firmware radio start runs on a task of its own away from the device tasks.
