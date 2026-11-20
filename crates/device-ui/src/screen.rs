@@ -4,7 +4,9 @@
 
 use device_core::{
     binding::{Name, Profile},
-    diagnostics::{Answer, BusAnswers, CardAnswer, LinkCounters, Sheet, UsbCounters},
+    diagnostics::{
+        Answer, AudioCounters, BusAnswers, CardAnswer, LinkCounters, OutputPath, Sheet, UsbCounters,
+    },
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
     power::{Battery, Charge},
@@ -742,7 +744,7 @@ impl DeviceList {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let words = DeviceRow::ALL.map(|listed| match listed {
             DeviceRow::Battery => Words::battery(self.battery),
-            DeviceRow::Diagnostics => Words::Fixed(""),
+            DeviceRow::Diagnostics | DeviceRow::Audio => Words::Fixed(""),
         });
         let mut rows = [Row {
             entry: Entry {
@@ -762,6 +764,7 @@ impl DeviceList {
                         icon: Icon::Check,
                         label: DiagnosticsList::TITLE,
                     },
+                    DeviceRow::Audio => page_entry(Sheet::Audio),
                 },
                 value: words.as_str(),
             };
@@ -1188,6 +1191,36 @@ impl ToolView {
     }
 }
 
+/// The icon and the name of a page on the row that opens it.
+const fn page_entry(sheet: Sheet) -> Entry<'static> {
+    match sheet {
+        Sheet::Bus => Entry {
+            icon: Icon::SwapVert,
+            label: BusSheet::TITLE,
+        },
+        Sheet::Usb => Entry {
+            icon: Icon::Usb,
+            label: UsbSheet::TITLE,
+        },
+        Sheet::Card => Entry {
+            icon: Icon::SdCard,
+            label: CardSheet::TITLE,
+        },
+        Sheet::Link => Entry {
+            icon: Icon::SwapHoriz,
+            label: LinkSheet::TITLE,
+        },
+        Sheet::Profiles => Entry {
+            icon: Icon::Apps,
+            label: ProfilesSheet::TITLE,
+        },
+        Sheet::Audio => Entry {
+            icon: Icon::VolumeUp,
+            label: AudioSheet::TITLE,
+        },
+    }
+}
+
 /// The diagnostics list of the sheets of answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiagnosticsList {
@@ -1198,32 +1231,11 @@ impl DiagnosticsList {
     const TITLE: &'static str = "Diagnostics";
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let rows = Sheet::ALL.map(|sheet| Row {
-            entry: match sheet {
-                Sheet::Bus => Entry {
-                    icon: Icon::SwapVert,
-                    label: BusSheet::TITLE,
-                },
-                Sheet::Usb => Entry {
-                    icon: Icon::Usb,
-                    label: UsbSheet::TITLE,
-                },
-                Sheet::Card => Entry {
-                    icon: Icon::SdCard,
-                    label: CardSheet::TITLE,
-                },
-                Sheet::Link => Entry {
-                    icon: Icon::SwapHoriz,
-                    label: LinkSheet::TITLE,
-                },
-                Sheet::Profiles => Entry {
-                    icon: Icon::Apps,
-                    label: ProfilesSheet::TITLE,
-                },
-            },
+        let rows = Sheet::LISTED.map(|sheet| Row {
+            entry: page_entry(sheet),
             value: "",
         });
-        let chosen = Sheet::ALL
+        let chosen = Sheet::LISTED
             .iter()
             .position(|sheet| *sheet == self.chosen)
             .unwrap_or(0);
@@ -1568,6 +1580,47 @@ impl LinkSheet {
             Line::new().text("Frames ").counter(counters.frames),
             Line::new().text("Refused ").counter(counters.refused),
             Line::new().text("Departures ").counter(counters.departures),
+        ]
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        sheet(
+            canvas,
+            Self::TITLE,
+            &self.lines(),
+            &Self::ROWS,
+            &Self::WIDTHS,
+        );
+    }
+}
+
+/// The sheet of the output path of the playback codec and of what became of each sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioSheet {
+    pub counters: AudioCounters,
+}
+
+impl AudioSheet {
+    const TITLE: &'static str = "Audio";
+    /// The baselines of the lines, from the top.
+    const ROWS: [i32; 4] = [176, 234, 292, 350];
+    /// The widths of the lines, with the most near the middle where the panel is widest.
+    const WIDTHS: [u16; 4] = [380, 420, 420, 380];
+
+    /// The words of each line: the output path, the sounds that played, the refused ones, and the dropped ones.
+    #[must_use]
+    pub fn lines(&self) -> [Line; 4] {
+        let counters = self.counters;
+        [
+            Line::new().text(match counters.path {
+                None => "Path closed",
+                Some(OutputPath::Running) => "Path running",
+                Some(OutputPath::Stopped) => "Path stopped",
+                Some(OutputPath::Failed) => "Path failed",
+            }),
+            Line::new().text("Sounds ").counter(counters.sounds),
+            Line::new().text("Refused ").counter(counters.refused),
+            Line::new().text("Dropped ").counter(counters.dropped),
         ]
     }
 

@@ -1,7 +1,7 @@
 use core::cell::Cell;
 use device_core::{
     app::{Event, Light, View},
-    diagnostics::{BusAnswers, CardAnswer, LinkCounters, UsbCounters},
+    diagnostics::{AudioCounters, BusAnswers, CardAnswer, LinkCounters, OutputPath, UsbCounters},
     hid::Report,
     power::Battery,
     settings::{Haptics, Settings, Sound},
@@ -48,6 +48,8 @@ pub struct Scene {
     pub card: Option<CardAnswer>,
     /// The counters of the host link that the core task read last.
     pub link: LinkCounters,
+    /// The output path and the counters of the sounds that the core task read last.
+    pub audio: AudioCounters,
 }
 
 /// What the bus task passes to the core task once in each power period when it changed.
@@ -55,17 +57,6 @@ pub struct Scene {
 pub struct BusReport {
     pub battery: Battery,
     pub answers: BusAnswers,
-}
-
-/// What the bus task made of the output path of the playback codec for one ask.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Path {
-    /// The path runs with the amplifier on.
-    Running,
-    /// The path stands still with the amplifier off.
-    Stopped,
-    /// The codec refused a step, so the amplifier is off and the next ask opens the codec again.
-    Failed,
 }
 
 /// What the tasks share.
@@ -100,7 +91,7 @@ pub struct System {
     /// The audio task holds one ask open at a time, and the bus task answers each one.
     pub path_asks: Signal<NoopRawMutex, bool>,
     /// What the bus task made of the last ask.
-    pub path_answers: Signal<NoopRawMutex, Path>,
+    pub path_answers: Signal<NoopRawMutex, OutputPath>,
     /// The slot of the profile that the core takes.
     pub active: Cell<u8>,
     /// A filled slot that the host selected, for the core to take.
@@ -113,6 +104,8 @@ pub struct System {
     pub asks: Channel<NoopRawMutex, u16, ASKS>,
     /// The counters of the host link, which the serial task keeps and the core task reads once a second.
     pub link: Cell<LinkCounters>,
+    /// The output path and the counters of the sounds, which the audio task keeps and the core task reads once a second.
+    pub audio: Cell<AudioCounters>,
 }
 
 impl System {
@@ -135,6 +128,7 @@ impl System {
             volumes: Signal::new(),
             asks: Channel::new(),
             link: Cell::new(LinkCounters::START),
+            audio: Cell::new(AudioCounters::START),
         }
     }
 }

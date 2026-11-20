@@ -1,9 +1,11 @@
 use device_core::{
     binding::{Action, Layer, Name, Page, Profile, SoftKey},
+    diagnostics::Sheet,
     icon::Icon,
     registry::DESK,
     settings::Setting,
     system::{DeviceRow, SettingsRow, SystemRow, SystemRows},
+    tools::Tool,
 };
 
 /// A profile of one layer without a page of soft keys.
@@ -125,7 +127,43 @@ fn the_settings_list_holds_the_display_group_and_each_setting_off_the_display_li
 }
 
 #[test]
-fn the_device_list_holds_the_battery_and_the_diagnostics() {
-    assert_eq!(DeviceRow::ALL, [DeviceRow::Battery, DeviceRow::Diagnostics]);
+fn the_device_list_holds_the_battery_the_diagnostics_and_the_audio_page() {
+    assert_eq!(
+        DeviceRow::ALL,
+        [DeviceRow::Battery, DeviceRow::Diagnostics, DeviceRow::Audio]
+    );
     assert!(DeviceRow::ALL.len() <= SystemRows::MOST);
+}
+
+#[test]
+fn the_diagnostics_list_holds_five_pages_or_fewer_and_every_other_page_has_a_row_elsewhere() {
+    assert!(
+        Sheet::LISTED.len() <= SystemRows::MOST,
+        "the diagnostics list holds {} pages",
+        Sheet::LISTED.len()
+    );
+    let unlisted: Vec<Sheet> = Sheet::ALL
+        .into_iter()
+        .filter(|page| !Sheet::LISTED.contains(page))
+        .collect();
+    assert_eq!(unlisted, [Sheet::Audio], "the device list opens that page");
+    assert!(Sheet::LISTED.iter().all(|page| Sheet::ALL.contains(page)));
+}
+
+#[test]
+fn the_tools_list_holds_five_rows_or_fewer() {
+    assert!(
+        Tool::ALL.len() <= SystemRows::MOST,
+        "the tools list holds {} rows",
+        Tool::ALL.len()
+    );
+}
+
+#[test]
+fn the_display_list_holds_five_rows_or_fewer() {
+    assert!(
+        Setting::DISPLAY.len() <= SystemRows::MOST,
+        "the display list holds {} rows",
+        Setting::DISPLAY.len()
+    );
 }

@@ -1,8 +1,8 @@
 use device_core::{
     binding::Name,
     diagnostics::{
-        Answer, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer, PowerRegisters,
-        Sheet, UsbCounters,
+        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer,
+        OutputPath, PowerRegisters, Sheet, UsbCounters,
     },
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
@@ -15,9 +15,9 @@ use device_ui::{
     canvas::Canvas,
     icon::Icon,
     screen::{
-        BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid,
-        LayerView, Level, LinkSheet, ListView, ProfilesSheet, RingMenu, Row, SettingsList, Shelf,
-        SystemList, ToolList, ToolView, UsbSheet, ValueList,
+        AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
+        Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, ProfilesSheet, RingMenu, Row,
+        SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet, ValueList,
     },
 };
 
@@ -881,6 +881,7 @@ fn the_device_list_shows_the_battery_percentage_or_dashes_without_one() {
         let rows = [
             (Icon::BatteryFull, "Battery", value),
             (Icon::Check, "Diagnostics", ""),
+            (Icon::VolumeUp, "Audio", ""),
         ];
         for (index, chosen) in DeviceRow::ALL.into_iter().enumerate() {
             let list = DeviceList { chosen, battery };
@@ -940,7 +941,7 @@ fn the_diagnostics_list_names_each_sheet() {
         (Icon::SwapHoriz, "Host link", ""),
         (Icon::Apps, "Profiles", ""),
     ];
-    for (index, chosen) in Sheet::ALL.into_iter().enumerate() {
+    for (index, chosen) in Sheet::LISTED.into_iter().enumerate() {
         let list = DiagnosticsList { chosen };
         assert!(
             drawn(|canvas| list.draw(canvas)) == listed("Diagnostics", &rows, index),
@@ -1009,6 +1010,34 @@ fn the_link_sheet_states_each_counter_up_to_five_digits() {
         }),
         ["Frames 99999", "Refused 99999+", "Departures 99999+"]
     );
+}
+
+#[test]
+fn the_audio_sheet_states_the_path_and_each_counter_up_to_five_digits() {
+    let lines = |counters| {
+        AudioSheet { counters }
+            .lines()
+            .map(|line| line.as_str().to_owned())
+    };
+    assert_eq!(
+        lines(AudioCounters::START),
+        ["Path closed", "Sounds 0", "Refused 0", "Dropped 0"]
+    );
+    for (path, words) in [
+        (OutputPath::Running, "Path running"),
+        (OutputPath::Stopped, "Path stopped"),
+        (OutputPath::Failed, "Path failed"),
+    ] {
+        assert_eq!(
+            lines(AudioCounters {
+                path: Some(path),
+                sounds: 99_999,
+                refused: 100_000,
+                dropped: u32::MAX,
+            }),
+            [words, "Sounds 99999", "Refused 99999+", "Dropped 99999+"]
+        );
+    }
 }
 
 #[test]

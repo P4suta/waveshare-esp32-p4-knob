@@ -5,17 +5,17 @@ use crate::{
     geometry::{Angle, Length, Position, Rectangle, Sweep},
     icon::{Icon, IconSize},
     screen::{
-        BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList, Entry, KeyGrid,
-        LayerView, Level, LinkSheet, ListView, ProfilesSheet, RingMenu, Row, Shelf, SystemList,
-        ToolList, ToolView, UsbSheet,
+        AudioSheet, BatteryView, BusSheet, CardSheet, DeviceList, DiagnosticsList, DisplayList,
+        Entry, KeyGrid, LayerView, Level, LinkSheet, ListView, ProfilesSheet, RingMenu, Row, Shelf,
+        SystemList, ToolList, ToolView, UsbSheet,
     },
     text::{Align, TextStyle},
 };
 use device_core::{
     binding::Name,
     diagnostics::{
-        Answer, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer, PowerRegisters,
-        Sheet, UsbCounters,
+        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer,
+        OutputPath, PowerRegisters, Sheet, UsbCounters,
     },
     power::{Battery, Charge, StateOfCharge},
     settings::{Setting, Settings},
@@ -31,7 +31,7 @@ pub struct Sample {
 }
 
 /// Every sample in the order of its export.
-pub const SAMPLES: [Sample; 25] = [
+pub const SAMPLES: [Sample; 26] = [
     Sample {
         name: "shapes",
         draw: shapes,
@@ -156,6 +156,20 @@ pub const SAMPLES: [Sample; 25] = [
                 shelf: Shelf {
                     names: [Name::new("Desk"), None, Name::new("Mixer"), None],
                     in_use: 2,
+                },
+            }
+            .draw(canvas);
+        },
+    },
+    Sample {
+        name: "audio-sheet",
+        draw: |canvas| {
+            AudioSheet {
+                counters: AudioCounters {
+                    path: Some(OutputPath::Running),
+                    sounds: 128,
+                    refused: 2,
+                    dropped: 1,
                 },
             }
             .draw(canvas);

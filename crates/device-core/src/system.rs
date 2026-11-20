@@ -38,11 +38,13 @@ pub enum DeviceRow {
     Battery,
     /// The pages of answers that a device session reads.
     Diagnostics,
+    /// The page of the output path of the playback codec and of the sounds.
+    Audio,
 }
 
 impl DeviceRow {
     /// The rows of the device list in their order.
-    pub const ALL: [Self; 2] = [Self::Battery, Self::Diagnostics];
+    pub const ALL: [Self; 3] = [Self::Battery, Self::Diagnostics, Self::Audio];
 }
 
 /// The row one place from another in a list, or none past an end of the list.

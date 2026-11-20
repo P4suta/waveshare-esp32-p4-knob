@@ -1,10 +1,11 @@
 use crate::{
     pace::pause,
     ports::{AudioIo, Timebase},
-    state::{Path, System},
+    state::System,
 };
 use core::convert::Infallible;
 use device_core::{
+    diagnostics::{AudioCounters, OutputPath},
     settings::Sound,
     sound::{Cue, Voice},
     time::Micros,
@@ -20,13 +21,32 @@ const RETRY_US: u64 = 2_000;
 const STALL_US: u64 = 1_000_000;
 const SECOND_US: u64 = 1_000_000;
 
-/// Asks the bus task for the output path of the playback codec and waits for its answer.
+/// Changes the counters that the audio page shows.
+fn tally(system: &System, change: impl FnOnce(&mut AudioCounters)) {
+    let mut counters = system.audio.get();
+    change(&mut counters);
+    system.audio.set(counters);
+}
+
+/// Asks the bus task for the output path of the playback codec, waits for its answer, and keeps the answer for the audio page.
 ///
 /// The bus task answers each ask, and the cleared answer keeps the failure of an earlier ask away from this one.
-async fn ask(system: &System, wanted: bool) -> Path {
+async fn ask(system: &System, wanted: bool) -> OutputPath {
     system.path_answers.reset();
     system.path_asks.signal(wanted);
-    system.path_answers.wait().await
+    let path = system.path_answers.wait().await;
+    tally(system, |counters| counters.path = Some(path));
+    path
+}
+
+/// What became of one sound.
+enum Outcome {
+    /// The stream took every sample.
+    Played,
+    /// The output path failed to start.
+    Refused,
+    /// The stream took nothing for a second and left samples of the sound behind.
+    Dropped,
 }
 
 /// What the task knows about the output path and the stream.
@@ -38,6 +58,25 @@ struct Player {
 }
 
 impl Player {
+    /// Plays a sound and counts what became of it for the audio page.
+    async fn sound(
+        &mut self,
+        system: &System,
+        time: &impl Timebase,
+        audio: &mut impl AudioIo,
+        cue: Cue,
+    ) {
+        let outcome = self.play(system, time, audio, cue).await;
+        tally(system, |counters| {
+            let count = match outcome {
+                Outcome::Played => &mut counters.sounds,
+                Outcome::Refused => &mut counters.refused,
+                Outcome::Dropped => &mut counters.dropped,
+            };
+            *count = count.saturating_add(1);
+        });
+    }
+
     /// Starts the output path when it stands still, and writes the samples of a sound to the stream.
     ///
     /// A path that fails to start drops the sound, and the next sound asks again.
@@ -48,12 +87,12 @@ impl Player {
         time: &impl Timebase,
         audio: &mut impl AudioIo,
         cue: Cue,
-    ) {
+    ) -> Outcome {
         if !self.running {
-            self.running = ask(system, true).await == Path::Running;
+            self.running = ask(system, true).await == OutputPath::Running;
         }
         if !self.running {
-            return;
+            return Outcome::Refused;
         }
         let (tones, peak) = sound(cue);
         let mut voice = Voice::new(tones, SAMPLE_HZ, peak, RAMP_SAMPLES);
@@ -63,14 +102,14 @@ impl Player {
             let filled = voice.fill(&mut buffer);
             let mut left = buffer.get(..filled).unwrap_or_default();
             if left.is_empty() {
-                return;
+                return Outcome::Played;
             }
             while !left.is_empty() {
                 let taken = audio.play(left).min(left.len());
                 let now = time.now();
                 if taken == 0 {
                     if now.forward_since(progress) >= STALL_US {
-                        return;
+                        return Outcome::Dropped;
                     }
                     pause(time, RETRY_US).await;
                     continue;
@@ -87,7 +126,7 @@ impl Player {
     /// Starts the output path for a sound setting that is on, so the first tick finds it running.
     async fn start(&mut self, system: &System) {
         if !self.running {
-            self.running = ask(system, true).await == Path::Running;
+            self.running = ask(system, true).await == OutputPath::Running;
         }
     }
 
@@ -97,7 +136,7 @@ impl Player {
             let lag_us = u64::from(STREAM_LAG_MS) * 1_000;
             time.wait_until(Micros(self.ends.0.saturating_add(lag_us)))
                 .await;
-            self.running = ask(system, false).await == Path::Running;
+            self.running = ask(system, false).await == OutputPath::Running;
         }
     }
 }
@@ -140,12 +179,12 @@ pub async fn audio_task(
         }
         match event {
             Either3::First(()) => {
-                player.play(system, time, &mut audio, Cue::Signal).await;
+                player.sound(system, time, &mut audio, Cue::Signal).await;
                 system.sound_tick.reset();
             }
             Either3::Second(loudness) => {
                 player
-                    .play(system, time, &mut audio, Cue::Tick(loudness))
+                    .sound(system, time, &mut audio, Cue::Tick(loudness))
                     .await;
             }
             Either3::Third(_) => {

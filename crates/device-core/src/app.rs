@@ -670,6 +670,9 @@ impl App {
             Screen::Device {
                 chosen: DeviceRow::Diagnostics,
             } => Destination::Screen(Screen::Diagnostics { chosen: Sheet::Bus }),
+            Screen::Device {
+                chosen: DeviceRow::Audio,
+            } => Destination::Screen(Screen::Sheet(Sheet::Audio)),
             Screen::Diagnostics { chosen } => Destination::Screen(Screen::Sheet(chosen)),
             Screen::Sheet(Sheet::Card) => {
                 asked.card = true;
@@ -746,6 +749,9 @@ impl App {
             Screen::Diagnostics { .. } => Screen::Device {
                 chosen: DeviceRow::Diagnostics,
             },
+            Screen::Sheet(Sheet::Audio) => Screen::Device {
+                chosen: DeviceRow::Audio,
+            },
             Screen::Sheet(page) => Screen::Diagnostics { chosen: page },
         };
         self.go(profile, Destination::Screen(to));
@@ -818,7 +824,7 @@ impl App {
                 Screen::Device { chosen } => {
                     beside(&DeviceRow::ALL, chosen, forward).map(|chosen| Screen::Device { chosen })
                 }
-                Screen::Diagnostics { chosen } => beside(&Sheet::ALL, chosen, forward)
+                Screen::Diagnostics { chosen } => beside(&Sheet::LISTED, chosen, forward)
                     .map(|chosen| Screen::Diagnostics { chosen }),
                 Screen::Sheet(_) => return false,
                 Screen::Tool(Tool::Alarm) => {
@@ -1120,11 +1126,11 @@ impl App {
                 self.touch(profile, gesture, DeviceRow::ALL.len(), place)
             }
             Screen::Diagnostics { chosen } => {
-                let place = Sheet::ALL
+                let place = Sheet::LISTED
                     .iter()
                     .position(|page| *page == chosen)
                     .unwrap_or(0);
-                self.touch(profile, gesture, Sheet::ALL.len(), place)
+                self.touch(profile, gesture, Sheet::LISTED.len(), place)
             }
             Screen::Tool(_) | Screen::Battery | Screen::Sheet(_) => {
                 self.quiet_us = 0;

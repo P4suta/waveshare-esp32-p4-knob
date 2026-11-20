@@ -4,7 +4,7 @@ use crate::{
         ClockIo, ControllerFault, ControllerIo, MotionIo, PlaybackFault, PlaybackIo, PowerIo,
         Timebase,
     },
-    state::{BusReport, Path, System},
+    state::{BusReport, System},
 };
 use core::convert::Infallible;
 use cst9217::{
@@ -12,7 +12,7 @@ use cst9217::{
 };
 use device_core::{
     app::Event,
-    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, PowerRegisters},
+    diagnostics::{Answer, BusAnswers, ClockAnswer, MotionAnswer, OutputPath, PowerRegisters},
     input::{
         contact::{ContactSample, Point},
         motion::{Motion, MotionSample},
@@ -83,7 +83,7 @@ impl Output {
     ///
     /// A closed codec walks its open, format, and start sequences, and a stopped one walks its start sequence.
     /// A refused step turns the amplifier off and closes the codec, so the next ask opens it again.
-    async fn serve(&mut self, codec: &mut impl PlaybackIo, wanted: bool) -> Path {
+    async fn serve(&mut self, codec: &mut impl PlaybackIo, wanted: bool) -> OutputPath {
         let walked = match (wanted, *self) {
             (true, Self::Running) | (false, Self::Stopped | Self::Closed) => Ok(()),
             (true, Self::Stopped) => walk(codec, &es8389::START).await,
@@ -93,17 +93,17 @@ impl Output {
         match (walked, wanted, *self) {
             (Ok(()), true, _) => {
                 *self = Self::Running;
-                Path::Running
+                OutputPath::Running
             }
             (Ok(()), false, Self::Running) => {
                 *self = Self::Stopped;
-                Path::Stopped
+                OutputPath::Stopped
             }
-            (Ok(()), false, Self::Stopped | Self::Closed) => Path::Stopped,
+            (Ok(()), false, Self::Stopped | Self::Closed) => OutputPath::Stopped,
             (Err(PlaybackFault), _, _) => {
                 codec.amplify(false);
                 *self = Self::Closed;
-                Path::Failed
+                OutputPath::Failed
             }
         }
     }

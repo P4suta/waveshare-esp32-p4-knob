@@ -2,8 +2,8 @@ use device_core::{
     app::View,
     binding::{Action, Layer, Name, Page, Profile, ProfileFault, SoftKey},
     diagnostics::{
-        Answer, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer, PowerRegisters,
-        Sheet, UsbCounters,
+        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer,
+        OutputPath, PowerRegisters, Sheet, UsbCounters,
     },
     icon::Icon,
     layout::GRID_CELLS,
@@ -40,6 +40,7 @@ fn pixels(profile: &Profile, view: View, volume: Option<u8>) -> Vec<u16> {
                 names: [None; SLOTS],
                 in_use: 0,
             },
+            audio: AudioCounters::START,
         },
     );
     canvas.panel_pixels().collect()
@@ -112,7 +113,7 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
         views.push((View::Tool(readout), Settings::DEFAULT));
     }
     views.push((View::Battery, Settings::DEFAULT));
-    for chosen in Sheet::ALL {
+    for chosen in Sheet::LISTED {
         views.push((View::Diagnostics { chosen }, Settings::DEFAULT));
     }
     for sheet in Sheet::ALL {
@@ -194,6 +195,14 @@ const WIDEST_LINK: LinkCounters = LinkCounters {
     departures: u32::MAX,
 };
 
+/// The counters of the sounds with the widest words, behind the path with the longest word.
+const WIDEST_AUDIO: AudioCounters = AudioCounters {
+    path: Some(OutputPath::Running),
+    sounds: u32::MAX,
+    refused: u32::MAX,
+    dropped: u32::MAX,
+};
+
 /// The shelf with the widest words: a profile with the longest name of wide letters in each slot.
 const WIDEST_SHELF: Shelf = Shelf {
     names: [Name::new("MMMMMMMMMMMM"); SLOTS],
@@ -232,6 +241,7 @@ fn cuts(profile: &Profile, view: View, settings: Settings) -> bool {
             card: WIDEST_CARD,
             link: WIDEST_LINK,
             shelf: WIDEST_SHELF,
+            audio: WIDEST_AUDIO,
         },
     );
     canvas.cut()

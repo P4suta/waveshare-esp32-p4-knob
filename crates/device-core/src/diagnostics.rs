@@ -13,11 +13,22 @@ pub enum Sheet {
     Link,
     /// The profile of each slot and the slot in use.
     Profiles,
+    /// The output path of the playback codec and the counters of the sounds, which the device list opens.
+    Audio,
 }
 
 impl Sheet {
-    /// The pages in the order of the diagnostics list.
-    pub const ALL: [Self; 5] = [Self::Bus, Self::Usb, Self::Card, Self::Link, Self::Profiles];
+    /// The pages of the diagnostics list in its order, which holds five rows or fewer like every list.
+    pub const LISTED: [Self; 5] = [Self::Bus, Self::Usb, Self::Card, Self::Link, Self::Profiles];
+    /// Every page, with the pages of the diagnostics list first.
+    pub const ALL: [Self; 6] = [
+        Self::Bus,
+        Self::Usb,
+        Self::Card,
+        Self::Link,
+        Self::Profiles,
+        Self::Audio,
+    ];
 
     /// The name that the peripheral registry gives the page.
     #[must_use]
@@ -28,6 +39,7 @@ impl Sheet {
             Self::Card => "card",
             Self::Link => "link",
             Self::Profiles => "profiles",
+            Self::Audio => "audio",
         }
     }
 }
@@ -49,6 +61,40 @@ impl LinkCounters {
         frames: 0,
         refused: 0,
         departures: 0,
+    };
+}
+
+/// What the bus task made of the output path of the playback codec for one ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputPath {
+    /// The path runs with the amplifier on.
+    Running,
+    /// The path stands still with the amplifier off.
+    Stopped,
+    /// The codec refused a step, so the amplifier is off and the next ask opens the codec again.
+    Failed,
+}
+
+/// The output path as the audio task saw it last, and what became of each sound since the start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioCounters {
+    /// The answer to the last ask for the path, or none before the first ask.
+    pub path: Option<OutputPath>,
+    /// The sounds whose every sample the stream took.
+    pub sounds: u32,
+    /// The sounds that found no running path after their ask.
+    pub refused: u32,
+    /// The sounds that lost samples to a stream that took none for a second.
+    pub dropped: u32,
+}
+
+impl AudioCounters {
+    /// The counters at the start.
+    pub const START: Self = Self {
+        path: None,
+        sounds: 0,
+        refused: 0,
+        dropped: 0,
     };
 }
 

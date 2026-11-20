@@ -318,9 +318,10 @@ cases = [
   "each_sound_asks_a_codec_that_refuses_for_the_path_once",
   "a_start_over_stream_clocks_that_stand_still_reaches_no_ear",
   "a_silent_controller_leaves_the_output_path_to_the_sounds",
+  "a_silent_codec_refuses_each_sound_once_on_the_audio_page",
 ]
 simulator = { outputs = ["amplifier"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["audio"] }
 settings = { items = ["sound"] }
 firmware = { adapter = "Bus" }
 
@@ -341,9 +342,13 @@ cases = [
   "a_restored_sound_starts_the_path_again_ahead_of_its_first_tick",
   "a_stream_that_takes_no_sample_drops_the_tick_and_a_later_tick_plays",
   "a_tick_during_the_signal_makes_no_sound_and_a_tick_after_it_plays",
+  "the_audio_page_counts_one_signal_and_states_a_stopped_path",
+  "a_stream_that_stalls_drops_a_partly_taken_signal_on_the_audio_page",
+  "the_audio_page_counts_the_ticks_that_played_and_no_tick_that_a_signal_discards",
+  "audio_counters_under_the_layer_view_draw_no_frame",
 ]
 simulator = { outputs = ["sound"] }
-diagnostics = { deferred = "desk tools" }
+diagnostics = { pages = ["audio"] }
 settings = { items = ["sound"] }
 firmware = { adapter = "Stream" }
 

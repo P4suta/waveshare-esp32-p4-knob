@@ -13,7 +13,7 @@ use crate::{
 use core::convert::Infallible;
 use device_core::{
     app::{App, Event, Transition, View},
-    diagnostics::{BusAnswers, CardAnswer, LinkCounters, Sheet, UsbCounters},
+    diagnostics::{AudioCounters, BusAnswers, CardAnswer, LinkCounters, Sheet, UsbCounters},
     power::Battery,
     settings::Settings,
     sound::Cue,
@@ -123,15 +123,22 @@ struct CorePorts<S, M, U, C> {
     card: C,
 }
 
+/// The counters that the core task reads once a second.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Counters {
+    usb: UsbCounters,
+    link: LinkCounters,
+    audio: AudioCounters,
+}
+
 /// What the panel has to show for the state of the core and the last status of each source.
 fn scene(
     app: &App,
     slot: u8,
     volume: Option<u8>,
     report: BusReport,
-    usb: UsbCounters,
+    counters: Counters,
     card: Option<CardAnswer>,
-    link: LinkCounters,
 ) -> Scene {
     Scene {
         view: app.view(),
@@ -141,9 +148,10 @@ fn scene(
         light: app.light(),
         battery: report.battery,
         bus: report.answers,
-        usb,
+        usb: counters.usb,
         card,
-        link,
+        link: counters.link,
+        audio: counters.audio,
         shift: app.shift(),
     }
 }
@@ -175,8 +183,11 @@ async fn app_task(
         battery: Battery::Unread,
         answers: BusAnswers::UNREAD,
     };
-    let mut counters = UsbCounters::UNREAD;
-    let mut link = LinkCounters::START;
+    let mut counters = Counters {
+        usb: UsbCounters::UNREAD,
+        link: LinkCounters::START,
+        audio: AudioCounters::START,
+    };
     let mut next_count = Micros(0);
     loop {
         let (event, selected) = match select4(
@@ -188,17 +199,21 @@ async fn app_task(
         .await
         {
             Either4::First(event) => {
-                // The counters of the USB port and the host link change with each report and frame, so a tick reads them once a second, and they draw only while their sheet shows.
+                // The counters change with each report, frame, and sound, so a tick reads them once a second, and they draw only while their sheet shows.
                 if let Event::Tick(at) = event
                     && at >= next_count
                 {
                     next_count = Micros(at.0.saturating_add(COUNT_PERIOD_US));
-                    let read = usb.counters();
-                    let read_link = system.link.get();
-                    let shown = (read != counters && app.view() == View::Sheet(Sheet::Usb))
-                        || (read_link != link && app.view() == View::Sheet(Sheet::Link));
+                    let read = Counters {
+                        usb: usb.counters(),
+                        link: system.link.get(),
+                        audio: system.audio.get(),
+                    };
+                    let view = app.view();
+                    let shown = (read.usb != counters.usb && view == View::Sheet(Sheet::Usb))
+                        || (read.link != counters.link && view == View::Sheet(Sheet::Link))
+                        || (read.audio != counters.audio && view == View::Sheet(Sheet::Audio));
                     counters = read;
-                    link = read_link;
                     if shown {
                         system.scene.signal(scene(
                             &app,
@@ -207,7 +222,6 @@ async fn app_task(
                             report,
                             counters,
                             card_answer,
-                            link,
                         ));
                     }
                 }
@@ -223,15 +237,9 @@ async fn app_task(
             }
             Either4::Third(percent) => {
                 volume = Some(percent);
-                system.scene.signal(scene(
-                    &app,
-                    active,
-                    volume,
-                    report,
-                    counters,
-                    card_answer,
-                    link,
-                ));
+                system
+                    .scene
+                    .signal(scene(&app, active, volume, report, counters, card_answer));
                 continue;
             }
             Either4::Fourth(read) => {
@@ -242,15 +250,9 @@ async fn app_task(
                 if !shown {
                     continue;
                 }
-                system.scene.signal(scene(
-                    &app,
-                    active,
-                    volume,
-                    report,
-                    counters,
-                    card_answer,
-                    link,
-                ));
+                system
+                    .scene
+                    .signal(scene(&app, active, volume, report, counters, card_answer));
                 continue;
             }
         };
@@ -303,15 +305,9 @@ async fn app_task(
             || effects.shift.is_some()
             || effects.card
         {
-            system.scene.signal(scene(
-                &app,
-                active,
-                volume,
-                report,
-                counters,
-                card_answer,
-                link,
-            ));
+            system
+                .scene
+                .signal(scene(&app, active, volume, report, counters, card_answer));
         }
         if let Some(report) = effects.send {
             system

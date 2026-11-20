@@ -11,7 +11,7 @@ use core::convert::Infallible;
 use device_core::{
     app::{Light, View},
     binding::Profile,
-    diagnostics::{BusAnswers, LinkCounters, UsbCounters},
+    diagnostics::{AudioCounters, BusAnswers, LinkCounters, UsbCounters},
     power::Battery,
     settings::Settings,
     shift::Shift,
@@ -79,6 +79,7 @@ async fn show(
             usb: scene.usb,
             card: scene.card,
             link: scene.link,
+            audio: scene.audio,
             shelf: Shelf {
                 names: core::array::from_fn(|index| {
                     u8::try_from(index)
@@ -175,6 +176,7 @@ pub async fn display_task(
         usb: UsbCounters::UNREAD,
         card: None,
         link: LinkCounters::START,
+        audio: AudioCounters::START,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

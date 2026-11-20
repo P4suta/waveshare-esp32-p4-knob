@@ -29,7 +29,8 @@ The [light decision record](../../../../docs/adr/dim-and-turn-off-the-panel-and-
 It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
 The view is one layer, the ring menu, a list, the values of one setting, or a page of soft keys, each with its highlight.
-A list is the system list, the settings list, the display list, the device list, or the tool list.
+A list is the system list, the settings list, the display list, the device list, the diagnostics list, or the tool list.
+The view can also be the battery view or one diagnostics sheet.
 It can also be the readout of one tool, which names its time in whole seconds, so the view changes with each second that the panel has to show.
 The [tools decision record](../../../../docs/adr/reach-the-tools-from-the-system-list-and-run-them-with-the-side-keys.md) states how a person reaches the tools and meets an end.
 An end shows over the screen under it, so a change of that screen keeps the end, and the core moves the tools at the instant of each event.
@@ -311,6 +312,9 @@ The core task reads the `UsbWatch` port on the first tick of each second and kee
 It signals a scene for changed counters only while the sheet `USB` shows, so the counters of a busy link draw no frame elsewhere.
 The serial task counts the frames, the refused frames, and the departures of the program in the shared state.
 The core task reads those counters on the same tick and signals a scene for them only while the sheet `Host link` shows.
+The core names the answer for the output path, which the bus task gives and the sheet `Audio` shows.
+The audio task keeps the last answer and counts what became of each sound in the shared state.
+The core task reads those counters on the same tick too and signals a scene for them only while the sheet `Audio` shows.
 The display task names the profile of each slot for the sheet `Profiles` from the slots that the run holds.
 The USB component queues each set of packets with the count of downs at its arrival and discards a set of an earlier link.
 Its device task drops a set without a host on the interface or without room for its first packet.

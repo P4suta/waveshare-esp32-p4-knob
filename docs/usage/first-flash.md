@@ -136,8 +136,10 @@ Write whether a hiss stays between two ticks while the sound is on.
 Turn the sound back to `Off`, and listen for a pop when the amplifier turns off a tenth of a second after the last tick.
 Start a timer of one minute with the sound off, and check that three tones play with the three pulses of the motor.
 Write how long after the first pulse the first tone starts.
-A device without any sound may have a stream that failed to start, so read the `stream` flag of the start line in the console orientation.
-A flag of `true` leaves the codec, the amplifier, and the speaker to check, and no page or log line shows them yet.
+For a device without any sound, open `Device` and `Audio`, and write the four lines of the page.
+A failed path with refused sounds points at the codec on the bus or at a stream that never started.
+The `stream` flag of the start line separates the two in the console orientation.
+Dropped sounds point at the stream, and counted sounds without a tone point at the frame format, the amplifier, or the speaker.
 
 ## Card
 

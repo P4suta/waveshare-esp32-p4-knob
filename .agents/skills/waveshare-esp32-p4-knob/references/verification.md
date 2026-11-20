@@ -290,6 +290,18 @@ They reject a tick of another loudness or length, a tick that moves a register o
 They reject an amplifier that stays on after a refused step, and a path that stops before the last sample of a signal and the stream lag passed.
 They reject a second ask for one sound of a codec that refuses, and a restored sound that waits for its first tick to start the path.
 They reject a tick that joins or follows a signal and a tick that plays after the stream dropped it.
+The audio page cases reject a signal that counts as anything but one sound and a path other than the last answer of the bus task.
+They reject a refused sound that counts twice, an ask of a stored sound that counts, and a signal that lost samples and counts as a sound.
+They reject a count of sounds that differs from what the speaker played, which a tick that a signal discarded would add to.
+They reject a frame for changed audio counters under the layer view.
+The screen tests reject an audio sheet with another word for a path or a counter on another line.
+The core tests reject an audio row that leaves the end of the device list and a `PWR` key on the audio page that returns elsewhere.
+They reject a diagnostics list of more than five pages and a page that neither that list nor the device list opens.
+They reject a tools list or a display list of more than five rows.
+The audio page first went on the diagnostics list as its sixth row, past the five rows that the interaction reference gives each list.
+The tests named that bound for the system list, the settings list, the device list, and the values of each setting.
+No test named it for the diagnostics list, the tools list, or the display list, so no test failed.
+Tests name the bound for those three lists since then, and the page took a row of the device list.
 They reject a sound that waits for the restart pause of a silent controller.
 They reject a first tone later than two controller periods after the first pulse of the motor signal.
 They reject a damaged or missing settings record that changes the defaults.
@@ -678,6 +690,7 @@ No session has seen the instrument interface on a Mac or the stream of a host ap
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
 No device has shown the card page or mounted a card through the card component, and no session has shared regulator channel 4 with the radio.
 No device has shown the host link page or the profiles page, so no session has compared their lines with what `knobctl` sent and wrote.
+No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
 No Mac has shown what it does with the keys F16 to F19.
 No Mac has shown the app switcher under a hold, and none has taken Command with the Left arrow key without a switcher.
@@ -743,5 +756,6 @@ The card adapter, which holds the wires of the slot, brought the emulated size t
 The counters of the host link brought the host size to 4,952 bytes and the emulated size to 4,072 bytes.
 The audio task, with its buffer of 160 samples, brought the host size to 5,848 bytes and the emulated size to 4,648 bytes.
 The stream adapter and the amplifier line of the bus adapter brought the emulated size to 4,712 bytes.
+The counters of the audio page brought the host size to 5,992 bytes and the emulated size to 4,832 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

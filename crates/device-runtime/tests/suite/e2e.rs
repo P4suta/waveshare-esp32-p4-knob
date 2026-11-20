@@ -3,8 +3,8 @@ use device_core::{
     app::Light,
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
     diagnostics::{
-        Answer, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer, PowerRegisters,
-        UsbCounters,
+        Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, LinkCounters, MotionAnswer,
+        OutputPath, PowerRegisters, UsbCounters,
     },
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -33,8 +33,9 @@ use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
     screen::{
-        BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView, Level, LinkSheet,
-        ProfilesSheet, RingMenu, SettingsList, Shelf, SystemList, ToolView, UsbSheet, ValueList,
+        AudioSheet, BatteryView, BusSheet, CardSheet, DisplayList, Entry, KeyGrid, LayerView,
+        Level, LinkSheet, ProfilesSheet, RingMenu, SettingsList, Shelf, SystemList, ToolView,
+        UsbSheet, ValueList,
     },
 };
 use host_link::{
@@ -3739,5 +3740,218 @@ fn a_tick_during_the_signal_makes_no_sound_and_a_tick_after_it_plays() -> io::Re
     bench.detent(Turn::Clockwise)?;
     bench.advance_us(200_000)?;
     assert_eq!(sizes(&bench.sounds[ticks + 1..]), [tick_of(Loudness::Soft)]);
+    Ok(())
+}
+
+/// Opens the audio page, which the third row of the device list holds, from the layer view of the built-in profile.
+fn open_the_audio_page(bench: &mut Bench<'_>) -> io::Result<()> {
+    open_row(bench, SystemRow::Device)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..2 {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
+    bench.press(Key::Boot)
+}
+
+/// The frame of the audio sheet as the panel takes it in the first minute.
+fn audio_frame(counters: AudioCounters) -> io::Result<Vec<u8>> {
+    audio_frame_at(counters, Shift::MIDDLE)
+}
+
+/// The frame of the audio sheet as the panel takes it in the second minute, at the second offset.
+fn late_audio_frame(counters: AudioCounters) -> io::Result<Vec<u8>> {
+    audio_frame_at(counters, Shift::PATH[1])
+}
+
+/// The frame of the audio sheet as the panel takes it at an offset.
+fn audio_frame_at(counters: AudioCounters, shift: Shift) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    AudioSheet { counters }.draw(&mut canvas);
+    Ok(canvas
+        .turned_pixels(Rotation::Upright, shift)
+        .flat_map(u16::to_le_bytes)
+        .collect())
+}
+
+/// Starts a countdown of one minute, returns to the layer view, and opens the audio page.
+fn open_the_audio_page_over_a_countdown(bench: &mut Bench<'_>) -> io::Result<()> {
+    start_a_minute(bench)?;
+    for _ in 0..3 {
+        bench.press(Key::Power)?;
+    }
+    open_the_audio_page(bench)
+}
+
+/// Runs until the amplifier turns on for the signal of an end, which lies within the next minute.
+fn wait_for_the_signal(bench: &mut Bench<'_>) -> io::Result<()> {
+    for _ in 0..6_500 {
+        if !bench.amplifier.is_empty() {
+            return Ok(());
+        }
+        bench.advance_us(10_000)?;
+    }
+    Err(io::Error::other("the end never started the output path"))
+}
+
+#[test]
+fn the_audio_page_counts_one_signal_and_states_a_stopped_path() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_audio_page_over_a_countdown(&mut bench)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last() == Some(&audio_frame(AudioCounters::START)?),
+        "the page starts with a closed path and every counter at zero"
+    );
+    wait_for_the_signal(&mut bench)?;
+    bench.advance_us(3_000_000)?;
+    assert_eq!(sizes(&bench.sounds).len(), 1, "the end played its signal");
+    // The first input ends the showing of the end and does nothing else, so the page shows again.
+    bench.press(Key::Power)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last()
+            == Some(&late_audio_frame(AudioCounters {
+                path: Some(OutputPath::Stopped),
+                sounds: 1,
+                refused: 0,
+                dropped: 0,
+            })?),
+        "the signal counts as one sound, and the path stopped behind it"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_silent_codec_refuses_each_sound_once_on_the_audio_page() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.store.keep(&SOFT);
+        rig.codec.silence(true);
+    });
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US + PATH_US)?;
+    assert_eq!(
+        rig.codec.refusals(),
+        1,
+        "the stored sound asks once at the start"
+    );
+    open_the_audio_page(&mut bench)?;
+    bench.advance_us(1_100_000)?;
+    let ticks = rig.codec.refusals() - 1;
+    assert!(ticks > 0, "the way to the page ticked");
+    assert!(
+        bench.frames.last()
+            == Some(&audio_frame(AudioCounters {
+                path: Some(OutputPath::Failed),
+                sounds: 0,
+                refused: ticks,
+                dropped: 0,
+            })?),
+        "each of {ticks} ticks counts one refusal, and the ask of the stored sound counts none"
+    );
+    assert_eq!(bench.sounds, []);
+    Ok(())
+}
+
+#[test]
+fn a_stream_that_stalls_drops_a_partly_taken_signal_on_the_audio_page() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_the_audio_page_over_a_countdown(&mut bench)?;
+    wait_for_the_signal(&mut bench)?;
+    bench.advance_us(300_000)?;
+    rig.speaker.block(true);
+    bench.advance_us(1_500_000)?;
+    rig.speaker.block(false);
+    bench.advance_us(2_000_000)?;
+    let [(taken, _, _)] = sizes(&bench.sounds)[..] else {
+        return Err(io::Error::other("the end played another count of rows"));
+    };
+    assert!(
+        (1..signal_samples()).contains(&taken),
+        "the stream took {taken} samples of the signal"
+    );
+    bench.press(Key::Power)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last()
+            == Some(&late_audio_frame(AudioCounters {
+                path: Some(OutputPath::Stopped),
+                sounds: 0,
+                refused: 0,
+                dropped: 1,
+            })?),
+        "a signal that lost samples counts as dropped and not as a sound"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_audio_page_counts_the_ticks_that_played_and_no_tick_that_a_signal_discards() -> io::Result<()>
+{
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&SOFT));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    start_a_minute(&mut bench)?;
+    for _ in 0..3 {
+        bench.press(Key::Power)?;
+    }
+    bench.advance_us(1_000_000)?;
+    let drives = bench.motor.len();
+    // The countdown started less than three seconds ago, so its end lies within the next minute.
+    for _ in 0..6_000 {
+        if bench.motor.len() > drives {
+            break;
+        }
+        bench.advance_us(10_000)?;
+    }
+    assert!(bench.motor.len() > drives, "the countdown never ended");
+    // The first detent ends the showing of the end, and the signal discards the tick of the second one.
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(3_000_000)?;
+    open_the_audio_page(&mut bench)?;
+    bench.advance_us(1_100_000)?;
+    let samples: u64 = bench.sounds.iter().map(|burst| burst.samples).sum();
+    let ticks = samples.saturating_sub(signal_samples()) / tick_samples();
+    assert_eq!(
+        samples,
+        signal_samples() + ticks * tick_samples(),
+        "the speaker played whole sounds"
+    );
+    assert!(ticks > 0, "the way to the page ticked");
+    assert!(
+        bench.frames.last()
+            == Some(&late_audio_frame(AudioCounters {
+                path: Some(OutputPath::Running),
+                sounds: u32::try_from(1 + ticks).map_err(io::Error::other)?,
+                refused: 0,
+                dropped: 0,
+            })?),
+        "the page counts the signal and each of the {ticks} ticks that the speaker played"
+    );
+    Ok(())
+}
+
+#[test]
+fn audio_counters_under_the_layer_view_draw_no_frame() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&SOFT));
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US + 1_000_000)?;
+    let frames = bench.frames.len();
+    for _ in 0..5 {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(1_000_000)?;
+    }
+    assert_eq!(bench.sounds.len(), 5, "each detent ticked");
+    assert_eq!(
+        bench.frames.len(),
+        frames,
+        "counters that change under the layer view draw nothing"
+    );
     Ok(())
 }
