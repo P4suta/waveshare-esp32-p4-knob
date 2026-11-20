@@ -11,6 +11,11 @@ That test once met the missing `curl` on a fresh checkout, and no check had run 
 The document gate requires `AGENTS.md`, which the global ignore file of the development host ignores in every repository.
 The project ignore file takes the root file back, so the repository tracks it and a fresh checkout holds it.
 Before that, a fresh worktree failed the document gate with `AGENTS.md: No such file or directory`.
+Run `mise x -- just fresh-check [revision]` to run the fast gate in a new detached worktree of a revision, `HEAD` by default.
+The worktree holds the tracked files of the revision and no ignored file of this checkout, as the checkout of a hosted workflow does.
+A pass removes the worktree, and a failure leaves it in the temporary directory with its path in the error.
+The command builds every crate again, so run it before a release and after a change to a file that the gate reads outside the tracked tree.
+At `0956031` the command failed on the missing `AGENTS.md`, and at `95d808c` it passed and removed its worktree.
 Run `mise x -- just dependencies` to check the lockfile, the license and source policy, and secrets.
 The dependency task clones an isolated RustSec snapshot and prints its commit.
 Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and maintenance advisories stay visible as warnings.

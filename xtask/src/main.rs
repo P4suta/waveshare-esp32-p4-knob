@@ -34,7 +34,7 @@ mod dependencies;
 mod device;
 mod verify;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, check-assurance, verify-container <proofs|mutations|fuzz|miri> <index>";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, check-assurance, fresh-check [revision], verify-container <proofs|mutations|fuzz|miri> <index>";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const ASSETS: &str = "crates/device-ui/assets";
 const FONT: &str = "upstream/roboto/Roboto.ttf";
@@ -242,6 +242,8 @@ enum Task {
     Bounded(Suite),
     /// Compares the receipt of each bounded suite with the checkout.
     CheckAssurance,
+    /// Runs the fast gate in a new detached worktree of a revision.
+    FreshCheck(String),
     VerifyContainer(Suite, usize),
     /// Writes the device image of a variant to the device on a serial port.
     Flash {
@@ -286,6 +288,7 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
         Some("firmware-probe") => Task::FirmwareProbe,
         Some("verification-image") => Task::VerificationImage,
         Some("check-assurance") => Task::CheckAssurance,
+        Some("fresh-check") => Task::FreshCheck(arguments.next().unwrap_or("HEAD").to_owned()),
         Some("verify-container") => {
             let name = arguments.next().unwrap_or_default();
             let suite = Suite::parse(name).ok_or_else(|| {
@@ -1090,6 +1093,50 @@ fn through_the_runner(arguments: &[&OsStr]) -> Result<Result<(), String>, TaskEr
     })
 }
 
+/// Runs the fast gate in a new detached worktree of a revision, which holds the tracked files of that revision and no ignored file of this checkout.
+///
+/// A pass removes the worktree, and a failed gate leaves it in place and names its path.
+/// Removal without force refuses a worktree that the gate changed, so such a change fails the check too.
+fn fresh_check(revision: &str) -> Result<(), TaskError> {
+    run(
+        "git",
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{revision}^{{commit}}"),
+        ],
+    )?;
+    let worktree = env::temp_dir().join("p4knob-fresh-check");
+    if worktree.exists() {
+        return Err(at(
+            &worktree,
+            "an earlier fresh check left its worktree; remove it with `git worktree remove`",
+        ));
+    }
+    let path = worktree
+        .to_str()
+        .ok_or_else(|| at(&worktree, "the path isn't UTF-8"))?;
+    run("git", &["worktree", "add", "--detach", path, revision])?;
+    println!(
+        "phase=command program=mise args=[\"x\", \"--\", \"just\", \"check\"] directory={path}"
+    );
+    let status = Command::new("mise")
+        .args(["x", "--", "just", "check"])
+        .current_dir(&worktree)
+        .env("MISE_TRUSTED_CONFIG_PATHS", &worktree)
+        .status()
+        .map_err(|error| TaskError(format!("mise: {error}")))?;
+    if !status.success() {
+        return Err(TaskError(format!(
+            "the fast gate failed at {revision}: {status}; the worktree stays at {path}"
+        )));
+    }
+    run("git", &["worktree", "remove", path])?;
+    println!("The fast gate passed in a fresh worktree of {revision}");
+    Ok(())
+}
+
 /// Checks that the flash recipe hands an empty port to the task runner, which refuses it before the flasher starts.
 ///
 /// A recipe that dropped the empty argument would hand the variant over as the port and start the flasher.
@@ -1273,6 +1320,7 @@ fn main() -> ExitCode {
         Task::VerificationImage => verify::image(),
         Task::Bounded(suite) => verify::bounded(suite),
         Task::CheckAssurance => verify::check_assurance(),
+        Task::FreshCheck(revision) => fresh_check(&revision),
         Task::VerifyContainer(suite, index) => verify::inside(suite, index),
     });
     match outcome {

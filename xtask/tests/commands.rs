@@ -129,6 +129,34 @@ fn the_simulator_argument_check_fails_without_the_command_runner_instead_of_pass
 }
 
 #[test]
+fn the_fresh_check_takes_one_revision_at_most() -> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["fresh-check", "HEAD", "surplus"])
+        .output()?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected argument: surplus"));
+    Ok(())
+}
+
+#[test]
+fn the_fresh_check_refuses_an_unknown_revision_before_the_gate_runs() -> std::io::Result<()> {
+    let revision = "refs/heads/p4knob-fresh-check-without-a-branch";
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["fresh-check", revision])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .output()?;
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(diagnostic.contains("git rev-parse"), "{diagnostic}");
+    assert!(diagnostic.contains(revision), "{diagnostic}");
+    assert!(
+        !String::from_utf8_lossy(&output.stdout).contains("program=mise"),
+        "the gate ran without a worktree"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_assurance_gate_takes_no_argument() -> std::io::Result<()> {
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(["check-assurance", "surplus"])

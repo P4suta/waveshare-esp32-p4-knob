@@ -66,6 +66,11 @@ miri:
 check-assurance:
     cargo run --locked --target-dir target/xtask -p xtask -- check-assurance
 
+# Runs the fast gate in a new detached worktree of a revision, which holds no ignored file of this checkout, for example `just fresh-check HEAD`.
+[positional-arguments]
+fresh-check revision="HEAD":
+    cargo run --locked --target-dir target/xtask -p xtask -- fresh-check "$1"
+
 # Writes the device image of a variant to the device on a serial port, for example `just flash /dev/cu.usbmodem1101`.
 [positional-arguments]
 flash port variant="radio-a":
