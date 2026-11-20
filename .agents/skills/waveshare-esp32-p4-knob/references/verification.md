@@ -218,6 +218,9 @@ Each status statement also gives the fewest free bytes of the main stack, and th
 It also fails unless the wait count of the tasks grows from the first statement to the third one.
 The read count shows that the timer callback runs, and the wait count shows that the thread polls the tasks.
 The run of the `knob` program carries its serial port over the standard streams of the emulator and types three console lines.
+It also requires the outcome of the first start of the radio and a statement after it whose wait count grew.
+The emulated chip holds no coprocessor, so the radio reported `failed: ESP_ERR_TIMEOUT`, and the tasks kept running after it.
+Stubs of the radio checks failed their tests on an assertion before the run took them.
 It types a join after the first status statement, `wifi status` after the kept reply, and `wifi forget` after the status reply.
 It fails unless the transcript holds the kept reply with the lengths of the typed credentials, a status reply, and the forgotten reply.
 It also fails when a line of the transcript shows the typed passphrase.
@@ -727,6 +730,11 @@ The fake of the credentials store reads each record through the decoder of the c
 A serial task that skips the decoder hears a refusal of the store for that reason.
 Three temporary changes failed them: a serial task without the decoder, a forget answered as a keep, and a store fault answered as a refused record.
 The station tests of the core take each state with each event, ten failed joins in a row, and a lost link.
+The radio tests of the core take the address of each slot, the record of the hosts, and a first pairing.
+They take a refused pairing and a pairing in the place of a bond.
+They also take an abandoned pairing, a choice under a link, a lost link, a peer that moves to a second slot, and a failed security.
+Stubs failed all eleven tests on an assertion.
+Three temporary changes failed them: a peer kept on two slots, an empty slot that refuses a new host, and an address without the guard of its random part.
 They reject a wait that passes 300 s or skips a doubling, a late report that moves the station, and a forget that leaves no network.
 A stub that kept every state failed six of the seven tests on an assertion, and a late join report that lifted a waiting station failed the seventh.
 A cap four times too long failed the test of the waits, and a failure count that stays failed it and the test of a lost link.
@@ -963,8 +971,8 @@ No device has shown the audio page, so no session has compared its path and its 
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
 No radio link has come up, because the firmware fills its port with a placeholder, so no host has taken a report over the radio.
-The placeholder holds no Bluetooth part, so the wireless list of a device holds the row `Wi-Fi` alone.
-No device has shown that list, and no host has bonded to the device.
+No device has advertised a slot address, and no host has bonded to the device.
+No session has seen a host reconnect after a change of slot, or the earlier host stay out of a pairing.
 No case covers a previous host that never answers the releases of a move, so a move waits for those answers as each send of the link task does.
 No device has taken a step of the input codec, so no session has seen the input path run.
 No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
@@ -1057,5 +1065,6 @@ The two take 7,568 of the 8,192 bytes of the bound.
 The emulated size rose to 4,744 bytes, and the free main stack read 48,172 bytes.
 The console task and its port brought the host size of the future to 6,648 bytes, so the future and the shared state take 7,896 bytes.
 The emulated size rose to 4,880 bytes, and the free main stack read 47,692 bytes.
+The Bluetooth adapter brought the emulated size to 4,984 bytes, and the free main stack read 47,820 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

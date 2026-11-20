@@ -1,5 +1,4 @@
 use crate::{
-    absent::NoRadio,
     audio::{self, Stream},
     bus::Bus,
     card::SdCard,
@@ -11,6 +10,7 @@ use crate::{
     output::output,
     panel::Panel,
     program::Program,
+    radio::{self, RadioHid},
     sampler::{Keys, Knob, Sampler, Switches},
     serial::SerialLink,
     store::{NvsCredentials, NvsProfiles, NvsStore},
@@ -65,7 +65,7 @@ impl Ports for Onboard {
     type Update = OtaSlots;
     type Serial = SerialLink;
     type Program = Program;
-    type Radio = NoRadio;
+    type Radio = RadioHid;
     type Wifi = RadioWifi;
     type NetworkTime = SntpTime;
     type Console = StdioConsole;
@@ -169,8 +169,12 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             log::warn!("system event loop failed to start, so the device joins no network: {error}")
         })
         .ok();
-    // The Bluetooth half waits for the wireless issues that add its adapter.
-    let (wifi_modem, _bluetooth_modem) = peripherals.modem.split();
+    let (wifi_modem, bluetooth_modem) = peripherals.modem.split();
+    // The radio thread starts the coprocessor at once, because hosts look for the keyboard before any network joins.
+    let radio = RadioHid::start(partition.clone().map(|storage| radio::RadioParts {
+        modem: bluetooth_modem,
+        storage,
+    }));
     let wifi = RadioWifi::start(events.map(|events| RadioParts {
         modem: wifi_modem,
         events,
@@ -217,7 +221,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
                 store: store_opened,
                 stream: stream_started,
             }),
-            radio: NoRadio,
+            radio,
             wifi,
             network_time: SntpTime,
             console: StdioConsole::start(),

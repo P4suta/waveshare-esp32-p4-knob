@@ -615,6 +615,13 @@ pub fn probe() -> Result<(), TaskError> {
         device.store_opened,
         transcript.display()
     );
+    match &device.radio {
+        RadioStart::Started => println!("phase=probe program={PROGRAM} radio=started"),
+        RadioStart::Failed(error) => {
+            println!("phase=probe program={PROGRAM} radio=failed radio_error=\"{error}\"");
+        }
+        RadioStart::Waiting => println!("phase=probe program={PROGRAM} radio=waiting"),
+    }
     Ok(())
 }
 

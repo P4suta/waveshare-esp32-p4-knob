@@ -1,6 +1,6 @@
 use xtask::probe::{
     CONSOLE_PASSPHRASE, CONSOLE_REPLIES, DEVICE_STATUSES, DeviceFault, DeviceObservation,
-    console_typing_due, device_settled, device_verdict,
+    RadioStart, console_typing_due, device_settled, device_verdict,
 };
 
 const FUTURE_BOUND: u32 = 4096;
@@ -16,6 +16,8 @@ knob status reads=6950 waits=4 lost=0 main_stack_free=30776
 console wifi kept name=12 passphrase=21
 console wifi state=waiting failures=1 time=unsynced
 console wifi forgot
+knob radio failed: ESP_ERR_TIMEOUT
+knob later reads=60950 waits=40 lost=0 main_stack_free=30700
 ";
 
 fn replacing(line: &str, replacement: &str) -> String {
@@ -42,6 +44,7 @@ fn a_complete_transcript_yields_the_observation() {
             usb_started: false,
             guard_started: true,
             store_opened: true,
+            radio: RadioStart::Failed("ESP_ERR_TIMEOUT".to_owned()),
         })
     );
 }
@@ -249,6 +252,46 @@ fn the_console_typing_follows_the_statement_before_each_line() {
         console_typing_due(COMPLETE, 3),
         None,
         "the plan ends after its last line"
+    );
+}
+
+#[test]
+fn the_start_of_the_radio_has_to_state_its_outcome() {
+    assert_eq!(
+        device_verdict(&without("knob radio failed: ESP_ERR_TIMEOUT"), FUTURE_BOUND),
+        Err(DeviceFault::NoRadioOutcome)
+    );
+    assert_eq!(
+        device_verdict(
+            &replacing("knob radio failed: ESP_ERR_TIMEOUT", "knob radio started"),
+            FUTURE_BOUND
+        )
+        .map(|observation| observation.radio),
+        Ok(RadioStart::Started)
+    );
+}
+
+#[test]
+fn a_program_that_stops_after_the_outcome_of_its_radio_fails() {
+    let last = "knob later reads=60950 waits=40 lost=0 main_stack_free=30700";
+    assert_eq!(
+        device_verdict(&without(last), FUTURE_BOUND),
+        Err(DeviceFault::NoStatusAfterRadio)
+    );
+    assert_eq!(
+        device_verdict(
+            &replacing(
+                last,
+                "knob later reads=60950 waits=4 lost=0 main_stack_free=30700"
+            ),
+            FUTURE_BOUND
+        ),
+        Err(DeviceFault::NoStatusAfterRadio),
+        "a status whose waits stand still shows tasks that stopped"
+    );
+    assert!(
+        !device_settled(&without(last)),
+        "the run waits for a status after the outcome of the radio"
     );
 }
 

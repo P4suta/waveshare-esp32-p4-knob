@@ -2,6 +2,16 @@
 # The fast gate rejects `unsafe` outside firmware/src/ffi, an unrecorded call, and a recorded function that no module calls.
 
 [[module]]
+path = "firmware/src/ffi/ble.rs"
+reason = "The framework reads the base address of the chip, sets the static random address, advertises from it, and removes a bond through C alone."
+functions = [
+  "esp_efuse_mac_get_default",
+  "esp_ble_gap_set_rand_addr",
+  "esp_ble_gap_start_advertising",
+  "esp_ble_remove_bond_device",
+]
+
+[[module]]
 path = "firmware/src/ffi/card.rs"
 reason = "The card component reads the card slot through C alone."
 functions = ["knob_card_check"]

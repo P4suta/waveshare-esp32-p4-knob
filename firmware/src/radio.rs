@@ -1,0 +1,506 @@
+//! The keyboard over Bluetooth Low Energy of the coprocessor, which carries the reports to one of three hosts.
+//!
+//! The radio of the core decides each address, pairing, bond, and link, and the thread of this adapter carries out its asks.
+
+use crate::{
+    ffi::{
+        ble,
+        extconn::RadioLink,
+        hid::{HidDevice, Transport},
+    },
+    store::NvsHosts,
+};
+use core::{
+    future::pending,
+    sync::atomic::{AtomicBool, Ordering},
+};
+use device_core::{
+    hid::Report,
+    radio::{Advertisement, Hosts, Peer, Radio, RadioAsk, RadioEvent},
+    settings::RadioHost,
+};
+use device_runtime::ports::{BluetoothIo, HidIo, LinkLost, StoreFault};
+use embassy_time::Timer;
+use esp_idf_svc::{
+    bt::{
+        BdAddr, Ble, BtDriver, BtStatus, BtUuid,
+        ble::gap::{
+            AdvConfiguration, AppearanceCategory, AuthenticationRequest, BleGapEvent, EspBleGap,
+            IOCapabilities, KeyMask, SecurityConfiguration,
+        },
+    },
+    hal::{cpu::Core, modem::BluetoothModem, task::thread::ThreadSpawnConfiguration},
+    nvs::EspDefaultNvsPartition,
+    sys::{ESP_FAIL, EspError},
+};
+use std::{
+    collections::VecDeque,
+    ffi::CStr,
+    sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel},
+    thread,
+    time::{Duration, Instant},
+};
+
+/// The name that hosts list.
+const DEVICE_NAME: &CStr = c"P4 knob";
+/// The stack of the radio thread, which starts the coprocessor and the Bluetooth host.
+const STACK_BYTES: usize = 12_288;
+/// The orders, the changes, and the events of the stack that wait between two parts at most.
+const QUEUE: usize = 16;
+/// The time between two reads of the changes of the radio thread, which bounds the delay of a change of the link.
+const POLL_MILLISECONDS: u64 = 20;
+/// The time between two looks of the radio thread at the events of the input profile.
+const WATCH: Duration = Duration::from_millis(10);
+/// The longest wait of the radio thread for the stack to confirm one step of the advertising.
+const STEP_LIMIT: Duration = Duration::from_millis(500);
+/// The longest wait for the input profile to start.
+const PROFILE_LIMIT: Duration = Duration::from_secs(5);
+/// The first and the longest wait between two failed starts of the coprocessor.
+const FIRST_RETRY: Duration = Duration::from_secs(30);
+const LONGEST_RETRY: Duration = Duration::from_secs(600);
+/// The service of the input profile, which the advertising names.
+const INPUT_SERVICE: u128 = 0x0000_1812_0000_1000_8000_0080_5F9B_34FB;
+/// The advertising flags of a slot that hosts find: general discovery, without Classic Bluetooth.
+const DISCOVERABLE: u8 = 0x06;
+/// The advertising flags of a slot that hosts that look for a new device don't find.
+const HIDDEN: u8 = 0x04;
+/// The bytes of the longest key that the stack offers.
+const KEY_BYTES: u8 = 16;
+
+/// The first start of the coprocessor of the radio reached its outcome, which the status thread of the program waits for.
+static SETTLED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the first start of the coprocessor of the radio reached its outcome or the board holds no radio.
+#[must_use]
+pub fn settled() -> bool {
+    SETTLED.load(Ordering::Acquire)
+}
+
+type Gap = EspBleGap<'static, Ble, BtDriver<'static, Ble>>;
+
+/// What the board hands the radio thread.
+pub struct RadioParts {
+    pub modem: BluetoothModem<'static>,
+    pub storage: EspDefaultNvsPartition,
+}
+
+/// One call of the port, with the generation of the link that a choice or a pairing begins.
+enum Order {
+    Choose { generation: u32, host: RadioHost },
+    Pair { generation: u32 },
+    Report(Report),
+}
+
+/// The keyboard over Bluetooth Low Energy, which a thread of its own starts and drives.
+///
+/// Each choice and pairing begins a generation, and the port drops a change of the link of an earlier generation.
+/// A port whose thread failed to start reports no link and holds no radio.
+pub struct RadioHid {
+    orders: Option<SyncSender<Order>>,
+    changes: Option<Receiver<(u32, bool)>>,
+    generation: u32,
+    up: bool,
+}
+
+impl RadioHid {
+    /// Starts the radio thread on the second core, or a port without a thread for missing parts.
+    #[must_use]
+    pub fn start(parts: Option<RadioParts>) -> Self {
+        let absent = Self {
+            orders: None,
+            changes: None,
+            generation: 0,
+            up: false,
+        };
+        let Some(parts) = parts else {
+            SETTLED.store(true, Ordering::Release);
+            return absent;
+        };
+        let (orders, taken) = sync_channel(QUEUE);
+        let (reports, changes) = sync_channel(QUEUE);
+        let pinned = ThreadSpawnConfiguration {
+            pin_to_core: Some(Core::Core1),
+            stack_size: STACK_BYTES,
+            ..ThreadSpawnConfiguration::default()
+        }
+        .set();
+        let spawned = thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn(move || serve(parts, &taken, &reports));
+        if let Err(error) = pinned.and_then(|()| ThreadSpawnConfiguration::default().set()) {
+            log::warn!("radio thread takes the default spawn settings: {error}");
+        }
+        match spawned {
+            Ok(_) => Self {
+                orders: Some(orders),
+                changes: Some(changes),
+                ..absent
+            },
+            Err(error) => {
+                log::warn!(
+                    "radio thread failed to start, so no host takes reports over the radio: {error}"
+                );
+                SETTLED.store(true, Ordering::Release);
+                absent
+            }
+        }
+    }
+
+    fn order(&self, order: Order) -> bool {
+        self.orders
+            .as_ref()
+            .is_some_and(|orders| orders.try_send(order).is_ok())
+    }
+}
+
+impl BluetoothIo for RadioHid {
+    fn present(&self) -> bool {
+        self.orders.is_some()
+    }
+
+    fn choose(&mut self, host: RadioHost) {
+        self.generation = self.generation.wrapping_add(1);
+        self.up = false;
+        if !self.order(Order::Choose {
+            generation: self.generation,
+            host,
+        }) {
+            log::warn!("radio choice of host {} dropped", host.number());
+        }
+    }
+
+    fn pair(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.up = false;
+        if !self.order(Order::Pair {
+            generation: self.generation,
+        }) {
+            log::warn!("radio pairing dropped");
+        }
+    }
+}
+
+impl HidIo for RadioHid {
+    async fn changed(&mut self) -> bool {
+        loop {
+            let Some(changes) = self.changes.as_ref() else {
+                return pending().await;
+            };
+            match changes.try_recv() {
+                Ok((generation, up)) if generation == self.generation && up != self.up => {
+                    self.up = up;
+                    return up;
+                }
+                // A change of an earlier generation or a repeat of the level never counts.
+                Ok(_) => {}
+                Err(TryRecvError::Empty) => Timer::after_millis(POLL_MILLISECONDS).await,
+                Err(TryRecvError::Disconnected) => return pending().await,
+            }
+        }
+    }
+
+    async fn send(&mut self, report: Report) -> Result<(), LinkLost> {
+        // A notification of the input profile has no answer, so a report that the thread took counts as taken.
+        if self.up && self.order(Order::Report(report)) {
+            Ok(())
+        } else {
+            Err(LinkLost)
+        }
+    }
+}
+
+/// What the stack reported to the radio thread.
+#[derive(Clone, Copy)]
+enum Stack {
+    AdvertisingStopped,
+    AddressSet,
+    AdvertisingConfigured,
+    AdvertisingStarted,
+    SecurityRequest(BdAddr),
+    Authenticated {
+        address: BdAddr,
+        random: bool,
+        success: bool,
+    },
+}
+
+/// Turns one event of the stack into what the radio thread takes, or none for an event that it ignores.
+///
+/// The stack reports many more events than the radio takes, so the conversion picks each taken event by itself.
+fn stack(event: &BleGapEvent<'_>) -> Option<Stack> {
+    if let BleGapEvent::SecurityRequest { bd_addr } = event {
+        return Some(Stack::SecurityRequest(*bd_addr));
+    }
+    if let BleGapEvent::AuthenticationComplete {
+        bd_addr,
+        random,
+        status,
+    } = event
+    {
+        return Some(Stack::Authenticated {
+            address: *bd_addr,
+            random: *random,
+            success: matches!(status, BtStatus::Success),
+        });
+    }
+    if let BleGapEvent::AdvertisingStopped(_) = event {
+        return Some(Stack::AdvertisingStopped);
+    }
+    if let BleGapEvent::StaticRandomAddressConfigured(_) = event {
+        return Some(Stack::AddressSet);
+    }
+    if let BleGapEvent::AdvertisingConfigured(_) = event {
+        return Some(Stack::AdvertisingConfigured);
+    }
+    if let BleGapEvent::AdvertisingStarted(_) = event {
+        return Some(Stack::AdvertisingStarted);
+    }
+    None
+}
+
+/// The Bluetooth host, the input profile, and the radio of the core, which the radio thread keeps in its frame.
+struct Host {
+    gap: Gap,
+    hid: HidDevice,
+    events: Receiver<Stack>,
+    /// Events of the stack that arrived while the thread waited for another one.
+    held: VecDeque<Stack>,
+    radio: Radio,
+    store: NvsHosts,
+    /// The peer that asked for security or authenticated last, which a disconnect and an answer address.
+    peer: Option<BdAddr>,
+    generation: u32,
+}
+
+/// Starts the coprocessor, retrying with a growing wait, and reports the outcome of the first start.
+fn start_link() -> RadioLink {
+    let mut wait = FIRST_RETRY;
+    loop {
+        match RadioLink::start() {
+            Ok(link) => {
+                if !SETTLED.swap(true, Ordering::AcqRel) {
+                    println!("knob radio started");
+                }
+                return link;
+            }
+            Err(error) => {
+                if !SETTLED.swap(true, Ordering::AcqRel) {
+                    println!("knob radio failed: {error}");
+                }
+                log::warn!(
+                    "radio failed to start the coprocessor and tries again in {} s: {error}",
+                    wait.as_secs()
+                );
+                thread::sleep(wait);
+                wait = (wait * 2).min(LONGEST_RETRY);
+            }
+        }
+    }
+}
+
+/// Starts the Bluetooth host and the input profile on the running coprocessor.
+fn start_host(parts: RadioParts) -> Result<Host, EspError> {
+    let RadioParts { modem, storage } = parts;
+    let gap = EspBleGap::new(BtDriver::new(modem, Some(storage.clone()))?)?;
+    let (stacked, events) = sync_channel(QUEUE);
+    gap.subscribe(move |event| {
+        if let Some(event) = stack(&event)
+            && stacked.try_send(event).is_err()
+        {
+            log::warn!("radio event of the stack dropped");
+        }
+    })?;
+    // The radio hands out no key of its own identity, so each slot address stays the identity that a host bonds.
+    gap.set_security_conf(&SecurityConfiguration {
+        auth_req_mode: AuthenticationRequest::SecureBonding,
+        io_capabilities: IOCapabilities::NoInputNoOutput,
+        initiator_key: Some(KeyMask::EncryptionKey | KeyMask::IdentityResolvingKey),
+        responder_key: Some(KeyMask::EncryptionKey),
+        max_key_size: Some(KEY_BYTES),
+        ..SecurityConfiguration::default()
+    })?;
+    gap.set_device_name_cstr(DEVICE_NAME)?;
+    let hid = HidDevice::start(Transport::LowEnergy, DEVICE_NAME)?;
+    let started = Instant::now();
+    while !hid.events().started() {
+        if started.elapsed() > PROFILE_LIMIT {
+            log::warn!("radio input profile reported no start");
+            break;
+        }
+        thread::sleep(WATCH);
+    }
+    let chip = ble::chip_address()?;
+    let mut store = NvsHosts::open(Some(storage));
+    let hosts = store.load().unwrap_or_default();
+    Ok(Host {
+        gap,
+        hid,
+        events,
+        held: VecDeque::new(),
+        radio: Radio::new(chip, hosts, RadioHost::First),
+        store,
+        peer: None,
+        generation: 0,
+    })
+}
+
+impl Host {
+    /// Waits for one event of the stack and holds every other event that arrives first.
+    fn await_event(&mut self, wanted: fn(&Stack) -> bool) -> bool {
+        let deadline = Instant::now() + STEP_LIMIT;
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match self.events.recv_timeout(left) {
+                Ok(event) if wanted(&event) => return true,
+                Ok(event) => self.held.push_back(event),
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return false,
+            }
+        }
+        false
+    }
+
+    /// Stops any advertising, sets the address of the slot, and advertises it.
+    fn advertise(&mut self, advertisement: Advertisement) -> Result<(), EspError> {
+        // A radio that doesn't advertise refuses the stop, which the change of address needs anyway.
+        if self.gap.stop_advertising().is_ok() {
+            self.await_event(|event| matches!(event, Stack::AdvertisingStopped));
+        }
+        ble::set_static_address(advertisement.address)?;
+        self.await_event(|event| matches!(event, Stack::AddressSet));
+        self.gap.set_adv_conf(&AdvConfiguration {
+            include_name: true,
+            include_txpower: true,
+            appearance: AppearanceCategory::HumanInterfaceDevice,
+            service_uuid: Some(BtUuid::uuid128(INPUT_SERVICE)),
+            flag: if advertisement.discoverable {
+                DISCOVERABLE
+            } else {
+                HIDDEN
+            },
+            ..AdvConfiguration::default()
+        })?;
+        self.await_event(|event| matches!(event, Stack::AdvertisingConfigured));
+        ble::advertise()?;
+        self.await_event(|event| matches!(event, Stack::AdvertisingStarted));
+        Ok(())
+    }
+
+    /// Carries out the asks of one event of the radio of the core, in order.
+    fn take(&mut self, event: RadioEvent, reports: &SyncSender<(u32, bool)>) {
+        let asks = self.radio.take(event);
+        for ask in asks.as_slice() {
+            let done = match *ask {
+                RadioAsk::Disconnect => match self.peer {
+                    Some(peer) => self.gap.disconnect(peer),
+                    None => Ok(()),
+                },
+                RadioAsk::Advertise(advertisement) => self.advertise(advertisement),
+                RadioAsk::Accept(accept) => match self.peer {
+                    Some(peer) => self.gap.security_rsp(peer, accept),
+                    None => Ok(()),
+                },
+                RadioAsk::Keep(hosts) => self.keep(&hosts),
+                RadioAsk::Forget(peer) => ble::forget_bond(peer.address),
+                RadioAsk::Link(up) => {
+                    if reports.try_send((self.generation, up)).is_err() {
+                        log::warn!("radio change of the link dropped");
+                    }
+                    Ok(())
+                }
+            };
+            if let Err(error) = done {
+                log::warn!("radio step failed: {error}");
+            }
+        }
+    }
+
+    fn keep(&mut self, hosts: &Hosts) -> Result<(), EspError> {
+        self.store
+            .save(hosts)
+            .map_err(|StoreFault| EspError::from_infallible::<ESP_FAIL>())
+    }
+
+    /// Turns one event of the stack into an event of the radio of the core.
+    fn stacked(&mut self, event: Stack) -> Option<RadioEvent> {
+        match event {
+            Stack::SecurityRequest(peer) => {
+                self.peer = Some(peer);
+                Some(RadioEvent::SecurityRequest)
+            }
+            Stack::Authenticated {
+                address,
+                random,
+                success,
+            } => {
+                self.peer = Some(address);
+                Some(if success {
+                    RadioEvent::Secured(Peer {
+                        random,
+                        address: address.into(),
+                    })
+                } else {
+                    RadioEvent::Unsecured
+                })
+            }
+            Stack::AdvertisingStopped
+            | Stack::AddressSet
+            | Stack::AdvertisingConfigured
+            | Stack::AdvertisingStarted => None,
+        }
+    }
+}
+
+/// Starts the coprocessor and the host, then carries out the orders of the port and the events of the stack until the port drops.
+fn serve(parts: RadioParts, orders: &Receiver<Order>, reports: &SyncSender<(u32, bool)>) {
+    let _link = start_link();
+    let mut host = match start_host(parts) {
+        Ok(host) => host,
+        Err(error) => {
+            log::warn!(
+                "radio failed to start the Bluetooth host, so no host takes reports over the radio: {error}"
+            );
+            return;
+        }
+    };
+    let advertisement = host.radio.advertisement();
+    if let Err(error) = host.advertise(advertisement) {
+        log::warn!("radio failed to advertise: {error}");
+    }
+    loop {
+        match orders.recv_timeout(WATCH) {
+            Ok(Order::Choose {
+                generation,
+                host: chosen,
+            }) => {
+                host.generation = generation;
+                host.take(RadioEvent::Choose(chosen), reports);
+            }
+            Ok(Order::Pair { generation }) => {
+                host.generation = generation;
+                host.take(RadioEvent::Pair, reports);
+            }
+            Ok(Order::Report(report)) => {
+                if let Err(error) = host.hid.report(report) {
+                    log::warn!("radio report dropped: {error}");
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        let profile = host.hid.events();
+        if profile.connected() {
+            host.take(RadioEvent::Connected, reports);
+        }
+        while let Some(event) = host
+            .held
+            .pop_front()
+            .or_else(|| host.events.try_recv().ok())
+        {
+            if let Some(event) = host.stacked(event) {
+                host.take(event, reports);
+            }
+        }
+        if profile.disconnected() {
+            host.take(RadioEvent::Disconnected, reports);
+        }
+    }
+}

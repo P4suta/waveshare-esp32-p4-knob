@@ -262,8 +262,21 @@ A pairing takes the same releases and counts the radio as lost until a new host 
 The radio adapter keeps the bond of the chosen host until a new host bonds, so a pairing that ends without a new host leaves the earlier host in place.
 The core forgets what was down on a lost link.
 A link that stops carrying while its host stays takes the releases of every report from the link task first.
-The firmware fills the radio port with a placeholder whose link never comes up, until the Bluetooth issue drives the radio of the coprocessor.
-The placeholder states that the board holds no Bluetooth part, so the wireless list of the firmware holds the row `Wi-Fi` alone.
+The firmware fills the radio port with `RadioHid` of `radio.rs`, whose thread on the second core starts the coprocessor at once.
+The thread then starts the Bluetooth host and the input profile over Bluetooth Low Energy, and it carries out the asks of the radio of the core in order.
+The radio of the core decides the address of each slot, each pairing and bond, and the link, as the [host address decision record](../../../../docs/adr/give-each-radio-host-an-address-of-its-own-and-a-fresh-one-for-each-pairing.md) states.
+Each slot advertises its own static random address, which the core derives from the base address of the chip, the slot, and a pairing count.
+An empty slot and a pairing accept a new host and let hosts that look for a new device find the slot.
+A slot with a bond refuses a pairing and drops a peer of another bond.
+A pairing advertises the next count of the slot, so the earlier host can't reconnect into it, and the earlier bond stays until a new host bonds.
+The stack keeps one bond for each peer, so a peer that bonds a second slot leaves its first one.
+The thread changes the address after the stack confirms the stop of the advertising, because the stack refuses a new address while it advertises.
+The radio hands out no key of its own identity, so each slot address stays the identity that a host bonds.
+The port tags each change of the link with the generation of the last choice or pairing and drops a change of an earlier generation.
+A report reaches the thread at once and counts as taken, because a notification of the input profile has no answer.
+The thread tries a failed start of the coprocessor again after 30 s and doubles the wait up to 600 s.
+The store keeps the record of the hosts in the entry `radio_hosts` of the namespace `knob`.
+The port states that the board holds the Bluetooth part once its thread started with the radio parts.
 The firmware keeps the credentials record in the entry `credentials` of the namespace `knob` in the storage partition, and a forget removes that entry.
 A store whose partition failed to open refuses each keep and forget, and its logs name the error of the framework and never a byte of the record.
 It refuses each load too, and the network task counts a refused load or a missing entry as no credentials.
@@ -382,7 +395,7 @@ The wait runs on the thread of the device tasks, so every task waits for each co
 The link has one frame, so the copier writes into the frame that the stream reads.
 The framework sends a command and a read over the command channel at low power speed.
 A command waits for room in the command queue of the link without a time limit, and that path checks nothing about the stream.
-The module `absent.rs` holds the placeholder `NoRadio` of the Bluetooth part until the Bluetooth issue replaces it.
+One start of the coprocessor serves both radio adapters: a start after a successful one returns at once, and a start during another one waits for it.
 The controller port takes the adapter of `bus.rs`, which holds the shared bus and the reset line of the capacitive controller.
 Each write and each read runs as one bus transfer to the address of the controller in the board crate, and it waits at most 20 ms.
 The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.

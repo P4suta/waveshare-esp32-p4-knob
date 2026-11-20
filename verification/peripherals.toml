@@ -7,10 +7,6 @@
 # A placeholder stands for an adapter that later work adds, and it names that work.
 # A deferral names later work, and the gate rejects one that no record uses.
 
-[[deferral]]
-name = "wireless"
-reason = "The Bluetooth issue adds the radio port of the coprocessor and its pairing."
-
 
 [[peripheral]]
 name = "system timer"
@@ -102,9 +98,9 @@ cases = [
   "a_change_of_the_radio_under_the_usb_link_reaches_no_host",
 ]
 simulator = { commands = ["radio"], outputs = ["radio"] }
-diagnostics = { deferred = "wireless" }
+diagnostics = { none = "The Bluetooth list shows the chosen host, and no page counts the reports of the radio." }
 settings = { none = "The record of the radio hosts names the setting that chooses the host of the link." }
-firmware = { placeholder = "NoRadio", deferred = "wireless" }
+firmware = { adapter = "RadioHid" }
 
 [[peripheral]]
 name = "radio hosts"
@@ -123,9 +119,9 @@ cases = [
   "a_board_with_neither_radio_part_hides_the_wireless_row",
 ]
 simulator = { commands = ["radio"], outputs = ["radio", "pair"] }
-diagnostics = { deferred = "wireless" }
+diagnostics = { none = "The Bluetooth list shows the chosen host." }
 settings = { items = ["radio_host"] }
-firmware = { placeholder = "NoRadio", deferred = "wireless" }
+firmware = { adapter = "RadioHid" }
 
 [[peripheral]]
 name = "usb counters"

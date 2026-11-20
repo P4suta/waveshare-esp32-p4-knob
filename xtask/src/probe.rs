@@ -18,6 +18,8 @@ const DISPLAY_CLOCK: &str = "display clock accepted";
 /// The start of each statement about the start of the coprocessor.
 const RADIO: &str = "radio ";
 const RADIO_AGAIN: &str = "radio again ";
+/// The start of the statement that the device program prints once after the outcome of its radio.
+const LATER: &str = "later ";
 /// The start of each statement about a check of the card slot.
 const CARD: &str = "card answered ";
 const CARD_AGAIN: &str = "card again answered ";
@@ -326,7 +328,7 @@ pub fn verdict(transcript: &str, lowest_revision: u16) -> Result<Observation, Pr
 }
 
 /// What the device program printed on the emulated chip.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceObservation {
     /// The size of the future of the device tasks.
     pub future_bytes: u32,
@@ -344,6 +346,8 @@ pub struct DeviceObservation {
     pub guard_started: bool,
     /// Whether the settings store opened its partition.
     pub store_opened: bool,
+    /// What the start of the radio did, which a status statement after it shows the program survive.
+    pub radio: RadioStart,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -372,6 +376,10 @@ pub enum DeviceFault {
     NoConsoleReply(&'static str),
     /// A line of the transcript shows the passphrase that the probe typed.
     ConsoleEcho,
+    /// The program stated no outcome of the start of the radio.
+    NoRadioOutcome,
+    /// No status statement after the outcome of the radio shows a wait count that grew, so the tasks stopped.
+    NoStatusAfterRadio,
 }
 
 impl fmt::Display for DeviceFault {
@@ -405,6 +413,12 @@ impl fmt::Display for DeviceFault {
             Self::ConsoleEcho => {
                 formatter.write_str("a line of the transcript shows the passphrase that the probe typed")
             }
+            Self::NoRadioOutcome => {
+                formatter.write_str("device program stated no outcome of the start of the radio")
+            }
+            Self::NoStatusAfterRadio => formatter.write_str(
+                "no status after the outcome of the radio shows a wait count that grew",
+            ),
         }
     }
 }
@@ -447,7 +461,10 @@ pub fn device_settled(transcript: &str) -> bool {
     let replied = CONSOLE_REPLIES
         .last()
         .is_some_and(|reply| replied(transcript, reply));
-    transcript.lines().any(crash) || (statuses(transcript).count() >= DEVICE_STATUSES && replied)
+    transcript.lines().any(crash)
+        || (statuses(transcript).count() >= DEVICE_STATUSES
+            && replied
+            && later_waits(transcript).is_some())
 }
 
 /// Whether a line of the transcript starts with a reply of the console.
@@ -483,6 +500,27 @@ fn statuses(transcript: &str) -> impl Iterator<Item = Status> {
                 main_stack_free: field(fields, "main_stack_free")?,
             })
         })
+}
+
+/// The outcome of the start of the radio of the device program, with the statements that follow it.
+fn device_radio(transcript: &str) -> Option<(RadioStart, impl Iterator<Item = &str>)> {
+    let mut statements = device_statements(transcript);
+    let outcome =
+        statements
+            .by_ref()
+            .find_map(|statement| match statement.strip_prefix(RADIO)? {
+                "started" => Some(RadioStart::Started),
+                failed => failed
+                    .strip_prefix("failed: ")
+                    .map(|error| RadioStart::Failed(error.to_owned())),
+            })?;
+    Some((outcome, statements))
+}
+
+/// The wait count of the first statement after the outcome of the radio, which the status thread prints once.
+fn later_waits(transcript: &str) -> Option<u32> {
+    let (_, mut after) = device_radio(transcript)?;
+    after.find_map(|statement| field(statement.strip_prefix(LATER)?, "waits"))
 }
 
 /// Judges one emulator transcript of the device program.
@@ -555,6 +593,10 @@ pub fn device_verdict(
     if transcript.contains(CONSOLE_PASSPHRASE) {
         return Err(DeviceFault::ConsoleEcho);
     }
+    let (radio, _) = device_radio(transcript).ok_or(DeviceFault::NoRadioOutcome)?;
+    if later_waits(transcript).is_none_or(|waits| waits <= last.waits) {
+        return Err(DeviceFault::NoStatusAfterRadio);
+    }
     Ok(DeviceObservation {
         future_bytes,
         reads: last.reads,
@@ -565,6 +607,7 @@ pub fn device_verdict(
         usb_started,
         guard_started,
         store_opened,
+        radio,
     })
 }
 

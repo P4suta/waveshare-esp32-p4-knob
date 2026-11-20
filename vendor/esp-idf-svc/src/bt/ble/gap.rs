@@ -428,6 +428,8 @@ pub enum BleGapEvent<'a> {
     AuthenticationComplete {
         // TODO: More fields here
         bd_addr: BdAddr,
+        /// The identity of the peer is a random address rather than a public one.
+        random: bool,
         status: BtStatus,
     },
     // TODO: Parameters
@@ -631,6 +633,11 @@ impl<'a> From<(esp_gap_ble_cb_event_t, &'a esp_ble_gap_cb_param_t)> for BleGapEv
                 }
                 esp_gap_ble_cb_event_t_ESP_GAP_BLE_AUTH_CMPL_EVT => Self::AuthenticationComplete {
                     bd_addr: param.ble_security.auth_cmpl.bd_addr.into(),
+                    random: matches!(
+                        param.ble_security.auth_cmpl.addr_type,
+                        esp_ble_addr_type_t_BLE_ADDR_TYPE_RANDOM
+                            | esp_ble_addr_type_t_BLE_ADDR_TYPE_RPA_RANDOM
+                    ),
                     status: if param.ble_security.auth_cmpl.success {
                         BtStatus::Success
                     } else {

@@ -17,6 +17,7 @@ pub mod profile;
 #[cfg(kani)]
 mod proofs;
 pub mod pump;
+pub mod radio;
 pub mod record;
 pub mod registry;
 pub mod settings;

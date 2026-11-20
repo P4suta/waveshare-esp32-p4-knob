@@ -42,7 +42,10 @@ fn report(requests: &SyncSender<BdAddr>, event: &BleGapEvent<'_>) {
         if requests.try_send(*bd_addr).is_err() {
             println!("bt pairing request from {bd_addr} was dropped");
         }
-    } else if let BleGapEvent::AuthenticationComplete { bd_addr, status } = event {
+    } else if let BleGapEvent::AuthenticationComplete {
+        bd_addr, status, ..
+    } = event
+    {
         println!("bt pairing with {bd_addr} finished with {status:?}");
     }
 }

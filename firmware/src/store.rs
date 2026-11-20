@@ -1,4 +1,7 @@
-use device_core::settings::RECORD_BYTES;
+use device_core::{
+    radio::{self, Hosts},
+    settings::RECORD_BYTES,
+};
 use device_runtime::ports::{CredentialsStore, ProfileStore, SettingsStore, StoreFault};
 use esp_idf_svc::nvs::{EspDefaultNvs, EspDefaultNvsPartition};
 
@@ -10,6 +13,8 @@ const SETTINGS: &str = "settings";
 const PROFILES: [&str; 4] = ["profile0", "profile1", "profile2", "profile3"];
 /// The entry that holds the credentials record of one Wi-Fi network.
 const CREDENTIALS: &str = "credentials";
+/// The entry that holds the record of the radio hosts.
+const RADIO_HOSTS: &str = "radio_hosts";
 
 /// The settings record in the non-volatile storage partition of the framework.
 ///
@@ -98,6 +103,61 @@ impl ProfileStore for NvsProfiles {
         let key = PROFILES.get(usize::from(slot)).ok_or(StoreFault)?;
         entries.set_blob(key, record).map_err(|error| {
             log::warn!("profile store took no record for slot {slot}: {error}");
+            StoreFault
+        })
+    }
+}
+
+/// The record of the radio hosts in the non-volatile storage partition of the framework.
+///
+/// A store whose partition failed to open loads no hosts and takes no record.
+pub struct NvsHosts {
+    entries: Option<EspDefaultNvs>,
+}
+
+impl NvsHosts {
+    /// Opens the namespace of the device in the default partition.
+    #[must_use]
+    pub fn open(partition: Option<EspDefaultNvsPartition>) -> Self {
+        let entries = partition.and_then(|partition| {
+            EspDefaultNvs::new(partition, NAMESPACE, true)
+                .inspect_err(|error| log::warn!("radio host store failed to open: {error}"))
+                .ok()
+        });
+        Self { entries }
+    }
+
+    /// Reads the hosts, or none for a missing entry or a record that the decoder of the core refuses.
+    #[must_use]
+    pub fn load(&mut self) -> Option<Hosts> {
+        let entries = self.entries.as_ref()?;
+        let mut record = [0; radio::RECORD_CAPACITY];
+        match entries.get_blob(RADIO_HOSTS, &mut record) {
+            Ok(Some(stored)) => radio::decode(stored)
+                .inspect_err(|fault| {
+                    log::warn!("radio host store holds no valid record: {fault:?}")
+                })
+                .ok(),
+            Ok(None) => None,
+            Err(error) => {
+                log::warn!("radio host store gave no record: {error}");
+                None
+            }
+        }
+    }
+
+    /// Writes the hosts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the partition failed to open or took no record.
+    pub fn save(&mut self, hosts: &Hosts) -> Result<(), StoreFault> {
+        let entries = self.entries.as_ref().ok_or(StoreFault)?;
+        let mut record = [0; radio::RECORD_CAPACITY];
+        let length = radio::encode(hosts, &mut record).map_err(|_| StoreFault)?;
+        let bytes = record.get(..length).ok_or(StoreFault)?;
+        entries.set_blob(RADIO_HOSTS, bytes).map_err(|error| {
+            log::warn!("radio host store took no record: {error}");
             StoreFault
         })
     }

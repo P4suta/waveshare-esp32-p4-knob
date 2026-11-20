@@ -1,3 +1,4 @@
+pub mod ble;
 pub mod card;
 pub mod chip;
 pub mod extconn;

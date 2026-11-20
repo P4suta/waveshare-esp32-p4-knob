@@ -16,17 +16,23 @@ use p4knob_firmware::{
     board::{self, Started},
     ffi::chip,
     panel::Panel,
+    radio,
     sampler::Sampler,
     store::NvsProfiles,
     time,
 };
-use std::{thread, time::Duration};
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 /// The status statements that follow the start, which the emulator probe reads.
 const STATUSES: u32 = 3;
 /// The time between two status statements, which holds more than one pause of a task that starts again.
 const STATUS_PERIOD: Duration = Duration::from_millis(1500);
 const STATUS_STACK_BYTES: usize = 4096;
+/// The longest wait for the first start of the radio, which a coprocessor that never answers ends after about 26 s.
+const RADIO_LIMIT: Duration = Duration::from_secs(60);
 
 /// The fewest free bytes of the main stack so far, as a field of a statement.
 fn main_stack_free() -> String {
@@ -51,6 +57,20 @@ fn report_status() {
                     main_stack_free()
                 );
             }
+            // One more statement after the first start of the radio shows that the tasks outlive its outcome.
+            let waited = Instant::now();
+            while !radio::settled() && waited.elapsed() < RADIO_LIMIT {
+                thread::sleep(STATUS_PERIOD);
+            }
+            thread::sleep(STATUS_PERIOD);
+            println!(
+                "knob later reads={} waits={} panel_resets={} lost={} main_stack_free={}",
+                Sampler::reads(),
+                time::waits(),
+                Panel::resets(),
+                Sampler::lost(),
+                main_stack_free()
+            );
         });
     if let Err(error) = printed {
         println!("knob status thread failed: {error}");
