@@ -603,6 +603,7 @@ A failed start of the coprocessor stops slot 1 alone and keeps the host running 
 The C component `knob_coprocessor` wraps the boot and the firmware load of the coprocessor component at link time.
 A start that reached the firmware load makes each later start fail with `ESP_ERR_INVALID_STATE`, because the coprocessor component gives back neither its receive task nor the state of the link.
 A start that failed at its boot hands its slot and its claim back, so a later start runs again.
+A bus start of the component that fails after it allocated its host also releases that host, so a later start doesn't meet a stale host.
 Each wrapping function calls the original through the name that the wrap resolves, so a program without the wraps fails to link.
 The image check of the task runner requires the four wrapping functions in each program.
 A departure of the program resets the frame decoder, and a reply or a host action that finds no program goes nowhere.
@@ -824,7 +825,7 @@ At its end, the session removes both containers and their network, and a failed 
 ## Vendored sources
 
 `vendor/esp-idf-hal` and `vendor/esp-idf-svc` hold the crates.io archives of both crates with the changes that `UPSTREAM.toml` names.
-`vendor/esp-extconn` holds the publisher's copy of the component without changes.
+`vendor/esp-extconn` holds the publisher's copy of the component with the changes that `UPSTREAM.toml` names.
 The documentation gate compares every vendored tree with its archive or its recorded digests.
 It rejects a changed file that `modified_files` omits, a listed file that equals upstream, a missing file, and an extra file.
 `.ocomment.toml` excludes vendored and preserved trees from comment rewriting.

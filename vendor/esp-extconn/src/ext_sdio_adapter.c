@@ -205,11 +205,20 @@ esp_err_t esp_extconn_sdio_init(sdmmc_card_t *card)
     ESP_RETURN_ON_FALSE(host != NULL, ESP_ERR_NO_MEM, TAG, "memory exhausted");
     host->card = card;
 
-    esp_err_t ret = ESP_FAIL;
-    ret = esp_extconn_sdio_start();
-    ESP_RETURN_ON_FALSE(ret == ESP_OK, ret, TAG, "esp host start failed");
-    ret = esp_extconn_sdio_init_slave_link();
-    ESP_RETURN_ON_FALSE(ret == ESP_OK, ret, TAG, "esp host init slave link failed");
+    esp_err_t ret = esp_extconn_sdio_start();
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "esp host start failed");
+    } else {
+        ret = esp_extconn_sdio_init_slave_link();
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "esp host init slave link failed");
+        }
+    }
+    if (ret != ESP_OK) {
+        /* A failed start releases its host, so a later start runs the whole start again. */
+        free(host);
+        host = NULL;
+    }
     return ret;
 }
 

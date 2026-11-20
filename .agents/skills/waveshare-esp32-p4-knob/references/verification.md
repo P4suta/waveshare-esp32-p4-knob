@@ -247,6 +247,10 @@ The emulated chip holds no coprocessor, so its start fails with `ESP_ERR_TIMEOUT
 The probe starts the coprocessor twice, and a retry after a failed start has to meet the outcome of the first.
 That rule refused the publisher's component, whose failed start kept regulator channel 4, so its retry failed at once with `ESP_FAIL`.
 The vendored component now hands the channel and the bus host back, and both starts meet `ESP_ERR_TIMEOUT`.
+An independent review found that a bus start of the component that failed after it allocated its static host kept that host.
+Each later start would then have failed with `ESP_ERR_INVALID_STATE` until a restart, while the radio and Wi-Fi adapters kept retrying.
+The violated contract was the promise of the link adapter that a failed start leaves the next call to start again.
+The emulated chip fails each start before the bus start of the component, so the probe never reached that path, and no device has reached it either.
 The probe checks the card slot between the two starts and once more after the second, and each check has to report its answer.
 A check after a failed second start has to meet the answer of the check before it.
 The card check between the starts kept channel 4 for the card, so the second start failed at its claim with `ESP_ERR_INVALID_ARG` and the run failed.
