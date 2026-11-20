@@ -1187,6 +1187,10 @@ The core tests began each case from a radio that the thread had already advertis
 A second review found that a pairing replaced a held choice of the radio port and would have paired the earlier host.
 The violated contract was the pairing of the radio port, which forgets the bond of the chosen host alone.
 Each pairing order now carries the host that the port chose last.
+The same review found that a congested Bluetooth stack would have started a loop of downs, ups, and refused releases without a pause.
+The adapter counted each refusal as a lost report at once, while a congested stack refuses a notification for a moment.
+The violated contract was the report port, which counts a report as lost only when the link can't deliver it.
+The thread now offers a refused report again for up to 250 ms, and no host test runs the adapter or the stack, so no check met a congestion.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.

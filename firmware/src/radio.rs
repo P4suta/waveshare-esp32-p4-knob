@@ -13,7 +13,7 @@ use crate::{
 };
 use core::{
     future::pending,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 use device_core::{
     hid::Report,
@@ -58,6 +58,10 @@ const POLL_MILLISECONDS: u64 = 20;
 const ANSWER_POLL_MILLISECONDS: u64 = 1;
 /// The longest wait for the radio thread to answer one report, which exceeds the four advertising steps that it can wait for between two orders.
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
+/// The time between two offers of a report that a congested stack refused.
+const CONGESTION_WAIT: Duration = Duration::from_millis(10);
+/// The longest time that the radio thread offers a refused report again, far below the answer limit of the port.
+const CONGESTION_LIMIT: Duration = Duration::from_millis(250);
 /// The time between two looks of the radio thread at the events of the input profile.
 const WATCH: Duration = Duration::from_millis(10);
 /// The longest wait of the radio thread for the stack to confirm one step of the advertising.
@@ -78,6 +82,10 @@ const KEY_BYTES: u8 = 16;
 
 /// The first start of the coprocessor of the radio reached its outcome, which the status thread of the program waits for.
 static SETTLED: AtomicBool = AtomicBool::new(false);
+/// The number of the last report whose wait ran out in the port, which the radio thread skips unless the input profile already holds it.
+///
+/// The port numbers its reports from one, so the zero of the start names no report.
+static ABANDONED: AtomicU32 = AtomicU32::new(0);
 
 /// Whether the first start of the coprocessor of the radio reached its outcome or the board holds no radio.
 #[must_use]
@@ -226,7 +234,8 @@ impl RadioHid {
         if !self.watch.up() || !self.level.up() || self.level.downs() != self.watch.downs() {
             return false;
         }
-        self.number = self.number.wrapping_add(1);
+        // The numbers skip zero, which names no report in the mark of an abandoned one.
+        self.number = self.number.wrapping_add(1).max(1);
         let number = self.number;
         if !self.order(Order::Report { number, report }) {
             return false;
@@ -243,7 +252,11 @@ impl RadioHid {
                 Err(TryRecvError::Empty) if Instant::now() < deadline => {
                     Timer::after_millis(ANSWER_POLL_MILLISECONDS).await;
                 }
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => return false,
+                Err(TryRecvError::Empty) => {
+                    ABANDONED.store(number, Ordering::Release);
+                    return false;
+                }
+                Err(TryRecvError::Disconnected) => return false,
             }
         }
     }
@@ -433,6 +446,29 @@ fn start_host(parts: RadioParts) -> Result<Host, EspError> {
 }
 
 impl Host {
+    /// Hands one report to the input profile, and offers it again while the stack refuses it and its host stays connected.
+    ///
+    /// A congested stack refuses a notification for a moment, and the offers end at the congestion limit.
+    /// A report whose wait ran out in the port goes no further, unless the profile already holds it.
+    fn deliver(&self, number: u32, report: Report) -> bool {
+        let deadline = Instant::now() + CONGESTION_LIMIT;
+        loop {
+            if ABANDONED.load(Ordering::Acquire) == number {
+                return false;
+            }
+            match self.hid.report(report) {
+                Ok(()) => return true,
+                Err(_) if self.hid.connected() && Instant::now() < deadline => {
+                    thread::sleep(CONGESTION_WAIT);
+                }
+                Err(error) => {
+                    log::warn!("radio report dropped: {error}");
+                    return false;
+                }
+            }
+        }
+    }
+
     /// Waits for one event of the stack and holds every other event that arrives first.
     fn await_event(&mut self, wanted: fn(&Stack) -> bool) -> bool {
         let deadline = Instant::now() + STEP_LIMIT;
@@ -576,11 +612,7 @@ fn serve(
                 host.take(RadioEvent::Pair, reports);
             }
             Ok(Order::Report { number, report }) => {
-                let taken = host
-                    .hid
-                    .report(report)
-                    .inspect_err(|error| log::warn!("radio report dropped: {error}"))
-                    .is_ok();
+                let taken = host.deliver(number, report);
                 if answers.try_send((number, taken)).is_err() {
                     log::warn!("radio answer to report {number} dropped");
                 }

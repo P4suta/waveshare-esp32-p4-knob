@@ -331,7 +331,9 @@ A pairing that replaced a held choice then pairs the chosen host.
 A send orders one numbered report and waits up to 5 s for the thread to answer whether the input profile took it.
 The profile returns after the confirmation event of the stack over Bluetooth Low Energy, and after the stack queued the report over Classic Bluetooth.
 The profile ignores the status of that event, so a notification that the stack failed after it took the report still counts as taken.
-A refusal, a full queue, and a missing answer count as lost.
+The thread offers a refused report again every 10 ms for up to 250 ms while its host stays connected, because a congested stack refuses a notification for a moment.
+A report that the stack still refuses, a full queue, and a missing answer count as lost.
+The thread skips a report whose wait ran out, unless the input profile already holds it, and a held one can still reach the host after the loss.
 The link rule of the board crate then shows a down and an up while the thread holds the link.
 The port counts each fall of the level that the thread reports, so one rule decides the changes of both report links.
 The thread tries a failed start of the coprocessor again after 30 s and doubles the wait up to 600 s.
