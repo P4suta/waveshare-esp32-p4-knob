@@ -1,3 +1,4 @@
+use device_core::diagnostics::CardAnswer;
 use embassy_time::Timer;
 use esp_idf_svc::{
     hal::{
@@ -8,9 +9,18 @@ use esp_idf_svc::{
     },
     sys::EspError,
 };
+use p4knob_bsp::{
+    card::REGULATOR_CHANNEL,
+    pins::{CARD_CLOCK, CARD_COMMAND, CARD_DATA},
+};
 use p4knob_firmware::{
     display::link_config,
-    ffi::{chip::ChipReport, extconn::RadioLink, hid::parsed_reports},
+    ffi::{
+        card::{self, CardWiring},
+        chip::ChipReport,
+        extconn::RadioLink,
+        hid::parsed_reports,
+    },
 };
 use std::{
     sync::mpsc::{RecvTimeoutError, sync_channel},
@@ -50,6 +60,24 @@ fn radio_start(name: &str) {
         Err(RecvTimeoutError::Timeout) => println!("probe {name} waiting"),
         Err(RecvTimeoutError::Disconnected) => println!("probe {name} thread stopped"),
     }
+}
+
+/// Checks the card slot and reports its answer under a name of the statement.
+///
+/// The emulated chip holds no card, so a check between two starts of the coprocessor shows whether the card slot and the coprocessor share the supply of the card host.
+fn card_check(name: &str) {
+    let wiring = CardWiring::new(
+        CARD_CLOCK.pin.number(),
+        CARD_COMMAND.pin.number(),
+        CARD_DATA.map(|wire| wire.pin.number()),
+        REGULATOR_CHANNEL,
+    );
+    let answer = match card::check(&wiring) {
+        CardAnswer::Ready { .. } => "ready",
+        CardAnswer::Unformatted => "unformatted",
+        CardAnswer::Silent => "silent",
+    };
+    println!("probe {name} answered {answer}");
 }
 
 /// Starts the display link on the second core and reports whether the driver took the clock source.
@@ -110,6 +138,8 @@ fn main() {
         None => println!("probe report map rejected"),
     }
     radio_start("radio");
+    card_check("card");
     radio_start("radio again");
+    card_check("card again");
     println!("probe finished");
 }

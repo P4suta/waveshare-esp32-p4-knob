@@ -466,7 +466,16 @@ The card port takes the adapter of `card.rs`, which holds the six card wires and
 The component claims the channel once and mounts a card on slot 0 with a 4-bit bus at high speed, without formatting, as the saved board device definition states.
 A mounted card that still answers stays, a mounted card that stopped answering leaves before the next mount, and a volume without its information leaves.
 The framework answers a failure of its own when a card answered without a file system that mounts, and any other failure counts as no card.
-The component owns the channel and the card host until the wireless work, which starts the coprocessor link on slot 1 of the same host, gives both one owner.
+The coprocessor link runs on slot 1 of the same host and claims the same channel.
+The framework gives that channel to a single claim, because the claim may adjust its voltage.
+The C component `knob_supply` wraps the claim and the release of the channel at link time, so the first claim takes the channel and each later claim shares its handle.
+The channel goes back to the framework at the last release, and the card component keeps its claim for the whole run.
+A failed start of the coprocessor stops slot 1 alone and keeps the host running for the card slot.
+The C component `knob_coprocessor` wraps the boot and the firmware load of the coprocessor component at link time.
+A start that reached the firmware load makes each later start fail with `ESP_ERR_INVALID_STATE`, because the coprocessor component gives back neither its receive task nor the state of the link.
+A start that failed at its boot hands its slot and its claim back, so a later start runs again.
+Each wrapping function calls the original through the name that the wrap resolves, so a program without the wraps fails to link.
+The image check of the task runner requires the four wrapping functions in each program.
 A departure of the program resets the frame decoder, and a reply or a host action that finds no program goes nowhere.
 
 ## Host program

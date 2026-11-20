@@ -58,12 +58,13 @@ static void reset_2_dl_mode(void)
 }
 
 /*
- * Hands the bus host and the regulator channel back after a failed start, so that a later start can take them again.
+ * Hands the slot of the link and the regulator channel back after a failed start, so that a later start can take them again.
+ * A card slot may share the bus host, so the release stops the slot of the link alone and leaves the host running.
  */
-static void sdmmc_release(sd_pwr_ctrl_handle_t pwr_ctrl_handle, bool host_started)
+static void sdmmc_release(sd_pwr_ctrl_handle_t pwr_ctrl_handle, bool slot_started)
 {
-    if (host_started) {
-        sdmmc_host_deinit();
+    if (slot_started) {
+        sdmmc_host_deinit_slot(CONFIG_ESP_EXT_CONN_SDIO_SLOT);
     }
     if (pwr_ctrl_handle != NULL) {
         sd_pwr_ctrl_del_on_chip_ldo(pwr_ctrl_handle);
@@ -115,7 +116,7 @@ static esp_err_t sdmmc_init(sdmmc_card_t **out)
     err = sdmmc_host_init_slot(CONFIG_ESP_EXT_CONN_SDIO_SLOT, &slot_config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to start the SDMMC slot: %s", esp_err_to_name(err));
-        sdmmc_release(pwr_ctrl_handle, true);
+        sdmmc_release(pwr_ctrl_handle, false);
         return err;
     }
 

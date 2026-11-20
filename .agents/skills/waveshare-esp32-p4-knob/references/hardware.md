@@ -289,7 +289,7 @@ The card slot uses slot 0 with a 4-bit bus at high speed.
 Regulator channel 4 supplies the card signals and the coprocessor link together.
 The saved device definition leaves the channel unclaimed for the card and requires the app to claim it first, for example by starting the wireless link.
 The saved board helper claims channel 4 itself when the card runs without the wireless link.
-The firmware gives the channel and the bus host one owner, and the card and the radio both borrow from that owner.
+The firmware lets the card slot and the coprocessor link hold one shared claim of the channel, and each side stops its own slot of the bus host.
 
 ## Console and flashing
 

@@ -202,6 +202,10 @@ The emulated chip holds no coprocessor, so its start fails with `ESP_ERR_TIMEOUT
 The probe starts the coprocessor twice, and a retry after a failed start has to meet the outcome of the first.
 That rule refused the publisher's component, whose failed start kept regulator channel 4, so its retry failed at once with `ESP_FAIL`.
 The vendored component now hands the channel and the bus host back, and both starts meet `ESP_ERR_TIMEOUT`.
+The probe checks the card slot between the two starts and once more after the second, and each check has to report its answer.
+A check after a failed second start has to meet the answer of the check before it.
+The card check between the starts kept channel 4 for the card, so the second start failed at its claim with `ESP_ERR_INVALID_ARG` and the run failed.
+The shared claim of the supply component let the second start meet `ESP_ERR_TIMEOUT` again, and both checks answered `silent`.
 A crash line or a bootloader error fails the run with that line.
 The emulated chip models no radio, USB port, display link, or external RAM.
 The probe covers startup, timers, and code that runs before a peripheral has to answer.

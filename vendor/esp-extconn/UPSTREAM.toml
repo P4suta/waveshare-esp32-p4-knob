@@ -6,7 +6,7 @@ origin_commit = "4a6d93f6be91e68366360f49df11dd0d0eb81451"
 retrieved = "2026-11-16"
 license = "Apache-2.0"
 modified_files = ["src/ext_boot.c"]
-change = "The publisher's copy carries the station join patch for framework release 6. This tree returns the error of a failed bus host, slot, or slave start in place of stopping the program, and it hands the bus host and regulator channel 4 back after a failed start, so that a later start can take them again."
+change = "The publisher's copy carries the station join patch for framework release 6. This tree returns the error of a failed bus host, slot, or slave start in place of stopping the program, and it hands the slot of the link and regulator channel 4 back after a failed start, so that a later start can take them again. The release stops the slot of the link alone, because the card slot shares the bus host."
 
 [[file]]
 path = "CMakeLists.txt"

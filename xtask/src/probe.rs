@@ -18,6 +18,9 @@ const DISPLAY_CLOCK: &str = "display clock accepted";
 /// The start of each statement about the start of the coprocessor.
 const RADIO: &str = "radio ";
 const RADIO_AGAIN: &str = "radio again ";
+/// The start of each statement about a check of the card slot.
+const CARD: &str = "card answered ";
+const CARD_AGAIN: &str = "card again answered ";
 const REPORT_PROTOCOL: u64 = 1;
 const CRASH_MARKERS: [&str; 4] = [
     "Guru Meditation Error",
@@ -67,6 +70,14 @@ pub enum RadioStart {
     Waiting,
 }
 
+/// What a check of the card slot answered on the emulated chip, which holds no card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardCheck {
+    Ready,
+    Unformatted,
+    Silent,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Observation {
     pub cores: u8,
@@ -76,6 +87,10 @@ pub struct Observation {
     pub radio: RadioStart,
     /// The outcome of a second start after the first, which a retry of the radio meets.
     pub radio_again: RadioStart,
+    /// The answer of a check of the card slot between the two starts.
+    pub card: CardCheck,
+    /// The answer of a second check of the card slot after the second start.
+    pub card_again: CardCheck,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,10 +112,17 @@ pub enum ProbeFault {
     MissingReport(Report),
     NoRadioOutcome,
     NoSecondRadioOutcome,
-    /// A retry after a failed start met another outcome, so the failed start kept what it took.
+    /// A retry after a failed start met another outcome, so the failed start or the card check between kept what it took.
     Retry {
         first: RadioStart,
         again: RadioStart,
+    },
+    NoCardOutcome,
+    NoSecondCardOutcome,
+    /// A card check after a failed start of the coprocessor met another answer, so the failed start took the card host from the card slot.
+    CardRetry {
+        first: CardCheck,
+        again: CardCheck,
     },
     Unfinished,
 }
@@ -143,6 +165,15 @@ impl fmt::Display for ProbeFault {
                 formatter,
                 "a retry of the coprocessor met {again:?} after a first start that met {first:?}"
             ),
+            Self::NoCardOutcome => {
+                formatter.write_str("probe reported no answer of the card check between the starts")
+            }
+            Self::NoSecondCardOutcome => formatter
+                .write_str("probe reported no answer of the card check after the second start"),
+            Self::CardRetry { first, again } => write!(
+                formatter,
+                "a card check after a failed start of the coprocessor met {again:?} after a check that met {first:?}"
+            ),
             Self::Unfinished => formatter.write_str("probe never finished"),
         }
     }
@@ -171,6 +202,18 @@ fn radio_outcome(transcript: &str, prefix: &str) -> Option<RadioStart> {
             failed => failed
                 .strip_prefix("failed: ")
                 .map(|error| RadioStart::Failed(error.to_owned())),
+        })
+}
+
+/// The first answer of a check of the card slot under a prefix of the probe statements.
+fn card_outcome(transcript: &str, prefix: &str) -> Option<CardCheck> {
+    statements(transcript)
+        .filter_map(|statement| statement.strip_prefix(prefix))
+        .find_map(|answer| match answer {
+            "ready" => Some(CardCheck::Ready),
+            "unformatted" => Some(CardCheck::Unformatted),
+            "silent" => Some(CardCheck::Silent),
+            _ => None,
         })
 }
 
@@ -251,12 +294,20 @@ pub fn verdict(transcript: &str, lowest_revision: u16) -> Result<Observation, Pr
         return Err(ProbeFault::MissingReport(missing));
     }
     let radio = radio_outcome(transcript, RADIO).ok_or(ProbeFault::NoRadioOutcome)?;
+    let card = card_outcome(transcript, CARD).ok_or(ProbeFault::NoCardOutcome)?;
     let radio_again =
         radio_outcome(transcript, RADIO_AGAIN).ok_or(ProbeFault::NoSecondRadioOutcome)?;
+    let card_again = card_outcome(transcript, CARD_AGAIN).ok_or(ProbeFault::NoSecondCardOutcome)?;
     if matches!(radio, RadioStart::Failed(_)) && radio_again != radio {
         return Err(ProbeFault::Retry {
             first: radio,
             again: radio_again,
+        });
+    }
+    if matches!(radio_again, RadioStart::Failed(_)) && card_again != card {
+        return Err(ProbeFault::CardRetry {
+            first: card,
+            again: card_again,
         });
     }
     if !statements(transcript).any(|statement| statement == FINISHED) {
@@ -269,6 +320,8 @@ pub fn verdict(transcript: &str, lowest_revision: u16) -> Result<Observation, Pr
         reports,
         radio,
         radio_again,
+        card,
+        card_again,
     })
 }
 

@@ -1,5 +1,5 @@
 use xtask::probe::{
-    Direction, Observation, ProbeFault, RadioStart, Report, TIMER_SLACK_MILLISECONDS,
+    CardCheck, Direction, Observation, ProbeFault, RadioStart, Report, TIMER_SLACK_MILLISECONDS,
     emulated_fuses, emulator_arguments, required_reports, settled, verdict,
 };
 
@@ -20,10 +20,17 @@ probe report id=2 type=1 protocol=1 bytes=2
 probe report id=3 type=1 protocol=1 bytes=5
 probe report id=3 type=3 protocol=1 bytes=1
 probe radio failed: ESP_ERR_TIMEOUT (error code 263)
+probe card answered silent
 probe radio again failed: ESP_ERR_TIMEOUT (error code 263)
+probe card again answered silent
 probe finished
 I (512) main_task: Returned from app_main()
 ";
+
+const RADIO: &str = "probe radio failed: ESP_ERR_TIMEOUT (error code 263)";
+const RADIO_AGAIN: &str = "probe radio again failed: ESP_ERR_TIMEOUT (error code 263)";
+const CARD: &str = "probe card answered silent";
+const CARD_AGAIN: &str = "probe card again answered silent";
 
 fn without(line: &str) -> String {
     COMPLETE
@@ -48,6 +55,8 @@ fn a_complete_transcript_yields_the_observation() {
             reports: Vec::from(required_reports()),
             radio: RadioStart::Failed("ESP_ERR_TIMEOUT (error code 263)".to_owned()),
             radio_again: RadioStart::Failed("ESP_ERR_TIMEOUT (error code 263)".to_owned()),
+            card: CardCheck::Silent,
+            card_again: CardCheck::Silent,
         })
     );
 }
@@ -63,10 +72,7 @@ fn each_outcome_of_the_radio_start_reaches_the_observation() {
         ),
     ] {
         let again = line.replacen("probe radio ", "probe radio again ", 1);
-        let transcript = replacing(
-            "probe radio failed: ESP_ERR_TIMEOUT (error code 263)\nprobe radio again failed: ESP_ERR_TIMEOUT (error code 263)",
-            &format!("{line}\n{again}"),
-        );
+        let transcript = replacing(RADIO, line).replace(RADIO_AGAIN, &again);
         assert_eq!(
             verdict(&transcript, LOWEST_REVISION).map(|observation| observation.radio),
             Ok(radio),
@@ -78,7 +84,7 @@ fn each_outcome_of_the_radio_start_reaches_the_observation() {
 #[test]
 fn a_radio_start_that_stops_the_program_fails_the_probe() {
     let stopped = replacing(
-        "probe radio failed: ESP_ERR_TIMEOUT (error code 263)\nprobe radio again failed: ESP_ERR_TIMEOUT (error code 263)\nprobe finished",
+        &format!("{RADIO}\n{CARD}\n{RADIO_AGAIN}\n{CARD_AGAIN}\nprobe finished"),
         "abort() was called at PC 0x4ff0a2b6 on core 0",
     );
     assert!(matches!(
@@ -112,7 +118,7 @@ fn a_retry_of_the_radio_meets_the_outcome_of_the_failed_start_before_it() {
 #[test]
 fn a_second_radio_start_after_a_failed_one_has_to_return_and_leave_the_program_running() {
     let stopped = replacing(
-        "probe radio again failed: ESP_ERR_TIMEOUT (error code 263)\nprobe finished",
+        &format!("{RADIO_AGAIN}\n{CARD_AGAIN}\nprobe finished"),
         "abort() was called at PC 0x4ff0a2b6 on core 0",
     );
     assert!(matches!(
@@ -125,6 +131,63 @@ fn a_second_radio_start_after_a_failed_one_has_to_return_and_leave_the_program_r
             LOWEST_REVISION
         ),
         Err(ProbeFault::NoSecondRadioOutcome)
+    );
+}
+
+#[test]
+fn each_answer_of_the_card_checks_reaches_the_observation() {
+    for (word, card) in [
+        ("ready", CardCheck::Ready),
+        ("unformatted", CardCheck::Unformatted),
+        ("silent", CardCheck::Silent),
+    ] {
+        let transcript = replacing(CARD, &format!("probe card answered {word}"))
+            .replace(CARD_AGAIN, &format!("probe card again answered {word}"));
+        assert_eq!(
+            verdict(&transcript, LOWEST_REVISION)
+                .map(|observation| (observation.card, observation.card_again)),
+            Ok((card, card)),
+            "{word}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_card_check_is_named() {
+    assert_eq!(
+        verdict(&without(CARD), LOWEST_REVISION),
+        Err(ProbeFault::NoCardOutcome)
+    );
+    assert_eq!(
+        verdict(&without(CARD_AGAIN), LOWEST_REVISION),
+        Err(ProbeFault::NoSecondCardOutcome)
+    );
+}
+
+#[test]
+fn a_retry_of_the_radio_after_a_card_check_meets_the_outcome_of_the_start_before_the_check() {
+    let held = replacing(
+        RADIO_AGAIN,
+        "probe radio again failed: ESP_ERR_INVALID_STATE (error code 259)",
+    );
+    assert_eq!(
+        verdict(&held, LOWEST_REVISION),
+        Err(ProbeFault::Retry {
+            first: RadioStart::Failed("ESP_ERR_TIMEOUT (error code 263)".to_owned()),
+            again: RadioStart::Failed("ESP_ERR_INVALID_STATE (error code 259)".to_owned()),
+        })
+    );
+}
+
+#[test]
+fn a_card_check_after_a_failed_radio_start_meets_the_answer_of_the_check_before_it() {
+    let changed = replacing(CARD_AGAIN, "probe card again answered unformatted");
+    assert_eq!(
+        verdict(&changed, LOWEST_REVISION),
+        Err(ProbeFault::CardRetry {
+            first: CardCheck::Silent,
+            again: CardCheck::Unformatted,
+        })
     );
 }
 

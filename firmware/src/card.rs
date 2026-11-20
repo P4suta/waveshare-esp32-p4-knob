@@ -8,7 +8,7 @@ use p4knob_bsp::card::REGULATOR_CHANNEL;
 
 /// The card slot, which holds its six wires so that no other driver takes them.
 ///
-/// The component owns the regulator channel and the card host until the wireless work gives both one owner.
+/// The card slot shares the regulator channel and the card host with the coprocessor link, and the supply component lets both hold one claim of the channel.
 pub struct SdCard {
     wiring: CardWiring,
     _clock: AnyIOPin<'static>,

@@ -15,8 +15,8 @@ use xtask::{
     },
     image::{self, Expectation},
     probe::{
-        RadioStart, device_settled, device_verdict, emulated_fuses, emulator_arguments, settled,
-        verdict,
+        CardCheck, RadioStart, device_settled, device_verdict, emulated_fuses, emulator_arguments,
+        settled, verdict,
     },
 };
 
@@ -83,6 +83,15 @@ const REQUIRED_SYMBOLS: [&str; 24] = [
     "i2s_channel_init_std_mode",
     "esp_ota_get_running_partition",
     "esp_mqtt_client_init",
+];
+/// The link wraps that let the card slot and the coprocessor link share one claim of their supply and refuse a second start of the coprocessor.
+///
+/// Each program that starts the coprocessor or checks the card slot has to link all four.
+const WRAPPED_SYMBOLS: [&str; 4] = [
+    "__wrap_sd_pwr_ctrl_new_on_chip_ldo",
+    "__wrap_sd_pwr_ctrl_del_on_chip_ldo",
+    "__wrap_esp_extconn_boot",
+    "__wrap_esp_extconn_fw_init",
 ];
 /// The settings that the generated configuration has to carry, beside the pins that the board crate owns.
 const REQUIRED_SETTINGS: [(&str, &str); 17] = [
@@ -327,7 +336,8 @@ fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
         .symbols()
         .filter_map(|symbol| symbol.name().ok())
         .collect();
-    let missing = missing_symbols(&symbols, &REQUIRED_SYMBOLS);
+    let mut missing = missing_symbols(&symbols, &REQUIRED_SYMBOLS);
+    missing.extend(missing_symbols(&symbols, &WRAPPED_SYMBOLS));
     if !missing.is_empty() {
         return Err(at(
             &executable,
@@ -361,8 +371,21 @@ fn device_program(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
     merged(variant, &release, PROGRAM, &DEVICE_FLASH, &output)?;
     let linked = fs::read(&executable).map_err(|error| at(&executable, error))?;
     let object = object::File::parse(linked.as_slice()).map_err(|error| at(&executable, error))?;
-    let symbols = object.symbols().filter_map(|symbol| symbol.name().ok());
-    if let Some(symbol) = forbidden_symbol(symbols, &FORBIDDEN_SYMBOLS) {
+    let symbols: Vec<&str> = object
+        .symbols()
+        .filter_map(|symbol| symbol.name().ok())
+        .collect();
+    let missing = missing_symbols(&symbols, &WRAPPED_SYMBOLS);
+    if !missing.is_empty() {
+        return Err(at(
+            &executable,
+            format!(
+                "program doesn't link the required symbols {}",
+                missing.join(", ")
+            ),
+        ));
+    }
+    if let Some(symbol) = forbidden_symbol(symbols.iter().copied(), &FORBIDDEN_SYMBOLS) {
         return Err(at(
             &executable,
             format!("program links the forbidden symbol {symbol}"),
@@ -473,14 +496,21 @@ pub fn probe() -> Result<(), TaskError> {
         RadioStart::Failed(_) => "failed",
         RadioStart::Waiting => "waiting",
     };
+    let answer = |check: CardCheck| match check {
+        CardCheck::Ready => "ready",
+        CardCheck::Unformatted => "unformatted",
+        CardCheck::Silent => "silent",
+    };
     println!(
-        "phase=probe cores={} revision={} timer_ms={} reports={} radio={} radio_again={} transcript={} verdict=passed",
+        "phase=probe cores={} revision={} timer_ms={} reports={} radio={} card={} radio_again={} card_again={} transcript={} verdict=passed",
         observation.cores,
         observation.revision,
         observation.elapsed_ms,
         observation.reports.len(),
         word(&observation.radio),
+        answer(observation.card),
         word(&observation.radio_again),
+        answer(observation.card_again),
         transcript.display()
     );
     if let RadioStart::Failed(error) = &observation.radio {
