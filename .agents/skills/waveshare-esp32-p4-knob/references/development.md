@@ -523,6 +523,8 @@ A program that drops its line state or a bus that goes down counts as a departur
 Each chunk carries the count of departures at its production, and the device task discards an outgoing chunk of an earlier program before the bus takes it.
 A write that finds no program or too little room for every chunk fails whole, so the bus never takes part of a frame.
 The adapter reports a departure once before the bytes of the next program, and a reply after a departure that the reader hasn't reported fails.
+The chunk rule of the board crate sorts each chunk by the count of departures at its arrival, the count that the reader holds, and the present count.
+A chunk of a program that left drops unread, because a departure counts before it empties the incoming queue.
 The settings store port reads and writes one record, and a write blocks the thread until the store has taken it.
 The profile store port reads and writes the record of one slot, and the board reads all four slots before the run.
 `run` takes the slots read only and the buffers of the host link from the board, and it ends with `Restart` once the profile store took a written profile.
@@ -599,6 +601,7 @@ The audio task keeps the last answer and counts what became of each sound in the
 The core task reads those counters on the same tick too and signals a scene for them only while the sheet `Audio` shows.
 The display task names the profile of each slot for the sheet `Profiles` from the slots that the run holds.
 The USB component queues each set of packets with the count of downs at its arrival and discards a set of an earlier link.
+It refuses a set while no host holds the instrument interface, by a flag that the device task sets at each round and clears at each down.
 Its device task drops a set without a host on the interface or without room for its first packet.
 A set whose first packet left keeps its remaining packets for the next round, so a note-off follows its note-on.
 The card port takes the adapter of `card.rs`, which holds the six card wires and passes their numbers and regulator channel 4 to the C component `knob_card`.

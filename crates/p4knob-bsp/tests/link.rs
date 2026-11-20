@@ -1,4 +1,4 @@
-use p4knob_bsp::link::{Delivery, LinkLevel, LinkWatch, Outcome};
+use p4knob_bsp::link::{Chunk, Delivery, LinkLevel, LinkWatch, Outcome};
 
 /// Reads the port until the watch reports no change, and returns the changes in order.
 fn changes(watch: &mut LinkWatch, ready: bool, downs: u32) -> Vec<bool> {
@@ -164,4 +164,34 @@ fn a_watch_over_reported_levels_shows_a_quick_return_and_a_lost_report() {
     );
     level.take(false);
     assert_eq!(changes(&mut watch, level.up(), level.downs()), [false]);
+}
+
+#[test]
+fn a_chunk_passes_for_its_program_and_drops_after_that_program_left() {
+    assert_eq!(Chunk::sort(4, 4, 4), Chunk::Current);
+    assert_eq!(
+        Chunk::sort(4, 4, 5),
+        Chunk::Current,
+        "a chunk of the held program that arrived before its departure"
+    );
+    assert_eq!(
+        Chunk::sort(4, 5, 5),
+        Chunk::Later,
+        "a chunk of the present program before the reader saw the departure"
+    );
+    assert_eq!(
+        Chunk::sort(5, 4, 5),
+        Chunk::Stale,
+        "a chunk that the departure had yet to empty from the queue"
+    );
+    assert_eq!(
+        Chunk::sort(4, 5, 6),
+        Chunk::Stale,
+        "a chunk of a program that came and left between two looks"
+    );
+    assert_eq!(
+        Chunk::sort(u32::MAX, 0, 0),
+        Chunk::Later,
+        "the count may wrap"
+    );
 }

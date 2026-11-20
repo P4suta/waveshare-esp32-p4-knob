@@ -1166,6 +1166,13 @@ A dropped choice or pairing would have left the radio thread on the earlier gene
 The violated contracts were the start, stop, choice, pairing, and leave of the ports, which each promise the effect that they name.
 No host test runs an adapter, and the bench fakes take every order at once, so no check met a full queue.
 The held order rule of the board crate now keeps the last refused control order, and its tests run a full queue, a later order, and an ended thread.
+The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
+The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
+The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.
+The same review found that the USB component queued a set of instrument packets while no host held the instrument interface.
+The violated contract was the instrument port, which promises a refusal with nothing queued then.
+No host test runs the serial adapter, and the component cases took the queued set for the expected outcome, so no check met either break.
+The chunk rule of the board crate and a component case of the refusal now cover both.
 The guide first named `state=unknown` for the first start after a console write, a reading of the update API alone.
 The bootloader writes a valid entry for the first update slot when it starts that slot from blank update data, so the guide names `state=valid` since then.
 No check reads the bootloader or a device, so the wrong line passed every gate until a reading of the bootloader source.

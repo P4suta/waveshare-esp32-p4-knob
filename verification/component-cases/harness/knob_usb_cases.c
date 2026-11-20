@@ -326,6 +326,7 @@ static void start(void)
     s_serial_was_open = false;
     s_midi = NULL;
     atomic_store(&s_midi_failed, 0);
+    atomic_store(&s_midi_open, false);
     s_midi_holding = false;
     s_midi_sent = 0;
     queues_made = 0;
@@ -650,6 +651,30 @@ static void a_set_without_room_for_its_first_packet_or_without_a_host_drops_and_
     REQUIRE(bus.midi_written == 0);
 }
 
+/* The device task saw the interface without a host, so the sender learns of it before anything enters the queue. */
+static void a_set_while_no_host_holds_the_instrument_interface_is_refused(void)
+{
+    start();
+    host_arrives();
+    bus.midi_mounted = false;
+    device_step();
+    REQUIRE(!knob_usb_midi_send(kick[1], 1, knob_usb_downs()));
+    REQUIRE(uxQueueMessagesWaiting(s_midi) == 0);
+    bus.midi_mounted = true;
+    device_step();
+    REQUIRE(knob_usb_midi_send(kick[1], 1, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.midi_written == 1);
+    host_leaves();
+    REQUIRE(!knob_usb_midi_send(kick[1], 1, knob_usb_downs()));
+    host_arrives();
+    host_suspends();
+    device_step();
+    REQUIRE(!knob_usb_midi_send(kick[1], 1, knob_usb_downs()));
+    REQUIRE(uxQueueMessagesWaiting(s_midi) == 0);
+    REQUIRE(knob_usb_midi_failed() == 0);
+}
+
 static void a_set_stamped_before_a_down_never_reaches_the_instrument_stream(void)
 {
     start();
@@ -710,6 +735,7 @@ int main(void)
     RUN(a_pair_reaches_the_instrument_stream_whole_and_in_order);
     RUN(a_pair_that_finds_room_for_its_note_on_alone_sends_its_note_off_next);
     RUN(a_set_without_room_for_its_first_packet_or_without_a_host_drops_and_counts);
+    RUN(a_set_while_no_host_holds_the_instrument_interface_is_refused);
     RUN(a_set_stamped_before_a_down_never_reaches_the_instrument_stream);
     RUN(a_set_of_no_packet_or_of_too_many_or_past_a_full_queue_is_refused);
     return 0;

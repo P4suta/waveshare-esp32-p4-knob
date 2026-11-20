@@ -56,6 +56,8 @@ static atomic_bool s_serial_open;
 static bool s_serial_was_open;
 static QueueHandle_t s_midi;
 static atomic_uint s_midi_failed;
+/* Whether a host holds the instrument interface, which the device task sets at each round and clears at each down. */
+static atomic_bool s_midi_open;
 /* The set that the device task writes and the count of its packets that left, which only that task reads and writes. */
 static midi_set_t s_midi_set;
 static uint8_t s_midi_sent;
@@ -82,9 +84,16 @@ static void serial_departure(void)
 static void link_down(void)
 {
     atomic_fetch_add(&s_downs, 1);
+    atomic_store(&s_midi_open, false);
     if (s_reports != NULL) {
         xQueueReset(s_reports);
     }
+}
+
+/* Runs on the device task, so the senders on other tasks read the state of the interface without a call of the stack. */
+static void midi_look(void)
+{
+    atomic_store(&s_midi_open, tud_ready() && tud_midi_mounted());
 }
 
 /* A bus reset clears the configuration and the report in the endpoint without a callback, and the host then sets a configuration again.
@@ -92,6 +101,7 @@ static void link_down(void)
 void tud_mount_cb(void)
 {
     link_down();
+    midi_look();
 }
 
 void tud_umount_cb(void)
@@ -158,6 +168,7 @@ static void serial_step(void)
  * A set of an earlier link, a set without a host on the interface, and a set without room for its first packet drop. */
 static void midi_step(void)
 {
+    midi_look();
     if (s_midi_holding && s_midi_set.downs != atomic_load(&s_downs)) {
         s_midi_holding = false;
     }
@@ -278,7 +289,8 @@ uint32_t knob_usb_failed(void)
 
 bool knob_usb_midi_send(const uint8_t *packets, size_t count, uint32_t downs)
 {
-    if (s_midi == NULL || packets == NULL || count == 0 || count > KNOB_USB_MIDI_PACKETS) {
+    if (s_midi == NULL || packets == NULL || count == 0 || count > KNOB_USB_MIDI_PACKETS ||
+        !atomic_load(&s_midi_open)) {
         return false;
     }
     midi_set_t set = {.downs = downs, .count = (uint8_t)count};

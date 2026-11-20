@@ -94,7 +94,7 @@ impl UsbDevice {
         unsafe { sys::knob_usb_midi_failed() }
     }
 
-    /// Queues the event packets of one transition for the instrument interface, every packet or none, and returns false when the port refuses them.
+    /// Queues the event packets of one transition for the instrument interface, every packet or none, and returns false when no host holds the interface or the port refuses them.
     ///
     /// The packets carry the count of downs that the caller read, and the port discards them unsent after a later down.
     #[must_use]

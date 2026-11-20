@@ -40,7 +40,7 @@ uint32_t knob_usb_failed(void);
 #define KNOB_USB_MIDI_PACKETS 2
 
 /* Queues the event packets of one transition for the instrument interface, every packet or none.
- * Returns false for a count outside 1 through KNOB_USB_MIDI_PACKETS or a full queue, and queues nothing then.
+ * Returns false while no host holds the instrument interface, for a count outside 1 through KNOB_USB_MIDI_PACKETS, or for a full queue, and queues nothing then.
  * The packets carry the count of downs that the sender read, and the device task discards them unsent after a later down. */
 bool knob_usb_midi_send(const uint8_t *packets, size_t count, uint32_t downs);
 

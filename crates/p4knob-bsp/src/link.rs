@@ -111,6 +111,31 @@ impl Default for LinkLevel {
     }
 }
 
+/// What a reader of the serial interface does with one chunk, by the count of departures at its arrival.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chunk {
+    /// The chunk belongs to the program that the reader holds.
+    Current,
+    /// The chunk belongs to the present program, which arrived after the last look of the reader, so the departure goes before its bytes.
+    Later,
+    /// The chunk belongs to a program that left, so its bytes drop unread.
+    Stale,
+}
+
+impl Chunk {
+    /// Sorts a chunk by the count of departures at its arrival, the count that the reader holds, and the present count.
+    #[must_use]
+    pub const fn sort(seen: u32, arrival: u32, departures: u32) -> Self {
+        if arrival == seen {
+            Self::Current
+        } else if arrival == departures {
+            Self::Later
+        } else {
+            Self::Stale
+        }
+    }
+}
+
 /// What became of one report that a port queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {

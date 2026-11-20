@@ -4,6 +4,7 @@ use crate::ffi::usb::{SERIAL_CHUNK, UsbDevice};
 use core::future::pending;
 use device_runtime::ports::{ByteLink, LinkLost};
 use embassy_time::Timer;
+use p4knob_bsp::link::Chunk;
 
 /// The time between two reads of the port, which bounds the delay of a message and of a departure.
 const POLL_MICROSECONDS: u64 = 500;
@@ -57,10 +58,15 @@ impl ByteLink for SerialLink {
                 return Err(LinkLost);
             }
             if let Some((count, arrival)) = device.serial_read(&mut self.chunk) {
-                (self.start, self.end) = (0, count);
-                if arrival != self.seen {
-                    self.seen = arrival;
-                    return Err(LinkLost);
+                match Chunk::sort(self.seen, arrival, device.serial_departures()) {
+                    Chunk::Current => (self.start, self.end) = (0, count),
+                    Chunk::Later => {
+                        (self.start, self.end) = (0, count);
+                        self.seen = arrival;
+                        return Err(LinkLost);
+                    }
+                    // A departure can count before it empties the queue, so a chunk of the program that left drops unread.
+                    Chunk::Stale => {}
                 }
                 continue;
             }
