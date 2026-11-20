@@ -1191,6 +1191,10 @@ The same review found that a congested Bluetooth stack would have started a loop
 The adapter counted each refusal as a lost report at once, while a congested stack refuses a notification for a moment.
 The violated contract was the report port, which counts a report as lost only when the link can't deliver it.
 The thread now offers a refused report again for up to 250 ms, and no host test runs the adapter or the stack, so no check met a congestion.
+Both reviews found that the broker thread dropped a connected client without the retained `offline` of the knob.
+A stop that waited on a full queue followed an `offline` that the same queue had refused, and a profile write ended the run without that message.
+The violated contract was the availability of the knob, whose retained status names `offline` whenever no client holds its connection.
+No host test runs the broker adapter, and the bench broker takes every message at once, so no check met either path.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.

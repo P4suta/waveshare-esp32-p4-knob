@@ -347,6 +347,7 @@ The broker adapter starts a thread of its own, which creates the client of the f
 A start or a stop that the full queue of the thread refused waits in the port, and the port offers it again at each read of its changes.
 The thread subscribes to the status topic at each connection before it reports the connection, so the subscription waits on that thread and never on the tasks.
 The broker publishes a retained `offline` at least once for a client of the framework that leaves without a word, and the client connects again on its own.
+The thread publishes that retained `offline` itself before it drops a client that reported a connection, because the clean disconnect of a drop makes the broker discard the `will` message.
 The thread wipes its copy of the password once the framework holds its own, and the adapter logs the lengths of the broker fields alone.
 The program turns off the log tag `esp-tls`, whose error lines name a host that the framework can't resolve.
 The adapter names the node from the base address of the chip in the fuses, and from zeros when the fuses hold none.

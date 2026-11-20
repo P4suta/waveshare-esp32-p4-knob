@@ -66,11 +66,14 @@ impl Heard {
     }
 }
 
-/// The client of the framework that the thread holds, with the number of its start and the status topic.
+/// The client of the framework that the thread holds, with the number of its start, the status topic, and the topic of its `will` message.
 struct Held {
     client: EspMqttClient<'static>,
     number: u32,
     status: String,
+    will: String,
+    /// The client reported a connection and no end since.
+    connected: bool,
 }
 
 /// The client of the broker, which a thread of its own starts, stops, and drives.
@@ -234,10 +237,10 @@ fn serve(orders: &Receiver<Order>, changes: &SyncSender<(u32, BrokerChange)>) {
         match orders.recv_timeout(WAIT) {
             Ok(Order::Start(start)) => {
                 // The client before ends first, so two clients never hold the node at once.
-                drop(held.take());
+                end(held.take());
                 held = connect(start, &reporter);
             }
-            Ok(Order::Stop) => held = None,
+            Ok(Order::Stop) => end(held.take()),
             Ok(Order::Publish {
                 topic,
                 payload,
@@ -251,7 +254,10 @@ fn serve(orders: &Receiver<Order>, changes: &SyncSender<(u32, BrokerChange)>) {
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Disconnected) => {
+                end(held.take());
+                return;
+            }
         }
         while let Ok(report) = heard.try_recv() {
             let Some(current) = held.as_mut() else {
@@ -263,18 +269,38 @@ fn serve(orders: &Receiver<Order>, changes: &SyncSender<(u32, BrokerChange)>) {
             }
             let change = match report {
                 Heard::Connected(number) => {
+                    current.connected = true;
                     if let Err(error) = current.client.subscribe(&current.status, QoS::AtMostOnce) {
                         log::warn!("broker client took no subscription: {error}");
                     }
                     (number, BrokerChange::Connected)
                 }
-                Heard::Disconnected(number) => (number, BrokerChange::Disconnected),
+                Heard::Disconnected(number) => {
+                    current.connected = false;
+                    (number, BrokerChange::Disconnected)
+                }
                 Heard::Assistant(number, status) => (number, BrokerChange::Assistant(status)),
             };
             if changes.try_send(change).is_err() {
                 log::warn!("broker port took no change");
             }
         }
+    }
+}
+
+/// Drops a client, after the retained `offline` of its `will` message while it holds a connection.
+///
+/// The drop ends the connection with a clean disconnect, on which the broker discards the `will` message.
+fn end(held: Option<Held>) {
+    let Some(mut held) = held else {
+        return;
+    };
+    if held.connected
+        && let Err(error) =
+            held.client
+                .publish(&held.will, QoS::AtLeastOnce, true, UNAVAILABLE.as_bytes())
+    {
+        log::warn!("broker client took no last word: {error}");
     }
 }
 
@@ -338,6 +364,8 @@ fn connect(start: Start, reporter: &SyncSender<Heard>) -> Option<Held> {
             client,
             number,
             status,
+            will,
+            connected: false,
         }),
         Err(error) => {
             log::warn!("broker client failed to start: {error}");
