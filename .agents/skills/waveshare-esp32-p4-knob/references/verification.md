@@ -1184,6 +1184,9 @@ The first review found that the radio thread advertised the first slot at its st
 A host bonded to the first slot could have reconnected then, and the radio would have judged it by the stored slot.
 The violated contract was the choice of the radio port, which carries the reports to the chosen host alone.
 The core tests began each case from a radio that the thread had already advertised, and no host test runs the thread, so no check met the window.
+A second review found that a pairing replaced a held choice of the radio port and would have paired the earlier host.
+The violated contract was the pairing of the radio port, which forgets the bond of the chosen host alone.
+Each pairing order now carries the host that the port chose last.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.

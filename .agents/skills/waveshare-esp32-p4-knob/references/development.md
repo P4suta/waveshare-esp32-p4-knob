@@ -326,6 +326,8 @@ The radio hands out no key of its own identity, so each slot address stays the i
 The port tags each change of the link with the generation of the last choice or pairing and drops a change of an earlier generation.
 A choice or a pairing that the full queue of the thread refused waits in the port, and the port offers it again at each read of its changes.
 The held order rule of the board crate keeps the last such order alone, because each choice or pairing supersedes the ones before it.
+Each pairing order carries the host that the port chose last, and the thread chooses that host before it pairs.
+A pairing that replaced a held choice then pairs the chosen host.
 A send orders one numbered report and waits up to 5 s for the thread to answer whether the input profile took it.
 The profile returns after the confirmation event of the stack over Bluetooth Low Energy, and after the stack queued the report over Classic Bluetooth.
 The profile ignores the status of that event, so a notification that the stack failed after it took the report still counts as taken.

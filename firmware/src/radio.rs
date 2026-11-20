@@ -99,8 +99,10 @@ enum Order {
         generation: u32,
         host: RadioHost,
     },
+    /// A pairing in the place of the host that the port chose last, which the order carries, so a pairing that replaced a held choice pairs that host.
     Pair {
         generation: u32,
+        host: RadioHost,
     },
     /// A report with its number, which the answer of the thread carries back.
     Report {
@@ -128,6 +130,8 @@ pub struct RadioHid {
     number: u32,
     /// The last choice or pairing that the full queue refused.
     held: HeldOrder<Order>,
+    /// The host of the last choice, which each pairing carries to the thread.
+    chosen: RadioHost,
 }
 
 impl RadioHid {
@@ -143,6 +147,7 @@ impl RadioHid {
             watch: LinkWatch::new(),
             number: 0,
             held: HeldOrder::new(),
+            chosen: RadioHost::First,
         };
         let Some(parts) = parts else {
             SETTLED.store(true, Ordering::Release);
@@ -250,13 +255,15 @@ impl BluetoothIo for RadioHid {
     }
 
     fn choose(&mut self, host: RadioHost) {
+        self.chosen = host;
         let generation = self.begin();
         self.control(Order::Choose { generation, host });
     }
 
     fn pair(&mut self) {
+        let host = self.chosen;
         let generation = self.begin();
-        self.control(Order::Pair { generation });
+        self.control(Order::Pair { generation, host });
     }
 }
 
@@ -559,8 +566,13 @@ fn serve(
                 host.generation = generation;
                 host.take(RadioEvent::Choose(chosen), reports);
             }
-            Ok(Order::Pair { generation }) => {
+            Ok(Order::Pair {
+                generation,
+                host: chosen,
+            }) => {
                 host.generation = generation;
+                // The choice of the host goes first, and the radio of the core ignores it when that host is the chosen one.
+                host.take(RadioEvent::Choose(chosen), reports);
                 host.take(RadioEvent::Pair, reports);
             }
             Ok(Order::Report { number, report }) => {
