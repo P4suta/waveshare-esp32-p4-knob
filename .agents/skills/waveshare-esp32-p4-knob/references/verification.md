@@ -909,6 +909,7 @@ No broker and no Home Assistant has taken a topic or a payload of the dial, so n
 No radio has joined a network with the stored credentials.
 No coprocessor has started under the `knob` program, so no session has seen a join, a lost link, or an answer of the time protocol client.
 No session has seen which lines of the closed Wi-Fi library name the network, or whether the stack of 16 KiB holds the radio thread.
+No session has joined a network whose name isn't UTF-8 text, or seen how long the driver takes to report a left network.
 No device has kept credentials from `knobctl` in its storage partition.
 No device has taken an image from `knobctl update`, and no session has measured the stack of the update thread while the framework checks a finished image.
 The emulator variant holds no update slot, so an update there fails at its opening.

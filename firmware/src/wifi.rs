@@ -1,6 +1,9 @@
 //! The Wi-Fi radio of the coprocessor behind the patched `EspWifi` of the vendored `esp-idf-svc`.
 
-use crate::{board::Resting, ffi::extconn::RadioLink};
+use crate::{
+    board::Resting,
+    ffi::{extconn::RadioLink, station::Station},
+};
 use core::future::pending;
 use device_runtime::ports::{WifiChange, WifiIo};
 use embassy_time::Timer;
@@ -8,7 +11,7 @@ use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
     hal::{cpu::Core, modem::WifiModem, task::thread::ThreadSpawnConfiguration},
     sys::{ESP_ERR_INVALID_STATE, EspError},
-    wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
+    wifi::{BlockingWifi, ClientConfiguration, Configuration, EspWifi},
 };
 use std::{
     sync::mpsc::{
@@ -26,6 +29,8 @@ const QUEUE: usize = 4;
 const POLL_MILLISECONDS: u64 = 50;
 /// The time between two checks of a joined link on the radio thread.
 const WATCH: Duration = Duration::from_millis(500);
+/// The longest wait for the driver to report that the radio left its network.
+const LEAVE_LIMIT: Duration = Duration::from_secs(5);
 
 /// What the board hands the radio thread.
 pub struct RadioParts {
@@ -37,15 +42,10 @@ pub struct RadioParts {
 
 /// One call of the port with the number of its join or its leave.
 ///
-/// The configuration holds the passphrase, so the order has no debug form.
+/// The station settings hold the passphrase, so the order has no debug form.
 enum Order {
-    Join {
-        number: u32,
-        client: ClientConfiguration,
-    },
-    Leave {
-        number: u32,
-    },
+    Join { number: u32, station: Station },
+    Leave { number: u32 },
 }
 
 /// The Wi-Fi radio, which a thread of its own starts and drives.
@@ -110,10 +110,17 @@ impl RadioWifi {
     /// Queues an order for the thread, and fails a join that the thread can't take.
     fn order(&mut self, order: Order) {
         let joins = matches!(order, Order::Join { .. });
-        let refused = match self.orders.as_ref().map(|orders| orders.try_send(order)) {
+        // The refusal drops the order with its station settings at once, so no passphrase waits in it.
+        let sent = self.orders.as_ref().map(|orders| {
+            orders.try_send(order).map_err(|refusal| match refusal {
+                TrySendError::Full(_) => "the radio thread is busy",
+                TrySendError::Disconnected(_) => "the radio thread is gone",
+            })
+        });
+        let refused = match sent {
             Some(Ok(())) => return,
-            Some(Err(TrySendError::Full(_))) => "the radio thread is busy",
-            Some(Err(TrySendError::Disconnected(_))) | None => "the radio thread is gone",
+            Some(Err(refused)) => refused,
+            None => "the radio thread is gone",
         };
         log::warn!("wifi order dropped: {refused}");
         if joins {
@@ -131,15 +138,14 @@ impl WifiIo for RadioWifi {
             "wifi joins a network name of {} octets with a passphrase of {passphrase_length} characters",
             ssid.len()
         );
-        match client(ssid, passphrase) {
-            Some(client) => self.order(Order::Join {
+        match Station::new(ssid, passphrase) {
+            Some(station) => self.order(Order::Join {
                 number: self.number,
-                client,
+                station,
             }),
             None => {
-                // The driver of the vendored crate holds the name as text, so it can't carry other octets.
                 log::warn!(
-                    "wifi can't carry a network name of {} octets that isn't UTF-8 text",
+                    "wifi can't carry a network name of {} octets with a passphrase of {passphrase_length} characters",
                     ssid.len()
                 );
                 self.owed = Some(WifiChange::Failed);
@@ -174,24 +180,12 @@ impl WifiIo for RadioWifi {
     }
 }
 
-/// The configuration of a station for the network, or none for a name that isn't UTF-8 text.
+/// Leaves the joined network and waits up to [`LEAVE_LIMIT`] for the driver to report it.
 ///
-/// The core accepts a passphrase of printable ASCII or of hexadecimal digits alone, so a passphrase always fits the text of the configuration.
-fn client(ssid: &[u8], passphrase: Option<&[u8]>) -> Option<ClientConfiguration> {
-    let name = core::str::from_utf8(ssid).ok()?;
-    let (auth_method, password) = match passphrase {
-        Some(bytes) => (
-            AuthMethod::WPA2Personal,
-            core::str::from_utf8(bytes).ok()?.try_into().ok()?,
-        ),
-        None => (AuthMethod::None, "".try_into().ok()?),
-    };
-    Some(ClientConfiguration {
-        ssid: name.try_into().ok()?,
-        auth_method,
-        password,
-        ..ClientConfiguration::default()
-    })
+/// The blocking driver of the vendored crate waits for that report without a limit, so a lost event would hold the radio thread.
+fn disconnect(driver: &mut BlockingWifi<EspWifi<'static>>) -> Result<(), EspError> {
+    driver.wifi_mut().disconnect()?;
+    driver.wifi_wait_while(|| driver.wifi().is_connected(), Some(LEAVE_LIMIT))
 }
 
 /// The coprocessor and the driver of the framework, which the radio thread keeps in its frame.
@@ -207,7 +201,7 @@ impl Radio {
     ///
     /// A failed start of the coprocessor returns its error and hands its resources back, so the next join starts it again.
     /// The modem goes into the driver at its creation, so a creation that fails leaves no driver until the program starts again.
-    fn join(&mut self, client: ClientConfiguration) -> Result<(), EspError> {
+    fn join(&mut self, station: Station) -> Result<(), EspError> {
         if self.link.is_none() {
             self.link = Some(RadioLink::start()?);
             log::info!("coprocessor started");
@@ -231,9 +225,10 @@ impl Radio {
         }
         // A join leaves the network before, and a radio that joined none refuses the disconnect.
         if driver.is_connected()? {
-            driver.disconnect()?;
+            disconnect(driver)?;
         }
-        driver.set_configuration(&Configuration::Client(client))?;
+        // The settings carry the octets of the name, which the text of the vendored configuration can't hold.
+        station.apply()?;
         driver.connect()?;
         driver.wait_netif_up()
     }
@@ -242,7 +237,7 @@ impl Radio {
     fn leave(&mut self) {
         if let Some(driver) = self.driver.as_mut()
             && driver.is_connected().unwrap_or(false)
-            && let Err(error) = driver.disconnect()
+            && let Err(error) = disconnect(driver)
         {
             log::warn!("wifi kept its link at a leave: {error}");
         }
@@ -288,7 +283,7 @@ fn serve(parts: RadioParts, orders: &Receiver<Order>, reports: &SyncSender<(u32,
         };
         watched = None;
         match order {
-            Order::Join { number, client } => match radio.join(client) {
+            Order::Join { number, station } => match radio.join(station) {
                 Ok(()) => {
                     log::info!("wifi joined its network");
                     watched = Some(number);

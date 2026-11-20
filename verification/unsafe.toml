@@ -48,6 +48,11 @@ functions = [
 ]
 
 [[module]]
+path = "firmware/src/ffi/station.rs"
+reason = "The framework takes the octets of a network name in its station configuration through C alone, and the text configuration of the vendored crate can't hold them."
+functions = ["esp_wifi_set_config"]
+
+[[module]]
 path = "firmware/src/ffi/usb.rs"
 reason = "The USB component exposes its device port through C alone."
 functions = [

@@ -60,7 +60,7 @@ The debug forms of the credentials show lengths alone, no display form exists, a
 `Credentials::reveal` hands the bytes to the radio adapter, and the record encoder is the only other way out.
 `Credentials::lengths` gives the octets of the name and the characters of the passphrase, which a log shows in place of the bytes.
 The core accepts a name that isn't UTF-8, which the `&str` name and password of the vendored `esp-idf-svc` can't carry.
-The radio adapter fails each join of such a name, and its log names the length of the name alone.
+The radio adapter writes the octets of the name and the passphrase into the station configuration of the framework through `ffi/station.rs` for that reason.
 The station of the Wi-Fi module decides from the events of the radio when to join, when to wait, and when the link counts as up or lost.
 It starts unset, kept credentials join at once from every state, and a forget leaves the network from every state but the unset one.
 A failed join waits 2 s after the first failure of a row and doubles the wait with each later failure up to 300 s.
@@ -265,7 +265,9 @@ The settings files turn on neither flash encryption nor storage encryption, so t
 The Wi-Fi port takes `RadioWifi` of `wifi.rs`, which starts a thread of its own on the second core after the USB port started.
 The thread holds the enable line of the coprocessor, starts the coprocessor at the first join, and starts it again at each later join after a failed start.
 A failed start fails its join, so the waits of the station pace the starts and the program keeps running.
-The thread joins through the `EspWifi` of the vendored `esp-idf-svc`.
+The thread starts the `EspWifi` of the vendored `esp-idf-svc` and joins with the station settings of `ffi/station.rs`.
+A leave waits up to 5 s for the driver to report the left network, because the blocking driver of the vendored crate waits without a limit.
+A leave that runs out of time fails the join that needed it.
 The driver takes no storage partition, so the framework keeps no copy of the name and the passphrase that a forget would leave.
 The thread checks a joined link every 500 ms, and the port reads the changes of the thread every 50 ms and drops a change of an earlier join.
 The network time port takes `SntpTime` of `network_time.rs`, which starts the time protocol client of the framework for each ask.
