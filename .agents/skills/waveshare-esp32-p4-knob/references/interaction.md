@@ -418,6 +418,7 @@ The first stroke of a hold sends the modifiers alone before its key, as a hand p
 The modifiers go up after the strokes of the hold that wait and before the report of any other stroke.
 The host takes that release between two holds, also when the second one begins while reports of the first one wait.
 A lost link forgets a hold, and the releases of a new link end one.
+The USB link carries the reports while a host holds it and the radio link otherwise, and a switch between them counts as a lost link.
 The [hold decision record](../../../../docs/adr/keep-a-modifier-down-while-a-contact-holds-the-knob.md) states why a contact holds the modifiers and no time limit does.
 One report is in flight at a time, and the next one leaves after the link acknowledges the previous one.
 The app drops strokes without a link, and a lost link forgets the waiting reports, so no stale input reaches a host later.

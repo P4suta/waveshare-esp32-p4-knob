@@ -1907,6 +1907,7 @@ impl<'a> Ports for Fakes<'a> {
     type Profiles = FakeProfiles<'a>;
     type Serial = FakeSerial<'a>;
     type Program = FakeProgram<'a>;
+    type Radio = FakeHid;
 }
 
 /// The bench side of every fake.
@@ -1916,6 +1917,9 @@ pub struct Wires {
     link: Sender<bool>,
     taken: Receiver<Report>,
     answers: Sender<Result<(), LinkLost>>,
+    radio_link: Sender<bool>,
+    radio_taken: Receiver<Report>,
+    radio_answers: Sender<Result<(), LinkLost>>,
     panel_steps: Receiver<PanelStep>,
     frames: Receiver<Vec<u8>>,
     drives: Receiver<(u64, Drive)>,
@@ -1932,6 +1936,9 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (link, changes) = channel();
     let (taken_reports, taken) = channel();
     let (answers, link_answers) = channel();
+    let (radio_link, radio_changes) = channel();
+    let (radio_taken_reports, radio_taken) = channel();
+    let (radio_answers, radio_link_answers) = channel();
     let (steps, panel_steps) = channel();
     let (shown_frames, frames) = channel();
     let (motor_drives, drives) = channel();
@@ -2007,6 +2014,11 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 facts: &rig.program,
                 clock: &rig.clock,
             },
+            radio: FakeHid {
+                changes: radio_changes,
+                taken: radio_taken_reports,
+                answers: radio_link_answers,
+            },
         },
         Wires {
             knob,
@@ -2014,6 +2026,9 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             link,
             taken,
             answers,
+            radio_link,
+            radio_taken,
+            radio_answers,
             panel_steps,
             frames,
             drives,
@@ -2071,6 +2086,8 @@ pub enum Output {
     Motor { at: u64, drive: Drive },
     /// The host took a report.
     Report { at: u64, report: Report },
+    /// The host on the radio took a report.
+    Radio { at: u64, report: Report },
     /// The panel took a brightness, as the parameter byte of its command.
     Brightness { at: u64, level: u8 },
     /// The panel turned its pixels off, or on again after they were off.
@@ -2120,6 +2137,8 @@ pub struct Bench<'a> {
     waker: Waker,
     /// Every report that the link took, in order.
     pub sent: Vec<Report>,
+    /// Every report that the radio link took, in order.
+    pub radio_sent: Vec<Report>,
     /// Every call that the panel took, in order.
     pub panel: Vec<PanelStep>,
     /// Every frame that the panel showed, in order.
@@ -2163,6 +2182,7 @@ impl<'a> Bench<'a> {
             woken,
             waker,
             sent: Vec::new(),
+            radio_sent: Vec::new(),
             panel: Vec::new(),
             frames: Vec::new(),
             motor: Vec::new(),
@@ -2258,6 +2278,17 @@ impl<'a> Bench<'a> {
                         .answers
                         .send(Ok(()))
                         .map_err(|_| stuck("the link is gone"))?;
+                    answered = true;
+                }
+            }
+            while let Ok(report) = self.wires.radio_taken.try_recv() {
+                self.outputs.push(Output::Radio { at: now, report });
+                self.radio_sent.push(report);
+                if self.prompt {
+                    self.wires
+                        .radio_answers
+                        .send(Ok(()))
+                        .map_err(|_| stuck("the radio link is gone"))?;
                     answered = true;
                 }
             }
@@ -2450,6 +2481,41 @@ impl<'a> Bench<'a> {
     /// Returns an error when the tasks never go quiet.
     pub fn link(&mut self, up: bool) -> io::Result<()> {
         self.queue_link(up)?;
+        self.settle()
+    }
+
+    /// Changes the radio link without letting a task run.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks dropped the radio link port.
+    pub fn queue_radio(&self, up: bool) -> io::Result<()> {
+        self.wires
+            .radio_link
+            .send(up)
+            .map_err(|_| stuck("the radio link port is gone"))
+    }
+
+    /// Changes the radio link while the tasks run.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks never go quiet.
+    pub fn radio(&mut self, up: bool) -> io::Result<()> {
+        self.queue_radio(up)?;
+        self.settle()
+    }
+
+    /// Answers the report that the radio link took and its host hasn't answered.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks never go quiet.
+    pub fn answer_radio(&mut self, answer: Result<(), LinkLost>) -> io::Result<()> {
+        self.wires
+            .radio_answers
+            .send(answer)
+            .map_err(|_| stuck("the radio link port is gone"))?;
         self.settle()
     }
 

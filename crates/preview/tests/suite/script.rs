@@ -36,6 +36,8 @@ fn a_script_names_each_step_in_order() {
                 fail store\n\
                 fail stream\n\
                 lose 3\n\
+                radio up\n\
+                radio down\n\
                 link down\n";
     assert_eq!(
         parse(text).as_deref(),
@@ -83,6 +85,8 @@ fn a_script_names_each_step_in_order() {
             Step::Fail(Part::Store),
             Step::Fail(Part::Stream),
             Step::Lose { samples: 3 },
+            Step::Radio { up: true },
+            Step::Radio { up: false },
             Step::Link { up: false },
         ]
         .as_slice())
@@ -117,6 +121,7 @@ fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
         "voice 0 0",
         "fail usb",
         "lose 1",
+        "radio up",
     ];
     let first_words: Vec<&str> = lines
         .iter()
@@ -173,6 +178,9 @@ fn a_faulty_line_fails_with_its_number_and_its_reason() {
         ("lose some\n", 1, Reason::Malformed),
         ("lose 0\n", 1, Reason::Range),
         ("lose 3 4\n", 1, Reason::Surplus),
+        ("radio\n", 1, Reason::Missing),
+        ("radio sideways\n", 1, Reason::Malformed),
+        ("radio up now\n", 1, Reason::Surplus),
         ("# first\n\n\nwait x\n", 4, Reason::Malformed),
     ] {
         assert_eq!(parse(text), Err(ScriptFault { line, reason }), "{text:?}");

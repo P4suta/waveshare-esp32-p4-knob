@@ -604,6 +604,127 @@ fn a_report_from_before_a_link_loss_never_reaches_the_next_link() -> io::Result<
 }
 
 #[test]
+fn a_detent_without_either_link_sends_nothing() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(bench.sent, []);
+    assert_eq!(bench.radio_sent, []);
+
+    bench.radio(true)?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        bench.radio_sent, RELEASES,
+        "a stroke from before the radio link arrived"
+    );
+    assert_eq!(bench.sent, [], "the USB link never came up");
+    Ok(())
+}
+
+#[test]
+fn a_detent_over_the_radio_reaches_the_host_as_one_stroke() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.radio(true)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.radio_sent,
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_INCREMENT)])
+    );
+    assert_eq!(bench.sent, [], "the USB link never came up");
+    Ok(())
+}
+
+#[test]
+fn the_usb_link_takes_the_reports_from_the_radio_and_starts_with_the_releases() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.radio(true)?;
+    bench.detent(Turn::Clockwise)?;
+    let on_the_radio = all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_INCREMENT)]);
+    assert_eq!(bench.radio_sent, on_the_radio);
+
+    bench.link(true)?;
+    bench.advance_us(100_000)?;
+    bench.detent(Turn::Counterclockwise)?;
+    assert_eq!(
+        bench.sent,
+        all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_DECREMENT)]),
+        "the USB link starts with the releases"
+    );
+    assert_eq!(
+        bench.radio_sent, on_the_radio,
+        "the radio took nothing once the USB link came up"
+    );
+
+    bench.link(false)?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        bench.radio_sent,
+        all(&[&on_the_radio, &RELEASES]),
+        "the radio link takes the reports back with the releases"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_report_in_flight_when_the_usb_link_drops_releases_first_on_the_radio() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.radio(true)?;
+    bench.link(true)?;
+    let radio_before = bench.radio_sent.clone();
+    bench.prompt = false;
+    bench.detent(Turn::Clockwise)?;
+    let before_the_loss = all(&[&RELEASES, &[pressed(ConsumerUsage::VOLUME_INCREMENT)]]);
+    assert_eq!(bench.sent, before_the_loss);
+
+    bench.answer(Err(LinkLost))?;
+    bench.prompt = true;
+    bench.link(false)?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        bench.sent, before_the_loss,
+        "a report left without the USB link"
+    );
+    assert_eq!(
+        bench.radio_sent,
+        all(&[&radio_before, &RELEASES]),
+        "the radio link has to start with the releases and nothing else"
+    );
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.radio_sent,
+        all(&[
+            &radio_before,
+            &RELEASES,
+            &stroke(ConsumerUsage::VOLUME_INCREMENT)
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn a_report_from_before_a_change_of_link_never_reaches_the_radio() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.radio(true)?;
+    bench.link(true)?;
+    let radio_before = bench.radio_sent.clone();
+
+    bench.detent_during_a_stall(Turn::Clockwise)?;
+    bench.queue_link(false)?;
+    bench.settle()?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        bench.radio_sent,
+        all(&[&radio_before, &RELEASES]),
+        "the press from before the change reached the radio"
+    );
+    assert_eq!(
+        bench.sent, RELEASES,
+        "the USB link took nothing after its loss"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_side_keys_open_the_ring_menu_choose_a_layer_and_go_back() -> io::Result<()> {
     bench!(_rig, bench, DESK);
     bench.link(true)?;

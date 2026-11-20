@@ -53,6 +53,24 @@ fn the_log_holds_each_report_with_its_time_and_the_bytes_that_the_host_took() ->
 }
 
 #[test]
+fn the_log_holds_each_report_that_the_radio_took_and_none_for_the_absent_usb_link() -> io::Result<()>
+{
+    let log = record("radio up\nwait 600\nturn cw\n")?.log();
+    assert_eq!(
+        lines(&log, "radio"),
+        [
+            "0 radio 1 0000000000000000",
+            "0 radio 2 0000",
+            "0 radio 3 0000000000",
+            "602000 radio 2 e900",
+            "602000 radio 2 0000",
+        ]
+    );
+    assert_eq!(lines(&log, "report"), Vec::<&str>::new());
+    Ok(())
+}
+
+#[test]
 fn the_log_holds_each_drive_of_the_motor_with_its_time() -> io::Result<()> {
     let recording = record("link up\nwait 600\nturn cw\nwait 100\n")?;
     assert_eq!(
@@ -194,8 +212,10 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
             .collect::<Vec<_>>(),
         ["on", "off"]
     );
+    // The radio link carries the reports while no USB host holds the device.
+    let radioed = record("radio up\nwait 600\nturn cw\n")?.log();
     let mut kinds: Vec<&str> = Vec::new();
-    for log in [&dimmed, &sounded, &listened] {
+    for log in [&dimmed, &sounded, &listened, &radioed] {
         assert!(log.ends_with('\n'));
         let mut previous = 0;
         for line in log.lines() {

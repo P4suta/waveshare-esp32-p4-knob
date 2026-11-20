@@ -288,6 +288,9 @@ The binding tests reject a pin field outside the wire macro, and the fast gate a
 The runtime cases reject a detent that sends no stroke or two, also when its samples wait out a stalled frame.
 They reject a report that leaves before the host took the one before, and a report without a link.
 They reject a press from before a link loss on the next link, and a new link that starts with anything but the releases.
+The link tests reject a choice that puts the radio link ahead of a USB link that holds a host.
+The cross-link cases reject a report on the radio while the USB link holds a host and a radio link that takes the reports back without the releases.
+They reject a press that was in flight on the USB link or that predates a change of the carrying link on the radio link.
 They reject a contact that an unreadable report lifts, and a contact that outlives a silent controller.
 They reject a held knob binding or a gesture from a cancelled contact and from a position past the panel.
 They reject a panel start that differs from the codec, a frame that differs from the layer of that time, and a second frame for an unchanged layer.
@@ -729,6 +732,7 @@ No device has shown the host link page or the profiles page, so no session has c
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
+No radio link has come up, because the firmware fills its port with a placeholder, so no host has taken a report over the radio.
 No device has taken a step of the input codec, so no session has seen the input path run.
 No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.
@@ -799,5 +803,6 @@ The stream adapter and the amplifier line of the bus adapter brought the emulate
 The counters of the audio page brought the host size to 5,992 bytes and the emulated size to 4,832 bytes.
 The microphones page and the drains of the input channel brought the host size to 6,208 bytes and the emulated size to 4,936 bytes.
 The program page brought the host size to 6,448 bytes and the emulated size to 5,136 bytes.
+The radio link brought the host size to 6,600 bytes and the emulated size to 5,144 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

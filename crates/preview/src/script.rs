@@ -18,9 +18,9 @@ pub const MOST_LOST: u32 = 100_000;
 pub const FULL_BATTERY: u32 = 100;
 
 /// The first word of every script command.
-pub const COMMANDS: [&str; 13] = [
+pub const COMMANDS: [&str; 14] = [
     "wait", "turn", "press", "link", "touch", "lift", "tap", "swipe", "battery", "tilt", "voice",
-    "fail", "lose",
+    "fail", "lose", "radio",
 ];
 
 /// One step of an event script.
@@ -52,6 +52,8 @@ pub enum Step {
     Fail(Part),
     /// Adds samples that found the queue of the core full.
     Lose { samples: u32 },
+    /// Raises or drops the link of the radio to its host.
+    Radio { up: bool },
 }
 
 /// What a `battery` line sets on the power manager.
@@ -204,6 +206,13 @@ fn step<'a>(command: &str, words: &mut impl Iterator<Item = &'a str>) -> Result<
         }),
         "lose" => Step::Lose {
             samples: number(word(words)?, 1, MOST_LOST)?,
+        },
+        "radio" => Step::Radio {
+            up: match word(words)? {
+                "up" => true,
+                "down" => false,
+                _ => return Err(Reason::Malformed),
+            },
         },
         _ => return Err(Reason::Unknown),
     };

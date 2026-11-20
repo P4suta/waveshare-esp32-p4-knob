@@ -88,6 +88,22 @@ settings = { deferred = "wireless" }
 firmware = { adapter = "UsbLink" }
 
 [[peripheral]]
+name = "radio host link"
+port = "HidIo"
+fake = "FakeHid"
+cases = [
+  "a_detent_without_either_link_sends_nothing",
+  "a_detent_over_the_radio_reaches_the_host_as_one_stroke",
+  "the_usb_link_takes_the_reports_from_the_radio_and_starts_with_the_releases",
+  "a_report_in_flight_when_the_usb_link_drops_releases_first_on_the_radio",
+  "a_report_from_before_a_change_of_link_never_reaches_the_radio",
+]
+simulator = { commands = ["radio"], outputs = ["radio"] }
+diagnostics = { deferred = "wireless" }
+settings = { deferred = "wireless" }
+firmware = { placeholder = "RadioLink", deferred = "wireless" }
+
+[[peripheral]]
 name = "usb counters"
 port = "UsbWatch"
 fake = "FakeUsbWatch"

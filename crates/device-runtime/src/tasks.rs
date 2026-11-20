@@ -17,6 +17,7 @@ use device_core::{
         AudioCounters, BusAnswers, CardAnswer, Counted, LinkCounters, MicrophoneReading,
         ProgramReading, Sheet, UsbCounters, per_second,
     },
+    link::{Transport, carrier},
     power::Battery,
     settings::Settings,
     sound::Cue,
@@ -25,7 +26,7 @@ use device_core::{
 use device_ui::canvas::PIXELS;
 use embassy_futures::{
     join::{join3, join4},
-    select::{Either, Either4, select, select4},
+    select::{Either, Either3, Either4, select, select3, select4},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
 
@@ -58,6 +59,7 @@ pub async fn run<P: Ports>(
         profiles,
         serial,
         program,
+        radio,
     } = board;
     let system = System::new();
     let written = load(&mut store);
@@ -69,7 +71,7 @@ pub async fn run<P: Ports>(
         tick_task(&system, &time),
     );
     let outputs = join4(
-        hid_task(&system, hid),
+        hid_task(&system, hid, radio),
         display_task(&system, &time, panel, pixels, slots, settings),
         motor_task(&system, &time, motor),
         audio_task(&system, &time, audio, settings.sound()),
@@ -365,25 +367,48 @@ async fn app_task(
     }
 }
 
-/// Reports each link change to the core and sends each report that the core asks for.
+/// Reports each change of the carrying link to the core and sends each report that the core asks for over that link.
 ///
+/// The core chooses the carrying link from the hosts that the USB link and the radio link hold.
+/// A change of the carrying link reaches the core as a loss and a new link, so the next link starts with the releases.
 /// The core asks for a report under the link changes that it has taken.
 /// A report from before a change that the core hasn't taken yet belongs to an earlier link, so it goes nowhere.
-async fn hid_task(system: &System, mut hid: impl HidIo) -> Infallible {
+async fn hid_task(system: &System, mut usb: impl HidIo, mut radio: impl HidIo) -> Infallible {
     let mut link_changes = 0_u32;
+    let mut usb_held = false;
+    let mut radio_held = false;
+    let mut carrying = None;
     loop {
-        match select(hid.changed(), system.outbox.receive()).await {
-            Either::First(up) => {
-                link_changes = link_changes.wrapping_add(1);
-                let change = if up { Event::LinkUp } else { Event::LinkDown };
-                system.events.send(change).await;
-            }
-            Either::Second(outgoing) => {
-                if outgoing.link_changes == link_changes && hid.send(outgoing.report).await.is_ok()
-                {
+        match select3(usb.changed(), radio.changed(), system.outbox.receive()).await {
+            Either3::First(held) => usb_held = held,
+            Either3::Second(held) => radio_held = held,
+            Either3::Third(outgoing) => {
+                if outgoing.link_changes != link_changes {
+                    continue;
+                }
+                let sent = match carrying {
+                    Some(Transport::Usb) => usb.send(outgoing.report).await,
+                    Some(Transport::Radio) => radio.send(outgoing.report).await,
+                    None => continue,
+                };
+                if sent.is_ok() {
                     system.events.send(Event::Sent).await;
                 }
+                continue;
             }
+        }
+        let next = carrier(usb_held, radio_held);
+        if next == carrying {
+            continue;
+        }
+        if carrying.is_some() {
+            link_changes = link_changes.wrapping_add(1);
+            system.events.send(Event::LinkDown).await;
+        }
+        carrying = next;
+        if carrying.is_some() {
+            link_changes = link_changes.wrapping_add(1);
+            system.events.send(Event::LinkUp).await;
         }
     }
 }

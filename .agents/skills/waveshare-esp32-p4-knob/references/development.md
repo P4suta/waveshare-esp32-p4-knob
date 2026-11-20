@@ -178,6 +178,12 @@ A task that draws or talks to a chip can hold the thread without losing a detent
 The core runs in one task and hands each report to the link task with the number of link changes that it has taken.
 The link task drops a report from before a change that the core hasn't taken yet, so no press from an earlier link reaches the next one.
 `HidIo::send` completes when the host took the report or the link dropped, so an acknowledgement belongs to its report.
+The link task holds two `HidIo` ports, the USB link and the radio link, and a function of the core chooses the one that carries the reports.
+The USB link carries them while a host holds it, and the radio link carries them otherwise.
+A change of the carrying link reaches the core as a loss and a new link, so the guard of the link changes holds across both links.
+A change of the other link reaches the core as nothing.
+The firmware fills the radio port with a placeholder whose link never comes up, until the wireless issues start the coprocessor.
+The [link decision record](../../../../docs/adr/carry-the-reports-over-the-usb-link-first-and-the-radio-link-otherwise.md) states why the USB link comes first.
 The bus task owns the shared bus, starts the capacitive controller, and reads it every 10 ms.
 Each later device of the bus joins that task between two readings, because the lint policy refuses shared interior mutability.
 The bus task reads the real-time clock once in each run, and a kept time reaches the core with the instant of the read.
@@ -392,10 +398,12 @@ An event script holds one command on each line, and a line that starts with `#` 
 `voice LEFT RIGHT` gives the left and the right microphone those sizes from then on, and the sign of each sample turns at each frame.
 The fake input channel carries the microphones while the input path runs and the frames that a stopped codec leaves otherwise, zero unless a case sets them.
 `fail` makes the `usb`, `guard`, `store`, or `stream` part of the program fail at its start, and `lose SAMPLES` adds lost samples.
+`radio` raises or drops the radio link with `up` or `down`, as `link` does for the USB link.
 The fake of the program reads at the period of the sampler and gives no free stack, because the host holds no main task to measure.
 A script line with an unknown command, a missing or surplus argument, or a number outside its range fails with its line number.
 A replay gives a log with one line for each output, which starts with the bench time in microseconds.
 A `frame` line holds the digest of the frame, a `motor` line the drive, and a `report` line the report identifier and the payload bytes.
+A `radio` line holds the same words for a report that the radio link took.
 A `brightness` line holds the parameter byte of each brightness command that the panel took, the one of its start included.
 A `pixels` line states that the panel turned its pixels off, or on again after they were off.
 A `store` line holds the bytes of each record that the store took.

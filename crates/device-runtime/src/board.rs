@@ -22,6 +22,8 @@ pub trait Ports {
     type Profiles: ProfileStore;
     type Serial: ByteLink;
     type Program: ProgramIo;
+    /// The link of the radio, which carries the reports while no USB host holds the device.
+    type Radio: HidIo;
 }
 
 /// One board behind its ports.
@@ -41,4 +43,5 @@ pub struct Board<P: Ports> {
     pub profiles: P::Profiles,
     pub serial: P::Serial,
     pub program: P::Program,
+    pub radio: P::Radio,
 }

@@ -2,7 +2,7 @@ use crate::{
     board::{Bench, Output, PowerManager},
     script::{PowerInput, Step},
 };
-use device_core::binding::Profile;
+use device_core::{binding::Profile, hid::Report};
 use device_runtime::ports::Drive;
 use sha2::{Digest, Sha256};
 use std::{fmt, io};
@@ -11,7 +11,7 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 10] = [
+pub const OUTPUTS: [&str; 11] = [
     "amplifier",
     "brightness",
     "frame",
@@ -19,6 +19,7 @@ pub const OUTPUTS: [&str; 10] = [
     "midi",
     "motor",
     "pixels",
+    "radio",
     "report",
     "sound",
     "store",
@@ -61,11 +62,22 @@ impl Recording {
     /// A `sound` line marks the first sample that entered the empty stream of the speaker, or the last one that left it.
     /// The line of the last sample ends with the count of the samples and their largest size.
     /// It adds the count of the samples that left while nothing reached the ear.
-    /// A `report` line ends with the report identifier and the payload bytes that the host took.
+    /// A `report` line ends with the report identifier and the payload bytes that the host took, and a `radio` line does so for the host on the radio.
     #[must_use]
     pub fn log(&self) -> String {
         self.lines.iter().map(|line| format!("{line}\n")).collect()
     }
+}
+
+/// The report identifier and the payload bytes of a report that a host took.
+fn taken_words(report: Report) -> String {
+    let bytes: String = report
+        .payload()
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("{} {bytes}", report.id() as u8)
 }
 
 /// The digest of a frame in lowercase hexadecimal digits.
@@ -118,6 +130,7 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
             bench.program().lose(samples);
             Ok(())
         }
+        Step::Radio { up } => bench.radio(up),
     }
 }
 
@@ -178,15 +191,8 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
                 };
                 format!("{at} motor {drive}")
             }
-            Output::Report { at, report } => {
-                let bytes: String = report
-                    .payload()
-                    .as_bytes()
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect();
-                format!("{at} report {} {bytes}", report.id() as u8)
-            }
+            Output::Report { at, report } => format!("{at} report {}", taken_words(report)),
+            Output::Radio { at, report } => format!("{at} radio {}", taken_words(report)),
             Output::Brightness { at, level } => format!("{at} brightness {level}"),
             Output::Pixels { at, lit } => format!("{at} pixels {}", if lit { "on" } else { "off" }),
             Output::Store { at, record } => {
