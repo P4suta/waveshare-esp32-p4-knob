@@ -83,9 +83,19 @@ fn the_traces_command_takes_check_as_its_one_argument() -> std::io::Result<()> {
 
 #[test]
 fn the_trace_check_fails_without_a_compiler_instead_of_passing() -> std::io::Result<()> {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+    let fetched = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["sources", "fetch"])
+        .current_dir(root)
+        .output()?;
+    assert!(
+        fetched.status.success(),
+        "the check retrieves absent sources with `curl` before any compiler runs: {}",
+        String::from_utf8_lossy(&fetched.stderr)
+    );
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(["traces", "check"])
-        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .current_dir(root)
         .env("PATH", "")
         .output()?;
     let diagnostic = String::from_utf8_lossy(&output.stderr);

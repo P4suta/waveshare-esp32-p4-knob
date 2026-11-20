@@ -5,6 +5,9 @@
 Run `mise x -- just check` for formatting, strict Clippy, host tests, the documentation gate, and the coverage table comparison.
 The formatting check covers the root workspace and the firmware workspace.
 The same command runs the driver trace comparison, the component cases, the pin binding check, the peripheral registry gate, the simulator argument check, the flash recipe check, and workflow linting.
+The fast gate has to pass on a fresh checkout, as the hosted check workflow runs it.
+The gate runs the tests before its trace comparison retrieves the unsaved sources, so the test of a missing compiler retrieves them first.
+That test once met the missing `curl` on a fresh checkout, and no check had run the gate outside a checkout with retrieved sources.
 Run `mise x -- just dependencies` to check the lockfile, the license and source policy, and secrets.
 The dependency task clones an isolated RustSec snapshot and prints its commit.
 Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and maintenance advisories stay visible as warnings.
