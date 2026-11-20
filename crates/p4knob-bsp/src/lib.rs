@@ -8,6 +8,7 @@ pub mod contact;
 pub mod display;
 pub mod haptics;
 pub mod link;
+pub mod order;
 pub mod pins;
 pub mod sampling;
 pub mod stack;

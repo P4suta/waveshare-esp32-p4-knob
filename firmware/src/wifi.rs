@@ -3,6 +3,7 @@
 use crate::{
     board::Resting,
     ffi::{extconn::RadioLink, station::Station},
+    order::offer,
 };
 use core::future::pending;
 use device_runtime::ports::{WifiChange, WifiIo};
@@ -13,10 +14,9 @@ use esp_idf_svc::{
     sys::{ESP_ERR_INVALID_STATE, EspError},
     wifi::{BlockingWifi, ClientConfiguration, Configuration, EspWifi},
 };
+use p4knob_bsp::order::{Held as HeldOrder, Offer, Placed};
 use std::{
-    sync::mpsc::{
-        Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError, sync_channel,
-    },
+    sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel},
     thread,
     time::Duration,
 };
@@ -53,6 +53,7 @@ enum Order {
 /// The thread starts the coprocessor at the first join and starts it again at each later join after a failed start.
 /// A failed start fails its join, so the waits of the station of the core pace the starts too.
 /// Each change carries the number of its join, and the port drops a change of an earlier join or of a join before a leave.
+/// A leave that the full queue refused waits in the port and goes to the thread at a later read of the changes, and a later join replaces it.
 /// A port whose thread failed to start fails each join.
 pub struct RadioWifi {
     orders: Option<SyncSender<Order>>,
@@ -61,6 +62,8 @@ pub struct RadioWifi {
     number: u32,
     /// A change that the port decided without the thread, such as a join that the thread can't take.
     owed: Option<WifiChange>,
+    /// The number of the last leave that the full queue refused, which keeps no join and no passphrase.
+    held: HeldOrder<u32>,
 }
 
 impl RadioWifi {
@@ -75,6 +78,7 @@ impl RadioWifi {
                 changes: None,
                 number: 0,
                 owed: None,
+                held: HeldOrder::new(),
             };
         };
         let (orders, taken) = sync_channel(QUEUE);
@@ -104,28 +108,39 @@ impl RadioWifi {
             changes,
             number: 0,
             owed: None,
+            held: HeldOrder::new(),
         }
     }
 
-    /// Queues an order for the thread, and fails a join that the thread can't take.
-    fn order(&mut self, order: Order) {
-        let joins = matches!(order, Order::Join { .. });
+    /// Queues a join for the thread, and fails a join that the thread can't take.
+    fn order_join(&mut self, number: u32, station: Station) {
         // The refusal drops the order with its station settings at once, so no passphrase waits in it.
-        let sent = self.orders.as_ref().map(|orders| {
-            orders.try_send(order).map_err(|refusal| match refusal {
-                TrySendError::Full(_) => "the radio thread is busy",
-                TrySendError::Disconnected(_) => "the radio thread is gone",
-            })
-        });
-        let refused = match sent {
-            Some(Ok(())) => return,
-            Some(Err(refused)) => refused,
-            None => "the radio thread is gone",
+        let refused = match offer(self.orders.as_ref(), Order::Join { number, station }) {
+            Offer::Taken => return,
+            Offer::Full(_) => "the radio thread is busy",
+            Offer::Gone => "the radio thread is gone",
         };
         log::warn!("wifi order dropped: {refused}");
-        if joins {
-            self.owed = Some(WifiChange::Failed);
+        self.owed = Some(WifiChange::Failed);
+    }
+
+    /// Offers the held leave to the thread again.
+    fn retry(&mut self) {
+        let orders = self.orders.as_ref();
+        match self.held.retry(|number| offer_leave(orders, number)) {
+            Some(Placed::Queued) => log::info!("wifi leave reached the radio thread after a wait"),
+            Some(Placed::Dropped) => log::warn!("wifi order dropped: the radio thread is gone"),
+            Some(Placed::Held) | None => {}
         }
+    }
+}
+
+/// Offers a leave to the queue of the thread, which hands back its number while the queue is full.
+fn offer_leave(orders: Option<&SyncSender<Order>>, number: u32) -> Offer<u32> {
+    match offer(orders, Order::Leave { number }) {
+        Offer::Taken => Offer::Taken,
+        Offer::Full(_) => Offer::Full(number),
+        Offer::Gone => Offer::Gone,
     }
 }
 
@@ -138,16 +153,15 @@ impl WifiIo for RadioWifi {
     fn join(&mut self, ssid: &[u8], passphrase: Option<&[u8]>) {
         self.number = self.number.wrapping_add(1);
         self.owed = None;
+        // A join leaves the network before, so it replaces a held leave.
+        self.held.clear();
         let passphrase_length = passphrase.map_or(0, <[u8]>::len);
         log::info!(
             "wifi joins a network name of {} octets with a passphrase of {passphrase_length} characters",
             ssid.len()
         );
         match Station::new(ssid, passphrase) {
-            Some(station) => self.order(Order::Join {
-                number: self.number,
-                station,
-            }),
+            Some(station) => self.order_join(self.number, station),
             None => {
                 log::warn!(
                     "wifi can't carry a network name of {} octets with a passphrase of {passphrase_length} characters",
@@ -161,13 +175,20 @@ impl WifiIo for RadioWifi {
     fn leave(&mut self) {
         self.number = self.number.wrapping_add(1);
         self.owed = None;
-        self.order(Order::Leave {
-            number: self.number,
-        });
+        let orders = self.orders.as_ref();
+        match self
+            .held
+            .order(self.number, |number| offer_leave(orders, number))
+        {
+            Placed::Queued => {}
+            Placed::Held => log::warn!("wifi leave waits, because the radio thread is busy"),
+            Placed::Dropped => log::warn!("wifi order dropped: the radio thread is gone"),
+        }
     }
 
     async fn changed(&mut self) -> WifiChange {
         loop {
+            self.retry();
             if let Some(change) = self.owed.take() {
                 return change;
             }

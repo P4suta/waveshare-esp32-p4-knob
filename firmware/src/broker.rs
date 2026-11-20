@@ -1,5 +1,6 @@
 //! The client of the broker for Home Assistant behind the Message Queuing Telemetry Transport (MQTT) client of the framework, which a thread of its own drives.
 
+use crate::order::offer;
 use core::future::pending;
 use device_core::mqtt::{Status, UNAVAILABLE};
 use device_runtime::ports::{BrokerChange, BrokerFault, BrokerIo, Connection, Delivery, Publish};
@@ -8,6 +9,7 @@ use esp_idf_svc::{
     hal::{cpu::Core, task::thread::ThreadSpawnConfiguration},
     mqtt::client::{EspMqttClient, EventPayload, LwtConfiguration, MqttClientConfiguration, QoS},
 };
+use p4knob_bsp::order::{Held as HeldOrder, Placed};
 use std::{
     sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel},
     thread,
@@ -74,6 +76,7 @@ struct Held {
 /// The client of the broker, which a thread of its own starts, stops, and drives.
 ///
 /// Each change carries the number of its start, and the port drops a change of an earlier start or of a start before a stop.
+/// A start or a stop that the full queue refused waits in the port and goes to the thread at a later read of the changes.
 /// A port whose thread failed to start refuses each message and reports nothing.
 pub struct EspBroker {
     chip: [u8; 6],
@@ -83,6 +86,8 @@ pub struct EspBroker {
     number: u32,
     /// The client of the last start reported a connection and no end since.
     connected: bool,
+    /// The last start or stop that the full queue refused.
+    held: HeldOrder<Order>,
 }
 
 impl EspBroker {
@@ -117,17 +122,27 @@ impl EspBroker {
             changes,
             number: 0,
             connected: false,
+            held: HeldOrder::new(),
         }
     }
 
-    /// Queues an order for the thread, and logs one that the thread can't take.
-    fn order(&self, order: Order) {
-        let refused = self
-            .orders
-            .as_ref()
-            .is_none_or(|orders| orders.try_send(order).is_err());
-        if refused {
-            log::warn!("broker thread took no order");
+    /// Hands a start or a stop to the thread, and holds it while the queue is full.
+    fn control(&mut self, order: Order) {
+        let orders = self.orders.as_ref();
+        match self.held.order(order, |order| offer(orders, order)) {
+            Placed::Queued => {}
+            Placed::Held => log::warn!("broker order waits, because the thread is busy"),
+            Placed::Dropped => log::warn!("broker thread took no order"),
+        }
+    }
+
+    /// Offers the held start or stop to the thread again.
+    fn retry(&mut self) {
+        let orders = self.orders.as_ref();
+        match self.held.retry(|order| offer(orders, order)) {
+            Some(Placed::Queued) => log::info!("broker order reached the thread after a wait"),
+            Some(Placed::Dropped) => log::warn!("broker thread took no order"),
+            Some(Placed::Held) | None => {}
         }
     }
 }
@@ -148,7 +163,7 @@ impl BrokerIo for EspBroker {
             fields.user.map(str::len),
             fields.password.map(str::len)
         );
-        self.order(Order::Start(Start {
+        self.control(Order::Start(Start {
             number: self.number,
             url: format!("mqtt://{}:{}", fields.host, fields.port),
             client: connection.client.to_owned(),
@@ -162,7 +177,7 @@ impl BrokerIo for EspBroker {
     fn stop(&mut self) {
         self.number = self.number.wrapping_add(1);
         self.connected = false;
-        self.order(Order::Stop);
+        self.control(Order::Stop);
     }
 
     fn publish(&mut self, message: &Publish<'_>) -> Result<(), BrokerFault> {
@@ -187,6 +202,7 @@ impl BrokerIo for EspBroker {
 
     async fn changed(&mut self) -> BrokerChange {
         loop {
+            self.retry();
             let Some(changes) = self.changes.as_ref() else {
                 return pending().await;
             };

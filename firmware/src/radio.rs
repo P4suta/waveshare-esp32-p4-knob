@@ -8,6 +8,7 @@ use crate::{
         extconn::RadioLink,
         hid::{HidDevice, Transport},
     },
+    order::offer,
     store::NvsHosts,
 };
 use core::{
@@ -33,7 +34,10 @@ use esp_idf_svc::{
     nvs::EspDefaultNvsPartition,
     sys::{ESP_FAIL, EspError},
 };
-use p4knob_bsp::link::{LinkLevel, LinkWatch};
+use p4knob_bsp::{
+    link::{LinkLevel, LinkWatch},
+    order::{Held as HeldOrder, Placed},
+};
 use std::{
     collections::VecDeque,
     ffi::CStr,
@@ -108,6 +112,7 @@ enum Order {
 /// The keyboard over Bluetooth Low Energy, which a thread of its own starts and drives.
 ///
 /// Each choice and pairing begins a generation, and the port drops a change of the link of an earlier generation.
+/// A choice or a pairing that the full queue refused waits in the port and goes to the thread at a later read of the changes.
 /// A send waits for the thread to answer whether the stack took the report, and a report without that answer counts as lost.
 /// A port whose thread failed to start reports no link and holds no radio.
 pub struct RadioHid {
@@ -121,6 +126,8 @@ pub struct RadioHid {
     watch: LinkWatch,
     /// The number of the last report that the port ordered.
     number: u32,
+    /// The last choice or pairing that the full queue refused.
+    held: HeldOrder<Order>,
 }
 
 impl RadioHid {
@@ -135,6 +142,7 @@ impl RadioHid {
             level: LinkLevel::new(),
             watch: LinkWatch::new(),
             number: 0,
+            held: HeldOrder::new(),
         };
         let Some(parts) = parts else {
             SETTLED.store(true, Ordering::Release);
@@ -186,6 +194,26 @@ impl RadioHid {
         self.generation
     }
 
+    /// Hands a choice or a pairing to the thread, and holds it while the queue is full.
+    fn control(&mut self, order: Order) {
+        let orders = self.orders.as_ref();
+        match self.held.order(order, |order| offer(orders, order)) {
+            Placed::Queued => {}
+            Placed::Held => log::warn!("radio order waits, because the thread is busy"),
+            Placed::Dropped => log::warn!("radio thread took no order"),
+        }
+    }
+
+    /// Offers the held choice or pairing to the thread again.
+    fn retry(&mut self) {
+        let orders = self.orders.as_ref();
+        match self.held.retry(|order| offer(orders, order)) {
+            Some(Placed::Queued) => log::info!("radio order reached the thread after a wait"),
+            Some(Placed::Dropped) => log::warn!("radio thread took no order"),
+            Some(Placed::Held) | None => {}
+        }
+    }
+
     /// Orders one report and returns whether the thread answered that the stack took it.
     ///
     /// A link that the runtime doesn't hold, a full queue, and an answer that doesn't come within the limit leave the report undelivered.
@@ -223,22 +251,19 @@ impl BluetoothIo for RadioHid {
 
     fn choose(&mut self, host: RadioHost) {
         let generation = self.begin();
-        if !self.order(Order::Choose { generation, host }) {
-            log::warn!("radio choice of host {} dropped", host.number());
-        }
+        self.control(Order::Choose { generation, host });
     }
 
     fn pair(&mut self) {
         let generation = self.begin();
-        if !self.order(Order::Pair { generation }) {
-            log::warn!("radio pairing dropped");
-        }
+        self.control(Order::Pair { generation });
     }
 }
 
 impl HidIo for RadioHid {
     async fn changed(&mut self) -> bool {
         loop {
+            self.retry();
             if let Some(up) = self.watch.change(self.level.up(), self.level.downs()) {
                 return up;
             }

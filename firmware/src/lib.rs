@@ -9,6 +9,7 @@ pub mod ffi;
 pub mod link;
 pub mod motor;
 pub mod network_time;
+pub mod order;
 pub mod output;
 pub mod panel;
 pub mod program;

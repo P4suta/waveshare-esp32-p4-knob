@@ -323,6 +323,8 @@ The stack keeps one bond for each peer, so a peer that bonds a second slot leave
 The thread changes the address after the stack confirms the stop of the advertising, because the stack refuses a new address while it advertises.
 The radio hands out no key of its own identity, so each slot address stays the identity that a host bonds.
 The port tags each change of the link with the generation of the last choice or pairing and drops a change of an earlier generation.
+A choice or a pairing that the full queue of the thread refused waits in the port, and the port offers it again at each read of its changes.
+The held order rule of the board crate keeps the last such order alone, because each choice or pairing supersedes the ones before it.
 A send orders one numbered report and waits up to 5 s for the thread to answer whether the input profile took it.
 The profile returns after the confirmation event of the stack over Bluetooth Low Energy, and after the stack queued the report over Classic Bluetooth.
 The profile ignores the status of that event, so a notification that the stack failed after it took the report still counts as taken.
@@ -337,6 +339,7 @@ A store whose partition failed to open refuses each keep and forget, and its log
 It refuses each load too, and the network task counts a refused load or a missing entry as no credentials.
 The firmware keeps the broker record in the entry `broker` of the same namespace, and its store refuses and logs as the credentials store does.
 The broker adapter starts a thread of its own, which creates the client of the framework for each start and carries out the calls of the port in their order.
+A start or a stop that the full queue of the thread refused waits in the port, and the port offers it again at each read of its changes.
 The thread subscribes to the status topic at each connection before it reports the connection, so the subscription waits on that thread and never on the tasks.
 The broker publishes a retained `offline` at least once for a client of the framework that leaves without a word, and the client connects again on its own.
 The thread wipes its copy of the password once the framework holds its own, and the adapter logs the lengths of the broker fields alone.
@@ -353,6 +356,8 @@ A leave waits up to 5 s for the driver to report the left network, because the b
 A leave that runs out of time fails the join that needed it.
 The driver takes no storage partition, so the framework keeps no copy of the name and the passphrase that a forget would leave.
 The thread checks a joined link every 500 ms, and the port reads the changes of the thread every 50 ms and drops a change of an earlier join.
+A leave that the full queue of the thread refused waits in the port as its number alone, and the port offers it again at each read of its changes.
+A later join replaces that leave, because the thread leaves the network before each join, and a refused join still fails at once with its passphrase dropped.
 The network time port takes `SntpTime` of `network_time.rs`, which starts the time protocol client of the framework for each ask.
 It waits up to 30 s for the answer on the thread of the device tasks.
 The `knob` program caps the log target `esp_idf_svc::wifi` at the information level and the tag `wifi` at the warning level, because their lower levels write the network name.

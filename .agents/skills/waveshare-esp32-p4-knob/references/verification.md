@@ -1160,6 +1160,12 @@ A full queue answered a lost link while the link stayed up, so no down followed 
 The cable adapter missed a bus reset, which drops the report in the endpoint without a callback, so its send would never have ended.
 The bench tests drive the runtime through fake ports that keep the promise, and no host test runs an adapter, so no check met either break.
 The link rules of the board crate now decide the readiness, the falls of a reported level, and the loss, and the component cases run a bus reset.
+The same review found that the broker, radio, and Wi-Fi adapters dropped a control order that a full queue refused, with a log line alone.
+A dropped stop would have left the earlier broker client connected, and a dropped leave would have kept the device on a network after a forget.
+A dropped choice or pairing would have left the radio thread on the earlier generation, so the port would have dropped every later change of the link.
+The violated contracts were the start, stop, choice, pairing, and leave of the ports, which each promise the effect that they name.
+No host test runs an adapter, and the bench fakes take every order at once, so no check met a full queue.
+The held order rule of the board crate now keeps the last refused control order, and its tests run a full queue, a later order, and an ended thread.
 The guide first named `state=unknown` for the first start after a console write, a reading of the update API alone.
 The bootloader writes a valid entry for the first update slot when it starts that slot from blank update data, so the guide names `state=valid` since then.
 No check reads the bootloader or a device, so the wrong line passed every gate until a reading of the bootloader source.
