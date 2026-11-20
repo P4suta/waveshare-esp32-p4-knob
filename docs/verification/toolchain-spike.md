@@ -96,6 +96,8 @@ The program went on to its end, so a failed start returns its error and stops no
 The start kept the second core busy for that time, so the task watchdog reported the idle task of that core every five seconds.
 The watchdog of the configuration only reports, so the reports stopped nothing.
 The component stops the program when the bus host or its slot fails to start, through `ESP_ERROR_CHECK`, and the emulated chip passed both.
+Its Wi-Fi transport also stops the program on a frame longer than its transfer buffer, through `abort`.
+Every other failure of the component returns an error to its caller.
 The regulator driver warned that the voltage of channel 4 was 0 when the component claimed it, and no device has shown what that warning means.
 
 ## Limits

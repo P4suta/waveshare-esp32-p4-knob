@@ -489,7 +489,8 @@ Set `P4KNOB_EMULATOR` to the executable when the search path lacks it.
 The command writes the serial transcript to `target/firmware/probe.log` and stops the emulator after the probe finishes, crashes, or runs for 60 seconds.
 It then runs the `knob` program on the emulated chip and writes its transcript to `target/firmware/knob-probe.log`.
 The probe program starts the coprocessor on a thread of its own and prints whether the start succeeded, failed, or still waits after 40 seconds.
-A firmware radio start runs on a task of its own away from the device tasks, because a start without an answer keeps its core busy for about 26 seconds.
+A firmware radio start runs on a task of its own away from the device tasks.
+On the emulated chip, a start without an answer kept its core busy for about 26 seconds.
 The program prints its start with both raw side key levels and the outcome of each start: the USB port, the timer guard, the store, and the stream.
 It also prints the size of the future of `run` and three status statements 1.5 seconds apart.
 A status statement counts the reads of the sampler, the waits of the tasks, the drives of the panel reset line, and the lost samples.
