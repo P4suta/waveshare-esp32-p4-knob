@@ -794,6 +794,9 @@ No device has shown a brightness, a tick strength, or a turned frame, and none h
 No device has signaled a firing of `Alarm`, and no session has measured how far the set minute lies from the minute of a host clock.
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
 No broker and no Home Assistant has taken a topic or a payload of the dial, so no session has seen an automation run at a detent.
+No radio has joined a network with the stored credentials.
+The refusal of a zero octet in a network name rests on the layout of the station configuration.
+No session has shown how the closed Wi-Fi library reads a name with a zero octet.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
 No device has shown the card page or mounted a card through the card component, and no session has shared regulator channel 4 with the radio.

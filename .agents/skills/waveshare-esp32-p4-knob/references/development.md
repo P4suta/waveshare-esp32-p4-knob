@@ -58,6 +58,8 @@ The core reaches no network of WPA3-Personal Only Mode whose password fits neith
 Section 2.3 of the [deployment guide](https://www.wi-fi.org/system/files/WPA3%20and%20Wi-Fi%20Enhanced%20Open%20Deployment%20Guide%20v1.1.pdf) uses a raw key with WPA2-Personal alone.
 The debug forms of the credentials show lengths alone, no display form exists, and a fault names no byte of a name or a passphrase.
 `Credentials::reveal` hands the bytes to the radio adapter, and the record encoder is the only other way out.
+The core accepts a name that isn't UTF-8, which the `&str` name and password of the vendored `esp-idf-svc` can't carry.
+The radio adapter writes the bytes of `wifi_sta_config_t` itself for that reason.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
 
 ## Stored records
