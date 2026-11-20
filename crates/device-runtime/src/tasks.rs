@@ -68,6 +68,7 @@ pub async fn run<P: Ports>(
         card,
         profiles,
         credentials,
+        brokers,
         update,
         serial,
         program,
@@ -88,7 +89,7 @@ pub async fn run<P: Ports>(
         keys_task(system, keys),
         bus_task(system, &time, bus),
         tick_task(system, &time),
-        console_task(system, console, &credentials, line),
+        console_task(system, console, &credentials, &brokers, line),
     );
     let network = NetworkPorts {
         credentials: &credentials,
@@ -114,6 +115,7 @@ pub async fn run<P: Ports>(
         serial,
         profiles,
         credentials: &credentials,
+        brokers: &brokers,
         update,
     };
     let host = serial_task(system, &time, host_ports, slots, memory);

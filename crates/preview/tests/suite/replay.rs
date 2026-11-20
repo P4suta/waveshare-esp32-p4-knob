@@ -220,7 +220,7 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("the built-in profile lists the wireless row"))?;
     let radioed = record(&format!(
-        "radio up\nwait 600\nturn cw\npress power\nturn cw {wireless}\nwait 200\npress boot\npress boot\nturn cw\nwait 200\npress boot\nwait 200\nconsole wifi status\n"
+        "radio up\nwait 600\nturn cw\npress power\nturn cw {wireless}\nwait 200\npress boot\npress boot\nturn cw\nwait 200\npress boot\nwait 200\nconsole wifi status\nconsole broker broker.home\nconsole broker forget\n"
     ))?
     .log();
     assert_eq!(untimed(&radioed, "pair"), ["pair 1"]);
@@ -573,6 +573,44 @@ fn a_console_line_shows_each_reply_and_never_a_byte_of_the_typed_credentials() -
                 "console wifi forgot"
             ],
             "an empty line gets no reply"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_broker_line_shows_the_lengths_of_a_kept_broker_and_never_its_address_or_password()
+-> io::Result<()> {
+    let script = "console broker secret-host.example:1884\\thidden-user\\thidden-pass\nconsole broker other-host\nconsole broker forget\n";
+    session(&DESK, |bench| {
+        play(bench, &parse(script).map_err(io::Error::other)?)?;
+        let log = take(bench)?.lines.join("\n");
+        for secret in [
+            &b"secret-host"[..],
+            b"hidden-user",
+            b"hidden-pass",
+            b"other-host",
+        ] {
+            let text = String::from_utf8_lossy(secret).into_owned();
+            for shown in [text, hexadecimal(secret), decimal(secret)] {
+                assert!(!log.contains(&shown), "{log}");
+            }
+        }
+        assert_eq!(
+            untimed(&log, "broker"),
+            [
+                "broker kept host=19 port=1884 user=11 password=11",
+                "broker kept host=10 port=1883 user=none password=none",
+                "broker forgotten"
+            ]
+        );
+        assert_eq!(
+            untimed(&log, "console"),
+            [
+                "console broker kept host=19 port=1884 user=11 password=11",
+                "console broker kept host=10 port=1883 user=none password=none",
+                "console broker forgot"
+            ]
         );
         Ok(())
     })

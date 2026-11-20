@@ -1,6 +1,7 @@
 //! The host side of the host link: one request at a time, and the answer that belongs to it.
 
 use device_core::{
+    broker::{self, Broker},
     host::Dial,
     wifi::{self, Credentials},
 };
@@ -8,8 +9,8 @@ use host_link::{
     FRAME_CAPACITY,
     frame::{self, Decoder, Feed},
     message::{
-        self, CredentialsRecord, DialLabel, GAUGE_LABEL_LIMIT, GAUGES_LIMIT, Gauge, GaugeList,
-        ImageChunk, Kind, Level, Message, PAYLOAD_CAPACITY, Refusal, Slot,
+        self, BrokerRecord, CredentialsRecord, DialLabel, GAUGE_LABEL_LIMIT, GAUGES_LIMIT, Gauge,
+        GaugeList, ImageChunk, Kind, Level, Message, PAYLOAD_CAPACITY, Refusal, Slot,
     },
 };
 use std::{collections::VecDeque, fmt, io, time::Duration};
@@ -178,6 +179,8 @@ fn owned(message: Message<'_>) -> Answer {
         | Message::Time { .. }
         | Message::Credentials { .. }
         | Message::Forget
+        | Message::Broker { .. }
+        | Message::ForgetBroker
         | Message::Update { .. }
         | Message::Chunk { .. }
         | Message::Finish
@@ -291,8 +294,10 @@ impl<T: Transport> Client<T> {
                 Some(answer @ Answer::Written { .. }) if request == Kind::Write => {
                     return Ok(answer);
                 }
-                Some(Answer::Kept) if request == Kind::Credentials => return Ok(Answer::Kept),
-                Some(Answer::Forgotten) if request == Kind::Forget => {
+                Some(Answer::Kept) if matches!(request, Kind::Credentials | Kind::Broker) => {
+                    return Ok(Answer::Kept);
+                }
+                Some(Answer::Forgotten) if matches!(request, Kind::Forget | Kind::ForgetBroker) => {
                     return Ok(Answer::Forgotten);
                 }
                 Some(Answer::Opened) if request == Kind::Update => return Ok(Answer::Opened),
@@ -503,6 +508,71 @@ impl<T: Transport> Client<T> {
         self.forget_stale();
         self.send(&Message::Forget)?;
         match self.answer(Kind::Forget)? {
+            Answer::Forgotten => Ok(()),
+            Answer::Welcome { .. }
+            | Answer::Record { .. }
+            | Answer::Action { .. }
+            | Answer::Written { .. }
+            | Answer::Refused { .. }
+            | Answer::Kept
+            | Answer::Opened
+            | Answer::Taken { .. }
+            | Answer::Updated
+            | Answer::Shown
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+
+    /// Hands the device the broker for Home Assistant, which it keeps in place of the one before.
+    ///
+    /// The record holds the host and the password as given, so it lives in this call and no answer or fault holds it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault for a broker that the device refuses and for a missing confirmation.
+    pub fn keep_broker(&mut self, kept: &Broker) -> Result<(), ClientFault> {
+        let mut record = [0; broker::RECORD_CAPACITY];
+        let sent = broker::encode(kept, &mut record)
+            .map_err(|_| ClientFault::Record)
+            .and_then(|length| {
+                let record = record
+                    .get(..length)
+                    .and_then(BrokerRecord::new)
+                    .ok_or(ClientFault::Record)?;
+                self.forget_stale();
+                self.send(&Message::Broker { record })
+            });
+        record.fill(0);
+        sent?;
+        match self.answer(Kind::Broker)? {
+            Answer::Kept => Ok(()),
+            Answer::Welcome { .. }
+            | Answer::Record { .. }
+            | Answer::Action { .. }
+            | Answer::Written { .. }
+            | Answer::Refused { .. }
+            | Answer::Forgotten
+            | Answer::Opened
+            | Answer::Taken { .. }
+            | Answer::Updated
+            | Answer::Shown
+            | Answer::Turned { .. }
+            | Answer::Tapped { .. }
+            | Answer::Closed => Err(ClientFault::Refused(Refusal::Unexpected)),
+        }
+    }
+
+    /// Asks the device to forget the broker that it keeps.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store of the device refuses or no confirmation comes.
+    pub fn forget_broker(&mut self) -> Result<(), ClientFault> {
+        self.forget_stale();
+        self.send(&Message::ForgetBroker)?;
+        match self.answer(Kind::ForgetBroker)? {
             Answer::Forgotten => Ok(()),
             Answer::Welcome { .. }
             | Answer::Record { .. }

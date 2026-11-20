@@ -1,13 +1,14 @@
 //! The task that answers the messages of a program on the host.
 
 use crate::{
-    ports::{ByteLink, CredentialsStore, LinkLost, ProfileStore, Timebase, UpdateIo},
+    ports::{BrokerStore, ByteLink, CredentialsStore, LinkLost, ProfileStore, Timebase, UpdateIo},
     slots::{HostMemory, Restart, Slots},
     state::{HostAsk, System},
 };
 use device_core::{
     app::Event,
     binding::Name,
+    broker,
     diagnostics::LinkCounters,
     host::{Dial, DialEvent, Gauge, GaugeLabel, Gauges},
     profile::{self, RECORD_CAPACITY},
@@ -18,8 +19,8 @@ use embassy_futures::select::{Either3, select3};
 use host_link::{
     frame::{self, Decoder, Feed},
     message::{
-        self, CHUNK_LIMIT, CREDENTIALS_LIMIT, DIAL_LABEL_LIMIT, GAUGE_LABEL_LIMIT, GAUGES_LIMIT,
-        GaugeList, Kind, Message, MessageFault, Refusal, Slot,
+        self, BROKER_LIMIT, CHUNK_LIMIT, CREDENTIALS_LIMIT, DIAL_LABEL_LIMIT, GAUGE_LABEL_LIMIT,
+        GAUGES_LIMIT, GaugeList, Kind, Message, MessageFault, Refusal, Slot,
     },
 };
 use pcf85063::Kept;
@@ -27,6 +28,11 @@ use pcf85063::Kept;
 const _: () = assert!(
     wifi::RECORD_CAPACITY <= CREDENTIALS_LIMIT,
     "a host message has to carry the longest credentials record"
+);
+
+const _: () = assert!(
+    broker::RECORD_CAPACITY <= BROKER_LIMIT,
+    "a host message has to carry the longest broker record"
 );
 
 const _: () = assert!(
@@ -173,8 +179,8 @@ impl<U: UpdateIo> Updating<U> {
 /// Decides the answer to one message under the slots and the active slot of the shared state.
 ///
 /// A written record has to pass the profile decoder before the store takes it.
-/// A credentials record has to pass the credentials decoder before its store keeps it, and the decoded value stays inside this call.
-/// A kept or forgotten record wakes the network task, which reads the store again.
+/// A credentials record or a broker record has to pass its decoder before its store keeps it, and the decoded value stays inside this call.
+/// A kept or forgotten credentials record wakes the network task, which reads the store again.
 /// An update writes each chunk that the transfer of the core took, in order.
 /// The slot takes no byte of an image before its first bytes pass the update check.
 /// A dial and the gauges pass the constructors of the core, and the gauges that pass take the place of the earlier ones in the shared state.
@@ -183,7 +189,7 @@ fn answer<'r>(
     system: &System,
     slots: Slots<'_>,
     store: &mut impl ProfileStore,
-    credentials: &impl CredentialsStore,
+    secrets: &Secrets<impl CredentialsStore, impl BrokerStore>,
     updating: &mut Updating<impl UpdateIo>,
     record: &'r mut [u8; RECORD_CAPACITY],
 ) -> Answer<'r> {
@@ -229,7 +235,7 @@ fn answer<'r>(
         Message::Credentials { record: given } => {
             if wifi::decode(given.bytes()).is_err() {
                 refused(Kind::Credentials, Refusal::Record)
-            } else if credentials.keep(given.bytes()).is_err() {
+            } else if secrets.credentials.keep(given.bytes()).is_err() {
                 refused(Kind::Credentials, Refusal::Store)
             } else {
                 system.credentials.signal(());
@@ -237,10 +243,26 @@ fn answer<'r>(
             }
         }
         Message::Forget => {
-            if credentials.forget().is_err() {
+            if secrets.credentials.forget().is_err() {
                 refused(Kind::Forget, Refusal::Store)
             } else {
                 system.credentials.signal(());
+                Answer::Reply(Message::Forgotten)
+            }
+        }
+        Message::Broker { record: given } => {
+            if broker::decode(given.bytes()).is_err() {
+                refused(Kind::Broker, Refusal::Record)
+            } else if secrets.brokers.keep(given.bytes()).is_err() {
+                refused(Kind::Broker, Refusal::Store)
+            } else {
+                Answer::Reply(Message::Kept)
+            }
+        }
+        Message::ForgetBroker => {
+            if secrets.brokers.forget().is_err() {
+                refused(Kind::ForgetBroker, Refusal::Store)
+            } else {
                 Answer::Reply(Message::Forgotten)
             }
         }
@@ -282,11 +304,18 @@ fn answer<'r>(
     }
 }
 
+/// The stores of the records that hold a secret, which the serial task shares with the console task.
+struct Secrets<C, R> {
+    credentials: C,
+    brokers: R,
+}
+
 /// The ports that the serial task owns.
-pub struct HostPorts<B, P, C, U> {
+pub struct HostPorts<B, P, C, R, U> {
     pub serial: B,
     pub profiles: P,
     pub credentials: C,
+    pub brokers: R,
     pub update: U,
 }
 
@@ -317,7 +346,13 @@ async fn send(
 pub async fn serial_task(
     system: &System,
     time: &impl Timebase,
-    ports: HostPorts<impl ByteLink, impl ProfileStore, impl CredentialsStore, impl UpdateIo>,
+    ports: HostPorts<
+        impl ByteLink,
+        impl ProfileStore,
+        impl CredentialsStore,
+        impl BrokerStore,
+        impl UpdateIo,
+    >,
     slots: Slots<'_>,
     memory: HostMemory<'_>,
 ) -> Restart {
@@ -325,8 +360,13 @@ pub async fn serial_task(
         mut serial,
         profiles: mut store,
         credentials,
+        brokers,
         update,
     } = ports;
+    let secrets = Secrets {
+        credentials,
+        brokers,
+    };
     let mut updating = Updating {
         port: update,
         open: None,
@@ -400,7 +440,7 @@ pub async fn serial_task(
                     system,
                     slots,
                     &mut store,
-                    &credentials,
+                    &secrets,
                     &mut updating,
                     record,
                 ),

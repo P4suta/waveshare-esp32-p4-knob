@@ -1,5 +1,7 @@
+use core::num::NonZeroU16;
 use device_core::{
     binding::{Action, Layer, Name, Profile, Trigger},
+    broker::{self, Broker, Host, Secret},
     hid::ConsumerUsage,
     host::Dial,
     input::contact::Point,
@@ -239,6 +241,96 @@ fn a_credentials_request_takes_its_own_answer_or_refusal_alone() {
             client.keep_credentials(&protected())
         } else {
             client.forget_credentials()
+        };
+        assert_eq!(
+            answered,
+            Err(ClientFault::Silent),
+            "an answer of another request"
+        );
+    }
+}
+
+/// The broker that the client tests hand over, with a user and a password that exist in these tests alone.
+fn login() -> Broker {
+    let host = Host::new(b"broker.home")
+        .unwrap_or_else(|fault| unreachable!("the test host is valid: {fault:?}"));
+    let secret = |bytes: &[u8]| {
+        Secret::new(bytes)
+            .unwrap_or_else(|fault| unreachable!("the test secret is valid: {fault:?}"))
+    };
+    Broker::with_login(
+        host,
+        NonZeroU16::new(1884).unwrap_or(NonZeroU16::MIN),
+        secret(b"knob"),
+        secret(b"synthetic broker 7?"),
+    )
+}
+
+fn broker_record(kept: &Broker) -> Vec<u8> {
+    let mut record = vec![0; broker::RECORD_CAPACITY];
+    let length = broker::encode(kept, &mut record).unwrap_or_default();
+    record.truncate(length);
+    record
+}
+
+#[test]
+fn the_client_hands_a_broker_to_the_tasks_and_asks_them_to_forget_it() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let mut client = Client::new(OnBoard {
+        bench: &mut bench,
+        read: 0,
+    });
+    assert_eq!(client.keep_broker(&login()), Ok(()));
+    assert_eq!(rig.brokers.record(), Some(broker_record(&login())));
+    assert_eq!(rig.credentials.record(), None);
+    assert_eq!(client.forget_broker(), Ok(()));
+    assert_eq!(rig.brokers.record(), None);
+    rig.brokers.break_writes(true);
+    assert_eq!(
+        client.keep_broker(&login()),
+        Err(ClientFault::Refused(Refusal::Store))
+    );
+    assert_eq!(
+        client.forget_broker(),
+        Err(ClientFault::Refused(Refusal::Store))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_broker_request_takes_its_own_refusal_and_no_refusal_of_the_credentials() {
+    let mut client = scripted(Vec::from([framed(&Message::Refused {
+        kind: Kind::Broker,
+        reason: Refusal::Record,
+    })]));
+    assert_eq!(
+        client.keep_broker(&login()),
+        Err(ClientFault::Refused(Refusal::Record))
+    );
+    for (reply, keeps) in [
+        (
+            framed(&Message::Refused {
+                kind: Kind::Credentials,
+                reason: Refusal::Store,
+            }),
+            true,
+        ),
+        (
+            framed(&Message::Refused {
+                kind: Kind::Forget,
+                reason: Refusal::Store,
+            }),
+            false,
+        ),
+        (framed(&Message::Forgotten), true),
+        (framed(&Message::Kept), false),
+    ] {
+        let mut client = scripted(Vec::from([reply]));
+        let answered = if keeps {
+            client.keep_broker(&login())
+        } else {
+            client.forget_broker()
         };
         assert_eq!(
             answered,

@@ -1,6 +1,7 @@
 use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON};
 use device_core::{
     binding::Profile,
+    broker,
     console::{LineBuffer, Reply},
     diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters},
     hid::Report,
@@ -19,11 +20,11 @@ pub use device_runtime::{System, run, slots::Slots};
 use device_runtime::{
     board::{Board, Ports},
     ports::{
-        AudioIo, BluetoothIo, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault, ClockIo,
-        ConsoleIo, ControllerFault, ControllerIo, CredentialsStore, Drive, HidIo, KeysIo, KnobIo,
-        LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, NetworkTime, PanelFault,
-        PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo, ProfileStore, ProgramIo,
-        SettingsStore, StoreFault, TimeFault, Timebase, UpdateFault, UpdateIo, UsbWatch,
+        AudioIo, BluetoothIo, BrokerStore, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault,
+        ClockIo, ConsoleIo, ControllerFault, ControllerIo, CredentialsStore, Drive, HidIo, KeysIo,
+        KnobIo, LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, NetworkTime,
+        PanelFault, PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo, ProfileStore,
+        ProgramIo, SettingsStore, StoreFault, TimeFault, Timebase, UpdateFault, UpdateIo, UsbWatch,
         WifiChange, WifiIo,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
@@ -1319,7 +1320,7 @@ impl ProfileStore for FakeProfiles<'_> {
     }
 }
 
-/// The credentials store behind its port, with the record that the bench keeps there.
+/// A store of one record behind its port, with the record that the bench keeps there.
 pub struct Vault {
     record: Cell<Option<Vec<u8>>>,
     refuses: Cell<bool>,
@@ -1395,6 +1396,53 @@ impl CredentialsStore for FakeCredentials<'_> {
         self.vault.record.set(None);
         // A dropped bench needs no note.
         let _ = self.changes.send(Keeping::Forgotten);
+        Ok(())
+    }
+}
+
+/// What the broker store took, with the lengths of a kept record in place of its bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BrokerKeeping {
+    Kept(broker::Lengths),
+    Forgotten,
+}
+
+/// A broker store that keeps its record in a vault of the rig and notes the lengths of each change.
+///
+/// It reads a record through the decoder of the core for its lengths alone, so it refuses a record that the decoder refuses.
+pub struct FakeBrokers<'a> {
+    vault: &'a Vault,
+    changes: Sender<BrokerKeeping>,
+}
+
+impl BrokerStore for FakeBrokers<'_> {
+    fn load(&self, record: &mut [u8]) -> Result<usize, StoreFault> {
+        let kept = self.vault.record().ok_or(StoreFault)?;
+        record
+            .get_mut(..kept.len())
+            .ok_or(StoreFault)?
+            .copy_from_slice(&kept);
+        Ok(kept.len())
+    }
+
+    fn keep(&self, record: &[u8]) -> Result<(), StoreFault> {
+        if self.vault.refuses.get() {
+            return Err(StoreFault);
+        }
+        let lengths = broker::decode(record).map_err(|_| StoreFault)?.lengths();
+        self.vault.put(record);
+        // A dropped bench needs no note.
+        let _ = self.changes.send(BrokerKeeping::Kept(lengths));
+        Ok(())
+    }
+
+    fn forget(&self) -> Result<(), StoreFault> {
+        if self.vault.refuses.get() {
+            return Err(StoreFault);
+        }
+        self.vault.record.set(None);
+        // A dropped bench needs no note.
+        let _ = self.changes.send(BrokerKeeping::Forgotten);
         Ok(())
     }
 }
@@ -2221,6 +2269,7 @@ pub struct Rig {
     pub store: Store,
     pub profiles: Shelf,
     pub credentials: Vault,
+    pub brokers: Vault,
     pub update: UpdateSlot,
     pub midi: Instrument,
     pub usb: UsbPort,
@@ -2247,6 +2296,7 @@ impl Rig {
             store: Store::new(),
             profiles: Shelf::new(),
             credentials: Vault::new(),
+            brokers: Vault::new(),
             update: UpdateSlot::new(),
             midi: Instrument::new(),
             usb: UsbPort::new(),
@@ -2386,6 +2436,7 @@ impl<'a> Ports for Fakes<'a> {
     type Card = FakeCard<'a>;
     type Profiles = FakeProfiles<'a>;
     type Credentials = FakeCredentials<'a>;
+    type Brokers = FakeBrokers<'a>;
     type Update = FakeUpdates<'a>;
     type Serial = FakeSerial<'a>;
     type Program = FakeProgram<'a>;
@@ -2411,6 +2462,7 @@ pub struct Wires {
     drives: Receiver<(u64, Drive)>,
     saves: Receiver<[u8; RECORD_BYTES]>,
     credentials: Receiver<Keeping>,
+    brokers: Receiver<BrokerKeeping>,
     updates: Receiver<UpdateStep>,
     wifi: Receiver<WifiStep>,
     times: Receiver<(u64, Option<u64>)>,
@@ -2437,6 +2489,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
     let (motor_drives, drives) = channel();
     let (stored, saves) = channel();
     let (credentials_changes, credentials) = channel();
+    let (broker_changes, brokers) = channel();
     let (update_steps, updates) = channel();
     let (wifi_steps, wifi) = channel();
     let (time_answers, times) = channel();
@@ -2507,6 +2560,10 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 vault: &rig.credentials,
                 changes: credentials_changes,
             },
+            brokers: FakeBrokers {
+                vault: &rig.brokers,
+                changes: broker_changes,
+            },
             update: FakeUpdates {
                 slot: &rig.update,
                 steps: update_steps,
@@ -2558,6 +2615,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
             drives,
             saves,
             credentials,
+            brokers,
             updates,
             wifi,
             times,
@@ -2634,6 +2692,10 @@ pub enum Output {
     CredentialsKept { at: u64, lengths: Lengths },
     /// The credentials store forgot its record.
     CredentialsForgotten { at: u64 },
+    /// The broker store kept a record, whose lengths and port stand in place of its bytes.
+    BrokerKept { at: u64, lengths: broker::Lengths },
+    /// The broker store forgot its record.
+    BrokerForgotten { at: u64 },
     /// The update slot took a step of an update.
     Update { at: u64, step: UpdateStep },
     /// The Wi-Fi radio took a join, whose lengths stand in place of its bytes, or a leave.
@@ -2825,6 +2887,12 @@ impl<'a> Bench<'a> {
                 self.outputs.push(match change {
                     Keeping::Kept(lengths) => Output::CredentialsKept { at: now, lengths },
                     Keeping::Forgotten => Output::CredentialsForgotten { at: now },
+                });
+            }
+            for change in self.wires.brokers.try_iter() {
+                self.outputs.push(match change {
+                    BrokerKeeping::Kept(lengths) => Output::BrokerKept { at: now, lengths },
+                    BrokerKeeping::Forgotten => Output::BrokerForgotten { at: now },
                 });
             }
             for step in self.wires.updates.try_iter() {

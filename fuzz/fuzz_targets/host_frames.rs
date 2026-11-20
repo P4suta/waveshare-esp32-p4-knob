@@ -4,8 +4,8 @@ use host_link::{
     FRAME_CAPACITY,
     frame::{self, Decoder, Feed},
     message::{
-        self, DIAL_LABEL_LIMIT, DialLabel, GAUGE_LABEL_LIMIT, GAUGES_LIMIT, Gauge, GaugeList,
-        Level, Message, PAYLOAD_CAPACITY,
+        self, BROKER_LIMIT, BrokerRecord, DIAL_LABEL_LIMIT, DialLabel, GAUGE_LABEL_LIMIT,
+        GAUGES_LIMIT, Gauge, GaugeList, Level, Message, PAYLOAD_CAPACITY,
     },
 };
 use libfuzzer_sys::fuzz_target;
@@ -58,7 +58,7 @@ fn framed(message: &Message<'_>) {
     stream(&framed[..frame_length]);
 }
 
-/// Builds a dial, a value, a turn, a tap, and a gauge list from the input, so each strict layout meets its decoder whole.
+/// Builds a dial, a value, a turn, a tap, a gauge list, and a broker record from the input, so each layout meets its decoder whole.
 ///
 /// The first six bytes give the bounds and the value, and the following bytes give the labels, the percentages, and the counts.
 fn built(bytes: &[u8]) {
@@ -104,6 +104,10 @@ fn built(bytes: &[u8]) {
     if let Some(gauges) = GaugeList::write(&gauges, &mut out) {
         framed(&Message::Gauges { gauges });
     }
+    if let Some(record) = BrokerRecord::new(&bytes[..bytes.len().min(BROKER_LIMIT)]) {
+        framed(&Message::Broker { record });
+    }
+    framed(&Message::ForgetBroker);
 }
 
 // No raw stream stops the decoder, an input framed as one payload reaches the message decoder, and the built messages reach each strict layout.

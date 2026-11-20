@@ -257,6 +257,24 @@ settings = { none = "The time protocol client takes no setting of the core, and 
 firmware = { adapter = "SntpTime" }
 
 [[peripheral]]
+name = "broker store"
+port = "BrokerStore"
+fake = "FakeBrokers"
+cases = [
+  "a_broker_from_the_host_reaches_the_store_and_the_host_hears_that_it_is_kept",
+  "a_broker_record_that_the_core_refuses_comes_back_refused_and_keeps_nothing",
+  "a_broker_store_that_refuses_answers_the_keep_and_the_forget_with_a_refusal_of_the_store",
+  "a_broker_forget_drops_the_kept_broker_and_the_host_hears_that_it_is_forgotten",
+  "a_console_broker_keeps_the_broker_and_replies_with_its_lengths",
+  "a_console_broker_forget_empties_the_broker_store",
+  "a_broker_store_that_refuses_a_console_keep_or_forget_replies_with_its_refusal",
+]
+simulator = { outputs = ["broker"], options = ["--serial"] }
+diagnostics = { none = "No page shows the kept broker, whose record holds an address and a password." }
+settings = { none = "A host hands the broker over the host link or the console, and no setting of the core holds it." }
+firmware = { adapter = "NvsBroker" }
+
+[[peripheral]]
 name = "update slots"
 port = "UpdateIo"
 fake = "FakeUpdates"
@@ -556,6 +574,8 @@ cases = [
   "the_console_reports_the_link_and_the_counters_of_the_host_link",
   "the_console_refuses_a_line_that_no_command_takes_and_replies_to_no_empty_line",
   "a_store_that_refuses_a_console_keep_or_forget_replies_with_its_refusal",
+  "a_console_broker_keeps_the_broker_and_replies_with_its_lengths",
+  "a_console_broker_forget_empties_the_broker_store",
 ]
 simulator = { commands = ["console"], outputs = ["console"] }
 diagnostics = { none = "The console replies on the serial side of the plug, so no page shows it." }

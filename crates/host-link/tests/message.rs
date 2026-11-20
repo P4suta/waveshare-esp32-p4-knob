@@ -1,9 +1,10 @@
 use host_link::{
     FRAME_CAPACITY, frame,
     message::{
-        CHUNK_LIMIT, CREDENTIALS_LIMIT, CredentialsRecord, DIAL_LABEL_LIMIT, DialLabel, FORMAT,
-        GAUGE_LABEL_LIMIT, GAUGES_LIMIT, Gauge, GaugeList, ImageChunk, Kind, Level, Message,
-        MessageFault, Offset, PAYLOAD_CAPACITY, RECORD_LIMIT, Refusal, Slot, decode,
+        BROKER_LIMIT, BrokerRecord, CHUNK_LIMIT, CREDENTIALS_LIMIT, CredentialsRecord,
+        DIAL_LABEL_LIMIT, DialLabel, FORMAT, GAUGE_LABEL_LIMIT, GAUGES_LIMIT, Gauge, GaugeList,
+        ImageChunk, Kind, Level, Message, MessageFault, Offset, PAYLOAD_CAPACITY, RECORD_LIMIT,
+        Refusal, Slot, decode,
     },
 };
 
@@ -26,6 +27,23 @@ fn credentials_bytes() -> Vec<u8> {
 
 fn credentials(bytes: &[u8]) -> CredentialsRecord<'_> {
     CredentialsRecord::new(bytes).unwrap_or_else(|| unreachable!("test records fit the limit"))
+}
+
+/// A password that exists in these tests alone.
+const BROKER_PASSWORD: &[u8] = b"synthetic broker 7?";
+
+/// Bytes in the place of a broker record, which hold the synthetic password as a record holds it.
+fn broker_bytes() -> Vec<u8> {
+    let parts: [&[u8]; 3] = [
+        b"P4KB\x01\x28\x00\x0bbroker.home\x5b\x07\x02\x04knob\x13",
+        BROKER_PASSWORD,
+        &[0; 4],
+    ];
+    parts.concat()
+}
+
+fn broker(bytes: &[u8]) -> BrokerRecord<'_> {
+    BrokerRecord::new(bytes).unwrap_or_else(|| unreachable!("test records fit the limit"))
 }
 
 fn chunk(bytes: &[u8]) -> ImageChunk<'_> {
@@ -56,7 +74,7 @@ fn gauge_list(bytes: &[u8]) -> GaugeList<'_> {
 }
 
 /// The kinds that this format holds, in the order of their codes.
-const KINDS: [Kind; 29] = [
+const KINDS: [Kind; 31] = [
     Kind::Hello,
     Kind::Select,
     Kind::Write,
@@ -72,6 +90,8 @@ const KINDS: [Kind; 29] = [
     Kind::Set,
     Kind::Close,
     Kind::Gauges,
+    Kind::Broker,
+    Kind::ForgetBroker,
     Kind::Welcome,
     Kind::Record,
     Kind::Action,
@@ -99,6 +119,7 @@ fn encoded(message: &Message<'_>) -> Vec<u8> {
 fn every_message_kind_decodes_to_what_it_encoded() {
     let record = [0x50, 0x34, 0x4B, 0x50, 0x01, 0x00, 0x7F];
     let held = credentials_bytes();
+    let held_broker = broker_bytes();
     let longest = [0x5A; CHUNK_LIMIT];
     let gauges = gauge_bytes(&[(b"CPU", 37), (b"Memory", 100), (b"Swap use", 0), (b"G", 5)]);
     let messages = [
@@ -175,6 +196,21 @@ fn every_message_kind_decodes_to_what_it_encoded() {
             record: credentials(&[]),
         },
         Message::Forget,
+        Message::Broker {
+            record: broker(&held_broker),
+        },
+        Message::Broker {
+            record: broker(&[]),
+        },
+        Message::ForgetBroker,
+        Message::Refused {
+            kind: Kind::Broker,
+            reason: Refusal::Record,
+        },
+        Message::Refused {
+            kind: Kind::ForgetBroker,
+            reason: Refusal::Store,
+        },
         Message::Kept,
         Message::Forgotten,
         Message::Refused {
@@ -234,8 +270,8 @@ fn each_kind_has_a_code_of_its_own() {
         codes,
         [
             0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E,
-            0x0F, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x8B, 0x8C, 0x8D,
-            0x8E
+            0x0F, 0x10, 0x11, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x8B,
+            0x8C, 0x8D, 0x8E
         ]
     );
 }
@@ -460,6 +496,57 @@ fn a_credentials_message_carries_a_record_of_up_to_128_bytes_as_given() {
     }
     let long = [Vec::from([FORMAT, 0x07]), vec![0x11; CREDENTIALS_LIMIT + 1]].concat();
     assert_eq!(decode(&long), Err(MessageFault::Length { kind: 0x07 }));
+}
+
+#[test]
+fn a_broker_message_carries_a_record_of_up_to_256_bytes_as_given() {
+    assert_eq!(BROKER_LIMIT, 256);
+    assert!(BrokerRecord::new(&[0x22; BROKER_LIMIT + 1]).is_none());
+    let longest = [0x22; BROKER_LIMIT];
+    let records: [&[u8]; 3] = [&[], b"P4KB", &longest];
+    for bytes in records {
+        let message = Message::Broker {
+            record: broker(bytes),
+        };
+        let payload = encoded(&message);
+        assert_eq!(payload, [&[FORMAT, 0x10][..], bytes].concat());
+        let Ok(Message::Broker { record }) = decode(&payload) else {
+            unreachable!("the payload holds a broker message");
+        };
+        assert_eq!(record.bytes(), bytes);
+    }
+    let long = [Vec::from([FORMAT, 0x10]), vec![0x22; BROKER_LIMIT + 1]].concat();
+    assert_eq!(decode(&long), Err(MessageFault::Length { kind: 0x10 }));
+    assert_eq!(encoded(&Message::ForgetBroker), [FORMAT, 0x11]);
+    assert_eq!(
+        decode(&[FORMAT, 0x11, 0]),
+        Err(MessageFault::Length { kind: 0x11 })
+    );
+}
+
+#[test]
+fn the_debug_form_of_a_broker_message_shows_the_length_of_its_record_alone() {
+    let held = broker_bytes();
+    let shown = format!(
+        "{:?} {:?}",
+        Message::Broker {
+            record: broker(&held)
+        },
+        broker(&held)
+    );
+    let text = String::from_utf8_lossy(BROKER_PASSWORD);
+    for secret in [
+        text.to_string(),
+        "broker.home".to_owned(),
+        hexadecimal(BROKER_PASSWORD),
+        decimal(BROKER_PASSWORD),
+    ] {
+        assert!(!shown.contains(&secret), "{shown}");
+    }
+    assert!(
+        shown.contains(&format!("length: {}", held.len())),
+        "{shown}"
+    );
 }
 
 /// The decimal list that a derived debug form of the bytes would show.
@@ -703,7 +790,7 @@ fn a_field_outside_its_range_is_refused() {
         &[FORMAT, 0x85, 0x03, 0],
         &[FORMAT, 0x85, 0x7E, 1],
         &[FORMAT, 0x85, 0x0A, 12],
-        &[FORMAT, 0x85, 0x10, 6],
+        &[FORMAT, 0x85, 0x12, 6],
         &[FORMAT, 0x0F, 0],
         &[
             FORMAT, 0x0F, 5, 1, 1, b'a', 1, 1, b'b', 1, 1, b'c', 1, 1, b'd', 1, 1, b'e',

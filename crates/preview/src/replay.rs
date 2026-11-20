@@ -14,9 +14,10 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 19] = [
+pub const OUTPUTS: [&str; 20] = [
     "amplifier",
     "brightness",
+    "broker",
     "console",
     "credentials",
     "dial",
@@ -109,6 +110,11 @@ fn length_words(lengths: Lengths) -> String {
         .passphrase
         .map_or_else(|| "open".to_owned(), |length| length.to_string());
     format!("{} {passphrase}", lengths.ssid)
+}
+
+/// A length of a broker field, or `none` for a field that the broker lacks.
+fn optional_length(length: Option<u8>) -> String {
+    length.map_or_else(|| "none".to_owned(), |length| length.to_string())
 }
 
 /// The words of a message of the dial that the device sent.
@@ -312,6 +318,14 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
                 None => format!("{at} time none"),
             },
             Output::CredentialsForgotten { at } => format!("{at} credentials forgotten"),
+            Output::BrokerKept { at, lengths } => format!(
+                "{at} broker kept host={} port={} user={} password={}",
+                lengths.host,
+                lengths.port,
+                optional_length(lengths.user),
+                optional_length(lengths.password)
+            ),
+            Output::BrokerForgotten { at } => format!("{at} broker forgotten"),
             // A reply starts with its own word and holds no byte of a passphrase.
             Output::Console { at, reply } => format!("{at} {reply}"),
             Output::Update { at, step } => match step {

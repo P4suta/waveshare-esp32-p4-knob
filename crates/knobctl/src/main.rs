@@ -2,6 +2,7 @@ use device_core::profile::{RECORD_CAPACITY, decode, encode};
 use host_link::message::{Level, Message};
 use knobctl::{
     apply::{ApplyFault, apply},
+    broker::{self, BrokerFault},
     client::{Answer, Client, ClientFault, Transport, Welcome},
     daemon::{
         ConfigFault, Daemon, Deed, Load, Look, config, free_memory, front_app, front_asn,
@@ -36,6 +37,12 @@ Commands:
   wifi SSID          keep the credentials of a network, with its passphrase on the first line of the input
   wifi --open SSID   keep the credentials of an open network
   wifi --forget      forget the kept credentials
+  broker HOST[:PORT] keep a broker for Home Assistant that takes no user
+  broker HOST[:PORT] --user USER
+                     keep a broker with a user, with its password on the first line of the input
+  broker HOST[:PORT] --user USER --no-password
+                     keep a broker with a user that takes no password
+  broker --forget    forget the kept broker
   update FILE        write the app image of a file to the device, which then starts it
 
 The device starts again after an apply, and knobctl waits for it to return.
@@ -56,6 +63,7 @@ enum Fault {
     Record,
     Apply(ApplyFault),
     Wifi(WifiFault),
+    Broker(BrokerFault),
     Update(UpdateFault),
     Dial(DialWordsFault),
 }
@@ -73,6 +81,7 @@ impl fmt::Display for Fault {
             Self::Record => formatter.write_str("the device gave a record that no profile decodes"),
             Self::Apply(fault) => fault.fmt(formatter),
             Self::Wifi(fault) => fault.fmt(formatter),
+            Self::Broker(fault) => fault.fmt(formatter),
             Self::Update(fault) => fault.fmt(formatter),
         }
     }
@@ -294,6 +303,32 @@ fn wifi(channel: &Channel, words: &[&str]) -> Result<(), Fault> {
     Ok(())
 }
 
+/// Hands the device the broker that the words and the first line of the input name, or asks it to forget the kept one.
+///
+/// The words and the input pass the checks of the core before the channel opens, and neither the output nor a fault shows the address or the password.
+fn keep_broker(channel: &Channel, words: &[&str]) -> Result<(), Fault> {
+    let request = broker::request(words, io::stdin().lock()).map_err(|fault| match fault {
+        BrokerFault::Usage => Fault::Usage(fault.to_string()),
+        BrokerFault::Address(_)
+        | BrokerFault::User(_)
+        | BrokerFault::NoPassword
+        | BrokerFault::Input(_)
+        | BrokerFault::Password { .. } => Fault::Broker(fault),
+    })?;
+    let mut client = Client::new(channel.open()?);
+    match request {
+        broker::Request::Keep(kept) => {
+            client.keep_broker(&kept)?;
+            println!("the device keeps the broker");
+        }
+        broker::Request::Forget => {
+            client.forget_broker()?;
+            println!("the device keeps no broker");
+        }
+    }
+    Ok(())
+}
+
 /// Shows the dial that the words name and prints a line for each turn and tap until the device closes the dial.
 ///
 /// A reader that stops reading ends the program, which closes the dial first.
@@ -362,6 +397,9 @@ fn run(arguments: &[String]) -> Result<(), Fault> {
     let command: Vec<&str> = rest.iter().map(String::as_str).collect();
     if let ["wifi", words @ ..] = command.as_slice() {
         return wifi(&channel, words);
+    }
+    if let ["broker", words @ ..] = command.as_slice() {
+        return keep_broker(&channel, words);
     }
     if let ["dial", words @ ..] = command.as_slice() {
         return dial(&channel, words);

@@ -1,6 +1,7 @@
 //! The program on a Mac that reads, selects, and writes the profiles of the device over the host link.
 
 pub mod apply;
+pub mod broker;
 pub mod client;
 pub mod daemon;
 pub mod dial;

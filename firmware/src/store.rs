@@ -2,7 +2,9 @@ use device_core::{
     radio::{self, Hosts},
     settings::RECORD_BYTES,
 };
-use device_runtime::ports::{CredentialsStore, ProfileStore, SettingsStore, StoreFault};
+use device_runtime::ports::{
+    BrokerStore, CredentialsStore, ProfileStore, SettingsStore, StoreFault,
+};
 use esp_idf_svc::nvs::{EspDefaultNvs, EspDefaultNvsPartition};
 
 /// The namespace of the device entries in the storage partition.
@@ -15,6 +17,8 @@ const PROFILES: [&str; 4] = ["profile0", "profile1", "profile2", "profile3"];
 const CREDENTIALS: &str = "credentials";
 /// The entry that holds the record of the radio hosts.
 const RADIO_HOSTS: &str = "radio_hosts";
+/// The entry that holds the record of the broker for Home Assistant.
+const BROKER: &str = "broker";
 
 /// The settings record in the non-volatile storage partition of the framework.
 ///
@@ -211,6 +215,59 @@ impl CredentialsStore for NvsCredentials {
         let entries = self.entries.as_ref().ok_or(StoreFault)?;
         entries.remove(CREDENTIALS).map(drop).map_err(|error| {
             log::warn!("credentials store kept its record: {error}");
+            StoreFault
+        })
+    }
+}
+
+/// The record of the broker for Home Assistant in the non-volatile storage partition of the framework.
+///
+/// A store whose partition failed to open counts each keep and forget as failed.
+/// Its logs name the error of the framework and never a byte of the record.
+pub struct NvsBroker {
+    entries: Option<EspDefaultNvs>,
+}
+
+impl NvsBroker {
+    /// Opens the namespace of the device in the default partition.
+    #[must_use]
+    pub fn open(partition: Option<EspDefaultNvsPartition>) -> Self {
+        let entries = partition.and_then(|partition| {
+            EspDefaultNvs::new(partition, NAMESPACE, true)
+                .inspect_err(|error| log::warn!("broker store failed to open: {error}"))
+                .ok()
+        });
+        Self { entries }
+    }
+}
+
+impl BrokerStore for NvsBroker {
+    /// Reads the entry, and a missing entry counts as no broker.
+    fn load(&self, record: &mut [u8]) -> Result<usize, StoreFault> {
+        let entries = self.entries.as_ref().ok_or(StoreFault)?;
+        match entries.get_blob(BROKER, record) {
+            Ok(Some(stored)) => Ok(stored.len()),
+            Ok(None) => Err(StoreFault),
+            Err(error) => {
+                log::warn!("broker store gave no record: {error}");
+                Err(StoreFault)
+            }
+        }
+    }
+
+    fn keep(&self, record: &[u8]) -> Result<(), StoreFault> {
+        let entries = self.entries.as_ref().ok_or(StoreFault)?;
+        entries.set_blob(BROKER, record).map_err(|error| {
+            log::warn!("broker store took no record: {error}");
+            StoreFault
+        })
+    }
+
+    /// Removes the entry, and a store without the entry has forgotten already.
+    fn forget(&self) -> Result<(), StoreFault> {
+        let entries = self.entries.as_ref().ok_or(StoreFault)?;
+        entries.remove(BROKER).map(drop).map_err(|error| {
+            log::warn!("broker store kept its record: {error}");
             StoreFault
         })
     }

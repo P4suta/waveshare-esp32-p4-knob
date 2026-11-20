@@ -356,6 +356,48 @@ impl<T: CredentialsStore> CredentialsStore for &T {
     }
 }
 
+/// The store that keeps the record of the broker for Home Assistant across restarts.
+///
+/// The serial task and the console task keep and forget a record, so both tasks share the store by reference.
+/// Each task hands it a record only after the broker decoder of the core accepted that record.
+/// The bytes hold the host and the password as given, so an adapter logs their length at most.
+pub trait BrokerStore {
+    /// Reads the kept record into the buffer and returns its length.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store holds no record, the record outgrows the buffer, or the store gives none.
+    fn load(&self, record: &mut [u8]) -> Result<usize, StoreFault>;
+
+    /// Writes the record in place of the one before.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store takes no record.
+    fn keep(&self, record: &[u8]) -> Result<(), StoreFault>;
+
+    /// Drops the kept record, so the store holds no broker.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the store can't drop the record.
+    fn forget(&self) -> Result<(), StoreFault>;
+}
+
+impl<T: BrokerStore> BrokerStore for &T {
+    fn load(&self, record: &mut [u8]) -> Result<usize, StoreFault> {
+        (**self).load(record)
+    }
+
+    fn keep(&self, record: &[u8]) -> Result<(), StoreFault> {
+        (**self).keep(record)
+    }
+
+    fn forget(&self) -> Result<(), StoreFault> {
+        (**self).forget()
+    }
+}
+
 /// What the radio reports about the link to the network of its last join.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WifiChange {

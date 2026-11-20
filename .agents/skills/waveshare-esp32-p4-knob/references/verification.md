@@ -324,6 +324,17 @@ They reject a knob detent without one step and a key press without one press at 
 The console tests reject a line that exceeds the buffer, a line that isn't text, and a line with a control character.
 They reject a changed network name or password, a name or a password of a wrong length, and an unknown command.
 They reject a debug form that shows a password, a broker address, or a typed byte.
+The console tests of the `knob` program take a broker with an address alone, with a user, and with a user and a password that keep their spaces.
+They refuse a host, a port, a user, and a password that the core refuses, and the longest broker line fits a console line.
+They reject a debug form or a reply that shows the host, the user, or the password of a broker.
+A stub without the broker commands failed five of them, four on an assertion and one at the destructuring of the kept broker.
+The broker tests of the core accept a host of names and IPv4 addresses up to 64 bytes and labels up to 63 bytes.
+They refuse an empty host, a longer one, a character outside the rule, and an empty label, a long label, or a label with a hyphen at an end.
+They read an address with and without a port and refuse a port of other characters, port zero, and one past 65,535.
+They accept a user and a password of 1 and 64 characters from 32 to 126 and refuse an empty one, a longer one, and each character outside that range.
+A broker record keeps each field through its encoder and decoder, and the longest fields fill its capacity of 209 bytes.
+The decoder refuses an empty record, a damaged checksum, a credentials record, each field outside its rule, an unknown kind, a leftover byte, and a cut record.
+Stubs failed all seven tests, five on an assertion and two in the helper that builds a host.
 The Wi-Fi tests accept a network name of 1 and of 32 octets with every octet value but zero, and they reject one of 0 and of 33 octets.
 They reject a zero octet at the start, inside, and at the end of a name, and a record whose name holds one.
 They accept a passphrase of 8 and of 63 characters with each character from 32 to 126.
@@ -568,6 +579,11 @@ The message tests also carry a credentials record of 0 to 128 bytes as given and
 They reject a debug form of a credentials message that shows the passphrase as text, in hexadecimal, or as a list of numbers.
 The derived debug form of the first record type showed the passphrase as a list of numbers and failed that test.
 Four temporary changes failed them: a record at the limit refused, a debug form with the bytes, the code of `Kept` on `Forgotten`, and an encoder that drops the record.
+The message tests pin the codes `0x10` and `0x11` of a broker and its forget.
+They carry a broker record of 0 to 256 bytes as given and refuse a longer one.
+They reject a debug form of a broker message that shows the host or the password as text, in hexadecimal, or as a list of numbers.
+Stubs with other codes and without a decoder failed five tests, among them two earlier tests that took code `0x7E` as unknown.
+An earlier refusal case named kind `0x10` as unknown, so it names kind `0x12` since the broker kinds joined.
 The message tests pin the codes `0x09` to `0x0B` and `0x88` to `0x8A`, the four little-endian bytes of each length, offset, and count, and reasons 6 to 9.
 They carry a chunk of 1 to 2,045 bytes, whose longest message fills the longest payload, and they refuse an empty and a longer chunk.
 A stub without the new layouts failed five of them on an assertion, and a chunk type that took an empty chunk failed two.
@@ -755,6 +771,11 @@ They refuse a keep and a forget of a failing store as store faults, forget the k
 The fake of the credentials store reads each record through the decoder of the core for its lengths.
 A serial task that skips the decoder hears a refusal of the store for that reason.
 Three temporary changes failed them: a serial task without the decoder, a forget answered as a keep, and a store fault answered as a refused record.
+The broker cases keep a broker with a user and then one without.
+They refuse an empty, a damaged, a resealed record with an underscore, and a credentials record, and the earlier record stays.
+They refuse a keep and a forget of a failing store as store faults, forget a kept broker twice, and leave the credentials store alone.
+The console cases keep the typed broker as the same record, forget it, and reply with a refusal of a failing store.
+Four temporary changes failed them: a serial task without the decoder, one that answers a keep without the store, a forget without the store, and a console that keeps nothing.
 The station tests of the core take each state with each event, ten failed joins in a row, and a lost link.
 The radio tests of the core take the address of each slot, the record of the hosts, and a first pairing.
 They take a refused pairing and a pairing in the place of a bond.
@@ -801,6 +822,9 @@ A scripted channel shows that a late answer of an earlier request falls on no la
 The client tests also hand credentials to the tasks, ask the tasks to forget them, and refuse both requests on a failing store.
 A scripted channel shows that a keep and a forget each take their own answer and drop the answer or the refusal of the other.
 Two temporary changes failed them: a keep that takes the answer of a forget and a forget that sends a greeting.
+The client tests also hand a broker to the tasks, ask the tasks to forget it, and refuse both requests on a failing store.
+A scripted channel shows that a broker request takes its own refusal and drops a refusal of the credentials and the answer of the other request.
+A client that takes a kept answer for the credentials alone failed the case through the tasks.
 The socket test greets the tasks through a local socket and shows that a new program hears nothing of the earlier one.
 Three temporary changes failed those tests: a shifted letter usage, a socket that passes the earlier bytes, and a client that takes any answer.
 The `wifi` tests of `knobctl` read the passphrase from a first line that ends with a line feed, with a carriage return and a line feed, or with the input.
@@ -812,6 +836,11 @@ A first fault that kept the line failed that test.
 Three temporary changes failed the others: a kept carriage return, an option word taken as a network name, and a line that loses its trailing spaces.
 A test runs the program with a network name of the byte `0xFF` and requires a usage fault with exit status 1.
 It failed with the exit status 101 of a panic, because the program read its words through `env::args`.
+The `broker` tests of `knobctl` read the password of a user from a first line as the `wifi` tests read a passphrase.
+They leave the input unread for an address alone, a user with `--no-password`, and a forget, and refuse each form of words outside the four.
+They refuse an address and a user that the core refuses before they read the input, and an input without a password or with one that the core refuses.
+They reject a fault whose text or debug form shows the password or the host.
+A stub that refused every request failed four of the six tests on an assertion.
 The parser tests took their words as text, so no test had crossed the process boundary with a word that isn't UTF-8.
 The update tests of `knobctl` send an image to the tasks in five frames within the frame limit and find it in the update slot.
 They name the step of each refusal with the offset of a refused chunk, and a confirmation of another end falls on no chunk.
@@ -880,6 +909,11 @@ They reject a `credentials` line with other lengths than the kept records.
 They reject a log that shows the synthetic name or passphrase as text, in hexadecimal, or as a list of numbers.
 A first fake that logged the record in hexadecimal failed that test.
 Three temporary changes failed it too: every kept record logged as open, a line without the name length, and a forget that the fake never notes.
+A replay of console lines keeps two brokers and forgets one, and its `broker` and `console` lines name the lengths and the ports alone.
+It rejects a log that shows a synthetic host, user, or password as text, in hexadecimal, or as a list of numbers.
+A fake that notes no kept broker failed it.
+The replay test that requires each output in a script log first failed on the `broker` output, because no script kept a broker.
+The radio script keeps and forgets a broker through the console since then.
 The update line test finds the opened length, each write, the finish, the ask to start, and an abandon at a departure.
 Its log lines came before the test, so a stub of the lines showed its failure first.
 A departure that keeps the update failed it too.
@@ -1009,6 +1043,7 @@ No device has shown the host link page or the profiles page, so no session has c
 No device has shown the dial of a host or the sheet `Gauges`, and no hand has turned the knob under a dial of a host.
 No session has run `knobctl dial` with a device or the window of the simulator, and no session has run the daemon to send gauges.
 A program that a signal ends sends no close, so the dial closes on the device through the departure alone, which no session has shown on a Mac.
+No device has kept a broker in its storage partition, and no session has typed a broker on the console of a device or sent one with `knobctl broker`.
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
@@ -1113,5 +1148,6 @@ The two passed the bound by 88 bytes, and the size test failed.
 The display task had copied the scene of 232 bytes into the futures of two of its steps, which borrow it since then.
 The host size of the future fell to 6,528 bytes, so the two take 7,904 of the 8,192 bytes of the bound.
 The emulated size fell to 4,904 bytes, and the free main stack read 47,480 bytes.
+The broker store brought the host size of the future to 6,608 bytes, so the future and the shared state take 7,984 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

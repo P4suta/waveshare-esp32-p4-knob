@@ -138,6 +138,17 @@ A length outside its rule gives the capacity fault, and an octet or a character 
 It also rejects an unknown kind and bytes left over, and an accepted credentials record encodes back to the same bytes.
 The replay log writes each stored settings record in hexadecimal, so a store of the credentials has to log their lengths alone.
 The `credentials` line of the replay log names those two lengths, or `open` in place of a passphrase, and no byte of either.
+The broker module holds the broker for Home Assistant as a host, a port, and a user with an optional password, or no user.
+A host takes 1 to 64 bytes of labels between dots, and each label takes 1 to 63 letters, digits, and hyphens without a hyphen at either end.
+That rule takes a name and an IPv4 address alike, and the core takes no IPv6 address.
+A port takes 1 to 65,535, and an address without a port takes port 1883.
+A user and a password each take 1 to 64 characters from 32 to 126, because a console line carries them after tabs.
+The broker record uses the magic `P4KB` and format 1.
+Its body holds the length and the bytes of the host, the port in two little-endian bytes, and a kind byte.
+Kind 0 marks a broker without a user, kind 1 adds the length and the bytes of a user, and kind 2 adds a password after the user.
+The broker decoder reads each field through the constructor of its type, so it rejects every host, user, and password that a constructor refuses.
+A length outside its rule gives the capacity fault, a character or a label outside its rule gives the text fault, and port zero gives the range fault.
+The debug forms of a host, a user, a password, and a broker show their lengths alone.
 
 ## Interface crate
 
@@ -214,10 +225,13 @@ A reset of the decoder drops a partial frame and the rest of an overlong one, so
 Each message starts with the format byte and a kind byte, and the fields of the kind follow in little-endian order.
 A host sends a greeting, a selection, a write, a read, its volume, and the time.
 A host also hands over the record of the credentials of one Wi-Fi network as kind `0x07` and asks the device to forget its credentials as kind `0x08`.
+A host hands over the record of a broker as kind `0x10` and asks the device to forget its broker as kind `0x11`.
 The device sends a welcome, a record, a host action number, a write confirmation, and a refusal with its reason.
-The device confirms a keep of the credentials as kind `0x86` and a forget as kind `0x87`, and neither confirmation holds a field.
+The device confirms a keep of the credentials or of a broker as kind `0x86` and a forget as kind `0x87`, and neither confirmation holds a field.
+A host sends one request at a time, so each confirmation belongs to the request before it.
 The decoder refuses another format, an unknown kind, a payload of another length than the layout of its kind, and a field outside its range.
 A credentials message carries its record whole, from 0 to 128 bytes, so the credentials decoder of the core judges an empty record too.
+A broker message carries its record whole in the same way, from 0 to 256 bytes.
 A host opens an update with the length of its image as kind `0x09`, sends each chunk with its offset as `0x0A`, and ends it as `0x0B`.
 The device confirms an opened update as kind `0x88`, a written chunk with the bytes that the image holds as `0x89`, and a finished update as `0x8A`.
 A length, an offset, and the count of held bytes each take four little-endian bytes, and a chunk carries 1 to 2,045 bytes after its offset.
@@ -227,7 +241,7 @@ Reasons 6 to 9 come with the update kinds alone, so an earlier decoder refuses e
 The new kinds keep format 1, because every earlier kind keeps its layout and an earlier decoder refuses an unknown kind.
 The [host link format record](../../../../docs/adr/add-host-link-kinds-under-format-1-until-a-release.md) states when a kind takes a new format.
 A slot, a volume level, and a local offset have types that hold their range, so an encoder never writes a message that the decoder refuses.
-A credentials record has such a type too, and its debug form shows its length alone, because the record holds the passphrase as given.
+A credentials record and a broker record have such types too, and their debug forms show their lengths alone, because the records hold a passphrase or a password as given.
 A chunk has such a type too, and its debug form shows its length alone, because a chunk holds up to 2,045 bytes.
 A host shows a dial as kind `0x0C` with its lowest bound, its highest bound, and its value.
 A label of 1 to 12 bytes fills the rest of that message.
@@ -301,6 +315,7 @@ The port states that the board holds the Bluetooth part once its thread started 
 The firmware keeps the credentials record in the entry `credentials` of the namespace `knob` in the storage partition, and a forget removes that entry.
 A store whose partition failed to open refuses each keep and forget, and its logs name the error of the framework and never a byte of the record.
 It refuses each load too, and the network task counts a refused load or a missing entry as no credentials.
+The firmware keeps the broker record in the entry `broker` of the same namespace, and its store refuses and logs as the credentials store does.
 The settings files turn on neither flash encryption nor storage encryption, so the partition holds the record as plain bytes.
 The Wi-Fi port takes `RadioWifi` of `wifi.rs`, which starts a thread of its own on the second core after the USB port started.
 The port states that the board holds the Wi-Fi part once that thread started with the radio parts.
@@ -480,6 +495,8 @@ The run goes on after a keep and after a forget.
 The serial task decodes a credentials record inside its synchronous answer, so the decoded value lives across no wait of `run`.
 The serial task and the network task share the `CredentialsStore` port by reference, because the serial task keeps and forgets a record and the network task loads it.
 A keep or a forget wakes the network task, which reads the store again and counts a store without a valid record as one without credentials.
+The serial task hands a broker record that the broker decoder of the core accepts to the `BrokerStore` port in the same way, with the same refusals.
+The serial task and the console task share the `BrokerStore` port by reference, and the answer function takes both secret stores as one value.
 The network task carries out each join, leave, wait, and ask for the clock of the station of the core through the `WifiIo` and `NetworkTime` ports.
 It loads and decodes the record for each join in a synchronous function, so no byte of the credentials lives across a wait of `run` or in the shared state.
 A join and a leave of the `WifiIo` port return at once, and its `changed` reports the outcome of the last join alone.
@@ -491,8 +508,14 @@ It signals a scene for a change only while the sheet `Wi-Fi` shows.
 The console task reads the `ConsoleIo` port and collects each line in the line buffer of the core, which the caller of `run` lends.
 The line buffer hands each completed line to the task and wipes its bytes before it takes the next byte, so no typed passphrase stays after its line.
 The command parser of the core takes `help`, `info`, `wifi status`, `wifi forget`, and `wifi join NAME`, where a tab separates the passphrase of a protected network from its name.
+It also takes `broker forget` and `broker HOST[:PORT]`, where a tab separates a user and another tab its password.
+The address drops its spaces, and the user and the password keep theirs.
+The word `forget` after `broker` names the forget, so the console keeps no broker of the host `forget`.
+A console line holds 224 bytes, which the longest broker line of 207 bytes fits.
 A join checks the name and the passphrase as the credentials record does, encodes the record inside a synchronous function, and wipes the record after the store took it.
 A keep and a forget wake the network task as the serial task does, and a store fault replies `console wifi store refused`.
+A broker keep encodes and wipes its record in the same way and replies with the lengths of the host, the user, and the password with the port.
+A store fault of a broker replies `console broker store refused`.
 Each reply is one line that starts with `console`, names lengths in place of the bytes of credentials, and leaves an empty line without a reply.
 The serial task drives the `UpdateIo` port through the transfer of the core, with the chip revision that the port reports.
 It begins the slot when a host opens an update, writes each chunk that the transfer took, and finishes the slot once the image is whole.
@@ -549,6 +572,8 @@ A departure of the program resets the frame decoder, and a reply or a host actio
 `export SLOT` writes the profile of a slot as text, and `apply FILE SLOT` writes the profile of a text file into a slot.
 `wifi SSID` hands the device the credentials of a network with the passphrase from the first line of standard input.
 `wifi --open SSID` hands it an open network, and `wifi --forget` asks it to forget its credentials.
+`broker HOST[:PORT]` hands the device a broker without a user, and `--user USER` adds a user with the password from the first line of standard input.
+`--no-password` after the user keeps a user without a password and leaves the input unread, and `broker --forget` asks the device to forget its broker.
 The line ends at its first line feed, a carriage return before that feed leaves with it, and every other byte belongs to the passphrase.
 The command checks the name and the passphrase with the constructors of the core before it opens the channel, and neither its output nor its faults show the passphrase.
 The program takes its words as UTF-8 text and refuses a word that isn't with a usage fault, though the core accepts such a name.
@@ -626,6 +651,8 @@ A `brightness` line holds the parameter byte of each brightness command that the
 A `pixels` line states that the panel turned its pixels off, or on again after they were off.
 A `store` line holds the bytes of each record that the store took.
 A `credentials` line holds the octets of the network name and the characters of the passphrase, or `open`, of each record that the credentials store kept, and it marks each forget.
+A `broker` line holds the lengths of the host, the user, and the password with the port of each record that the broker store kept.
+It names `none` for a missing field, and it marks each forget.
 A `wifi` line holds the same two lengths, or `open`, of each join of the radio, and it marks each leave.
 A `time` line holds the seconds since the Unix epoch that the time server gave, or `none`.
 A `console` line holds the reply of the console as the device writes it.
@@ -634,7 +661,7 @@ Its word `boots` marks the ask to start a finished image, and the simulator star
 A `dial` line names each message of the dial that the device sent to the program: `shown`, `refused`, `turned` with `cw` or `ccw` and the value, `tapped` with the value, or `closed`.
 A `gauges` line names the gauges that the device holds after each change as `live` or `left` with each label and percentage, or `refused` for gauges that the core refused.
 Only the commands `host`, `dial`, and `gauges` reach the serial channel, and none of them writes credentials or an update.
-The `console` command and the `--serial` option with a program such as `knobctl` drive the credentials store.
+The `console` command and the `--serial` option with a program such as `knobctl` drive the credentials store and the broker store.
 The same option and program drive the update slots.
 An `amplifier` line states each switch of the amplifier.
 A `sound` line marks the first sample that enters the empty stream of the speaker, and the end of that row of samples.

@@ -28,7 +28,7 @@ pub enum RecordFault {
     Icon(u8),
     /// A reserved flag bit holds a one.
     Flags(u8),
-    /// A key, a control, a button set, a movement, or a stroke count is out of range.
+    /// A key, a control, a button set, a movement, a stroke count, or a port is out of range.
     Usage,
     /// A name holds a byte that isn't printable ASCII.
     Text,

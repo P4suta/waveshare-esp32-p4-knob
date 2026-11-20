@@ -1,7 +1,9 @@
 use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON, RESET, ResetStep, Step, start};
+use core::num::NonZeroU16;
 use device_core::{
     app::Light,
     binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
+    broker::{self, Broker, Host, Secret},
     console::{CommandFault, LINE_CAPACITY, LineFault, Reply},
     diagnostics::{
         Answer, AudioCounters, BusAnswers, CardAnswer, ClockAnswer, CodecPath, LinkCounters,
@@ -53,8 +55,8 @@ use device_ui::{
 use host_link::{
     FRAME_CAPACITY, frame,
     message::{
-        CHUNK_LIMIT, CredentialsRecord, DialLabel, Gauge as HostGauge, GaugeList, ImageChunk, Kind,
-        Level as HostLevel, Message, Offset, Refusal, Slot,
+        BrokerRecord, CHUNK_LIMIT, CredentialsRecord, DialLabel, Gauge as HostGauge, GaugeList,
+        ImageChunk, Kind, Level as HostLevel, Message, Offset, Refusal, Slot,
     },
 };
 use p4knob_bsp::{
@@ -2656,6 +2658,148 @@ fn a_forget_drops_the_kept_credentials_and_the_host_hears_that_they_are_forgotte
     Ok(())
 }
 
+/// The password of the test broker, which exists in these cases alone.
+const BROKER_PASSWORD: &str = "synthetic-pass";
+
+/// The record of the test broker as the core writes it, with the user and the password, or without a user.
+fn broker_record(user: Option<&str>) -> Vec<u8> {
+    let host =
+        Host::new(b"broker.home").unwrap_or_else(|_| unreachable!("the test host passes the core"));
+    let port = NonZeroU16::new(1884).unwrap_or(NonZeroU16::MIN);
+    let secret = |text: &str| {
+        Secret::new(text.as_bytes()).unwrap_or_else(|_| unreachable!("the test secrets pass"))
+    };
+    let kept = match user {
+        Some(user) => Broker::with_login(host, port, secret(user), secret(BROKER_PASSWORD)),
+        None => Broker::anonymous(host, port),
+    };
+    let mut out = [0; broker::RECORD_CAPACITY];
+    let length = broker::encode(&kept, &mut out).unwrap_or(0);
+    out.get(..length).unwrap_or_default().to_vec()
+}
+
+fn broker_message(record: &[u8]) -> Message<'_> {
+    Message::Broker {
+        record: BrokerRecord::new(record)
+            .unwrap_or_else(|| unreachable!("test records fit the limit")),
+    }
+}
+
+#[test]
+fn a_broker_from_the_host_reaches_the_store_and_the_host_hears_that_it_is_kept() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let login = broker_record(Some("knob"));
+    bench.host_sends(&broker_message(&login))?;
+    assert_eq!(bench.host_heard(), [payload(&Message::Kept)]);
+    assert_eq!(rig.brokers.record(), Some(login));
+    let anonymous = broker_record(None);
+    bench.host_sends(&broker_message(&anonymous))?;
+    assert_eq!(
+        rig.brokers.record(),
+        Some(anonymous),
+        "a later record takes the place of the one before"
+    );
+    assert_eq!(
+        rig.credentials.record(),
+        None,
+        "a broker leaves the credentials store alone"
+    );
+    assert!(!bench.restarted(), "the run goes on after a keep");
+    Ok(())
+}
+
+#[test]
+fn a_broker_record_that_the_core_refuses_comes_back_refused_and_keeps_nothing() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let kept = broker_record(None);
+    rig.brokers.put(&kept);
+    let mut damaged = broker_record(Some("knob"));
+    if let Some(byte) = damaged.get_mut(9) {
+        *byte ^= 0x01;
+    }
+    let mut underscore = broker_record(None);
+    if let Some(byte) = underscore.get_mut(8 + 6) {
+        // The seventh byte of the host turns into an underscore, and the envelope takes a new checksum.
+        *byte = b'_';
+    }
+    let resealed = reseal(&underscore);
+    assert_eq!(
+        broker::decode(&resealed).err(),
+        Some(RecordFault::Text),
+        "the envelope holds, so the host rule refuses the record"
+    );
+    let records: [&[u8]; 4] = [&[], &damaged, &resealed, &protected_record()];
+    for record in records {
+        bench.host_sends(&broker_message(record))?;
+    }
+    assert_eq!(
+        bench.host_heard(),
+        vec![refused(Kind::Broker, Refusal::Record); records.len()]
+    );
+    assert_eq!(
+        rig.brokers.record(),
+        Some(kept),
+        "a refused record leaves the kept one"
+    );
+    Ok(())
+}
+
+/// Writes the checksum of a record again over its changed body.
+fn reseal(record: &[u8]) -> Vec<u8> {
+    let body_end = record.len().saturating_sub(4);
+    let mut resealed = record.get(..body_end).unwrap_or_default().to_vec();
+    let check = crc32(resealed.get(broker::MAGIC.len()..).unwrap_or_default());
+    resealed.extend(check.to_le_bytes());
+    resealed
+}
+
+#[test]
+fn a_broker_store_that_refuses_answers_the_keep_and_the_forget_with_a_refusal_of_the_store()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    let kept = broker_record(None);
+    rig.brokers.put(&kept);
+    rig.brokers.break_writes(true);
+    bench.host_sends(&broker_message(&broker_record(Some("knob"))))?;
+    bench.host_sends(&Message::ForgetBroker)?;
+    assert_eq!(
+        bench.host_heard(),
+        [
+            refused(Kind::Broker, Refusal::Store),
+            refused(Kind::ForgetBroker, Refusal::Store)
+        ]
+    );
+    assert_eq!(rig.brokers.record(), Some(kept));
+    assert!(!bench.restarted());
+    Ok(())
+}
+
+#[test]
+fn a_broker_forget_drops_the_kept_broker_and_the_host_hears_that_it_is_forgotten() -> io::Result<()>
+{
+    bench!(rig, bench, DESK);
+    bench.host(Incoming::Arrive)?;
+    rig.brokers.put(&broker_record(Some("knob")));
+    rig.credentials.put(&protected_record());
+    bench.host_sends(&Message::ForgetBroker)?;
+    assert_eq!(bench.host_heard(), [payload(&Message::Forgotten)]);
+    assert_eq!(rig.brokers.record(), None);
+    assert!(
+        rig.credentials.record().is_some(),
+        "a forgotten broker leaves the credentials"
+    );
+    bench.host_sends(&Message::ForgetBroker)?;
+    assert_eq!(
+        bench.host_heard(),
+        [payload(&Message::Forgotten), payload(&Message::Forgotten)],
+        "a store without a broker forgets nothing and answers alike"
+    );
+    Ok(())
+}
+
 /// The lengths of the protected test credentials: the octets of the name and the characters of the passphrase.
 const PROTECTED_LENGTHS: Lengths = Lengths {
     ssid: 13,
@@ -2895,6 +3039,58 @@ fn a_store_that_refuses_a_console_keep_or_forget_replies_with_its_refusal() -> i
     bench.type_line("wifi forget")?;
     assert_eq!(bench.console, [Reply::StoreRefused, Reply::StoreRefused]);
     assert_eq!(wifi_steps(&bench), [], "a refused keep joins nothing");
+    Ok(())
+}
+
+/// The line that the console cases type to keep the test broker with its user and password.
+fn typed_broker() -> String {
+    format!("broker broker.home:1884\tknob\t{BROKER_PASSWORD}")
+}
+
+#[test]
+fn a_console_broker_keeps_the_broker_and_replies_with_its_lengths() -> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.type_line(&typed_broker())?;
+    assert_eq!(
+        bench.console,
+        [Reply::BrokerKept(broker::Lengths {
+            host: 11,
+            port: 1884,
+            user: Some(4),
+            password: Some(14),
+        })]
+    );
+    assert_eq!(
+        rig.brokers.record(),
+        Some(broker_record(Some("knob"))),
+        "the store keeps the record of the typed broker"
+    );
+    assert_eq!(rig.credentials.record(), None);
+    Ok(())
+}
+
+#[test]
+fn a_console_broker_forget_empties_the_broker_store() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig
+        .brokers
+        .put(&broker_record(Some("knob"))));
+    bench.type_line("broker forget")?;
+    assert_eq!(bench.console, [Reply::BrokerForgotten]);
+    assert_eq!(rig.brokers.record(), None);
+    Ok(())
+}
+
+#[test]
+fn a_broker_store_that_refuses_a_console_keep_or_forget_replies_with_its_refusal() -> io::Result<()>
+{
+    bench!(rig, bench, DESK, |rig| rig.brokers.break_writes(true));
+    bench.type_line(&typed_broker())?;
+    bench.type_line("broker forget")?;
+    assert_eq!(
+        bench.console,
+        [Reply::BrokerStoreRefused, Reply::BrokerStoreRefused]
+    );
+    assert_eq!(rig.brokers.record(), None);
     Ok(())
 }
 

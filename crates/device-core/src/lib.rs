@@ -3,6 +3,7 @@
 pub mod angle;
 pub mod app;
 pub mod binding;
+pub mod broker;
 pub mod console;
 pub mod diagnostics;
 pub mod hid;

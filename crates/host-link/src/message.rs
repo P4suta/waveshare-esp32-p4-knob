@@ -9,6 +9,8 @@ pub const FORMAT: u8 = 1;
 pub const RECORD_LIMIT: usize = 2048;
 /// The longest credentials record that a message carries.
 pub const CREDENTIALS_LIMIT: usize = 128;
+/// The longest broker record that a message carries.
+pub const BROKER_LIMIT: usize = 256;
 /// The longest firmware name in a greeting.
 pub const FIRMWARE_LIMIT: usize = 32;
 /// The length of the longest message.
@@ -275,6 +277,38 @@ impl fmt::Debug for CredentialsRecord<'_> {
     }
 }
 
+/// The bytes of a broker record, at most [`BROKER_LIMIT`] of them, which hold a host and a password as given.
+///
+/// The link carries every length up to the limit, so the decoder of the core judges an empty record too.
+/// The debug form shows the length alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct BrokerRecord<'a>(&'a [u8]);
+
+impl<'a> BrokerRecord<'a> {
+    #[must_use]
+    pub const fn new(bytes: &'a [u8]) -> Option<Self> {
+        if bytes.len() <= BROKER_LIMIT {
+            Some(Self(bytes))
+        } else {
+            None
+        }
+    }
+
+    #[must_use]
+    pub const fn bytes(self) -> &'a [u8] {
+        self.0
+    }
+}
+
+impl fmt::Debug for BrokerRecord<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("BrokerRecord")
+            .field("length", &self.0.len())
+            .finish_non_exhaustive()
+    }
+}
+
 /// What a message carries, which its second byte names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -293,6 +327,8 @@ pub enum Kind {
     Set,
     Close,
     Gauges,
+    Broker,
+    ForgetBroker,
     Welcome,
     Record,
     Action,
@@ -328,6 +364,8 @@ impl Kind {
             Self::Set => 0x0D,
             Self::Close => 0x0E,
             Self::Gauges => 0x0F,
+            Self::Broker => 0x10,
+            Self::ForgetBroker => 0x11,
             Self::Welcome => 0x81,
             Self::Record => 0x82,
             Self::Action => 0x83,
@@ -363,6 +401,8 @@ impl Kind {
             0x0D => Self::Set,
             0x0E => Self::Close,
             0x0F => Self::Gauges,
+            0x10 => Self::Broker,
+            0x11 => Self::ForgetBroker,
             0x81 => Self::Welcome,
             0x82 => Self::Record,
             0x83 => Self::Action,
@@ -389,9 +429,9 @@ pub enum Refusal {
     Format,
     /// The slot holds no profile.
     Slot,
-    /// The record fails the profile decoder or the credentials decoder of the core.
+    /// The record fails the profile decoder, the credentials decoder, or the broker decoder of the core.
     Record,
-    /// The store failed to take the record or to forget the credentials, or the update slot failed to open, take, or finish the image.
+    /// The store failed to take the record or to forget the credentials or the broker, or the update slot failed to open, take, or finish the image.
     Store,
     /// The device takes no message of that kind from a host.
     Unexpected,
@@ -463,6 +503,10 @@ pub enum Message<'a> {
     Credentials { record: CredentialsRecord<'a> },
     /// A host asks the device to forget the credentials that it keeps.
     Forget,
+    /// A host hands the device the record of the broker for Home Assistant.
+    Broker { record: BrokerRecord<'a> },
+    /// A host asks the device to forget the broker that it keeps.
+    ForgetBroker,
     /// A host opens an update of the firmware with an app image of this many bytes, in place of an update that was open.
     Update { length: u32 },
     /// A host sends the bytes of the image that start at this offset.
@@ -565,6 +609,8 @@ impl Message<'_> {
             Self::Time { .. } => Kind::Time,
             Self::Credentials { .. } => Kind::Credentials,
             Self::Forget => Kind::Forget,
+            Self::Broker { .. } => Kind::Broker,
+            Self::ForgetBroker => Kind::ForgetBroker,
             Self::Welcome { .. } => Kind::Welcome,
             Self::Record { .. } => Kind::Record,
             Self::Action { .. } => Kind::Action,
@@ -608,7 +654,8 @@ impl Message<'_> {
             | Self::Updated
             | Self::Close
             | Self::Shown
-            | Self::Closed => {}
+            | Self::Closed
+            | Self::ForgetBroker => {}
             Self::Dial {
                 lowest,
                 highest,
@@ -627,6 +674,7 @@ impl Message<'_> {
             }
             Self::Gauges { gauges } => writer.bytes(gauges.0)?,
             Self::Credentials { record } => writer.bytes(record.0)?,
+            Self::Broker { record } => writer.bytes(record.0)?,
             Self::Update { length } | Self::Taken { end: length } => {
                 writer.bytes(&length.to_le_bytes())?;
             }
@@ -728,6 +776,10 @@ pub fn decode(payload: &[u8]) -> Result<Message<'_>, MessageFault> {
         },
         (Kind::Credentials, record) => Message::Credentials {
             record: CredentialsRecord::new(record).ok_or(length)?,
+        },
+        (Kind::ForgetBroker, []) => Message::ForgetBroker,
+        (Kind::Broker, record) => Message::Broker {
+            record: BrokerRecord::new(record).ok_or(length)?,
         },
         (Kind::Select, [index]) => Message::Select {
             slot: slot(*index)?,
@@ -835,7 +887,8 @@ pub fn decode(payload: &[u8]) -> Result<Message<'_>, MessageFault> {
             | Kind::Shown
             | Kind::Turned
             | Kind::Tapped
-            | Kind::Closed,
+            | Kind::Closed
+            | Kind::ForgetBroker,
             _,
         ) => return Err(length),
     })

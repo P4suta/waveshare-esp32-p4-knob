@@ -1,8 +1,8 @@
 use crate::ports::{
-    AudioIo, BluetoothIo, ByteLink, CaptureIo, CardIo, ClockIo, ConsoleIo, ControllerIo,
-    CredentialsStore, HidIo, KeysIo, KnobIo, MidiIo, MotionIo, MotorIo, NetworkTime, PanelIo,
-    PlaybackIo, PowerIo, ProfileStore, ProgramIo, SettingsStore, Timebase, UpdateIo, UsbWatch,
-    WifiIo,
+    AudioIo, BluetoothIo, BrokerStore, ByteLink, CaptureIo, CardIo, ClockIo, ConsoleIo,
+    ControllerIo, CredentialsStore, HidIo, KeysIo, KnobIo, MidiIo, MotionIo, MotorIo, NetworkTime,
+    PanelIo, PlaybackIo, PowerIo, ProfileStore, ProgramIo, SettingsStore, Timebase, UpdateIo,
+    UsbWatch, WifiIo,
 };
 
 /// The port types of one board.
@@ -23,6 +23,8 @@ pub trait Ports {
     type Profiles: ProfileStore;
     /// The store of the credentials of one Wi-Fi network, which a host hands over the serial link.
     type Credentials: CredentialsStore;
+    /// The store of the broker for Home Assistant, which a host hands over the serial link or the console.
+    type Brokers: BrokerStore;
     /// The update slots of the flash, which take a new app image that a host sends over the serial link.
     type Update: UpdateIo;
     type Serial: ByteLink;
@@ -53,6 +55,7 @@ pub struct Board<P: Ports> {
     pub card: P::Card,
     pub profiles: P::Profiles,
     pub credentials: P::Credentials,
+    pub brokers: P::Brokers,
     pub update: P::Update,
     pub serial: P::Serial,
     pub program: P::Program,

@@ -13,7 +13,7 @@ use crate::{
     radio::{self, RadioHid},
     sampler::{Keys, Knob, Sampler, Switches},
     serial::SerialLink,
-    store::{NvsCredentials, NvsProfiles, NvsStore},
+    store::{NvsBroker, NvsCredentials, NvsProfiles, NvsStore},
     time::SystemTime,
     update::OtaSlots,
     wifi::{RadioParts, RadioWifi},
@@ -62,6 +62,7 @@ impl Ports for Onboard {
     type Card = SdCard;
     type Profiles = NvsProfiles;
     type Credentials = NvsCredentials;
+    type Brokers = NvsBroker;
     type Update = OtaSlots;
     type Serial = SerialLink;
     type Program = Program;
@@ -163,6 +164,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
         .ok();
     let store = NvsStore::open(partition.clone());
     let credentials = NvsCredentials::open(partition.clone());
+    let brokers = NvsBroker::open(partition.clone());
     // The radio thread starts after the USB port, so a coprocessor that never answers holds up no part before it.
     let events = EspSystemEventLoop::take()
         .inspect_err(|error| {
@@ -213,6 +215,7 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             ),
             profiles,
             credentials,
+            brokers,
             update: OtaSlots::start(),
             serial: SerialLink::new(usb),
             program: Program::new(ProgramStart {

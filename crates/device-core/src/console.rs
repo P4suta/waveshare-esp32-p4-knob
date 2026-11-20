@@ -1,16 +1,17 @@
 //! The text console of the `knob` program on the serial side of the plug.
 //!
 //! A person types a line, and the program replies with one line of its own.
-//! A line can hold the passphrase of a network, so no debug form, fault, or reply shows a byte of it.
+//! A line can hold the passphrase of a network or the address and the password of a broker, so no debug form, fault, or reply shows a byte of them.
 
 use crate::{
+    broker::{self, AddressFault, Broker, HostFault, PortFault, Secret, SecretFault},
     diagnostics::{LinkCounters, TimeSync, WifiReading},
     wifi::{Credentials, Lengths, Passphrase, PassphraseFault, Ssid, SsidFault, Station},
 };
 use core::fmt;
 
-/// The most bytes that one console line holds.
-pub const LINE_CAPACITY: usize = 160;
+/// The most bytes that one console line holds, which the longest broker line of 207 bytes fits.
+pub const LINE_CAPACITY: usize = 224;
 
 /// Why the console drops a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,7 +119,7 @@ impl fmt::Debug for LineBuffer {
 
 /// One command of the console of the `knob` program.
 ///
-/// A join holds credentials, which have no copy, so the command has none either.
+/// A join holds credentials and a keep of a broker holds its password, which have no copy, so the command has none either.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     /// A line without text.
@@ -129,6 +130,9 @@ pub enum Command {
     WifiJoin(Credentials),
     WifiForget,
     WifiStatus,
+    /// Keeps the broker of an address and of the user and the password that tabs separate after it.
+    BrokerKeep(Broker),
+    BrokerForget,
 }
 
 /// Why a line is no command.
@@ -140,6 +144,12 @@ pub enum CommandFault {
     Name(SsidFault),
     /// The core refuses the passphrase of a join.
     Passphrase(PassphraseFault),
+    /// The core refuses the host or the port of a broker.
+    Address(AddressFault),
+    /// The core refuses the user of a broker.
+    User(SecretFault),
+    /// The core refuses the password of a broker.
+    Password(SecretFault),
 }
 
 impl Command {
@@ -165,7 +175,14 @@ impl Command {
                 None => Credentials::open(ssid),
             }));
         }
-        match line.trim_end() {
+        let plain = line.trim_end();
+        if plain == "broker forget" {
+            return Ok(Self::BrokerForget);
+        }
+        if let Some(arguments) = line.strip_prefix(BROKER) {
+            return kept_broker(arguments).map(Self::BrokerKeep);
+        }
+        match plain {
             "" => Ok(Self::Empty),
             "help" => Ok(Self::Help),
             "info" => Ok(Self::Info),
@@ -174,6 +191,24 @@ impl Command {
             _ => Err(CommandFault::Unknown),
         }
     }
+}
+
+/// Reads the address of a broker with a user and a password after tabs.
+///
+/// The address drops its spaces, and the user and the password keep theirs, as a passphrase does.
+fn kept_broker(arguments: &str) -> Result<Broker, CommandFault> {
+    let mut parts = arguments.splitn(3, '\t');
+    let address = parts.next().unwrap_or_default().trim();
+    let (host, port) = broker::address(address).map_err(CommandFault::Address)?;
+    let user = |text: &str| Secret::new(text.as_bytes()).map_err(CommandFault::User);
+    let password = |text: &str| Secret::new(text.as_bytes()).map_err(CommandFault::Password);
+    Ok(match (parts.next(), parts.next()) {
+        (None, _) => Broker::anonymous(host, port),
+        (Some(name), None) => Broker::with_user(host, port, user(name)?),
+        (Some(name), Some(secret)) => {
+            Broker::with_login(host, port, user(name)?, password(secret)?)
+        }
+    })
 }
 
 /// What the console replies to one line.
@@ -196,12 +231,19 @@ pub enum Reply {
     },
     Refused(CommandFault),
     Dropped(LineFault),
+    /// The store kept a broker with a host, a user, and a password of these lengths.
+    BrokerKept(broker::Lengths),
+    BrokerForgotten,
+    /// The store refused a keep or a forget of a broker.
+    BrokerStoreRefused,
 }
 
 /// The start of each reply, which sets the replies apart from the log lines of the program.
 const PREFIX: &str = "console ";
 /// The start of a line that joins a network.
 const JOIN: &str = "wifi join ";
+/// The start of a line that keeps a broker.
+const BROKER: &str = "broker ";
 
 /// The word of a state of the station.
 const fn station(reading: WifiReading) -> (&'static str, u16) {
@@ -240,6 +282,41 @@ const fn passphrase_fault(fault: PassphraseFault) -> &'static str {
     }
 }
 
+const fn host_fault(fault: HostFault) -> &'static str {
+    match fault {
+        HostFault::Empty => "empty",
+        HostFault::Long => "longer than 64 bytes",
+        HostFault::Character => "character outside letters, digits, hyphens, and dots",
+        HostFault::Label => {
+            "label that is empty, longer than 63 characters, or starts or ends with a hyphen"
+        }
+    }
+}
+
+const fn port_fault(fault: PortFault) -> &'static str {
+    match fault {
+        PortFault::Digits => "not decimal digits",
+        PortFault::Zero => "zero",
+        PortFault::Large => "larger than 65535",
+    }
+}
+
+const fn secret_fault(fault: SecretFault) -> &'static str {
+    match fault {
+        SecretFault::Empty => "empty",
+        SecretFault::Long => "longer than 64 characters",
+        SecretFault::Character => "character outside 32 to 126",
+    }
+}
+
+/// Writes a length, or `none` for a field that the broker lacks.
+fn written(formatter: &mut fmt::Formatter<'_>, length: Option<u8>) -> fmt::Result {
+    match length {
+        Some(length) => write!(formatter, "{length}"),
+        None => formatter.write_str("none"),
+    }
+}
+
 const fn line_fault(fault: LineFault) -> &'static str {
     match fault {
         LineFault::TooLong => "too long",
@@ -253,7 +330,7 @@ impl fmt::Display for Reply {
         formatter.write_str(PREFIX)?;
         match *self {
             Self::Help => formatter.write_str(
-                "commands: help, info, wifi join NAME<TAB>PASSPHRASE, wifi join NAME, wifi forget, wifi status",
+                "commands: help, info, wifi join NAME<TAB>PASSPHRASE, wifi join NAME, wifi forget, wifi status, broker HOST[:PORT][<TAB>USER[<TAB>PASSWORD]], broker forget",
             ),
             Self::Kept(lengths) => {
                 write!(formatter, "wifi kept name={} passphrase=", lengths.ssid)?;
@@ -298,6 +375,32 @@ impl fmt::Display for Reply {
                 passphrase_fault(fault)
             ),
             Self::Dropped(fault) => write!(formatter, "line dropped: {}", line_fault(fault)),
+            Self::BrokerKept(lengths) => {
+                write!(
+                    formatter,
+                    "broker kept host={} port={} user=",
+                    lengths.host, lengths.port
+                )?;
+                written(formatter, lengths.user)?;
+                formatter.write_str(" password=")?;
+                written(formatter, lengths.password)
+            }
+            Self::BrokerForgotten => formatter.write_str("broker forgot"),
+            Self::BrokerStoreRefused => formatter.write_str("broker store refused"),
+            Self::Refused(CommandFault::Address(AddressFault::Host(fault))) => {
+                write!(formatter, "broker refused the host: {}", host_fault(fault))
+            }
+            Self::Refused(CommandFault::Address(AddressFault::Port(fault))) => {
+                write!(formatter, "broker refused the port: {}", port_fault(fault))
+            }
+            Self::Refused(CommandFault::User(fault)) => {
+                write!(formatter, "broker refused the user: {}", secret_fault(fault))
+            }
+            Self::Refused(CommandFault::Password(fault)) => write!(
+                formatter,
+                "broker refused the password: {}",
+                secret_fault(fault)
+            ),
         }
     }
 }
