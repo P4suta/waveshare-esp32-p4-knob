@@ -8,6 +8,9 @@ The same command runs the driver trace comparison, the component cases, the pin 
 The fast gate has to pass on a fresh checkout, as the hosted check workflow runs it.
 The gate runs the tests before its trace comparison retrieves the unsaved sources, so the test of a missing compiler retrieves them first.
 That test once met the missing `curl` on a fresh checkout, and no check had run the gate outside a checkout with retrieved sources.
+The document gate requires `AGENTS.md`, which the global ignore file of the development host ignores in every repository.
+The project ignore file takes the root file back, so the repository tracks it and a fresh checkout holds it.
+Before that, a fresh worktree failed the document gate with `AGENTS.md: No such file or directory`.
 Run `mise x -- just dependencies` to check the lockfile, the license and source policy, and secrets.
 The dependency task clones an isolated RustSec snapshot and prints its commit.
 Vulnerabilities, unsound dependencies, and rejected licenses fail the check, and maintenance advisories stay visible as warnings.
