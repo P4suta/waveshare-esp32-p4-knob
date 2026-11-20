@@ -10,6 +10,7 @@ pub mod input;
 pub mod layout;
 pub mod link;
 pub mod midi;
+pub mod mqtt;
 pub mod power;
 pub mod profile;
 #[cfg(kani)]

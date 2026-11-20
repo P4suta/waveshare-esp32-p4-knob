@@ -621,6 +621,11 @@ The component cases queue a pair whole, send the note-off of a half-written pair
 They also discard a set of an earlier link and refuse a set of no packet, of three packets, and past a full queue.
 Five temporary changes of the component failed them, among them a dropped half-written pair and a held set across a down.
 A replay of the built-in profile logs every output but `midi`, because that profile binds no instrument action, and a replay of a mixer profile logs one packet.
+The Message Queuing Telemetry Transport (MQTT) tests compare whole topics and payloads, and they escape each control character, the quotation mark, and the reverse solidus of a caller text.
+They refuse an empty or overlong node identifier and each status other than `online` and `offline`.
+They refuse a slash, a plus, a hash, a space, a dot, a quotation mark, a line end, and a byte outside ASCII in an identifier.
+They give each writer every output shorter than its text.
+Four temporary changes failed them: a dot in an identifier, a status with a line end, a raw U+0000, and a writer that drops what finds no room.
 The USB sheet cases show the counters of the port, draw no frame for changed counters under the layer view, and draw five frames in five seconds under the sheet.
 Four temporary changes failed the sheet and the reading, among them counters without a clamp, a redraw under every view, and a reading on every tick.
 A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
@@ -751,6 +756,7 @@ Its window found no display there, so the window stays untried on Linux.
 No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.
 No device has signaled a firing of `Alarm`, and no session has measured how far the set minute lies from the minute of a host clock.
 No device has sent an instrument message, and no host has matched the three encodings with its relative modes.
+No broker and no Home Assistant has taken a topic or a payload of the dial, so no session has seen an automation run at a detent.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
 No device has shown the card page or mounted a card through the card component, and no session has shared regulator channel 4 with the radio.

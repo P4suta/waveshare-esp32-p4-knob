@@ -39,6 +39,11 @@ One function of the core changes the screen, and it closes the gestures of the e
 The core holds the kept settings and the highlighted value of one setting.
 The [settings decision record](../../../../docs/adr/preview-a-setting-in-the-core-and-write-it-when-a-key-keeps-it.md) states why the core previews a value and the runtime writes it.
 A setting offers its values as a short list, and the interface crate holds the words of each value.
+The Message Queuing Telemetry Transport (MQTT) module writes the topics and payloads that announce the dial to Home Assistant.
+The [dial decision record](../../../../docs/adr/report-each-detent-and-tap-as-an-event-of-one-home-assistant-entity.md) states why each detent and tap is an event of one entity.
+A node identifier takes 1 through 32 bytes of `[a-zA-Z0-9_-]`, the topic characters of Home Assistant, and the bound of 32 bytes is a choice of the core.
+The module escapes the quotation mark, the reverse solidus, and each control character of a caller text, as section 7 of RFC 8259 requires for a JSON string.
+It reads the status of Home Assistant as `online` or `offline` alone, and no task of the runtime publishes the dial yet.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
 
 ## Stored records
