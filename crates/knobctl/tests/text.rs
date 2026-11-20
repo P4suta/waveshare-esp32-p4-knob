@@ -3,6 +3,7 @@ use device_core::{
     hid::{ConsumerUsage, KeyCode, KeyboardReport, Modifiers},
     icon::Icon,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
+    mqtt::EventType,
     registry::DESK,
 };
 use knobctl::text::{TextFault, from_text, to_text};
@@ -198,6 +199,55 @@ fn a_written_midi_text_builds_the_profile_that_code_builds_and_turns_back_unchan
         "{text:?}"
     );
     assert_eq!(text.and_then(|text| from_text(&text)), Ok(mixer()));
+}
+
+/// The text of a layer whose detents and tap publish their event types of the dial to Home Assistant.
+const LIGHTS_TEXT: &str = r#"
+name = "Lights"
+home = "Lights"
+
+[[layer]]
+name = "Lights"
+icon = "Info"
+strokes = 1
+
+[layer.bindings]
+clockwise = { assistant = "clockwise" }
+counterclockwise = { assistant = "counterclockwise" }
+tap = { assistant = "tap" }
+"#;
+
+/// The profile that the lights text describes, as code builds it.
+fn lights() -> Profile {
+    let layer = Layer::new(name("Lights"))
+        .with_icon(Icon::Info)
+        .bind(Trigger::Clockwise, Action::Assistant(EventType::Clockwise))
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Assistant(EventType::Counterclockwise),
+        )
+        .bind(Trigger::Tap, Action::Assistant(EventType::Tap));
+    Profile::new(name("Lights"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the lights profile is valid: {fault:?}"))
+}
+
+#[test]
+fn an_assistant_text_builds_the_profile_that_code_builds_and_turns_back_unchanged() {
+    assert_eq!(from_text(LIGHTS_TEXT), Ok(lights()));
+    let text = to_text(&lights());
+    assert!(
+        text.as_ref()
+            .is_ok_and(|text| text.contains("assistant = \"counterclockwise\"")),
+        "{text:?}"
+    );
+    assert_eq!(text.and_then(|text| from_text(&text)), Ok(lights()));
+    assert!(
+        matches!(
+            from_text(&LIGHTS_TEXT.replace("\"tap\"", "\"press\"")),
+            Err(TextFault::Syntax(_))
+        ),
+        "an event type that Home Assistant takes from the knob"
+    );
 }
 
 #[test]

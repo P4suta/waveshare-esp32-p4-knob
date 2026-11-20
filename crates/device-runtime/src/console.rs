@@ -78,13 +78,20 @@ fn reply(
             Err(_) => Reply::StoreRefused,
         },
         Command::BrokerKeep(typed) => match keep_broker(brokers, &typed) {
-            Ok(()) => Reply::BrokerKept(typed.lengths()),
+            Ok(()) => {
+                system.brokers.signal(());
+                Reply::BrokerKept(typed.lengths())
+            }
             Err(Refused) => Reply::BrokerStoreRefused,
         },
         Command::BrokerForget => match brokers.forget() {
-            Ok(()) => Reply::BrokerForgotten,
+            Ok(()) => {
+                system.brokers.signal(());
+                Reply::BrokerForgotten
+            }
             Err(_) => Reply::BrokerStoreRefused,
         },
+        Command::BrokerStatus => Reply::BrokerStatus(system.broker.get()),
     })
 }
 

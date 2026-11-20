@@ -9,6 +9,7 @@ use device_core::{
     input::{contact::Point, keys::KeySample, knob::KnobSample},
     layout::PANEL,
     midi::Packets,
+    mqtt::Status,
     power::Charge,
     profile::{self, RECORD_CAPACITY},
     settings::{RECORD_BYTES, RadioHost, Settings, decode, encode},
@@ -19,12 +20,14 @@ use device_core::{
 pub use device_runtime::{System, run, slots::Slots};
 use device_runtime::{
     board::{Board, Ports},
+    broker::ANNOUNCE_BYTES,
     ports::{
-        AudioIo, BluetoothIo, BrokerStore, ByteLink, CaptureFault, CaptureIo, CardIo, ClockFault,
-        ClockIo, ConsoleIo, ControllerFault, ControllerIo, CredentialsStore, Drive, HidIo, KeysIo,
-        KnobIo, LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, NetworkTime,
-        PanelFault, PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo, ProfileStore,
-        ProgramIo, SettingsStore, StoreFault, TimeFault, Timebase, UpdateFault, UpdateIo, UsbWatch,
+        AudioIo, BluetoothIo, BrokerChange, BrokerFault, BrokerIo, BrokerStore, ByteLink,
+        CaptureFault, CaptureIo, CardIo, ClockFault, ClockIo, Connection, ConsoleIo,
+        ControllerFault, ControllerIo, CredentialsStore, Delivery, Drive, HidIo, KeysIo, KnobIo,
+        LinkLost, MidiIo, MidiRefused, MotionFault, MotionIo, MotorIo, NetworkTime, PanelFault,
+        PanelIo, PlaybackFault, PlaybackIo, PowerFault, PowerIo, ProfileStore, ProgramIo, Publish,
+        SettingsStore, StoreFault, TimeFault, Timebase, UpdateFault, UpdateIo, UsbWatch,
         WifiChange, WifiIo,
     },
     slots::{LinkMemory, Restart, SLOTS, stored},
@@ -1611,6 +1614,178 @@ impl ConsoleIo for FakeConsole {
     }
 }
 
+/// The broker of the network of the rig, which a script raises and drops, and the Home Assistant that publishes on it.
+pub struct BrokerHost {
+    /// The broker answers connections.
+    reachable: Cell<bool>,
+    /// A client runs.
+    started: Cell<bool>,
+    /// The client holds a connection.
+    connected: Cell<bool>,
+    /// The changes that the client owes the broker task, oldest first.
+    owed: Cell<Vec<BrokerChange>>,
+    /// What the broker took, which the bench reads.
+    steps: Cell<Vec<MqttStep>>,
+}
+
+impl BrokerHost {
+    /// A broker that answers, without a client.
+    const fn new() -> Self {
+        Self {
+            reachable: Cell::new(true),
+            started: Cell::new(false),
+            connected: Cell::new(false),
+            owed: Cell::new(Vec::new()),
+            steps: Cell::new(Vec::new()),
+        }
+    }
+
+    /// The address of the chip of the board, which names the node of the knob.
+    pub const CHIP: [u8; 6] = [0x24, 0x58, 0x7C, 0x0A, 0x1B, 0x2C];
+
+    /// Raises or drops the broker, which connects or drops a running client.
+    pub fn set_reachable(&self, up: bool) {
+        self.reachable.set(up);
+        if up && self.started.get() && !self.connected.get() {
+            self.connect();
+        } else if !up && self.connected.get() {
+            self.connected.set(false);
+            self.owe(BrokerChange::Disconnected);
+            self.note(MqttStep::Disconnected);
+        }
+    }
+
+    /// Lets Home Assistant publish its status, which a connected client hears.
+    pub fn publish_status(&self, status: Status) {
+        if self.connected.get() {
+            self.owe(BrokerChange::Assistant(status));
+        }
+    }
+
+    /// Whether a client holds a connection.
+    pub fn connected(&self) -> bool {
+        self.connected.get()
+    }
+
+    fn connect(&self) {
+        self.connected.set(true);
+        self.note(MqttStep::Connected);
+        self.owe(BrokerChange::Connected);
+    }
+
+    fn owe(&self, change: BrokerChange) {
+        let mut owed = self.owed.take();
+        owed.push(change);
+        self.owed.set(owed);
+    }
+
+    fn take_owed(&self) -> Option<BrokerChange> {
+        let mut owed = self.owed.take();
+        let first = (!owed.is_empty()).then(|| owed.remove(0));
+        self.owed.set(owed);
+        first
+    }
+
+    fn note(&self, step: MqttStep) {
+        let mut steps = self.steps.take();
+        steps.push(step);
+        self.steps.set(steps);
+    }
+
+    /// Takes the steps that the broker took since the last take.
+    fn taken(&self) -> Vec<MqttStep> {
+        self.steps.take()
+    }
+}
+
+/// What the broker of the rig took, with the lengths of the broker fields in place of their bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MqttStep {
+    /// A client started for a broker with fields of these lengths, with its identifier and the topics in `will` and `status`.
+    Started {
+        lengths: broker::Lengths,
+        client: String,
+        will: String,
+        status: String,
+    },
+    /// The client connected and subscribed to the status topic.
+    Connected,
+    /// The connection of the client ended.
+    Disconnected,
+    /// The client ended.
+    Stopped,
+    /// The connected client handed over a message.
+    Published {
+        topic: String,
+        payload: String,
+        delivery: Delivery,
+        retain: bool,
+    },
+}
+
+/// A client of the broker of the rig.
+///
+/// It connects at once to a reachable broker and again whenever the broker comes back, as the client of the framework does.
+pub struct FakeBroker<'a> {
+    host: &'a BrokerHost,
+}
+
+impl BrokerIo for FakeBroker<'_> {
+    fn chip(&self) -> [u8; 6] {
+        BrokerHost::CHIP
+    }
+
+    fn start(&mut self, connection: &Connection<'_>) {
+        let host = self.host;
+        host.owed.set(Vec::new());
+        host.started.set(true);
+        host.connected.set(false);
+        let length = |text: &str| u8::try_from(text.len()).unwrap_or(u8::MAX);
+        let fields = &connection.broker;
+        host.note(MqttStep::Started {
+            lengths: broker::Lengths {
+                host: length(fields.host),
+                port: fields.port,
+                user: fields.user.map(length),
+                password: fields.password.map(length),
+            },
+            client: connection.client.to_owned(),
+            will: connection.will.to_owned(),
+            status: connection.status.to_owned(),
+        });
+        if host.reachable.get() {
+            host.connect();
+        }
+    }
+
+    fn stop(&mut self) {
+        let host = self.host;
+        if host.started.replace(false) {
+            host.connected.set(false);
+            host.owed.set(Vec::new());
+            host.note(MqttStep::Stopped);
+        }
+    }
+
+    fn publish(&mut self, message: &Publish<'_>) -> Result<(), BrokerFault> {
+        if !self.host.connected.get() {
+            return Err(BrokerFault);
+        }
+        self.host.note(MqttStep::Published {
+            topic: message.topic.to_owned(),
+            payload: String::from_utf8_lossy(message.payload).into_owned(),
+            delivery: message.delivery,
+            retain: message.retain,
+        });
+        Ok(())
+    }
+
+    fn changed(&mut self) -> impl Future<Output = BrokerChange> {
+        let host = self.host;
+        poll_fn(move |_| host.take_owed().map_or(Poll::Pending, Poll::Ready))
+    }
+}
+
 /// What the update slot took, which a line of the replay log shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateStep {
@@ -1833,6 +2008,7 @@ pub struct Memory {
     out: Vec<u8>,
     payload: Vec<u8>,
     record: Vec<u8>,
+    announce: Vec<u8>,
 }
 
 impl Memory {
@@ -1844,6 +2020,7 @@ impl Memory {
             out: vec![0; FRAME_CAPACITY],
             payload: vec![0; PAYLOAD_CAPACITY],
             record: vec![0; RECORD_CAPACITY],
+            announce: vec![0; ANNOUNCE_BYTES],
         }
     }
 
@@ -1872,6 +2049,11 @@ impl Memory {
                 .map_err(io::Error::other)?,
             record: self
                 .record
+                .as_mut_slice()
+                .try_into()
+                .map_err(io::Error::other)?,
+            announce: self
+                .announce
                 .as_mut_slice()
                 .try_into()
                 .map_err(io::Error::other)?,
@@ -2277,6 +2459,7 @@ pub struct Rig {
     pub program: ProgramFacts,
     pub radio: RadioHosts,
     pub network: Network,
+    pub broker: BrokerHost,
     line: Line,
 }
 
@@ -2304,6 +2487,7 @@ impl Rig {
             program: ProgramFacts::new(),
             radio: RadioHosts::new(),
             network: Network::new(),
+            broker: BrokerHost::new(),
             line: Line::new(),
         }
     }
@@ -2444,6 +2628,7 @@ impl<'a> Ports for Fakes<'a> {
     type Wifi = FakeWifi<'a>;
     type NetworkTime = FakeNetworkTime<'a>;
     type Console = FakeConsole;
+    type Broker = FakeBroker<'a>;
 }
 
 /// The bench side of every fake.
@@ -2599,6 +2784,7 @@ pub fn fakes(rig: &Rig) -> (Board<Fakes<'_>>, Wires) {
                 pending: Vec::new(),
                 replies: console_replies,
             },
+            broker: FakeBroker { host: &rig.broker },
         },
         Wires {
             knob,
@@ -2666,7 +2852,7 @@ mod wake {
 }
 
 /// One thing that the board gave to the outside, with the time of the bench clock in microseconds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Output {
     /// The panel showed the next frame of the frame list.
     Frame { at: u64 },
@@ -2696,6 +2882,8 @@ pub enum Output {
     BrokerKept { at: u64, lengths: broker::Lengths },
     /// The broker store forgot its record.
     BrokerForgotten { at: u64 },
+    /// The broker of the rig took a step of a client.
+    Mqtt { at: u64, step: MqttStep },
     /// The update slot took a step of an update.
     Update { at: u64, step: UpdateStep },
     /// The Wi-Fi radio took a join, whose lengths stand in place of its bytes, or a leave.
@@ -2807,6 +2995,8 @@ pub struct Bench<'a> {
     pub times: Vec<(u64, Option<u64>)>,
     /// Every reply of the console, in order.
     pub console: Vec<Reply>,
+    /// The steps that the broker of the rig took, in order.
+    pub mqtt: Vec<MqttStep>,
     /// Whether the host takes each report when the link has it.
     pub prompt: bool,
     /// Every output with its time.
@@ -2856,6 +3046,7 @@ impl<'a> Bench<'a> {
             wifi: Vec::new(),
             times: Vec::new(),
             console: Vec::new(),
+            mqtt: Vec::new(),
             prompt: true,
             outputs: Vec::new(),
             lit: true,
@@ -2894,6 +3085,13 @@ impl<'a> Bench<'a> {
                     BrokerKeeping::Kept(lengths) => Output::BrokerKept { at: now, lengths },
                     BrokerKeeping::Forgotten => Output::BrokerForgotten { at: now },
                 });
+            }
+            for step in self.rig.broker.taken() {
+                self.outputs.push(Output::Mqtt {
+                    at: now,
+                    step: step.clone(),
+                });
+                self.mqtt.push(step);
             }
             for step in self.wires.updates.try_iter() {
                 self.outputs.push(Output::Update { at: now, step });
@@ -3319,6 +3517,26 @@ impl<'a> Bench<'a> {
     /// Returns an error when the tasks never go quiet.
     pub fn network(&mut self, up: bool) -> io::Result<()> {
         self.rig.network.set_reachable(up);
+        self.settle()
+    }
+
+    /// Raises the broker of the network or drops it with its connection, and lets the tasks settle.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks never go quiet.
+    pub fn broker(&mut self, up: bool) -> io::Result<()> {
+        self.rig.broker.set_reachable(up);
+        self.settle()
+    }
+
+    /// Lets Home Assistant publish its status on the broker, and lets the tasks settle.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the tasks never go quiet.
+    pub fn assistant(&mut self, status: Status) -> io::Result<()> {
+        self.rig.broker.publish_status(status);
         self.settle()
     }
 

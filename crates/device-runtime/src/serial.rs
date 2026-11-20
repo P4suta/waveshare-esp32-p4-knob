@@ -256,6 +256,7 @@ fn answer<'r>(
             } else if secrets.brokers.keep(given.bytes()).is_err() {
                 refused(Kind::Broker, Refusal::Store)
             } else {
+                system.brokers.signal(());
                 Answer::Reply(Message::Kept)
             }
         }
@@ -263,6 +264,7 @@ fn answer<'r>(
             if secrets.brokers.forget().is_err() {
                 refused(Kind::ForgetBroker, Refusal::Store)
             } else {
+                system.brokers.signal(());
                 Answer::Reply(Message::Forgotten)
             }
         }

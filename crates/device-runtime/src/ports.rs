@@ -1,9 +1,11 @@
 use core::future::Future;
 use device_core::{
+    broker::Revealed,
     console::Reply,
     diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters},
     hid::Report,
     input::{keys::KeySample, knob::KnobSample},
+    mqtt::Status,
     settings::{RECORD_BYTES, RadioHost},
     time::Micros,
     update::Revision,
@@ -396,6 +398,82 @@ impl<T: BrokerStore> BrokerStore for &T {
     fn forget(&self) -> Result<(), StoreFault> {
         (**self).forget()
     }
+}
+
+/// What the client of the broker reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrokerChange {
+    /// The client connected to the broker and subscribed to the status topic of Home Assistant.
+    Connected,
+    /// The connection ended, and the client connects again on its own.
+    Disconnected,
+    /// Home Assistant published this status on its status topic.
+    Assistant(Status),
+}
+
+/// How the client hands one message to the broker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// Quality of service 0, under which the broker takes the message at most once.
+    AtMostOnce,
+    /// Quality of service 1, under which the client sends the message again until the broker confirms it.
+    AtLeastOnce,
+}
+
+/// One message for the broker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Publish<'a> {
+    pub topic: &'a str,
+    pub payload: &'a [u8],
+    pub delivery: Delivery,
+    /// The broker keeps the message for each later subscriber of the topic.
+    pub retain: bool,
+}
+
+/// What a client needs to connect, without a debug form, because the broker fields can hold a password.
+pub struct Connection<'a> {
+    /// The host, the port, the user, and the password of the kept broker.
+    pub broker: Revealed<'a>,
+    /// The identifier of the client, which names the knob to the broker.
+    pub client: &'a str,
+    /// The topic on which the broker publishes a retained `offline` when the connection ends without a word.
+    pub will: &'a str,
+    /// The topic to which the client subscribes at each connection.
+    pub status: &'a str,
+}
+
+/// The client took no message, because it holds no connection or no room for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrokerFault;
+
+/// The client of the broker for Home Assistant.
+///
+/// The client of the framework connects again on its own after a lost connection, so the port carries no wait between attempts.
+pub trait BrokerIo {
+    /// The address of the chip, from which the node of the topics comes.
+    fn chip(&self) -> [u8; 6];
+
+    /// Starts a client in place of any client before, and the broker publishes a retained `offline` on the topic in `will` when that client leaves without a word.
+    ///
+    /// The client subscribes to the status topic at each connection before it reports [`BrokerChange::Connected`].
+    /// It connects again on its own after each lost connection until [`BrokerIo::stop`].
+    /// The adapter copies what it keeps, and it logs the lengths of the host, the user, and the password at most.
+    fn start(&mut self, connection: &Connection<'_>);
+
+    /// Ends the client after the messages that it took before, and [`BrokerIo::changed`] reports nothing from the return on until the next start.
+    fn stop(&mut self);
+
+    /// Hands one message to the connected client without a wait.
+    ///
+    /// # Errors
+    ///
+    /// Returns a fault when the client holds no connection or takes no more messages.
+    fn publish(&mut self, message: &Publish<'_>) -> Result<(), BrokerFault>;
+
+    /// Completes with the next change of the client.
+    ///
+    /// Dropping the returned future loses no change.
+    fn changed(&mut self) -> impl Future<Output = BrokerChange>;
 }
 
 /// What the radio reports about the link to the network of its last join.

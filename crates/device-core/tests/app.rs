@@ -18,6 +18,7 @@ use device_core::{
     },
     layout::{self, GRID_CELLS, LIST},
     midi::{Channel, Controller, Data, Encoding, Message, Midi, MidiAction, Velocity},
+    mqtt::EventType,
     pump::ReportPump,
     settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
     shift::Shift,
@@ -264,6 +265,8 @@ enum Logged {
     Send(Report),
     /// A binding asked the host to run the command of this number.
     Host(u16),
+    /// A binding published this event to the dial entity of Home Assistant.
+    Assistant(EventType),
     /// The tool list became the view or moved its highlight to this row.
     Tools(ToolRow),
     /// The timers list became the view or moved its highlight to this tool.
@@ -414,6 +417,7 @@ impl Bench {
             clock,
             dial,
             dial_closed,
+            assistant,
         } = transition.effects;
         self.cues.extend(cue);
         self.clocks.extend(clock);
@@ -458,6 +462,7 @@ impl Bench {
             effects.push(Logged::Send(report));
         }
         effects.extend(host.map(Logged::Host));
+        effects.extend(assistant.map(Logged::Assistant));
         effects.extend(midi.map(Logged::Midi));
         if card {
             effects.push(Logged::Card);
@@ -603,6 +608,7 @@ impl Bench {
                 | Logged::Values(..)
                 | Logged::Keys(..)
                 | Logged::Host(_)
+                | Logged::Assistant(_)
                 | Logged::Tools(_)
                 | Logged::Timers(_)
                 | Logged::Tool(..)
@@ -639,6 +645,7 @@ impl Bench {
                 | Logged::Values(..)
                 | Logged::Keys(..)
                 | Logged::Host(_)
+                | Logged::Assistant(_)
                 | Logged::Tools(_)
                 | Logged::Timers(_)
                 | Logged::Tool(..)
@@ -3344,6 +3351,79 @@ fn a_host_action_asks_the_host_once_without_a_report() {
         assert_eq!(asked, [Logged::Host(7)]);
         assert_eq!(bench.sent(), []);
     }
+}
+
+/// A layer whose detents and tap each publish their event to the dial entity of Home Assistant.
+fn assisting() -> Profile {
+    let layer = Layer::new(name("Lights"))
+        .bind(Trigger::Clockwise, Action::Assistant(EventType::Clockwise))
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Assistant(EventType::Counterclockwise),
+        )
+        .bind(Trigger::Tap, Action::Assistant(EventType::Tap));
+    Profile::new(name("Assisting"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the assisting profile is valid: {fault:?}"))
+}
+
+/// The event types of the dial that the bench published, in order.
+fn published(bench: &Bench) -> Vec<EventType> {
+    bench
+        .effects
+        .iter()
+        .filter_map(|effect| {
+            if let Logged::Assistant(event) = effect {
+                Some(*event)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn an_assistant_action_publishes_each_detent_and_tap_once_without_a_report() {
+    let mut bench = Bench::linked(Bench::offline_under(assisting(), 0));
+    bench.detent(true);
+    bench.detent(true);
+    bench.detent(false);
+    bench.tap();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert_eq!(
+        published(&bench),
+        [
+            EventType::Clockwise,
+            EventType::Clockwise,
+            EventType::Counterclockwise,
+            EventType::Tap
+        ]
+    );
+    assert_eq!(bench.sent(), [], "no report leaves for the dial");
+    assert_eq!(
+        bench.ticks.len(),
+        3,
+        "each detent ticks the motor once, and the tap ticks nothing"
+    );
+}
+
+#[test]
+fn a_fast_turn_publishes_one_event_for_each_detent() {
+    let layer = Layer::new(name("Fast"))
+        .with_feel(KnobFeel::PLAIN.accelerated())
+        .bind(Trigger::Clockwise, Action::Assistant(EventType::Clockwise));
+    let profile = Profile::new(name("Fast"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the fast profile is valid: {fault:?}"));
+    let mut bench = Bench::linked(Bench::offline_under(profile, 0));
+    bench.strokes_after(195_000, true);
+    for _ in 0..5 {
+        bench.strokes_after(15_000, true);
+    }
+    assert_eq!(
+        published(&bench),
+        [EventType::Clockwise; 6],
+        "the acceleration of strokes leaves the events alone"
+    );
 }
 
 const SECOND_US: u64 = 1_000_000;

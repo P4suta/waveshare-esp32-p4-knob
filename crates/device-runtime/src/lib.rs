@@ -5,6 +5,7 @@
 
 mod audio;
 pub mod board;
+pub mod broker;
 mod bus;
 mod capture;
 mod console;

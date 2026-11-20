@@ -11,6 +11,7 @@ use device_core::{
     host::{Dial, HostGauges},
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
+    mqtt::ClientPhase,
     power::{Battery, Charge},
     profile::SLOTS,
     settings::{Haptics, Rotation, Setting, Settings, Sound},
@@ -1847,24 +1848,26 @@ impl MicrophonesSheet {
     }
 }
 
-/// The sheet of the link to the network of the kept credentials and of the last synchronization of the clock.
+/// The sheet of the link to the network of the kept credentials, of the last synchronization of the clock, and of the client of the broker.
 ///
-/// It names no byte of the network name, so the frame of the page holds no credential.
+/// It names no byte of the network name and no field of the broker, so the frame of the page holds no credential.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WifiSheet {
     pub reading: WifiReading,
+    /// Where the client of the broker for Home Assistant stands.
+    pub broker: ClientPhase,
 }
 
 impl WifiSheet {
     const TITLE: &'static str = "Wi-Fi";
     /// The baselines of the lines, from the top.
-    const ROWS: [i32; 3] = [206, 256, 306];
+    const ROWS: [i32; 4] = [181, 231, 281, 331];
     /// The widths of the lines, with the most near the middle where the panel is widest.
-    const WIDTHS: [u16; 3] = [400, 420, 400];
+    const WIDTHS: [u16; 4] = [400, 420, 420, 400];
 
-    /// The words of each line: the link, the failed joins in a row, and the last synchronization of the clock.
+    /// The words of each line: the link, the failed joins in a row, the last synchronization of the clock, and the client of the broker.
     #[must_use]
-    pub fn lines(&self) -> [Line; 3] {
+    pub fn lines(&self) -> [Line; 4] {
         let WifiReading { station, time } = self.reading;
         let (link, failures) = match station {
             Station::Unset => ("No network", 0),
@@ -1881,6 +1884,12 @@ impl WifiSheet {
                 TimeSync::Unsynced => "Time not synced",
                 TimeSync::Synced => "Time synced",
                 TimeSync::Failed => "Time sync failed",
+            }),
+            Line::new().text(match self.broker {
+                ClientPhase::Unset => "No broker",
+                ClientPhase::Parked => "Broker waits for Wi-Fi",
+                ClientPhase::Connecting => "Connecting to broker",
+                ClientPhase::Connected => "Broker connected",
             }),
         ]
     }

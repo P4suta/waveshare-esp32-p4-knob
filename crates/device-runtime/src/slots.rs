@@ -1,6 +1,6 @@
 //! The profiles of the slots, the buffers of the host link, and the end of a run.
 
-use crate::ports::ProfileStore;
+use crate::{broker::ANNOUNCE_BYTES, ports::ProfileStore};
 use device_core::{
     binding::Profile,
     console::LineBuffer,
@@ -84,18 +84,27 @@ pub struct LinkMemory<'a> {
     pub payload: &'a mut [u8; PAYLOAD_CAPACITY],
     /// The record of a profile that the host reads.
     pub record: &'a mut [u8; RECORD_CAPACITY],
+    /// The discovery payload of the knob, which the broker task writes for Home Assistant.
+    pub announce: &'a mut [u8; ANNOUNCE_BYTES],
 }
 
 impl<'a> LinkMemory<'a> {
-    /// Hands the buffers of the host link to the serial task and the line to the console task.
+    /// Hands the buffers of the host link to the serial task, the line to the console task, and the payload buffer to the broker task.
     #[must_use]
-    pub fn split(self) -> (HostMemory<'a>, &'a mut LineBuffer) {
+    pub fn split(
+        self,
+    ) -> (
+        HostMemory<'a>,
+        &'a mut LineBuffer,
+        &'a mut [u8; ANNOUNCE_BYTES],
+    ) {
         let Self {
             line,
             frame,
             out,
             payload,
             record,
+            announce,
         } = self;
         (
             HostMemory {
@@ -105,6 +114,7 @@ impl<'a> LinkMemory<'a> {
                 record,
             },
             line,
+            announce,
         )
     }
 }

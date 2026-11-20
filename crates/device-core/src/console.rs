@@ -6,6 +6,7 @@
 use crate::{
     broker::{self, AddressFault, Broker, HostFault, PortFault, Secret, SecretFault},
     diagnostics::{LinkCounters, TimeSync, WifiReading},
+    mqtt::ClientPhase,
     wifi::{Credentials, Lengths, Passphrase, PassphraseFault, Ssid, SsidFault, Station},
 };
 use core::fmt;
@@ -133,6 +134,7 @@ pub enum Command {
     /// Keeps the broker of an address and of the user and the password that tabs separate after it.
     BrokerKeep(Broker),
     BrokerForget,
+    BrokerStatus,
 }
 
 /// Why a line is no command.
@@ -178,6 +180,9 @@ impl Command {
         let plain = line.trim_end();
         if plain == "broker forget" {
             return Ok(Self::BrokerForget);
+        }
+        if plain == "broker status" {
+            return Ok(Self::BrokerStatus);
         }
         if let Some(arguments) = line.strip_prefix(BROKER) {
             return kept_broker(arguments).map(Self::BrokerKeep);
@@ -236,6 +241,8 @@ pub enum Reply {
     BrokerForgotten,
     /// The store refused a keep or a forget of a broker.
     BrokerStoreRefused,
+    /// Where the client of the broker stands.
+    BrokerStatus(ClientPhase),
 }
 
 /// The start of each reply, which sets the replies apart from the log lines of the program.
@@ -330,7 +337,7 @@ impl fmt::Display for Reply {
         formatter.write_str(PREFIX)?;
         match *self {
             Self::Help => formatter.write_str(
-                "commands: help, info, wifi join NAME<TAB>PASSPHRASE, wifi join NAME, wifi forget, wifi status, broker HOST[:PORT][<TAB>USER[<TAB>PASSWORD]], broker forget",
+                "commands: help, info, wifi join NAME<TAB>PASSPHRASE, wifi join NAME, wifi forget, wifi status, broker HOST[:PORT][<TAB>USER[<TAB>PASSWORD]], broker forget, broker status",
             ),
             Self::Kept(lengths) => {
                 write!(formatter, "wifi kept name={} passphrase=", lengths.ssid)?;
@@ -387,6 +394,16 @@ impl fmt::Display for Reply {
             }
             Self::BrokerForgotten => formatter.write_str("broker forgot"),
             Self::BrokerStoreRefused => formatter.write_str("broker store refused"),
+            Self::BrokerStatus(phase) => write!(
+                formatter,
+                "broker state={}",
+                match phase {
+                    ClientPhase::Unset => "unset",
+                    ClientPhase::Parked => "waiting",
+                    ClientPhase::Connecting => "connecting",
+                    ClientPhase::Connected => "connected",
+                }
+            ),
             Self::Refused(CommandFault::Address(AddressFault::Host(fault))) => {
                 write!(formatter, "broker refused the host: {}", host_fault(fault))
             }

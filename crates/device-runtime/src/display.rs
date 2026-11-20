@@ -16,6 +16,7 @@ use device_core::{
         WifiReading,
     },
     host::HostGauges,
+    mqtt::ClientPhase,
     power::Battery,
     settings::Settings,
     shift::Shift,
@@ -88,6 +89,7 @@ async fn show(
             microphones: scene.microphones,
             program: scene.program,
             wifi: scene.wifi,
+            broker: scene.broker,
             gauges: scene.gauges,
             radios: scene.radios,
             shelf: Shelf {
@@ -190,6 +192,7 @@ pub async fn display_task(
         microphones: MicrophoneReading::START,
         program: ProgramReading::UNREAD,
         wifi: WifiReading::START,
+        broker: ClientPhase::Unset,
         gauges: HostGauges::Unset,
         radios: Radios::NONE,
     };

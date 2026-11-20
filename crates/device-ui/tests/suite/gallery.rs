@@ -89,7 +89,7 @@ const RECORDED: [(&str, &str); 36] = [
     ),
     (
         "wifi-sheet",
-        "7add4e216d5fa4adac3130f8217854ef7685e265d0283a5a99f74cb6859e1dcd",
+        "5e6b8a104284c0eb94fd1c4e58d7ab5c3b4e3a5d03a84d6ca70d44d7b9f7d8ea",
     ),
     (
         "card-sheet",

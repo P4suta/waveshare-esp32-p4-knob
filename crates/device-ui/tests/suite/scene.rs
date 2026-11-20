@@ -9,6 +9,7 @@ use device_core::{
     host::{Dial, Gauge, GaugeLabel, Gauges, HostGauges},
     icon::Icon,
     layout::GRID_CELLS,
+    mqtt::ClientPhase,
     power::{Battery, Charge, StateOfCharge},
     profile::SLOTS,
     registry::DESK,
@@ -52,6 +53,7 @@ fn pixels_on(profile: &Profile, view: View, volume: Option<u8>, radios: Radios) 
             microphones: MicrophoneReading::START,
             program: ProgramReading::UNREAD,
             wifi: WifiReading::START,
+            broker: ClientPhase::Unset,
             gauges: HostGauges::Unset,
             radios,
         },
@@ -286,6 +288,9 @@ const WIDEST_WIFI: WifiReading = WifiReading {
     time: TimeSync::Failed,
 };
 
+/// The phase of the broker client with the longest words on the Wi-Fi sheet.
+const WIDEST_BROKER: ClientPhase = ClientPhase::Parked;
+
 /// The shelf with the widest words: a profile with the longest name of wide letters in each slot.
 const WIDEST_SHELF: Shelf = Shelf {
     names: [Name::new("MMMMMMMMMMMM"); SLOTS],
@@ -333,6 +338,7 @@ fn cuts_with(profile: &Profile, view: View, settings: Settings, program: Program
             microphones: WIDEST_MICROPHONES,
             program,
             wifi: WIDEST_WIFI,
+            broker: WIDEST_BROKER,
             gauges: HostGauges::Unset,
             radios: Radios::BOTH,
         },
@@ -361,6 +367,7 @@ fn cuts_by_host(view: View, gauges: HostGauges) -> bool {
             microphones: WIDEST_MICROPHONES,
             program: WIDEST_PROGRAM,
             wifi: WIDEST_WIFI,
+            broker: WIDEST_BROKER,
             gauges,
             radios: Radios::BOTH,
         },

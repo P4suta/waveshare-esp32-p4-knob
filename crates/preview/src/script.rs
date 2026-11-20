@@ -1,5 +1,5 @@
 use crate::board::{Key, Part, Turn};
-use device_core::{input::contact::Point, layout::PANEL, power::Charge};
+use device_core::{input::contact::Point, layout::PANEL, mqtt::Status, power::Charge};
 use host_link::message::{DIAL_LABEL_LIMIT, GAUGE_LABEL_LIMIT, GAUGES_LIMIT};
 use std::fmt;
 
@@ -19,9 +19,28 @@ pub const MOST_LOST: u32 = 100_000;
 pub const FULL_BATTERY: u32 = 100;
 
 /// The first word of every script command.
-pub const COMMANDS: [&str; 19] = [
-    "wait", "turn", "press", "link", "touch", "lift", "tap", "swipe", "battery", "tilt", "voice",
-    "fail", "lose", "radio", "network", "console", "host", "dial", "gauges",
+pub const COMMANDS: [&str; 21] = [
+    "wait",
+    "turn",
+    "press",
+    "link",
+    "touch",
+    "lift",
+    "tap",
+    "swipe",
+    "battery",
+    "tilt",
+    "voice",
+    "fail",
+    "lose",
+    "radio",
+    "network",
+    "console",
+    "host",
+    "dial",
+    "gauges",
+    "broker",
+    "assistant",
 ];
 
 /// The words of a label on a script line, up to the longest label of a dial that the host link carries.
@@ -123,6 +142,10 @@ pub enum Step {
     Dial(DialStep),
     /// Lets the program on the host give its gauges.
     Gauges(GaugeLine),
+    /// Raises the broker of the network or drops it with its connection.
+    Broker { up: bool },
+    /// Lets Home Assistant publish its status on the broker.
+    Assistant(Status),
 }
 
 /// What a `battery` line sets on the power manager.
@@ -295,6 +318,18 @@ fn step<'a>(command: &str, words: &mut impl Iterator<Item = &'a str>) -> Result<
                 _ => return Err(Reason::Malformed),
             },
         },
+        "broker" => Step::Broker {
+            up: match word(words)? {
+                "up" => true,
+                "down" => false,
+                _ => return Err(Reason::Malformed),
+            },
+        },
+        "assistant" => Step::Assistant(match word(words)? {
+            "online" => Status::Online,
+            "offline" => Status::Offline,
+            _ => return Err(Reason::Malformed),
+        }),
         "host" => Step::Host {
             up: match word(words)? {
                 "up" => true,

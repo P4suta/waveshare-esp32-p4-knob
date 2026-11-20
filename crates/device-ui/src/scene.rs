@@ -16,6 +16,7 @@ use device_core::{
         Sheet, UsbCounters, WifiReading,
     },
     host::HostGauges,
+    mqtt::ClientPhase,
     power::Battery,
     settings::Settings,
     system::{Radios, SystemRows, WirelessRows},
@@ -46,6 +47,8 @@ pub struct Status {
     pub program: ProgramReading,
     /// The link to the network and the last synchronization of the clock that the core task read last.
     pub wifi: WifiReading,
+    /// Where the client of the broker stands, which the core task read last.
+    pub broker: ClientPhase,
     /// The gauges that a host gave, which the core task read last.
     pub gauges: HostGauges,
     /// The radio parts that the board holds, which the system list and the wireless list follow.
@@ -154,6 +157,7 @@ pub fn draw(
         .draw(canvas),
         View::Sheet(Sheet::Wifi) => WifiSheet {
             reading: status.wifi,
+            broker: status.broker,
         }
         .draw(canvas),
         View::Sheet(Sheet::Gauges) => GaugesSheet {

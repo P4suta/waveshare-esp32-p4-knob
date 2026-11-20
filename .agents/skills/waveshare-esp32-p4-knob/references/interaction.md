@@ -322,11 +322,12 @@ The core task reads the port once a second, and a frame follows only while the s
 The key levels at the start and the clock waits stay on the console, because the flash already needs the console orientation.
 The sheet takes no key, no step, and no tap, and the `PWR` key returns to the device list with the row `Program` highlighted.
 The sheet `Wi-Fi` states the link on its first line: `No network`, `Joining`, `Waiting to join`, or `Joined`.
-The next line counts the failed joins in a row, and the last line states `Time not synced`, `Time synced`, or `Time sync failed` for the last synchronization of the clock.
+The next line counts the failed joins in a row, and the third line states `Time not synced`, `Time synced`, or `Time sync failed` for the last synchronization of the clock.
 A joined link asks for the time at once and asks again an hour after an answer.
 A failed ask waits 2 s before the next ask and twice as long after each later failure up to 300 s.
-The last line states the answer of the last ask.
-The core task reads the link once a second, and a frame follows only while the sheet shows and the reading changed.
+The third line states the answer of the last ask.
+The fourth line names the client of the broker for Home Assistant: `No broker`, `Broker waits for Wi-Fi`, `Connecting to broker`, or `Broker connected`.
+The core task reads the link and the client once a second, and a frame follows only while the sheet shows and either changed.
 A failed synchronization changes the reading but no word of the sheet, so it can repeat the same frame.
 The sheet names no byte of the network name, takes no key, no step, and no tap, and the `PWR` key returns to the wireless list with the row `Wi-Fi` highlighted.
 
@@ -489,6 +490,16 @@ The [MIDI decision record](../../../../docs/adr/send-relative-control-changes-in
 The core task passes the packets of each transition to the instrument interface of the USB port, which queues every packet of the transition or none.
 A refused set drops at once, so no host and no full queue hold the core.
 No session has matched the three encodings with the relative modes of a host.
+
+## Broker dial
+
+A layer binds a knob step or a gesture to the action `Assistant`, which names the event type `clockwise`, `counterclockwise`, or `tap`.
+Home Assistant lists the knob as the device `P4 knob` with six digits of its chip address, holding the event entity `Dial` with those three types.
+Each binding publishes its event type once for each detent and each tap, and an accelerating layer publishes no more events for a quick step.
+A detent ticks the motor as any binding does, and no report reaches the USB host.
+An event that finds no connection drops, so the dial never replays a turn that Home Assistant missed.
+The [dial decision record](../../../../docs/adr/report-each-detent-and-tap-as-an-event-of-one-home-assistant-entity.md) states why each detent and tap is an event.
+A broker comes from the console or `knobctl broker`, and the knob connects to it once the Wi-Fi link is up.
 
 ## Tools
 

@@ -18,6 +18,7 @@ use device_core::{
     input::{contact::Point, target::Target},
     layout,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
+    mqtt::{ClientPhase, Device, EventType, NodeName, Status},
     power::{Battery, Charge, StateOfCharge},
     record::{RecordFault, crc32},
     registry::DESK,
@@ -37,11 +38,11 @@ use device_core::{
 use device_preview::{
     bench,
     board::{
-        Bench, Burst, CodecTransfer, Incoming, Key, PanelStep, Part, PowerManager, Rig, Turn,
-        WifiStep, canvas, payload,
+        Bench, BrokerHost, Burst, CodecTransfer, Incoming, Key, MqttStep, PanelStep, Part,
+        PowerManager, Rig, Turn, WifiStep, canvas, payload,
     },
 };
-use device_runtime::ports::{Drive, LinkLost};
+use device_runtime::ports::{Delivery, Drive, LinkLost};
 use device_ui::{
     canvas::{Canvas, PIXELS},
     icon::Icon,
@@ -2800,6 +2801,331 @@ fn a_broker_forget_drops_the_kept_broker_and_the_host_hears_that_it_is_forgotten
     Ok(())
 }
 
+/// The node of the knob of the bench and its topics.
+const NODE: &str = "p4knob-0a1b2c";
+const AVAILABILITY: &str = "p4knob/p4knob-0a1b2c/availability";
+const STATE: &str = "p4knob/p4knob-0a1b2c/dial";
+const DISCOVERY: &str = "homeassistant/device/p4knob-0a1b2c/config";
+
+/// A layer whose detents and tap publish their event types of the dial to Home Assistant.
+const ASSISTED: Profile = match Profile::new(
+    name("Assisted"),
+    &[Layer::new(name("Lights"))
+        .bind(Trigger::Clockwise, Action::Assistant(EventType::Clockwise))
+        .bind(
+            Trigger::Counterclockwise,
+            Action::Assistant(EventType::Counterclockwise),
+        )
+        .bind(Trigger::Tap, Action::Assistant(EventType::Tap))],
+    &[],
+    0,
+) {
+    Ok(profile) => profile,
+    Err(_) => unreachable!(),
+};
+
+/// The discovery payload of the knob of the bench as the writer of the core gives it.
+fn discovery_payload() -> String {
+    let named = NodeName::of(BrokerHost::CHIP);
+    let device = Device {
+        node: named.id(),
+        name: named.device(),
+        firmware: env!("CARGO_PKG_VERSION"),
+    };
+    let mut out = [0; 1024];
+    let length = device.discovery_payload(&mut out).unwrap_or(0);
+    String::from_utf8_lossy(out.get(..length).unwrap_or_default()).into_owned()
+}
+
+/// The start of a client for the test broker, with the user and the password or without a user.
+fn started(user: bool) -> MqttStep {
+    MqttStep::Started {
+        lengths: broker::Lengths {
+            host: 11,
+            port: 1884,
+            user: user.then_some(4),
+            password: user.then_some(14),
+        },
+        client: NODE.to_owned(),
+        will: AVAILABILITY.to_owned(),
+        status: "homeassistant/status".to_owned(),
+    }
+}
+
+fn published(topic: &str, payload: &str, delivery: Delivery, retain: bool) -> MqttStep {
+    MqttStep::Published {
+        topic: topic.to_owned(),
+        payload: payload.to_owned(),
+        delivery,
+        retain,
+    }
+}
+
+/// The discovery payload and then the availability, each at least once, and the availability retained.
+fn announcement() -> [MqttStep; 2] {
+    [
+        published(
+            DISCOVERY,
+            &discovery_payload(),
+            Delivery::AtLeastOnce,
+            false,
+        ),
+        published(AVAILABILITY, "online", Delivery::AtLeastOnce, true),
+    ]
+}
+
+/// The word that the knob leaves, retained, which a forget or a new broker publishes before the client stops.
+fn farewell() -> MqttStep {
+    published(AVAILABILITY, "offline", Delivery::AtLeastOnce, true)
+}
+
+/// One event of the dial, at most once and never retained.
+fn event(event_type: &str) -> MqttStep {
+    published(
+        STATE,
+        &format!("{{\"event_type\":\"{event_type}\"}}"),
+        Delivery::AtMostOnce,
+        false,
+    )
+}
+
+/// The steps of a client of the test broker with a user that connected at the start.
+fn connected_from_start() -> Vec<MqttStep> {
+    [
+        Vec::from([started(true), MqttStep::Connected]),
+        announcement().to_vec(),
+    ]
+    .concat()
+}
+
+#[test]
+fn a_kept_broker_connects_once_the_link_is_up_and_announces_the_dial() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.credentials.put(&open_record());
+        rig.brokers.put(&broker_record(Some("knob")));
+    });
+    assert_eq!(
+        bench.mqtt,
+        connected_from_start(),
+        "the discovery payload precedes the availability"
+    );
+    assert!(rig.broker.connected());
+    bench.advance_us(60_000_000)?;
+    assert_eq!(
+        bench.mqtt,
+        connected_from_start(),
+        "a connection that stays announces nothing more"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_kept_broker_waits_for_the_link_and_a_store_without_a_broker_starts_no_client() -> io::Result<()>
+{
+    bench!(rig, bench, DESK, |rig| {
+        rig.credentials.put(&open_record());
+        rig.brokers.put(&broker_record(None));
+        rig.network.set_reachable(false);
+    });
+    bench.advance_us(10_000_000)?;
+    assert_eq!(bench.mqtt, [], "no client starts before the link");
+    bench.network(true)?;
+    bench.advance_us(20_000_000)?;
+    assert_eq!(
+        bench.mqtt,
+        [
+            Vec::from([started(false), MqttStep::Connected]),
+            announcement().to_vec()
+        ]
+        .concat(),
+        "the first join after the network came back starts the client"
+    );
+    bench!(_alone, unbrokered, DESK, |rig| rig
+        .credentials
+        .put(&open_record()));
+    unbrokered.advance_us(10_000_000)?;
+    assert_eq!(
+        unbrokered.mqtt,
+        [],
+        "a store without a broker starts no client"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_lost_broker_publishes_nothing_until_the_client_connects_again_and_announces() -> io::Result<()>
+{
+    bench!(rig, bench, ASSISTED, |rig| {
+        rig.credentials.put(&open_record());
+        rig.brokers.put(&broker_record(Some("knob")));
+    });
+    bench.broker(false)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Counterclockwise)?;
+    assert_eq!(
+        bench.mqtt,
+        [connected_from_start(), Vec::from([MqttStep::Disconnected])].concat(),
+        "a lost connection drops the events"
+    );
+    bench.broker(true)?;
+    bench.detent(Turn::Counterclockwise)?;
+    assert_eq!(
+        bench.mqtt,
+        [
+            connected_from_start(),
+            Vec::from([MqttStep::Disconnected, MqttStep::Connected]),
+            announcement().to_vec(),
+            Vec::from([event("counterclockwise")])
+        ]
+        .concat(),
+        "the client connects again on its own, and the task starts no second client"
+    );
+    Ok(())
+}
+
+#[test]
+fn home_assistant_coming_online_asks_for_the_announcement_again() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.credentials.put(&open_record());
+        rig.brokers.put(&broker_record(Some("knob")));
+    });
+    bench.assistant(Status::Offline)?;
+    assert_eq!(
+        bench.mqtt,
+        connected_from_start(),
+        "a stop of Home Assistant asks nothing"
+    );
+    bench.assistant(Status::Online)?;
+    assert_eq!(
+        bench.mqtt,
+        [connected_from_start(), announcement().to_vec()].concat()
+    );
+    Ok(())
+}
+
+#[test]
+fn each_detent_and_tap_of_an_assistant_binding_publishes_its_event_once() -> io::Result<()> {
+    bench!(rig, bench, ASSISTED, |rig| {
+        rig.credentials.put(&open_record());
+        rig.brokers.put(&broker_record(Some("knob")));
+    });
+    bench.link(true)?;
+    bench.advance_us(CONTROLLER_START_US)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.detent(Turn::Counterclockwise)?;
+    // A step that a resting finger meets counts as a held step, so the tap waits for the last step.
+    bench.advance_us(200_000)?;
+    bench.rest(CENTER, 60_000)?;
+    bench.lift()?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        bench.mqtt,
+        [
+            connected_from_start(),
+            Vec::from([
+                event("clockwise"),
+                event("clockwise"),
+                event("counterclockwise"),
+                event("tap")
+            ])
+        ]
+        .concat()
+    );
+    assert_eq!(
+        bench.sent, RELEASES,
+        "the link takes its releases and no report for the dial"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_new_broker_restarts_the_client_and_a_forget_says_offline_and_stops_it() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.credentials.put(&open_record());
+        rig.brokers.put(&broker_record(Some("knob")));
+    });
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&broker_message(&broker_record(None)))?;
+    bench.host_sends(&Message::ForgetBroker)?;
+    bench.advance_us(10_000_000)?;
+    assert_eq!(
+        bench.mqtt,
+        [
+            connected_from_start(),
+            Vec::from([
+                farewell(),
+                MqttStep::Stopped,
+                started(false),
+                MqttStep::Connected
+            ]),
+            announcement().to_vec(),
+            Vec::from([farewell(), MqttStep::Stopped])
+        ]
+        .concat()
+    );
+    bench.broker(false)?;
+    bench.broker(true)?;
+    assert_eq!(
+        bench.mqtt.last(),
+        Some(&MqttStep::Stopped),
+        "a stopped client never connects again"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_wifi_page_names_where_the_broker_client_stands() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| {
+        rig.credentials.put(&open_record());
+        rig.brokers.put(&broker_record(Some("knob")));
+    });
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    open_wifi_page(&mut bench)?;
+    bench.advance_us(1_100_000)?;
+    let up = WifiReading {
+        station: Station::Up { failures: 0 },
+        time: TimeSync::Failed,
+    };
+    assert!(
+        bench.frames.last() == Some(&wifi_broker_frame(up, ClientPhase::Connected)?),
+        "the page names the connected client"
+    );
+    bench.broker(false)?;
+    bench.advance_us(1_100_000)?;
+    assert!(
+        bench.frames.last() == Some(&wifi_broker_frame(up, ClientPhase::Connecting)?),
+        "the page names a client that connects again"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_console_reports_where_the_broker_client_stands() -> io::Result<()> {
+    bench!(rig, bench, DESK, |rig| rig.credentials.put(&open_record()));
+    bench.type_line("broker status")?;
+    bench.type_line(&typed_broker())?;
+    bench.type_line("broker status")?;
+    bench.broker(false)?;
+    bench.type_line("broker status")?;
+    assert_eq!(
+        bench.console,
+        [
+            Reply::BrokerStatus(ClientPhase::Unset),
+            Reply::BrokerKept(broker::Lengths {
+                host: 11,
+                port: 1884,
+                user: Some(4),
+                password: Some(14),
+            }),
+            Reply::BrokerStatus(ClientPhase::Connected),
+            Reply::BrokerStatus(ClientPhase::Connecting),
+        ],
+        "a keep on the console starts the client at once on an up link"
+    );
+    Ok(())
+}
+
 /// The lengths of the protected test credentials: the octets of the name and the characters of the passphrase.
 const PROTECTED_LENGTHS: Lengths = Lengths {
     ssid: 13,
@@ -2832,11 +3158,16 @@ fn open_wifi_page(bench: &mut Bench<'_>) -> io::Result<()> {
     bench.press(Key::Boot)
 }
 
-/// The frame of the Wi-Fi sheet as the panel takes it.
+/// The frame of the Wi-Fi sheet without a broker as the panel takes it.
 fn wifi_frame(reading: WifiReading) -> io::Result<Vec<u8>> {
+    wifi_broker_frame(reading, ClientPhase::Unset)
+}
+
+/// The frame of the Wi-Fi sheet with the phase of the broker client as the panel takes it.
+fn wifi_broker_frame(reading: WifiReading, broker: ClientPhase) -> io::Result<Vec<u8>> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(canvas(&mut pixels)?);
-    WifiSheet { reading }.draw(&mut canvas);
+    WifiSheet { reading, broker }.draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
 }
 

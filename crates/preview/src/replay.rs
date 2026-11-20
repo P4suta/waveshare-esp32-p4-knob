@@ -1,9 +1,11 @@
 use crate::{
-    board::{Bench, GaugesStep, Incoming, Output, PowerManager, Told, UpdateStep, WifiStep},
+    board::{
+        Bench, GaugesStep, Incoming, MqttStep, Output, PowerManager, Told, UpdateStep, WifiStep,
+    },
     script::{DialStep, PowerInput, Step},
 };
 use device_core::{binding::Profile, hid::Report, host::HostGauges, wifi::Lengths};
-use device_runtime::ports::Drive;
+use device_runtime::ports::{Delivery, Drive};
 use host_link::message::{
     DialLabel, GAUGE_LABEL_LIMIT, GAUGES_LIMIT, Gauge, GaugeList, Level, Message,
 };
@@ -14,7 +16,7 @@ use std::{fmt, io};
 const TAP_US: u64 = 60_000;
 
 /// The word after the time in a line of a log, one for each output.
-pub const OUTPUTS: [&str; 20] = [
+pub const OUTPUTS: [&str; 21] = [
     "amplifier",
     "brightness",
     "broker",
@@ -26,6 +28,7 @@ pub const OUTPUTS: [&str; 20] = [
     "input",
     "midi",
     "motor",
+    "mqtt",
     "pair",
     "pixels",
     "radio",
@@ -110,6 +113,40 @@ fn length_words(lengths: Lengths) -> String {
         .passphrase
         .map_or_else(|| "open".to_owned(), |length| length.to_string());
     format!("{} {passphrase}", lengths.ssid)
+}
+
+/// The words of a step of the broker of the rig, which name the lengths of the broker fields and never their bytes.
+fn mqtt_words(step: &MqttStep) -> String {
+    match step {
+        MqttStep::Started {
+            lengths,
+            client,
+            will,
+            status,
+        } => format!(
+            "started host={} port={} user={} password={} client={client} will={will} status={status}",
+            lengths.host,
+            lengths.port,
+            optional_length(lengths.user),
+            optional_length(lengths.password)
+        ),
+        MqttStep::Connected => "connected".to_owned(),
+        MqttStep::Disconnected => "disconnected".to_owned(),
+        MqttStep::Stopped => "stopped".to_owned(),
+        MqttStep::Published {
+            topic,
+            payload,
+            delivery,
+            retain,
+        } => format!(
+            "published {topic} {} {} {payload}",
+            match delivery {
+                Delivery::AtMostOnce => "at-most-once",
+                Delivery::AtLeastOnce => "at-least-once",
+            },
+            if *retain { "retained" } else { "plain" }
+        ),
+    }
 }
 
 /// A length of a broker field, or `none` for a field that the broker lacks.
@@ -198,6 +235,8 @@ fn apply(bench: &mut Bench<'_>, step: Step) -> io::Result<()> {
         }
         Step::Radio { up } => bench.radio(up),
         Step::Network { up } => bench.network(up),
+        Step::Broker { up } => bench.broker(up),
+        Step::Assistant(status) => bench.assistant(status),
         Step::Console(line) => bench.type_line(&line),
         Step::Host { up } => bench.host(if up {
             Incoming::Arrive
@@ -326,6 +365,7 @@ pub fn take(bench: &mut Bench<'_>) -> io::Result<Taken> {
                 optional_length(lengths.password)
             ),
             Output::BrokerForgotten { at } => format!("{at} broker forgotten"),
+            Output::Mqtt { at, step } => format!("{at} mqtt {}", mqtt_words(&step)),
             // A reply starts with its own word and holds no byte of a passphrase.
             Output::Console { at, reply } => format!("{at} {reply}"),
             Output::Update { at, step } => match step {

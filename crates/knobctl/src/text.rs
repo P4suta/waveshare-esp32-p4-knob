@@ -8,6 +8,7 @@ use device_core::{
         PointerReport, Report,
     },
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
+    mqtt::EventType,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
@@ -100,6 +101,16 @@ enum ActionText {
     Hold(HoldText),
     Host(u16),
     Midi(MidiText),
+    /// An event of the dial entity of Home Assistant.
+    Assistant(EventTypeText),
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum EventTypeText {
+    Clockwise,
+    Counterclockwise,
+    Tap,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -265,6 +276,11 @@ fn action(text: &ActionText, layers: &[LayerText]) -> Result<Action, TextFault> 
         ),
         ActionText::Host(id) => Action::Host(*id),
         ActionText::Midi(midi) => Action::Midi(midi_action(midi)?),
+        ActionText::Assistant(event) => Action::Assistant(match event {
+            EventTypeText::Clockwise => EventType::Clockwise,
+            EventTypeText::Counterclockwise => EventType::Counterclockwise,
+            EventTypeText::Tap => EventType::Tap,
+        }),
     })
 }
 
@@ -473,6 +489,11 @@ fn action_text(action: Action, profile: &Profile) -> Result<Option<ActionText>, 
         }),
         Action::Host(id) => ActionText::Host(id),
         Action::Midi(midi) => ActionText::Midi(midi_text(midi)),
+        Action::Assistant(event) => ActionText::Assistant(match event {
+            EventType::Clockwise => EventTypeText::Clockwise,
+            EventType::Counterclockwise => EventTypeText::Counterclockwise,
+            EventType::Tap => EventTypeText::Tap,
+        }),
     }))
 }
 

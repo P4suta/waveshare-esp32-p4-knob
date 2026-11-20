@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod board;
+pub mod broker;
 pub mod bus;
 pub mod card;
 pub mod console;

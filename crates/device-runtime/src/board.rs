@@ -1,5 +1,5 @@
 use crate::ports::{
-    AudioIo, BluetoothIo, BrokerStore, ByteLink, CaptureIo, CardIo, ClockIo, ConsoleIo,
+    AudioIo, BluetoothIo, BrokerIo, BrokerStore, ByteLink, CaptureIo, CardIo, ClockIo, ConsoleIo,
     ControllerIo, CredentialsStore, HidIo, KeysIo, KnobIo, MidiIo, MotionIo, MotorIo, NetworkTime,
     PanelIo, PlaybackIo, PowerIo, ProfileStore, ProgramIo, SettingsStore, Timebase, UpdateIo,
     UsbWatch, WifiIo,
@@ -37,6 +37,8 @@ pub trait Ports {
     type NetworkTime: NetworkTime;
     /// The text console on the serial side of the plug, which takes credentials and reports the state of the device.
     type Console: ConsoleIo;
+    /// The client of the broker for Home Assistant, which reaches the broker over the joined network.
+    type Broker: BrokerIo;
 }
 
 /// One board behind its ports.
@@ -63,4 +65,5 @@ pub struct Board<P: Ports> {
     pub wifi: P::Wifi,
     pub network_time: P::NetworkTime,
     pub console: P::Console,
+    pub broker: P::Broker,
 }

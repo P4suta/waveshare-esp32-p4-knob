@@ -9,7 +9,7 @@ use device_core::{
     app::Event,
     diagnostics::{TimeSync, WifiReading},
     time::Micros,
-    wifi::{self, Credentials, RECORD_CAPACITY, StationAsk, StationEvent},
+    wifi::{self, Credentials, RECORD_CAPACITY, Station, StationAsk, StationEvent},
 };
 use embassy_futures::select::{Either4, select4};
 
@@ -85,6 +85,8 @@ pub async fn network_task(
     // The end of the wait that the station asked for, and whether a joined link owes the clock an ask for the time.
     let mut due = None;
     let mut owed = false;
+    // Whether the link was up at the last signal to the broker task.
+    let mut online = false;
     let mut event = kept(credentials).map(|_| StationEvent::Kept);
     loop {
         while let Some(happened) = event.take() {
@@ -93,6 +95,11 @@ pub async fn network_task(
                 (due, owed) = (None, false);
             }
             reading.station = station;
+            let up = matches!(station, Station::Up { .. });
+            if up != online {
+                online = up;
+                system.online.signal(up);
+            }
             match ask {
                 Some(StationAsk::Join) => {
                     if !join_kept(credentials, &mut wifi) {

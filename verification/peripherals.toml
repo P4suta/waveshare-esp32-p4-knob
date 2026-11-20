@@ -275,6 +275,25 @@ settings = { none = "A host hands the broker over the host link or the console, 
 firmware = { adapter = "NvsBroker" }
 
 [[peripheral]]
+name = "broker"
+port = "BrokerIo"
+fake = "FakeBroker"
+cases = [
+  "a_kept_broker_connects_once_the_link_is_up_and_announces_the_dial",
+  "a_kept_broker_waits_for_the_link_and_a_store_without_a_broker_starts_no_client",
+  "a_lost_broker_publishes_nothing_until_the_client_connects_again_and_announces",
+  "home_assistant_coming_online_asks_for_the_announcement_again",
+  "each_detent_and_tap_of_an_assistant_binding_publishes_its_event_once",
+  "a_new_broker_restarts_the_client_and_a_forget_says_offline_and_stops_it",
+  "the_wifi_page_names_where_the_broker_client_stands",
+  "the_console_reports_where_the_broker_client_stands",
+]
+simulator = { commands = ["broker", "assistant"], outputs = ["mqtt"] }
+diagnostics = { pages = ["wifi"] }
+settings = { none = "The kept broker names the broker, and no setting of the core changes the client." }
+firmware = { adapter = "EspBroker" }
+
+[[peripheral]]
 name = "update slots"
 port = "UpdateIo"
 fake = "FakeUpdates"

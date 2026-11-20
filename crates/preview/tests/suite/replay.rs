@@ -263,11 +263,11 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
     let built_in: Vec<&str> = OUTPUTS
         .iter()
         .copied()
-        .filter(|kind| !["midi", "credentials", "update", "wifi", "time"].contains(kind))
+        .filter(|kind| !["midi", "credentials", "update", "wifi", "time", "mqtt"].contains(kind))
         .collect();
     assert_eq!(
         kinds, built_in,
-        "the built-in profile binds no MIDI action, and no script carries credentials, their joins, or images over the serial channel"
+        "the built-in profile binds no MIDI action, and no script carries credentials, their joins, a client of a broker, or images over the serial channel"
     );
     let steps = parse("wait 600\nturn cw\n").map_err(io::Error::other)?;
     let mixed = replay(&mixer(), &steps)?.log();
@@ -574,6 +574,55 @@ fn a_console_line_shows_each_reply_and_never_a_byte_of_the_typed_credentials() -
             ],
             "an empty line gets no reply"
         );
+        Ok(())
+    })
+}
+
+#[test]
+fn an_mqtt_line_shows_each_step_of_the_client_and_never_the_broker_fields() -> io::Result<()> {
+    let script = format!(
+        "console wifi join {}\\t{}\nconsole broker secret-host.example:1884\\thidden-user\\thidden-pass\nbroker down\nbroker up\nassistant online\nconsole broker forget\n",
+        String::from_utf8_lossy(NETWORK),
+        String::from_utf8_lossy(PASSPHRASE)
+    );
+    session(&DESK, |bench| {
+        play(bench, &parse(&script).map_err(io::Error::other)?)?;
+        let log = take(bench)?.lines.join("\n");
+        for secret in [
+            &b"secret-host"[..],
+            b"hidden-user",
+            b"hidden-pass",
+            NETWORK,
+            PASSPHRASE,
+        ] {
+            let text = String::from_utf8_lossy(secret).into_owned();
+            for shown in [text, hexadecimal(secret), decimal(secret)] {
+                assert!(!log.contains(&shown), "{log}");
+            }
+        }
+        let steps = untimed(&log, "mqtt");
+        let announcement = [
+            "mqtt published homeassistant/device/p4knob-0a1b2c/config at-least-once plain {",
+            "mqtt published p4knob/p4knob-0a1b2c/availability at-least-once retained online",
+        ];
+        let expected: [&str; 12] = [
+            "mqtt started host=19 port=1884 user=11 password=11 client=p4knob-0a1b2c will=p4knob/p4knob-0a1b2c/availability status=homeassistant/status",
+            "mqtt connected",
+            announcement[0],
+            announcement[1],
+            "mqtt disconnected",
+            "mqtt connected",
+            announcement[0],
+            announcement[1],
+            announcement[0],
+            announcement[1],
+            "mqtt published p4knob/p4knob-0a1b2c/availability at-least-once retained offline",
+            "mqtt stopped",
+        ];
+        assert_eq!(steps.len(), expected.len(), "{steps:#?}");
+        for (step, start) in steps.iter().zip(expected) {
+            assert!(step.starts_with(start), "{step} starts with {start}");
+        }
         Ok(())
     })
 }

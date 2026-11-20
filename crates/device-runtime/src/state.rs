@@ -7,6 +7,7 @@ use device_core::{
     },
     hid::Report,
     host::{DialEvent, HostGauges},
+    mqtt::{ClientPhase, EventType},
     power::Battery,
     settings::{Haptics, RadioHost, Settings, Sound},
     shift::Shift,
@@ -70,6 +71,8 @@ pub struct Scene {
     pub program: ProgramReading,
     /// The link to the network and the last synchronization of the clock that the core task read last.
     pub wifi: WifiReading,
+    /// Where the client of the broker stands, which the core task read last.
+    pub broker: ClientPhase,
     /// The gauges that a host gave, which the core task read last.
     pub gauges: HostGauges,
     /// The radio parts that the board holds, which the system list and the wireless list follow.
@@ -156,6 +159,16 @@ pub struct System {
     pub credentials: Signal<NoopRawMutex, ()>,
     /// The link to the network and the last synchronization of the clock, which the network task keeps and the core task reads once a second.
     pub wifi: Cell<WifiReading>,
+    /// Whether the Wi-Fi link is up, which the network task signals at each change for the broker task.
+    pub online: Signal<NoopRawMutex, bool>,
+    /// The serial task or the console task kept or forgot the broker, so the broker task reads the store again.
+    pub brokers: Signal<NoopRawMutex, ()>,
+    /// The event types of the dial that the core published, which the broker task sends to Home Assistant.
+    ///
+    /// The core drops an event when the queue is full, as it drops an ask of the host.
+    pub assistant: Channel<NoopRawMutex, EventType, ASKS>,
+    /// Where the client of the broker stands, which the broker task keeps and the core task reads once a second.
+    pub broker: Cell<ClientPhase>,
 }
 
 impl Default for System {
@@ -196,6 +209,10 @@ impl System {
             pairings: Signal::new(),
             credentials: Signal::new(),
             wifi: Cell::new(WifiReading::START),
+            online: Signal::new(),
+            brokers: Signal::new(),
+            assistant: Channel::new(),
+            broker: Cell::new(ClientPhase::Unset),
         }
     }
 }

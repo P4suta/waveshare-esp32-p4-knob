@@ -10,6 +10,7 @@ use crate::{
     },
     layout::{self, RING_CENTER},
     midi::{Channel, Message, Midi, MidiAction},
+    mqtt::EventType,
     pump::ReportPump,
     settings::{Haptics, Home, Percent, Setting, Settings},
     shift::Shift,
@@ -195,6 +196,8 @@ pub struct Effects {
     pub dial: Option<DialEvent>,
     /// The `PWR` key closed the dial of the host, so the host has to hear it after any detent or press of the same transition.
     pub dial_closed: bool,
+    /// Publish this event type of the dial to Home Assistant through the broker.
+    pub assistant: Option<EventType>,
 }
 
 /// The next state with the effects of one event.
@@ -323,6 +326,8 @@ pub struct App {
     kept: Settings,
     /// The host action that the current transition asked for.
     host: Option<u16>,
+    /// The event type of the dial that the current transition publishes to Home Assistant.
+    assistant: Option<EventType>,
     /// The MIDI messages that the current transition asked for.
     midi: Option<Midi>,
     tools: Tools,
@@ -367,6 +372,7 @@ impl App {
             screen: Screen::Layer,
             kept: settings,
             host: None,
+            assistant: None,
             midi: None,
             tools: Tools::new(),
             signaled: false,
@@ -567,6 +573,7 @@ impl App {
         let settings = self.settings();
         let strength = settings.haptics();
         let host = self.host.take();
+        let assistant = self.assistant.take();
         let midi = self.midi.take();
         let dial = self.dial_event.take();
         let dial_closed = core::mem::take(&mut self.dial_closed);
@@ -591,6 +598,7 @@ impl App {
                 clock,
                 dial,
                 dial_closed,
+                assistant,
                 cue: if signal {
                     Some(Cue::Signal)
                 } else if asked.tick {
@@ -1215,6 +1223,7 @@ impl App {
             | Action::Layer(_)
             | Action::Hold(_)
             | Action::Host(_)
+            | Action::Assistant(_)
             | Action::Midi(_) => 1,
         };
         for _ in 0..repeats {
@@ -1452,6 +1461,7 @@ impl App {
             Action::Layer(change) => self.go(profile, Destination::Changed(change)),
             Action::Hold(hold) => self.hold(hold),
             Action::Host(id) => self.host = Some(id),
+            Action::Assistant(event) => self.assistant = Some(event),
             Action::Midi(action) => {
                 let channel = profile
                     .layer(self.layer)

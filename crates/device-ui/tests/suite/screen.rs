@@ -8,6 +8,7 @@ use device_core::{
     host::{Dial, Gauge, Gauges, HostGauges},
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
+    mqtt::ClientPhase,
     power::{Battery, Charge, StateOfCharge},
     settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
     system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, ToolRow, WirelessRow},
@@ -1251,22 +1252,43 @@ fn the_link_sheet_states_each_counter_up_to_five_digits() {
 }
 
 #[test]
-fn the_wifi_sheet_states_the_link_the_failed_joins_and_the_network_time() {
+fn the_wifi_sheet_states_the_link_the_failed_joins_the_network_time_and_the_broker() {
     let lines = |station, time| {
         WifiSheet {
             reading: WifiReading { station, time },
+            broker: ClientPhase::Unset,
         }
         .lines()
         .map(|line| line.as_str().to_owned())
     };
     assert_eq!(
         WifiSheet {
-            reading: WifiReading::START
+            reading: WifiReading::START,
+            broker: ClientPhase::Unset,
         }
         .lines()
         .map(|line| line.as_str().to_owned()),
-        ["No network", "Failed joins 0", "Time not synced"]
+        [
+            "No network",
+            "Failed joins 0",
+            "Time not synced",
+            "No broker"
+        ]
     );
+    for (broker, words) in [
+        (ClientPhase::Unset, "No broker"),
+        (ClientPhase::Parked, "Broker waits for Wi-Fi"),
+        (ClientPhase::Connecting, "Connecting to broker"),
+        (ClientPhase::Connected, "Broker connected"),
+    ] {
+        let shown = WifiSheet {
+            reading: WifiReading::START,
+            broker,
+        }
+        .lines()
+        .map(|line| line.as_str().to_owned());
+        assert_eq!(shown[3], words, "{broker:?}");
+    }
     for (station, words, failures) in [
         (
             Station::Joining { failures: 0 },
@@ -1293,7 +1315,7 @@ fn the_wifi_sheet_states_the_link_the_failed_joins_and_the_network_time() {
     ] {
         assert_eq!(
             lines(station, TimeSync::Unsynced),
-            [words, failures, "Time not synced"],
+            [words, failures, "Time not synced", "No broker"],
             "{station:?}"
         );
     }

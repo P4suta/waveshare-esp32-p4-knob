@@ -2,7 +2,9 @@ use device_core::{
     binding::Profile, console::LineBuffer, profile::RECORD_CAPACITY, registry::DESK,
 };
 use device_runtime::{
-    System, run,
+    System,
+    broker::ANNOUNCE_BYTES,
+    run,
     slots::{LinkMemory, Restart, SLOTS, Slots, stored},
 };
 use device_ui::canvas::PIXELS;
@@ -123,6 +125,7 @@ fn start(frame: &mut [u8; PIXELS]) -> Result<Restart, EspError> {
         .ok_or_else(EspError::from_infallible::<{ esp_idf_svc::sys::ESP_ERR_INVALID_STATE }>)?;
     let (mut frame_in, mut frame_out) = (vec![0_u8; FRAME_CAPACITY], vec![0_u8; FRAME_CAPACITY]);
     let (mut payload, mut answer) = (vec![0_u8; PAYLOAD_CAPACITY], vec![0_u8; RECORD_CAPACITY]);
+    let mut announce = vec![0_u8; ANNOUNCE_BYTES];
     let mut line = LineBuffer::new();
     let memory = LinkMemory {
         line: &mut line,
@@ -130,6 +133,7 @@ fn start(frame: &mut [u8; PIXELS]) -> Result<Restart, EspError> {
         out: sized(&mut frame_out)?,
         payload: sized(&mut payload)?,
         record: sized(&mut answer)?,
+        announce: sized(&mut announce)?,
     };
     // The shared state of the tasks lives in this frame beside their future, which borrows it.
     let system = System::new();
@@ -142,9 +146,11 @@ fn start(frame: &mut [u8; PIXELS]) -> Result<Restart, EspError> {
 /// The log targets that write a network name in their lines, with the most verbose level that leaves the name out.
 ///
 /// The driver of the vendored crate writes its configuration in its debug lines, and the closed Wi-Fi library names the joined network in its information lines.
-const QUIET_TARGETS: [(&str, LevelFilter); 2] = [
+/// The transport security component names a host that it can't resolve in its error lines, which would show the host of the broker.
+const QUIET_TARGETS: [(&str, LevelFilter); 3] = [
     ("esp_idf_svc::wifi", LevelFilter::Info),
     ("wifi", LevelFilter::Warn),
+    ("esp-tls", LevelFilter::Off),
 ];
 
 fn main() {

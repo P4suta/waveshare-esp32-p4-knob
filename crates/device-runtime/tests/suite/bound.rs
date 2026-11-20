@@ -1,6 +1,9 @@
-use device_core::registry::DESK;
+use device_core::{
+    mqtt::{Device, NodeName},
+    registry::DESK,
+};
 use device_preview::board::{Memory, Rig, Slots, canvas, fakes, slots};
-use device_runtime::{System, run};
+use device_runtime::{System, broker::ANNOUNCE_BYTES, run};
 use device_ui::canvas::PIXELS;
 use p4knob_bsp::stack::TASKS_FUTURE_BYTES;
 use std::io;
@@ -26,4 +29,18 @@ fn the_run_future_stays_within_its_size_bound() -> io::Result<()> {
     );
     assert!(bytes > 0);
     Ok(())
+}
+
+#[test]
+fn the_announcement_of_every_chip_fits_the_buffer_that_the_board_lends() {
+    for chip in [[0; 6], [0xFF; 6], [0x24, 0x58, 0x7C, 0x0A, 0x1B, 0x2C]] {
+        let named = NodeName::of(chip);
+        let device = Device {
+            node: named.id(),
+            name: named.device(),
+            firmware: env!("CARGO_PKG_VERSION"),
+        };
+        let mut out = [0; ANNOUNCE_BYTES];
+        assert!(device.discovery_payload(&mut out).is_ok(), "{chip:02x?}");
+    }
 }

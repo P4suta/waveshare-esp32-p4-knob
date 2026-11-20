@@ -2,6 +2,7 @@ use crate::{
     hid::{ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport, Report},
     icon::Icon,
     midi::{Channel, MidiAction},
+    mqtt::EventType,
 };
 
 /// An input that a layer binds to an action.
@@ -129,6 +130,8 @@ pub enum Action {
     Host(u16),
     /// Sends a MIDI message on the channel of the layer.
     Midi(MidiAction),
+    /// Publishes this event to the dial entity of Home Assistant through the broker.
+    Assistant(EventType),
 }
 
 /// A label of printable ASCII.
@@ -572,6 +575,7 @@ impl Profile {
             | Action::Layer(_)
             | Action::Hold(_)
             | Action::Host(_)
+            | Action::Assistant(_)
             | Action::Midi(_) => None,
         }
     }

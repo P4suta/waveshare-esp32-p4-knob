@@ -9,6 +9,7 @@ use device_core::{
     },
     icon::Icon,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
+    mqtt::EventType,
     profile::{FORMAT, MAGIC, RECORD_CAPACITY, decode, encode},
     record::{RecordFault, crc32},
 };
@@ -85,6 +86,28 @@ fn a_host_action_keeps_its_number_through_a_record() {
     let record = encoded(&profile);
     assert_eq!(record.get(ACTION..ACTION + 3), Some(&[7, 0xEF, 0xBE][..]));
     assert_eq!(decode(&record), Ok(profile));
+}
+
+#[test]
+fn an_assistant_action_keeps_its_event_type_through_a_record() {
+    for (event, code) in [
+        (EventType::Clockwise, 0),
+        (EventType::Counterclockwise, 1),
+        (EventType::Tap, 2),
+    ] {
+        let profile = tiny(Action::Assistant(event), &[]);
+        let record = encoded(&profile);
+        assert_eq!(record.get(ACTION..ACTION + 2), Some(&[9, code][..]));
+        assert_eq!(decode(&record), Ok(profile));
+    }
+    let tap = tiny(Action::Assistant(EventType::Tap), &[]);
+    for code in [3, 0xFF] {
+        assert_eq!(
+            rejected(&tap, &[(ACTION + 1, code)]),
+            Some(RecordFault::Tag(code)),
+            "an event type without a code"
+        );
+    }
 }
 
 fn rich() -> Profile {
@@ -416,7 +439,10 @@ fn the_fields_of_a_page_are_checked() {
             Some(RecordFault::Icon(code))
         );
     }
-    assert_eq!(rejected(&one, &[(pages + 7, 9)]), Some(RecordFault::Tag(9)));
+    assert_eq!(
+        rejected(&one, &[(pages + 7, 10)]),
+        Some(RecordFault::Tag(10))
+    );
 
     let jump = SoftKey::new(name("K"), Icon::Info, Action::Layer(LayerChange::To(0)));
     let jumping = paged(tiny(Action::None, &[]), &[page("P", &[jump])]);
@@ -609,7 +635,7 @@ fn an_icon_code_without_an_icon_is_rejected_with_its_value() {
 #[test]
 fn an_unknown_tag_is_rejected_with_its_value() {
     let plain = tiny(Action::None, &[]);
-    for tag in [9, 10, 0x80, 0xFF] {
+    for tag in [10, 11, 0x80, 0xFF] {
         assert_eq!(
             rejected(&plain, &[(ACTION, tag)]),
             Some(RecordFault::Tag(tag))

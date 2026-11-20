@@ -26,6 +26,8 @@ It holds at most one sound for the speaker, which is the signal of an end or a t
 The sound module turns a row of tones into samples, with a parabola for each half wave and a ramp at both ends of a tone.
 It also holds at most one set of instrument messages, which is one message or the note-on and note-off of one note.
 It also holds at most one step or press of the dial of a host and whether the `PWR` key closed that dial.
+It also holds at most one event for the dial entity of Home Assistant, which a binding of the action `Assistant` publishes.
+That action takes one event for each detent, so the acceleration of a layer leaves its events alone.
 The [light decision record](../../../../docs/adr/dim-and-turn-off-the-panel-and-wake-it-without-an-action.md) states how the core dims, darkens, and wakes the panel.
 It also holds the settings in effect and the kept settings at most once, so a transition allocates nothing and can't exceed it.
 The core names the view of the panel, and the [view decision record](../../../../docs/adr/name-the-view-of-the-panel-in-the-core.md) states why.
@@ -47,7 +49,16 @@ The Message Queuing Telemetry Transport (MQTT) module writes the topics and payl
 The [dial decision record](../../../../docs/adr/report-each-detent-and-tap-as-an-event-of-one-home-assistant-entity.md) states why each detent and tap is an event of one entity.
 A node identifier takes 1 through 32 bytes of `[a-zA-Z0-9_-]`, the topic characters of Home Assistant, and the bound of 32 bytes is a choice of the core.
 The module escapes the quotation mark, the reverse solidus, and each control character of a caller text, as section 7 of RFC 8259 requires for a JSON string.
-It reads the status of Home Assistant as `online` or `offline` alone, and no task of the runtime publishes the dial yet.
+It reads the status of Home Assistant as `online` or `offline` alone.
+A topic of a node takes at most 60 bytes, the discovery topic of the longest node.
+An event payload takes at most 33 bytes, the payload of a counterclockwise step.
+A test pins both capacities, and the broker task sizes its buffers by them.
+The node of a knob is `p4knob-` and the last three bytes of the address of its chip in lowercase hexadecimal, and Home Assistant shows it as `P4 knob` and the same digits.
+The broker session of the core decides each start, restart, stop, and announcement of the client from the kept broker, the link, the client, and Home Assistant.
+A kept broker starts a client once the link comes up, and the client then runs through lost links and lost connections until a forget.
+A broker that a host keeps while a client runs restarts the client, and each connection and each `online` of Home Assistant under a connection asks for the announcement.
+A late report of a stopped client moves no session.
+The [announcement decision record](../../../../docs/adr/announce-the-dial-at-each-broker-connection-and-each-home-assistant-start.md) states why the knob announces at each connection and never retains its discovery payload.
 The Wi-Fi module holds the credentials of one network: a network name with a passphrase, or a network name alone for an open network.
 A network name holds 1 to 32 octets other than zero.
 The [802.11-2020 management information base](https://www.ieee802.org/11/MIB/802.11-2020mib.txt) gives `dot11DesiredSSID` 0 to 32 octets, and an empty name stands for every network there.
@@ -126,6 +137,8 @@ An instrument action takes the tag 8 with its kind and its fields.
 Kind 0 is a relative control change with its controller and encoding, and kind 1 a control change with its value.
 Kind 2 is a note with its velocity, and kind 3 a program change.
 The decoder rejects a controller past 119, a data byte past 127, a velocity of zero, an unknown kind, and an unknown encoding.
+An action for Home Assistant takes the tag 9 with its event type: 0 for a clockwise step, 1 for a counterclockwise step, and 2 for a tap.
+The decoder rejects another event type with its value.
 The decoder rejects a hold without a modifier or with an unknown key.
 It rejects a hold on a soft key and on a trigger without a modifier contact, as the profile constructor does.
 An accepted profile record encodes back to the same bytes.
@@ -316,6 +329,12 @@ The firmware keeps the credentials record in the entry `credentials` of the name
 A store whose partition failed to open refuses each keep and forget, and its logs name the error of the framework and never a byte of the record.
 It refuses each load too, and the network task counts a refused load or a missing entry as no credentials.
 The firmware keeps the broker record in the entry `broker` of the same namespace, and its store refuses and logs as the credentials store does.
+The broker adapter starts a thread of its own, which creates the client of the framework for each start and carries out the calls of the port in their order.
+The thread subscribes to the status topic at each connection before it reports the connection, so the subscription waits on that thread and never on the tasks.
+The broker publishes a retained `offline` at least once for a client of the framework that leaves without a word, and the client connects again on its own.
+The thread wipes its copy of the password once the framework holds its own, and the adapter logs the lengths of the broker fields alone.
+The program turns off the log tag `esp-tls`, whose error lines name a host that the framework can't resolve.
+The adapter names the node from the base address of the chip in the fuses, and from zeros when the fuses hold none.
 The settings files turn on neither flash encryption nor storage encryption, so the partition holds the record as plain bytes.
 The Wi-Fi port takes `RadioWifi` of `wifi.rs`, which starts a thread of its own on the second core after the USB port started.
 The port states that the board holds the Wi-Fi part once that thread started with the radio parts.
@@ -505,6 +524,20 @@ The network task hands each answer, a time or none, to the station as well, whic
 The end of each wait clears its instant, because a station that keeps its state after the wait would otherwise wake the task at that instant again.
 The network task keeps the link and the last synchronization in the shared state, and the core task reads them on its tick of one second.
 It signals a scene for a change only while the sheet `Wi-Fi` shows.
+The network task signals each change of the link between up and down to the broker task.
+The broker task carries out each start, restart, stop, and announcement of the session of the core through the `BrokerIo` port.
+It loads and decodes the kept broker for each start in a synchronous function, so no field of the broker lives across a wait of `run`.
+A start hands the client the broker fields, the node as the identifier of the client, the availability topic, and the status topic of Home Assistant.
+The broker publishes a retained `offline` on the availability topic when the client leaves without a word.
+An announcement publishes the discovery payload at least once, which the broker forgets, and then a retained `online` at least once.
+A stop or a restart publishes a retained `offline` first when the client held a connection.
+The core task queues the event of each transition in a queue of four, which drops an event once full.
+The broker task publishes an event at most once while the client holds a connection, and the broker keeps none of them.
+The task drops an event that finds no connection.
+The caller of `run` lends a buffer of 640 bytes for the discovery payload, and a test writes the payload of each chip into it.
+The broker task keeps where the client stands in the shared state, and the core task reads it on its tick of one second.
+The sheet `Wi-Fi` and the console name that phase.
+The core task ends the effects of a transition before it waits on the outbox, so no copy of the effects waits beside a report.
 The console task reads the `ConsoleIo` port and collects each line in the line buffer of the core, which the caller of `run` lends.
 The line buffer hands each completed line to the task and wipes its bytes before it takes the next byte, so no typed passphrase stays after its line.
 The command parser of the core takes `help`, `info`, `wifi status`, `wifi forget`, and `wifi join NAME`, where a tab separates the passphrase of a protected network from its name.
@@ -516,6 +549,7 @@ A join checks the name and the passphrase as the credentials record does, encode
 A keep and a forget wake the network task as the serial task does, and a store fault replies `console wifi store refused`.
 A broker keep encodes and wipes its record in the same way and replies with the lengths of the host, the user, and the password with the port.
 A store fault of a broker replies `console broker store refused`.
+`broker status` replies `console broker state=` with `unset`, `waiting`, `connecting`, or `connected`.
 Each reply is one line that starts with `console`, names lengths in place of the bytes of credentials, and leaves an empty line without a reply.
 The serial task drives the `UpdateIo` port through the transfer of the core, with the chip revision that the port reports.
 It begins the slot when a host opens an update, writes each chunk that the transfer took, and finishes the slot once the image is whole.
@@ -586,6 +620,7 @@ A layer of the text takes a `channel` from 1 to 16 and leaves it out for the fir
 A binding or a soft key takes a `midi` action, such as `{ midi = { relative = { controller = 16, encoding = "binary_offset" } } }`.
 A note takes `note` and `velocity`, a control change takes `controller` and `value`, and a program change takes its number.
 A field outside its range fails with its name, and a relative control change off the knob steps fails as a profile that the core refuses.
+A binding or a soft key takes an `assistant` action with `clockwise`, `counterclockwise`, or `tap`, such as `{ assistant = "tap" }`.
 An apply waits up to 20 s for the device to return after its restart, greets it, and compares the stored record with the written one.
 A write without a confirmation counts as unknown, because the device can restart before the confirmation leaves, so the read back decides.
 The knob program waits 300 ms after a profile write before it restarts the chip, so the confirmation can leave the serial interface.
@@ -638,6 +673,10 @@ The network of the bench answers each join while its access point is up, and it 
 `host` lets a program arrive on the serial channel or leave it with `up` or `down`.
 `dial show LOWEST HIGHEST VALUE LABEL` shows a dial as that program, with the rest of the line as its label, and `dial set VALUE` and `dial close` change and close it.
 `gauges` gives one to four gauges as pairs of a label word of up to eight bytes and a percentage.
+`broker` raises the broker of the network with `up` or drops it with its connection with `down`.
+`assistant` lets Home Assistant publish `online` or `offline` on the broker.
+The fake client connects at once to a raised broker and again whenever the broker comes back, as the client of the framework does.
+The chip of the bench names the node `p4knob-0a1b2c`.
 The bench holds both radio parts.
 The preparation of a case takes the Bluetooth part off with `RadioHosts::remove` or the Wi-Fi part with `Network::remove_radio`.
 The fake of the radio drops a change of a host other than the chosen one, as the port contract asks.
@@ -653,6 +692,9 @@ A `store` line holds the bytes of each record that the store took.
 A `credentials` line holds the octets of the network name and the characters of the passphrase, or `open`, of each record that the credentials store kept, and it marks each forget.
 A `broker` line holds the lengths of the host, the user, and the password with the port of each record that the broker store kept.
 It names `none` for a missing field, and it marks each forget.
+An `mqtt` line names each step of the client: `started`, `connected`, `disconnected`, `stopped`, or `published`.
+A start names the lengths of the broker fields with the port, the identifier of the client, the availability topic, and the status topic.
+A publish names the topic, `at-most-once` or `at-least-once`, `retained` or `plain`, and the payload.
 A `wifi` line holds the same two lengths, or `open`, of each join of the radio, and it marks each leave.
 A `time` line holds the seconds since the Unix epoch that the time server gave, or `none`.
 A `console` line holds the reply of the console as the device writes it.

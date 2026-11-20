@@ -6,6 +6,10 @@ pub const STATUS_TOPIC: &str = "homeassistant/status";
 pub const AVAILABLE: &str = "online";
 /// The availability payload that the broker publishes when the connection of a knob ends.
 pub const UNAVAILABLE: &str = "offline";
+/// The most bytes of a topic of a node, which the discovery topic of the longest node fills.
+pub const TOPIC_CAPACITY: usize = "homeassistant/device/".len() + NodeId::MOST + "/config".len();
+/// The most bytes of the payload of an event, which the payload of a counterclockwise step fills.
+pub const EVENT_CAPACITY: usize = r#"{"event_type":"counterclockwise"}"#.len();
 
 /// The output has no room for the whole text of a topic or a payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,7 +138,7 @@ impl Device<'_> {
             json.text(",\"state_topic\":")?;
             json.string(&node.state_parts())?;
             json.text(",\"event_types\":[")?;
-            for (index, event) in DialEvent::ALL.into_iter().enumerate() {
+            for (index, event) in EventType::ALL.into_iter().enumerate() {
                 if index > 0 {
                     json.text(",")?;
                 }
@@ -147,13 +151,13 @@ impl Device<'_> {
 
 /// What the dial reports: one detent in either direction, or a tap on the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DialEvent {
+pub enum EventType {
     Clockwise,
     Counterclockwise,
     Tap,
 }
 
-impl DialEvent {
+impl EventType {
     pub const ALL: [Self; 3] = [Self::Clockwise, Self::Counterclockwise, Self::Tap];
 
     /// Writes the event payload and returns its length.
@@ -194,6 +198,177 @@ impl Status {
             b"offline" => Some(Self::Offline),
             _ => None,
         }
+    }
+}
+
+/// The node of one knob in its topics and the name that Home Assistant shows, both from the address of its chip.
+///
+/// The last three bytes of the address set one knob apart from the others of a home, as the advertised name of a radio does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeName {
+    /// `p4knob-` and six lowercase hexadecimal digits.
+    id: [u8; Self::ID_BYTES],
+    /// `P4 knob ` and the same six digits.
+    device: [u8; Self::DEVICE_BYTES],
+}
+
+impl NodeName {
+    const ID_BYTES: usize = 13;
+    const DEVICE_BYTES: usize = 14;
+
+    /// The node and the name of the knob whose chip holds this address.
+    #[must_use]
+    pub const fn of(chip: [u8; 6]) -> Self {
+        let mut id = *b"p4knob-000000";
+        let mut device = *b"P4 knob 000000";
+        let mut index = 0;
+        while index < 3 {
+            let byte = chip[3 + index];
+            let (high, low) = (hex(byte >> 4), hex(byte & 0x0F));
+            id[7 + 2 * index] = high;
+            id[8 + 2 * index] = low;
+            device[8 + 2 * index] = high;
+            device[9 + 2 * index] = low;
+            index += 1;
+        }
+        Self { id, device }
+    }
+
+    /// The node in the topics.
+    #[must_use]
+    pub fn id(&self) -> NodeId<'_> {
+        NodeId(text(&self.id))
+    }
+
+    /// The name that Home Assistant shows for the knob.
+    #[must_use]
+    pub fn device(&self) -> &str {
+        text(&self.device)
+    }
+}
+
+/// The text of bytes that this module wrote as ASCII.
+fn text(bytes: &[u8]) -> &str {
+    core::str::from_utf8(bytes).unwrap_or_default()
+}
+
+/// What reached the broker session of the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionEvent {
+    /// The store holds a broker, at the start or after a host kept a new one.
+    Kept,
+    /// The store holds no broker after a host made it forget the one before.
+    Forgotten,
+    /// The Wi-Fi link came up.
+    LinkUp,
+    /// The Wi-Fi link went down.
+    LinkDown,
+    /// The client connected to the broker and subscribed to [`STATUS_TOPIC`].
+    Connected,
+    /// The connection ended, and the client connects again on its own.
+    Disconnected,
+    /// Home Assistant published `online` on [`STATUS_TOPIC`], so it started and wants the announcement.
+    AssistantOnline,
+}
+
+/// What the runtime does for the session after an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionAsk {
+    /// Start a client for the kept broker, which connects again on its own until a stop.
+    Start,
+    /// Stop the client, after the knob says that it leaves when it can, and start one for the kept broker in its place.
+    Restart,
+    /// Say that the knob leaves when the client holds a connection, and stop the client.
+    Stop,
+    /// Publish the discovery payload and then the availability of the knob.
+    Announce,
+}
+
+/// Where the client of the broker stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientPhase {
+    /// The store holds no broker, so no client runs.
+    Unset,
+    /// The store holds a broker, and the link has stayed down since, so no client runs yet.
+    Parked,
+    /// A client runs and connects to the broker on its own.
+    Connecting,
+    /// The client holds a connection to the broker.
+    Connected,
+}
+
+/// The broker session of the device: whether the link is up and where the client stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Session {
+    link: bool,
+    phase: ClientPhase,
+}
+
+impl Session {
+    /// The session at the start, which holds no broker and no link.
+    pub const START: Self = Self {
+        link: false,
+        phase: ClientPhase::Unset,
+    };
+
+    #[must_use]
+    pub const fn phase(self) -> ClientPhase {
+        self.phase
+    }
+
+    /// Takes one event and returns the next session with what the runtime has to do.
+    ///
+    /// A kept broker starts a client once the link is up, and the client then runs through lost links and lost connections until a forget.
+    /// A broker that a host keeps while a client runs restarts the client with the new record.
+    /// Each connection and each `online` of Home Assistant under a connection asks for the announcement.
+    /// A report that the phase no longer awaits changes nothing, so a late report of a stopped client moves no session.
+    #[must_use]
+    pub const fn take(self, event: SessionEvent) -> (Self, Option<SessionAsk>) {
+        let Self { link, phase } = self;
+        let (link, phase, ask) = match (phase, event) {
+            (ClientPhase::Unset | ClientPhase::Parked, SessionEvent::Kept) => {
+                if link {
+                    (link, ClientPhase::Connecting, Some(SessionAsk::Start))
+                } else {
+                    (link, ClientPhase::Parked, None)
+                }
+            }
+            (ClientPhase::Connecting | ClientPhase::Connected, SessionEvent::Kept) => {
+                (link, ClientPhase::Connecting, Some(SessionAsk::Restart))
+            }
+            (ClientPhase::Unset | ClientPhase::Parked, SessionEvent::Forgotten) => {
+                (link, ClientPhase::Unset, None)
+            }
+            (ClientPhase::Connecting | ClientPhase::Connected, SessionEvent::Forgotten) => {
+                (link, ClientPhase::Unset, Some(SessionAsk::Stop))
+            }
+            (ClientPhase::Parked, SessionEvent::LinkUp) => {
+                (true, ClientPhase::Connecting, Some(SessionAsk::Start))
+            }
+            (
+                ClientPhase::Unset | ClientPhase::Connecting | ClientPhase::Connected,
+                SessionEvent::LinkUp,
+            ) => (true, phase, None),
+            (_, SessionEvent::LinkDown) => (false, phase, None),
+            (ClientPhase::Connecting | ClientPhase::Connected, SessionEvent::Connected)
+            | (ClientPhase::Connected, SessionEvent::AssistantOnline) => {
+                (link, ClientPhase::Connected, Some(SessionAsk::Announce))
+            }
+            (ClientPhase::Connected, SessionEvent::Disconnected) => {
+                (link, ClientPhase::Connecting, None)
+            }
+            (
+                ClientPhase::Unset | ClientPhase::Parked,
+                SessionEvent::Connected
+                | SessionEvent::Disconnected
+                | SessionEvent::AssistantOnline,
+            )
+            | (
+                ClientPhase::Connecting,
+                SessionEvent::Disconnected | SessionEvent::AssistantOnline,
+            ) => (link, phase, None),
+        };
+        (Self { link, phase }, ask)
     }
 }
 

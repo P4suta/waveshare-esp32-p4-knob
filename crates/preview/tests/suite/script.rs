@@ -221,6 +221,8 @@ fn the_command_list_holds_the_first_word_of_every_command_and_no_other() {
         "host up",
         "dial close",
         "gauges CPU 1",
+        "broker up",
+        "assistant online",
     ];
     let first_words: Vec<&str> = lines
         .iter()

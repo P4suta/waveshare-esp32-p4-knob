@@ -3,6 +3,7 @@ use device_core::{
     broker::{self, AddressFault, Broker, Host, HostFault, PortFault, Secret, SecretFault},
     console::{Command, CommandFault, LINE_CAPACITY, LineBuffer, LineFault, Reply},
     diagnostics::{LinkCounters, TimeSync, WifiReading},
+    mqtt::ClientPhase,
     wifi::{Credentials, Lengths, Passphrase, PassphraseFault, Ssid, SsidFault, Station},
 };
 
@@ -38,6 +39,7 @@ fn every_plain_command_has_one_spelling() {
         ("wifi forget", Command::WifiForget),
         ("  wifi status  ", Command::WifiStatus),
         ("broker forget", Command::BrokerForget),
+        ("broker status", Command::BrokerStatus),
     ] {
         assert_eq!(Command::parse(line), Ok(command), "{line:?}");
     }
@@ -288,6 +290,22 @@ fn each_reply_names_its_outcome_on_one_line() {
             "console broker kept host=8 port=8883 user=none password=none",
         ),
         (Reply::BrokerForgotten, "console broker forgot"),
+        (
+            Reply::BrokerStatus(ClientPhase::Unset),
+            "console broker state=unset",
+        ),
+        (
+            Reply::BrokerStatus(ClientPhase::Parked),
+            "console broker state=waiting",
+        ),
+        (
+            Reply::BrokerStatus(ClientPhase::Connecting),
+            "console broker state=connecting",
+        ),
+        (
+            Reply::BrokerStatus(ClientPhase::Connected),
+            "console broker state=connected",
+        ),
         (Reply::BrokerStoreRefused, "console broker store refused"),
         (
             Reply::Refused(CommandFault::Address(AddressFault::Host(HostFault::Label))),
@@ -307,7 +325,7 @@ fn each_reply_names_its_outcome_on_one_line() {
         ),
         (
             Reply::Help,
-            "console commands: help, info, wifi join NAME<TAB>PASSPHRASE, wifi join NAME, wifi forget, wifi status, broker HOST[:PORT][<TAB>USER[<TAB>PASSWORD]], broker forget",
+            "console commands: help, info, wifi join NAME<TAB>PASSPHRASE, wifi join NAME, wifi forget, wifi status, broker HOST[:PORT][<TAB>USER[<TAB>PASSWORD]], broker forget, broker status",
         ),
     ] {
         let shown = reply.to_string();

@@ -8,6 +8,7 @@ use crate::{
     },
     icon::Icon,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
+    mqtt::EventType,
     record::{self, CHECKSUM_BYTES, HEADER_BYTES, Reader, RecordFault, Writer},
 };
 
@@ -51,6 +52,10 @@ const ACTION_LAYER: u8 = 5;
 const ACTION_HOLD: u8 = 6;
 const ACTION_HOST: u8 = 7;
 const ACTION_MIDI: u8 = 8;
+const ACTION_ASSISTANT: u8 = 9;
+const EVENT_CLOCKWISE: u8 = 0;
+const EVENT_COUNTERCLOCKWISE: u8 = 1;
+const EVENT_TAP: u8 = 2;
 const MIDI_RELATIVE: u8 = 0;
 const MIDI_CONTROL: u8 = 1;
 const MIDI_NOTE: u8 = 2;
@@ -186,6 +191,14 @@ fn write_action(writer: &mut Writer<'_>, action: Action) {
         Action::Midi(MidiAction::Program(program)) => {
             writer.bytes(&[ACTION_MIDI, MIDI_PROGRAM, program.value()]);
         }
+        Action::Assistant(event) => writer.bytes(&[
+            ACTION_ASSISTANT,
+            match event {
+                EventType::Clockwise => EVENT_CLOCKWISE,
+                EventType::Counterclockwise => EVENT_COUNTERCLOCKWISE,
+                EventType::Tap => EVENT_TAP,
+            },
+        ]),
     }
 }
 
@@ -327,6 +340,12 @@ fn read_action(reader: &mut Reader<'_>) -> Result<Action, RecordFault> {
             reader.byte()?,
         ]))),
         ACTION_MIDI => read_midi(reader).map(Action::Midi),
+        ACTION_ASSISTANT => match reader.byte()? {
+            EVENT_CLOCKWISE => Ok(Action::Assistant(EventType::Clockwise)),
+            EVENT_COUNTERCLOCKWISE => Ok(Action::Assistant(EventType::Counterclockwise)),
+            EVENT_TAP => Ok(Action::Assistant(EventType::Tap)),
+            tag => Err(RecordFault::Tag(tag)),
+        },
         tag => Err(RecordFault::Tag(tag)),
     }
 }

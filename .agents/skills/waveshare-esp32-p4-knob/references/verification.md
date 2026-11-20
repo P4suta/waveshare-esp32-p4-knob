@@ -328,6 +328,8 @@ The console tests of the `knob` program take a broker with an address alone, wit
 They refuse a host, a port, a user, and a password that the core refuses, and the longest broker line fits a console line.
 They reject a debug form or a reply that shows the host, the user, or the password of a broker.
 A stub without the broker commands failed five of them, four on an assertion and one at the destructuring of the kept broker.
+They also name each phase of the client after `broker status`.
+Those cases first ran after the command, and a reply that named a parked client `parked` failed them under a temporary change.
 The broker tests of the core accept a host of names and IPv4 addresses up to 64 bytes and labels up to 63 bytes.
 They refuse an empty host, a longer one, a character outside the rule, and an empty label, a long label, or a label with a hyphen at an end.
 They read an address with and without a port and refuse a port of other characters, port zero, and one past 65,535.
@@ -652,6 +654,11 @@ They cover a report in flight, a lost link, a preview of a setting, the key grid
 Three temporary changes failed them: a selection without the release, one that keeps the layer, and one that keeps the screen.
 A selection that only cancels the contact failed the tap test, because a cancel keeps a tap that waits for a second tap.
 The host action tests reject a host action that leaves twice, sends a report, or loses its number in a record.
+The assistant tests of the core publish each detent and tap of a layer once without a report and tick the motor at each detent.
+An accelerating layer turned fast publishes one event for each detent.
+The profile test keeps each event type through a record as tag 9 with its code and refuses an unknown code with its value.
+A stub that ran no assistant action and a record that wrote no tag failed those three tests on an assertion.
+The unknown tag cases of the profile tests moved from tag 9 to tags 10 and 11 since the tag joined.
 The dial tests of the core show a dial in place of the layer view and send each step and press to the host and no report.
 They keep the value at a bound without a tick, close the dial with the `PWR` key, and let a dial wait under the screens over the layer view.
 They let a dark panel and an end take the first input, and they run a tap that waited for a second tap.
@@ -754,6 +761,12 @@ They refuse an empty or overlong node identifier and each status other than `onl
 They refuse a slash, a plus, a hash, a space, a dot, a quotation mark, a line end, and a byte outside ASCII in an identifier.
 They give each writer every output shorter than its text.
 Four temporary changes failed them: a dot in an identifier, a status with a line end, a raw U+0000, and a writer that drops what finds no room.
+The session tests of the core take each phase with each event by a table for an up link and a down link.
+They start a client once a kept broker meets an up link, keep it through a lost link, restart it for a new broker, and stop it at a forget.
+They announce at each connection and at each `online` under a connection, and a late report of a stopped client moves no session.
+The node test names the node and the device from the last three bytes of a chip address and takes addresses of zeros and of ones.
+The capacity test takes the topics of the longest node and the payload of each event type, and their longest lengths equal the two capacities.
+Stubs failed all five session and node tests on an assertion, and capacities of one byte failed the capacity test.
 The USB sheet cases show the counters of the port, draw no frame for changed counters under the layer view, and draw five frames in five seconds under the sheet.
 Four temporary changes failed the sheet and the reading, among them counters without a clamp, a redraw under every view, and a reading on every tick.
 A core case shows that a time counts from the instant that it names, which the previous instant of the core failed.
@@ -776,6 +789,17 @@ They refuse an empty, a damaged, a resealed record with an underscore, and a cre
 They refuse a keep and a forget of a failing store as store faults, forget a kept broker twice, and leave the credentials store alone.
 The console cases keep the typed broker as the same record, forget it, and reply with a refusal of a failing store.
 Four temporary changes failed them: a serial task without the decoder, one that answers a keep without the store, a forget without the store, and a console that keeps nothing.
+The broker client cases connect a kept broker once the link is up and announce the dial with the discovery payload ahead of the availability.
+They start no client before the link and none without a broker, and a lost broker publishes nothing until the client connects again and announces.
+They announce again at an `online` of Home Assistant and publish each detent and tap of an assistant layer once and never as a report.
+A new broker says `offline`, stops the client, and starts one, and a forget says `offline` and stops it for good.
+The sheet `Wi-Fi` and the console name the phase of the client.
+Three temporary changes failed them: events at least once, a stop without `offline`, and a link that counts as up from the start.
+A first broker task wrote each event into a buffer of 32 bytes, so the payload of a counterclockwise step of 33 bytes found no room and dropped.
+The violated contract was the capacity of an event payload, which a test of the core already pinned at 33 bytes, and the runtime chose its own size beside it.
+The runtime case of the detents and the tap failed on the missing counterclockwise event.
+The core exports the capacities of a topic and of an event payload since then, and the broker task sizes its buffers by them.
+A size test writes the announcement of each chip into the buffer that the caller of `run` lends.
 The station tests of the core take each state with each event, ten failed joins in a row, and a lost link.
 The radio tests of the core take the address of each slot, the record of the hosts, and a first pairing.
 They take a refused pairing and a pairing in the place of a bond.
@@ -841,6 +865,8 @@ They leave the input unread for an address alone, a user with `--no-password`, a
 They refuse an address and a user that the core refuses before they read the input, and an input without a password or with one that the core refuses.
 They reject a fault whose text or debug form shows the password or the host.
 A stub that refused every request failed four of the six tests on an assertion.
+The text tests of `knobctl` turn an `assistant` binding of each event type into the profile that code builds and back, and they refuse another event type.
+A text module that dropped the action failed the round trip.
 The parser tests took their words as text, so no test had crossed the process boundary with a word that isn't UTF-8.
 The update tests of `knobctl` send an image to the tasks in five frames within the frame limit and find it in the update slot.
 They name the step of each refusal with the offset of a refused chunk, and a confirmation of another end falls on no chunk.
@@ -914,6 +940,9 @@ It rejects a log that shows a synthetic host, user, or password as text, in hexa
 A fake that notes no kept broker failed it.
 The replay test that requires each output in a script log first failed on the `broker` output, because no script kept a broker.
 The radio script keeps and forgets a broker through the console since then.
+A replay of console lines joins a network, keeps a broker, drops and raises the broker, lets Home Assistant come online, and forgets the broker.
+Its `mqtt` lines name each step in order and never the synthetic host, user, password, network name, or passphrase.
+The replay test of the outputs of the built-in scripts leaves `mqtt` out, because no built-in script keeps a broker.
 The update line test finds the opened length, each write, the finish, the ask to start, and an abandon at a departure.
 Its log lines came before the test, so a stub of the lines showed its failure first.
 A departure that keeps the update failed it too.
@@ -1044,6 +1073,7 @@ No device has shown the dial of a host or the sheet `Gauges`, and no hand has tu
 No session has run `knobctl dial` with a device or the window of the simulator, and no session has run the daemon to send gauges.
 A program that a signal ends sends no close, so the dial closes on the device through the departure alone, which no session has shown on a Mac.
 No device has kept a broker in its storage partition, and no session has typed a broker on the console of a device or sent one with `knobctl broker`.
+No device has connected to a broker, and the client of the framework has run in no build that reached a broker.
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
@@ -1149,5 +1179,9 @@ The display task had copied the scene of 232 bytes into the futures of two of it
 The host size of the future fell to 6,528 bytes, so the two take 7,904 of the 8,192 bytes of the bound.
 The emulated size fell to 4,904 bytes, and the free main stack read 47,480 bytes.
 The broker store brought the host size of the future to 6,608 bytes, so the future and the shared state take 7,984 bytes.
+The broker task brought the host size of the future to 6,760 bytes and the shared state to 1,488 bytes, and the size test failed by 56 bytes.
+The core task had kept the effects of a transition of 128 bytes across its wait on the outbox, and they end before that wait since then.
+The host size of the future fell to 6,632 bytes, so the two take 8,120 of the 8,192 bytes of the bound.
+The emulated size rose to 5,008 bytes, and the free main stack read 47,292 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

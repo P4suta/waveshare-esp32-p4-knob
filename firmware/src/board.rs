@@ -1,9 +1,10 @@
 use crate::{
     audio::{self, Stream},
+    broker::EspBroker,
     bus::Bus,
     card::SdCard,
     console::StdioConsole,
-    ffi::{guard::Guard, usb::UsbDevice},
+    ffi::{ble, guard::Guard, usb::UsbDevice},
     link::{UsbLink, UsbMidi, UsbWatcher},
     motor::Motor,
     network_time::SntpTime,
@@ -70,6 +71,7 @@ impl Ports for Onboard {
     type Wifi = RadioWifi;
     type NetworkTime = SntpTime;
     type Console = StdioConsole;
+    type Broker = EspBroker;
 }
 
 /// The enable line of the coprocessor, which stays at its inactive level until the first start of the coprocessor drives it.
@@ -228,6 +230,12 @@ pub fn start(peripherals: Peripherals) -> Result<Started, EspError> {
             wifi,
             network_time: SntpTime,
             console: StdioConsole::start(),
+            broker: EspBroker::start(ble::chip_address().unwrap_or_else(|error| {
+                log::warn!(
+                    "the fuses hold no base address, so the knob names its node from zeros: {error}"
+                );
+                [0; 6]
+            })),
         },
         sampler,
         boot_key_high,

@@ -20,6 +20,7 @@ use device_core::{
         TimeSync, UsbCounters, WifiReading,
     },
     host::{Dial, Gauge, Gauges, HostGauges},
+    mqtt::ClientPhase,
     power::{Battery, Charge, StateOfCharge},
     settings::{RadioHost, Setting, Settings},
     system::{BluetoothRow, DeviceRow, SystemRow, ToolRow, WirelessRow},
@@ -238,6 +239,7 @@ pub const SAMPLES: [Sample; 36] = [
                     station: Station::Waiting { failures: 3 },
                     time: TimeSync::Synced,
                 },
+                broker: ClientPhase::Connecting,
             }
             .draw(canvas);
         },

@@ -1,6 +1,7 @@
 use crate::{
     audio::audio_task,
     board::{Board, Ports},
+    broker::{BrokerPorts, broker_task},
     bus::bus_task,
     console::console_task,
     display::display_task,
@@ -25,6 +26,7 @@ use device_core::{
     hid::RELEASES,
     host::HostGauges,
     link::{Transport, carrier, handover},
+    mqtt::ClientPhase,
     power::Battery,
     settings::{RadioHost, Settings},
     sound::Cue,
@@ -33,7 +35,7 @@ use device_core::{
 };
 use device_ui::canvas::PIXELS;
 use embassy_futures::{
-    join::{join3, join5},
+    join::{join, join3, join5},
     select::{Either, Either4, select, select4},
 };
 use p4knob_bsp::timing::{TICK_US, TUNING};
@@ -76,8 +78,9 @@ pub async fn run<P: Ports>(
         wifi,
         network_time,
         console,
+        broker,
     } = board;
-    let (memory, line) = memory.split();
+    let (memory, line, announce) = memory.split();
     let written = load(&mut store);
     let settings = written.unwrap_or(Settings::DEFAULT);
     let radios = Radios {
@@ -101,7 +104,17 @@ pub async fn run<P: Ports>(
         display_task(system, &time, panel, pixels, slots, settings),
         motor_task(system, &time, motor),
         audio_task(system, &time, audio, settings.sound()),
-        network_task(system, &time, network),
+        join(
+            network_task(system, &time, network),
+            broker_task(
+                system,
+                BrokerPorts {
+                    store: &brokers,
+                    client: broker,
+                },
+                announce,
+            ),
+        ),
     );
     let ports = CorePorts {
         store,
@@ -174,6 +187,7 @@ struct Counters {
     microphones: MicrophoneReading,
     program: ProgramReading,
     wifi: WifiReading,
+    broker: ClientPhase,
     gauges: HostGauges,
 }
 
@@ -201,6 +215,7 @@ fn scene(
         microphones: counters.microphones,
         program: counters.program,
         wifi: counters.wifi,
+        broker: counters.broker,
         gauges: counters.gauges,
         radios: app.radios(),
         shift: app.shift(),
@@ -244,6 +259,7 @@ async fn app_task(
         microphones: MicrophoneReading::START,
         program: ProgramReading::UNREAD,
         wifi: WifiReading::START,
+        broker: ClientPhase::Unset,
         gauges: HostGauges::Unset,
     };
     let mut next_count = Micros(0);
@@ -289,6 +305,7 @@ async fn app_task(
                             stack_free: kept.stack_free,
                         },
                         wifi: system.wifi.get(),
+                        broker: system.broker.get(),
                         gauges: system.gauges.get(),
                     };
                     let view = app.view();
@@ -299,7 +316,8 @@ async fn app_task(
                             && view == View::Sheet(Sheet::Microphones))
                         || (read.program != counters.program
                             && view == View::Sheet(Sheet::Program))
-                        || (read.wifi != counters.wifi && view == View::Sheet(Sheet::Wifi))
+                        || ((read.wifi != counters.wifi || read.broker != counters.broker)
+                            && view == View::Sheet(Sheet::Wifi))
                         || (read.gauges != counters.gauges && view == View::Sheet(Sheet::Gauges));
                     counters = read;
                     if shown {
@@ -348,87 +366,95 @@ async fn app_task(
             link_changes = link_changes.wrapping_add(1);
         }
         let profile = slots.get(active).unwrap_or(slots.first());
-        let Transition { state, effects } = app.transition(profile, event);
-        app = state;
-        // Every way on and off the microphones page and every change of the light passes through a transition.
-        if app.listening() != listening {
-            listening = app.listening();
-            system.listening.signal(listening);
-        }
-        if let Some(id) = effects.host {
-            // A full queue drops the host action, so no wait for the host holds the core.
-            let _dropped = system.asks.try_send(HostAsk::Action(id));
-        }
-        if let Some(event) = effects.dial {
-            // A full queue drops the detent or the press, as it drops a host action.
-            let _dropped = system.asks.try_send(HostAsk::Dial(event));
-        }
-        if effects.dial_closed {
-            // The close keeps a slot of its own, so the host hears it even after a full queue.
-            system.dial_closed.signal(());
-        }
-        if let Some(sent) = effects.midi {
-            // The port queues every packet of the transition or none without waiting, so a refused note drops whole.
-            let _dropped = midi.send(sent.packets().as_slice());
-        }
-        if let Some(strength) = effects.haptic {
-            system.haptic.signal(strength);
-        }
-        if effects.signal {
-            system.signal.signal(());
-        }
-        // A changed sound reaches the audio task ahead of the sound of the same transition.
-        if let Some(changed) = effects.settings.map(Settings::sound)
-            && changed != sound
-        {
-            sound = changed;
-            system.sounds.signal(sound);
-        }
-        match effects.cue {
-            Some(Cue::Signal) => system.sound_signal.signal(()),
-            Some(Cue::Tick(loudness)) => system.sound_tick.signal(loudness),
-            None => {}
-        }
-        if let Some(set) = effects.clock {
-            // A network time reaches the real-time clock as a host time does, with the instant of its arrival.
-            let kept = Kept {
-                seconds: set.seconds,
-                offset_minutes: set.offset_minutes,
-            };
-            system.clock_writes.signal((kept, set.at));
-        }
-        if let Some(kept) = effects.kept
-            && written != Some(kept)
-        {
-            // The kept value applies without its record, so a failed write leaves the next keep to write.
-            written = save(&mut store, &kept).ok().map(|()| kept);
-        }
-        if effects.pair {
-            system.pairings.signal(());
-        }
-        // A highlight previews no host, so the radio moves on a kept host alone.
-        if let Some(kept) = effects.kept
-            && kept.radio_host() != radio_host
-        {
-            radio_host = kept.radio_host();
-            system.radio_hosts.signal(radio_host);
-        }
-        if effects.card {
-            // A check waits for the card, so the core asks for one only when the card sheet opens or a key on it asks again.
-            card_answer = Some(card.check());
-        }
-        if selected
-            || effects.view.is_some()
-            || effects.settings.is_some()
-            || effects.light.is_some()
-            || effects.shift.is_some()
-            || effects.card
-        {
-            system
-                .scene
-                .signal(scene(&app, active, volume, report, counters, card_answer));
-        }
-        if let Some(report) = effects.send {
+        // The effects end with this block, so no copy of them waits beside a report for the link.
+        let sent = {
+            let Transition { state, effects } = app.transition(profile, event);
+            app = state;
+            // Every way on and off the microphones page and every change of the light passes through a transition.
+            if app.listening() != listening {
+                listening = app.listening();
+                system.listening.signal(listening);
+            }
+            if let Some(id) = effects.host {
+                // A full queue drops the host action, so no wait for the host holds the core.
+                let _dropped = system.asks.try_send(HostAsk::Action(id));
+            }
+            if let Some(event) = effects.dial {
+                // A full queue drops the detent or the press, as it drops a host action.
+                let _dropped = system.asks.try_send(HostAsk::Dial(event));
+            }
+            if effects.dial_closed {
+                // The close keeps a slot of its own, so the host hears it even after a full queue.
+                system.dial_closed.signal(());
+            }
+            if let Some(event) = effects.assistant {
+                // A full queue drops the event, so no wait for the broker holds the core.
+                let _dropped = system.assistant.try_send(event);
+            }
+            if let Some(sent) = effects.midi {
+                // The port queues every packet of the transition or none without waiting, so a refused note drops whole.
+                let _dropped = midi.send(sent.packets().as_slice());
+            }
+            if let Some(strength) = effects.haptic {
+                system.haptic.signal(strength);
+            }
+            if effects.signal {
+                system.signal.signal(());
+            }
+            // A changed sound reaches the audio task ahead of the sound of the same transition.
+            if let Some(changed) = effects.settings.map(Settings::sound)
+                && changed != sound
+            {
+                sound = changed;
+                system.sounds.signal(sound);
+            }
+            match effects.cue {
+                Some(Cue::Signal) => system.sound_signal.signal(()),
+                Some(Cue::Tick(loudness)) => system.sound_tick.signal(loudness),
+                None => {}
+            }
+            if let Some(set) = effects.clock {
+                // A network time reaches the real-time clock as a host time does, with the instant of its arrival.
+                let kept = Kept {
+                    seconds: set.seconds,
+                    offset_minutes: set.offset_minutes,
+                };
+                system.clock_writes.signal((kept, set.at));
+            }
+            if let Some(kept) = effects.kept
+                && written != Some(kept)
+            {
+                // The kept value applies without its record, so a failed write leaves the next keep to write.
+                written = save(&mut store, &kept).ok().map(|()| kept);
+            }
+            if effects.pair {
+                system.pairings.signal(());
+            }
+            // A highlight previews no host, so the radio moves on a kept host alone.
+            if let Some(kept) = effects.kept
+                && kept.radio_host() != radio_host
+            {
+                radio_host = kept.radio_host();
+                system.radio_hosts.signal(radio_host);
+            }
+            if effects.card {
+                // A check waits for the card, so the core asks for one only when the card sheet opens or a key on it asks again.
+                card_answer = Some(card.check());
+            }
+            if selected
+                || effects.view.is_some()
+                || effects.settings.is_some()
+                || effects.light.is_some()
+                || effects.shift.is_some()
+                || effects.card
+            {
+                system
+                    .scene
+                    .signal(scene(&app, active, volume, report, counters, card_answer));
+            }
+            effects.send
+        };
+        if let Some(report) = sent {
             system
                 .outbox
                 .send(Outgoing {
