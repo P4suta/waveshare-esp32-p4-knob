@@ -15,6 +15,8 @@ const IMAGE_IDENTITY: &str = "target/verification-image.id";
 const PROOFS: &str = "crates/device-core/src/proofs.rs";
 const FUZZ_TARGETS: &str = "fuzz/fuzz_targets";
 const CORE_TESTS: &str = "crates/device-core/tests";
+/// The variable that hands a container the digest of the covered files that the host computed.
+const COVERED_DIGEST: &str = "P4KNOB_COVERED_SHA256";
 /// The limits of a run without the policy file of the dotfiles, which match the memory limit of that file.
 const MEMORY: &str = "2048m";
 const PROCESSORS: &str = "2";
@@ -98,8 +100,8 @@ pub fn image() -> Result<(), TaskError> {
 /// Each container takes the time limit of the policy for one command, so a long suite never meets that limit as a whole.
 pub fn bounded(suite: Suite) -> Result<(), TaskError> {
     let image = image_identity()?;
-    let receipt = receipts::run(Path::new("."), suite, &image, |index| {
-        contained(suite, index, image.as_str())
+    let receipt = receipts::run(Path::new("."), suite, &image, |index, sources| {
+        contained(suite, index, image.as_str(), sources)
     })
     .map_err(|fault| TaskError(format!("suite {}: {fault}", suite.name())))?;
     println!(
@@ -147,12 +149,16 @@ fn image_identity() -> Result<Image, TaskError> {
 }
 
 /// Runs one command of a suite inside the verification image under the resource limits.
-fn contained(suite: Suite, index: usize, image: &str) -> Result<(), TaskError> {
+///
+/// The container receives the digest of the covered files that the host computed, and it compares that digest with the files that it reads.
+fn contained(suite: Suite, index: usize, image: &str, sources: &str) -> Result<(), TaskError> {
     let index = index.to_string();
+    let expected = format!("{COVERED_DIGEST}={sources}");
     let inner = [
         "env",
         "CARGO_TARGET_DIR=/tmp/p4knob-verification",
         "CARGO_INCREMENTAL=0",
+        &expected,
         "cargo",
         "run",
         "--locked",
@@ -199,6 +205,16 @@ fn contained(suite: Suite, index: usize, image: &str) -> Result<(), TaskError> {
 
 /// Runs one tool command of a suite in the image.
 pub fn inside(suite: Suite, index: usize) -> Result<(), TaskError> {
+    match env::var(COVERED_DIGEST) {
+        Ok(host) => {
+            receipts::compare(Path::new("."), suite, &host)
+                .map_err(|fault| TaskError(format!("suite {}: {fault}", suite.name())))?;
+            println!("The container reads the covered files that the host hashed");
+        }
+        Err(_) => {
+            println!("The container compares no covered files, because the host named no digest")
+        }
+    }
     let inventory = inventory()?;
     let all = commands(suite, &inventory);
     let command = all.get(index).ok_or_else(|| {

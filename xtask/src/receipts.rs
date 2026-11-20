@@ -651,7 +651,7 @@ pub fn check(root: &Path, suite: Suite) -> Result<Receipt, Refusal> {
 
 /// Runs each command of a suite through `command`, and writes the receipt of the run.
 ///
-/// The receipt takes the digests from before the first command.
+/// The receipt takes the digests from before the first command, and `command` receives the index of the command and the digest of the covered files, so that its container can compare that digest with the files that it reads.
 /// A failed command writes the receipt of a failure, so a pass over the same digests stops holding.
 /// A run whose inventory or covered files change writes nothing.
 ///
@@ -662,7 +662,7 @@ pub fn run<E>(
     root: &Path,
     suite: Suite,
     image: &Image,
-    mut command: impl FnMut(usize) -> Result<(), E>,
+    mut command: impl FnMut(usize, &str) -> Result<(), E>,
 ) -> Result<Receipt, RunFault<E>> {
     let before = inputs(root, suite).map_err(RunFault::Checkout)?;
     let count = commands(suite, &before.inventory).len();
@@ -676,7 +676,7 @@ pub fn run<E>(
         tools: Tools::of(&before.inventory),
     };
     for index in 0..count {
-        if let Err(error) = command(index) {
+        if let Err(error) = command(index, &before.sources_sha256) {
             let unwritten = write(root, &receipt(Outcome::Fail, index + 1)).err();
             return Err(RunFault::Command {
                 index,
@@ -691,6 +691,48 @@ pub fn run<E>(
     let passed = receipt(Outcome::Pass, count);
     write(root, &passed).map_err(RunFault::Write)?;
     Ok(passed)
+}
+
+/// Why a container refuses to run a command of a suite.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ViewFault {
+    /// The checkout of the container gave no digest.
+    Checkout(CheckoutFault),
+    /// The covered files that the container reads differ from the ones that the host hashed.
+    Covered { host: String, container: String },
+}
+
+impl fmt::Display for ViewFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Checkout(fault) => write!(formatter, "{fault}"),
+            Self::Covered { host, container } => write!(
+                formatter,
+                "the container reads covered files with digest {container}, and the host hashed {host}"
+            ),
+        }
+    }
+}
+
+/// Compares the covered files that a container reads with the digest that the host computed before the run.
+///
+/// A mount can show a container an older copy of a file for a short time after an edit, and the tools would then run on other bytes than the receipt names.
+///
+/// # Errors
+///
+/// Returns an unreadable checkout and a digest that differs from the one of the host.
+pub fn compare(root: &Path, suite: Suite, host: &str) -> Result<(), ViewFault> {
+    let container = inputs(root, suite)
+        .map_err(ViewFault::Checkout)?
+        .sources_sha256;
+    if container == host {
+        Ok(())
+    } else {
+        Err(ViewFault::Covered {
+            host: host.to_owned(),
+            container,
+        })
+    }
 }
 
 fn write(root: &Path, receipt: &Receipt) -> Result<(), CheckoutFault> {

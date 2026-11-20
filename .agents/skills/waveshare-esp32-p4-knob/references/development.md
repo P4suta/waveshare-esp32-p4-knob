@@ -587,6 +587,9 @@ After the last command passes, `xtask` writes the receipt of the suite to `verif
 A receipt holds its layout, the suite, the result, the image, and the count of containers.
 It also holds the SHA-256 of the inventory, the digest of the covered files, and the tool versions of the inventory.
 Both digests come from before the first container, and a run whose inventory or covered files change on the way writes no receipt.
+The runner hands each container the digest of the covered files in `P4KNOB_COVERED_SHA256`, and the container computes the digest of the files that it reads before its tool runs.
+A container refuses its command when the two digests differ, because a mount can show an older or cut copy of a file for a short time after an edit.
+A container started without that variable compares nothing and says so.
 A failed command writes the receipt of a failure, so an earlier pass over the same digests stops holding, and a run that stops early writes nothing.
 A suite covers each package that its commands build, with the path dependencies in every dependency table of each package.
 A package brings its manifest, its build script `build.rs`, and the Rust files under its `src` directory.

@@ -157,6 +157,24 @@ fn the_fresh_check_refuses_an_unknown_revision_before_the_gate_runs() -> std::io
 }
 
 #[test]
+fn the_container_step_refuses_a_digest_of_other_covered_files_before_its_tool()
+-> std::io::Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["verify-container", "fuzz", "0"])
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
+        .env("P4KNOB_COVERED_SHA256", "0".repeat(64))
+        .output()?;
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(diagnostic.contains("the host hashed"), "{diagnostic}");
+    assert!(
+        !String::from_utf8_lossy(&output.stdout).contains("phase=command"),
+        "a tool ran before the comparison"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_assurance_gate_takes_no_argument() -> std::io::Result<()> {
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(["check-assurance", "surplus"])

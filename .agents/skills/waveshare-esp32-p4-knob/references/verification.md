@@ -825,7 +825,10 @@ It stopped on a descriptor read past the end of the descriptor, which a passing 
 A check that took the character 127 as printable survived 100,000 runs of the target, and the core tests catch that change.
 Two runs under a temporary change compiled a cut copy of the changed source and failed on an unclosed delimiter.
 Each container had started within seconds of an edit that changed the length of the file, and the same run compiled the edit after 90 seconds.
-Start a bounded run a minute or more after the last edit, because no check yet compares the files that the container reads with the files of the host.
+Each container of a suite now compares the covered files that it reads with the digest of the host, so such a view fails the run before any tool runs.
+The receipt tests reject a run whose containers receive no digest or another digest than the receipt, and a comparison that accepts a changed covered file.
+A command test runs the container step with a wrong digest and finds the refusal before any tool runs.
+The fuzz suite ran with the comparison on 2026-11-20, and each of its five containers read the covered files that the host hashed.
 The profile target first stayed green under the flipped home byte for 100,000 runs, because no input reached an accepted record.
 Its coverage count still grew, and no target had run under a defect before.
 It now also edits the body of the built-in desk profile, and it then caught a channel write that changes only channels from 3 upward.

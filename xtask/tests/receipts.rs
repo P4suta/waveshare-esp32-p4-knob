@@ -7,8 +7,8 @@ use std::{
 use xtask::{
     assurance::{Suite, inventory},
     receipts::{
-        Image, Outcome, Receipt, ReceiptFault, Refusal, RunFault, Tools, check, covered, digest,
-        parse, receipt_path, run,
+        Image, Outcome, Receipt, ReceiptFault, Refusal, RunFault, Tools, ViewFault, check, compare,
+        covered, digest, parse, receipt_path, run,
     },
 };
 
@@ -170,7 +170,7 @@ impl Checkout {
     fn passed(&self) -> Checked {
         let image = image()?;
         for suite in Suite::ALL {
-            run(self.root(), suite, &image, |_| Ok::<(), String>(())).map_err(text)?;
+            run(self.root(), suite, &image, |_, _| Ok::<(), String>(())).map_err(text)?;
         }
         Ok(())
     }
@@ -341,8 +341,8 @@ fn a_passed_run_writes_the_receipt_of_what_its_suite_ran_over() -> Checked {
     let checkout = Checkout::new("pass")?;
     let image = image()?;
     let mut started = Vec::new();
-    let written = run(checkout.root(), Suite::Proofs, &image, |index| {
-        started.push(index);
+    let written = run(checkout.root(), Suite::Proofs, &image, |index, sources| {
+        started.push((index, sources.to_owned()));
         Ok::<(), String>(())
     })
     .ok();
@@ -365,7 +365,14 @@ fn a_passed_run_writes_the_receipt_of_what_its_suite_ran_over() -> Checked {
         containers: 2,
         tools: tools(),
     };
-    assert_eq!(started, [0, 1]);
+    assert_eq!(
+        started,
+        [
+            (0, expected.sources_sha256.clone()),
+            (1, expected.sources_sha256.clone())
+        ],
+        "each container receives the digest that its receipt records"
+    );
     assert_eq!(written, Some(expected.clone()));
     assert_eq!(
         checkout
@@ -377,10 +384,36 @@ fn a_passed_run_writes_the_receipt_of_what_its_suite_ran_over() -> Checked {
 }
 
 #[test]
+fn a_container_refuses_covered_files_that_differ_from_the_host() -> Checked {
+    let checkout = Checkout::new("view")?;
+    let inventory = inventory(INVENTORY).map_err(|fault| format!("{fault:?}"))?;
+    let files = covered(checkout.root(), Suite::Proofs, &inventory).map_err(text)?;
+    let host = digest(checkout.root(), &files).map_err(text)?;
+    assert_eq!(compare(checkout.root(), Suite::Proofs, &host), Ok(()));
+    let other = "0".repeat(64);
+    assert_eq!(
+        compare(checkout.root(), Suite::Proofs, &other),
+        Err(ViewFault::Covered {
+            host: other.clone(),
+            container: host.clone()
+        })
+    );
+    checkout.write("crates/device-core/src/lib.rs", "pub mod changed;\n")?;
+    assert!(
+        matches!(
+            compare(checkout.root(), Suite::Proofs, &host),
+            Err(ViewFault::Covered { .. })
+        ),
+        "a changed covered file has to differ from the digest of the host"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_failed_container_records_a_failure_in_place_of_an_earlier_pass() -> Checked {
     let checkout = Checkout::new("failure")?;
     checkout.passed()?;
-    let failed = run(checkout.root(), Suite::Fuzz, &image()?, |index| {
+    let failed = run(checkout.root(), Suite::Fuzz, &image()?, |index, _| {
         if index == 1 {
             Err("crash".to_owned())
         } else {
@@ -427,7 +460,7 @@ fn a_failed_container_records_a_failure_in_place_of_an_earlier_pass() -> Checked
 fn a_run_whose_inventory_or_covered_files_change_writes_no_receipt() -> Checked {
     let checkout = Checkout::new("change")?;
     let image = image()?;
-    let changed = run(checkout.root(), Suite::Miri, &image, |_| {
+    let changed = run(checkout.root(), Suite::Miri, &image, |_, _| {
         checkout.write(
             "crates/device-core/src/midi.rs",
             "pub fn value() -> u8 { 1 }\n",
@@ -438,7 +471,7 @@ fn a_run_whose_inventory_or_covered_files_change_writes_no_receipt() -> Checked 
 
     checkout.passed()?;
     let passed = checkout.read(&receipt_path(Suite::Proofs));
-    let changed = run(checkout.root(), Suite::Proofs, &image, |_| {
+    let changed = run(checkout.root(), Suite::Proofs, &image, |_, _| {
         checkout.write(
             INVENTORY_PATH,
             &INVENTORY.replace("fuzz_runs = 1000", "fuzz_runs = 2000"),
@@ -455,7 +488,7 @@ fn the_gate_accepts_the_receipt_that_each_suite_wrote_for_its_checkout() -> Chec
     let image = image()?;
     for suite in Suite::ALL {
         let written =
-            run(checkout.root(), suite, &image, |_| Ok::<(), String>(())).map_err(text)?;
+            run(checkout.root(), suite, &image, |_, _| Ok::<(), String>(())).map_err(text)?;
         assert_eq!(check(checkout.root(), suite), Ok(written));
     }
     Ok(())
