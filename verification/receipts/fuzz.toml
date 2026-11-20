@@ -1,0 +1,14 @@
+# `mise x -- just fuzz` writes this receipt, and `mise x -- just check-assurance` compares it with the checkout.
+version = 1
+suite = "fuzz"
+result = "pass"
+image = "sha256:cb51a4d4cba84842e9955dae90fe5e1d9874eb790cb5b852178b703ec219a80d"
+inventory_sha256 = "0f2abe59c8e49375c802879bc55f9ebde6a3f4aa5ca6d779d0ec97291eda3048"
+sources_sha256 = "3769cc016167e8d07552e909704b08a237b489fa8c2ab6d855925e34fb718034"
+containers = 4
+
+[tools]
+nightly = "nightly-2026-08-21"
+kani = "0.68.0"
+cargo_mutants = "27.1.0"
+cargo_fuzz = "0.13.2"

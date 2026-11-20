@@ -289,6 +289,19 @@ They reject a knob detent without one step and a key press without one press at 
 The console tests reject a line that exceeds the buffer, a line that isn't text, and a line with a control character.
 They reject a changed network name or password, a name or a password of a wrong length, and an unknown command.
 They reject a debug form that shows a password, a broker address, or a typed byte.
+The Wi-Fi tests accept a network name of 1 and of 32 octets with every octet value but zero, and they reject one of 0 and of 33 octets.
+They reject a zero octet at the start, inside, and at the end of a name, and a record whose name holds one.
+They accept a passphrase of 8 and of 63 characters with each character from 32 to 126.
+They reject 7 and 65 characters and the characters 0, 31, 127, 128, and 255 at both ends.
+They accept 64 digits of either case and take 63 digits as a passphrase.
+They reject 64 characters with a neighbor of a digit range, such as `/`, `:`, `@`, `G`, `` ` ``, or `g`.
+They reject a debug form that shows more than the lengths, and debug forms that differ between two credentials of equal lengths.
+The record tests of the credentials reject every truncated prefix, each envelope fault, each field outside its rule, an unknown kind, and bytes left over.
+They reject a settings record as another magic, and every accepted record encodes back to the same bytes.
+A first module with derived debug forms and constructors that accepted every value failed all 14 tests on an assertion.
+Three temporary changes failed five of them: a key of letters and digits, a decoder without the check of bytes left over, and a debug form with the octets.
+A character range up to 127 failed three of them.
+The first module accepted a zero octet in a name, so both assertions on a zero octet failed until the constructor refused one.
 The binding tests reject a pin field outside the wire macro, and the fast gate applies them to the firmware source.
 The runtime cases reject a detent that sends no stroke or two, also when its samples wait out a stalled frame.
 They reject a report that leaves before the host took the one before, and a report without a link.
@@ -744,6 +757,11 @@ Miri passed 49 tests in the four targets.
 Before the pass, each harness and each fuzz target ran once under a deliberate defect and failed.
 The defects shifted the binary offset, dropped the Euclidean wrap of a minute, and inverted the armed byte of the settings record.
 They also flipped the home byte of a profile and the format byte of a host message.
+
+The credentials target joined the fuzz suite on 2026-11-20, and the suite ran its four targets 100,000 times each with seed 104 in the same image.
+The credentials target reached 181 coverage points, and no target crashed.
+Before that pass, the credentials target ran once with a decoder that kept bytes left over, and its round trip failed.
+The fuzz suite wrote the first receipt, and `mise x -- just check-assurance` accepts it while it refuses the three suites without one.
 The profile target first stayed green under the flipped home byte for 100,000 runs, because no input reached an accepted record.
 Its coverage count still grew, and no target had run under a defect before.
 It now also edits the body of the built-in desk profile, and it then caught a channel write that changes only channels from 3 upward.

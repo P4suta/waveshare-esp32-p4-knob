@@ -24,3 +24,4 @@ pub mod sound;
 pub mod system;
 pub mod time;
 pub mod tools;
+pub mod wifi;

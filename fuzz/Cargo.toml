@@ -34,4 +34,11 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "credentials_record"
+path = "fuzz_targets/credentials_record.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]

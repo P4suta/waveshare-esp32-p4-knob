@@ -44,6 +44,20 @@ The [dial decision record](../../../../docs/adr/report-each-detent-and-tap-as-an
 A node identifier takes 1 through 32 bytes of `[a-zA-Z0-9_-]`, the topic characters of Home Assistant, and the bound of 32 bytes is a choice of the core.
 The module escapes the quotation mark, the reverse solidus, and each control character of a caller text, as section 7 of RFC 8259 requires for a JSON string.
 It reads the status of Home Assistant as `online` or `offline` alone, and no task of the runtime publishes the dial yet.
+The Wi-Fi module holds the credentials of one network: a network name with a passphrase, or a network name alone for an open network.
+A network name holds 1 to 32 octets other than zero.
+The [802.11-2020 management information base](https://www.ieee802.org/11/MIB/802.11-2020mib.txt) gives `dot11DesiredSSID` 0 to 32 octets, and an empty name stands for every network there.
+The station configuration `wifi_sta_config_t` of the framework holds a name of 32 bytes without a length field, as `esp_wifi_types_generic.h` of release `v5.5.6` declares it.
+The configuration of an access point beside it adds `ssid_len`, and the vendored `esp-idf-svc` writes a zero byte after a shorter name, so a zero octet would end the name there.
+A passphrase holds 8 to 63 characters from 32 to 126, or a raw key as 64 hexadecimal digits.
+Section 4.3.5.4 of the [Wi-Fi Easy Connect Specification v3.0](https://www.wi-fi.org/system/files/Wi-Fi_Easy_Connect_Specification_v3.0.pdf) states both forms for WPA2-Personal.
+No session has read the pass-phrase annex of the 802.11 standard itself, so its rule came from a quotation alone.
+A [NetworkManager list post](https://lists.gnome.org/archives/networkmanager-list/2012-December/msg00039.html) quotes the length of 8 to 63 and the range from 32 to 126 from annex M.4 of the 2012 edition.
+Section 8.1 of the [WPA3 Specification v4.0](https://www.wi-fi.org/system/files/WPA3%20Specification%20v4.0.pdf) lets a password for Simultaneous Authentication of Equals (SAE) alone hold any octets.
+The core reaches no network of WPA3-Personal Only Mode whose password fits neither form.
+Section 2.3 of the [deployment guide](https://www.wi-fi.org/system/files/WPA3%20and%20Wi-Fi%20Enhanced%20Open%20Deployment%20Guide%20v1.1.pdf) uses a raw key with WPA2-Personal alone.
+The debug forms of the credentials show lengths alone, no display form exists, and a fault names no byte of a name or a passphrase.
+`Credentials::reveal` hands the bytes to the radio adapter, and the record encoder is the only other way out.
 Write a failing test with a failing assertion before each behavior, and write a first implementation that proves a test of absence can fail.
 
 ## Stored records
@@ -76,6 +90,12 @@ It rejects a hold on a soft key and on a trigger without a modifier contact, as 
 An accepted profile record encodes back to the same bytes.
 The settings decoder rejects each field outside its range and a pair of idle times that the [interaction rules](interaction.md) exclude.
 It rejects a set minute past 23:59 and an armed flag other than 0 and 1.
+The credentials record uses the magic `P4KW` and format 1, and its body holds the length and the octets of the network name and then a kind byte.
+Kind 0 marks an open network, and kind 1 adds the length and the bytes of the passphrase as given.
+The credentials decoder reads each field through the constructor of its type, so it rejects every name and passphrase that a constructor refuses.
+A length outside its rule gives the capacity fault, and an octet or a character outside its rule gives the text fault.
+It also rejects an unknown kind and bytes left over, and an accepted credentials record encodes back to the same bytes.
+The replay log writes each stored settings record in hexadecimal, so a store of the credentials has to log their lengths alone.
 
 ## Interface crate
 

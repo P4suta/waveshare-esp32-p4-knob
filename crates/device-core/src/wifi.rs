@@ -1,0 +1,271 @@
+//! Wi-Fi credentials whose bytes leave the core through [`Credentials::reveal`] and [`encode`] alone.
+//!
+//! A network name holds 1 to 32 octets other than zero.
+//! The [802.11-2020 management information base](https://www.ieee802.org/11/MIB/802.11-2020mib.txt) gives `dot11DesiredSSID` 0 to 32 octets, and a name without an octet there stands for every network.
+//! The station configuration of the framework holds a name of 32 bytes without its length, so a zero octet would end the name there.
+//! A passphrase holds 8 to 63 characters from 32 to 126, or a raw key as 64 hexadecimal digits.
+//! Section 4.3.5.4 of the [Wi-Fi Easy Connect Specification v3.0](https://www.wi-fi.org/system/files/Wi-Fi_Easy_Connect_Specification_v3.0.pdf) states both forms for WPA2-Personal.
+//! Section 8.1 of the [WPA3 Specification v4.0](https://www.wi-fi.org/system/files/WPA3%20Specification%20v4.0.pdf) lets a password for Simultaneous Authentication of Equals (SAE) alone hold any octets.
+//! The types refuse such a password outside the two forms.
+
+use core::fmt;
+
+use crate::record::{self, CHECKSUM_BYTES, HEADER_BYTES, RecordFault};
+
+/// The first bytes of every credentials record.
+pub const MAGIC: [u8; 4] = *b"P4KW";
+/// The layout that this code writes and reads.
+pub const FORMAT: u8 = 1;
+/// The most octets of a network name.
+pub const SSID_CAPACITY: usize = 32;
+/// The fewest characters of a passphrase.
+pub const SHORTEST_PASSPHRASE: usize = 8;
+/// The most characters of a passphrase.
+pub const LONGEST_PASSPHRASE: usize = 63;
+/// The hexadecimal digits of a raw key.
+pub const KEY_DIGITS: usize = 64;
+/// The length of the longest record, which holds a full name and a raw key.
+pub const RECORD_CAPACITY: usize =
+    HEADER_BYTES + 1 + SSID_CAPACITY + 1 + 1 + KEY_DIGITS + CHECKSUM_BYTES;
+
+/// The kind byte of a record without a passphrase.
+const OPEN: u8 = 0;
+/// The kind byte of a record with a passphrase.
+const PROTECTED: u8 = 1;
+const FIRST_CHARACTER: u8 = 0x20;
+const LAST_CHARACTER: u8 = 0x7E;
+
+/// Why octets are no network name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SsidFault {
+    /// The name holds no octet, so it stands for every network rather than one.
+    Empty,
+    /// The name holds more than 32 octets.
+    Long,
+    /// The name holds a zero octet, where the station configuration of the framework would end it.
+    Zero,
+}
+
+/// Why bytes are no passphrase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PassphraseFault {
+    /// The passphrase holds fewer than 8 characters.
+    Short,
+    /// The passphrase holds more than 64 characters.
+    Long,
+    /// A character of a passphrase lies outside the range from 32 to 126.
+    Character,
+    /// One of 64 characters isn't a hexadecimal digit, so they form no key.
+    Digit,
+}
+
+/// The name of one network, which no debug form shows.
+#[derive(PartialEq, Eq)]
+pub struct Ssid {
+    octets: [u8; SSID_CAPACITY],
+    length: u8,
+}
+
+impl Ssid {
+    /// Accepts 1 to 32 octets other than zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault of a name without an octet, with more than 32 octets, or with a zero octet.
+    pub fn new(octets: &[u8]) -> Result<Self, SsidFault> {
+        let length = match octets.len() {
+            0 => return Err(SsidFault::Empty),
+            length @ 1..=SSID_CAPACITY => length,
+            _ => return Err(SsidFault::Long),
+        };
+        if octets.contains(&0) {
+            return Err(SsidFault::Zero);
+        }
+        let mut held = [0; SSID_CAPACITY];
+        held[..length].copy_from_slice(octets);
+        Ok(Self {
+            octets: held,
+            length: length as u8,
+        })
+    }
+
+    fn octets(&self) -> &[u8] {
+        &self.octets[..usize::from(self.length)]
+    }
+}
+
+impl fmt::Debug for Ssid {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Ssid")
+            .field("length", &self.length)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A passphrase or the digits of a raw key, which no debug form shows.
+#[derive(PartialEq, Eq)]
+pub struct Passphrase {
+    bytes: [u8; KEY_DIGITS],
+    length: u8,
+}
+
+impl Passphrase {
+    /// Accepts 8 to 63 characters from 32 to 126, or 64 hexadecimal digits in either case.
+    ///
+    /// The bytes stay as given, so the radio adapter receives a key as its 64 digits.
+    ///
+    /// # Errors
+    ///
+    /// Returns the fault of a length that fits neither form or of a character outside its form.
+    pub fn new(bytes: &[u8]) -> Result<Self, PassphraseFault> {
+        let (fits, fault): (fn(&u8) -> bool, PassphraseFault) = match bytes.len() {
+            0..SHORTEST_PASSPHRASE => return Err(PassphraseFault::Short),
+            SHORTEST_PASSPHRASE..=LONGEST_PASSPHRASE => (is_character, PassphraseFault::Character),
+            KEY_DIGITS => (u8::is_ascii_hexdigit, PassphraseFault::Digit),
+            _ => return Err(PassphraseFault::Long),
+        };
+        if !bytes.iter().all(fits) {
+            return Err(fault);
+        }
+        let mut held = [0; KEY_DIGITS];
+        held[..bytes.len()].copy_from_slice(bytes);
+        Ok(Self {
+            bytes: held,
+            length: bytes.len() as u8,
+        })
+    }
+
+    fn bytes(&self) -> &[u8] {
+        &self.bytes[..usize::from(self.length)]
+    }
+}
+
+impl fmt::Debug for Passphrase {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Passphrase")
+            .field("length", &self.length)
+            .finish_non_exhaustive()
+    }
+}
+
+const fn is_character(byte: &u8) -> bool {
+    matches!(*byte, FIRST_CHARACTER..=LAST_CHARACTER)
+}
+
+/// What the radio adapter needs to join one network, with no passphrase for an open network.
+#[derive(PartialEq, Eq)]
+pub struct Credentials {
+    ssid: Ssid,
+    passphrase: Option<Passphrase>,
+}
+
+impl Credentials {
+    /// The credentials of a network that asks for no passphrase.
+    #[must_use]
+    pub const fn open(ssid: Ssid) -> Self {
+        Self {
+            ssid,
+            passphrase: None,
+        }
+    }
+
+    /// The credentials of a network that takes the passphrase.
+    #[must_use]
+    pub const fn protected(ssid: Ssid, passphrase: Passphrase) -> Self {
+        Self {
+            ssid,
+            passphrase: Some(passphrase),
+        }
+    }
+
+    /// Hands the bytes to the radio adapter, the one consumer that needs them.
+    ///
+    /// No other accessor and no debug or display form shows them, and the record of [`encode`] keeps them for the store.
+    #[must_use]
+    pub fn reveal(&self) -> Revealed<'_> {
+        Revealed {
+            ssid: self.ssid.octets(),
+            passphrase: self.passphrase.as_ref().map(Passphrase::bytes),
+        }
+    }
+}
+
+impl fmt::Debug for Credentials {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Credentials")
+            .field("ssid", &self.ssid)
+            .field("passphrase", &self.passphrase)
+            .finish()
+    }
+}
+
+/// The bytes of credentials for the radio adapter, without a debug form.
+pub struct Revealed<'a> {
+    /// The octets of the network name.
+    pub ssid: &'a [u8],
+    /// The characters of the passphrase or the digits of the key, or none for an open network.
+    pub passphrase: Option<&'a [u8]>,
+}
+
+/// Writes the credentials as one record and returns its length.
+///
+/// The record holds the name and the passphrase as given, because the radio adapter needs them after a restart.
+///
+/// # Errors
+///
+/// Returns [`RecordFault::Room`] when the output is shorter than the record.
+pub fn encode(credentials: &Credentials, out: &mut [u8]) -> Result<usize, RecordFault> {
+    record::write(out, MAGIC, FORMAT, |writer| {
+        writer.byte(credentials.ssid.length);
+        writer.bytes(credentials.ssid.octets());
+        match &credentials.passphrase {
+            None => writer.byte(OPEN),
+            Some(passphrase) => {
+                writer.byte(PROTECTED);
+                writer.byte(passphrase.length);
+                writer.bytes(passphrase.bytes());
+            }
+        }
+    })
+}
+
+/// Reads one credentials record through the constructors of its fields.
+///
+/// # Errors
+///
+/// Returns the first fault of the envelope, then of the fields in record order.
+/// A length outside its rule gives [`RecordFault::Capacity`], and a character outside its rule gives [`RecordFault::Text`].
+pub fn decode(bytes: &[u8]) -> Result<Credentials, RecordFault> {
+    let mut reader = record::open(bytes, MAGIC, FORMAT)?;
+    let length = reader.byte()?;
+    let ssid = Ssid::new(reader.bytes(usize::from(length))?).map_err(ssid_fault)?;
+    let credentials = match reader.byte()? {
+        OPEN => Credentials::open(ssid),
+        PROTECTED => {
+            let length = reader.byte()?;
+            let passphrase =
+                Passphrase::new(reader.bytes(usize::from(length))?).map_err(passphrase_fault)?;
+            Credentials::protected(ssid, passphrase)
+        }
+        kind => return Err(RecordFault::Tag(kind)),
+    };
+    reader.finish()?;
+    Ok(credentials)
+}
+
+const fn ssid_fault(fault: SsidFault) -> RecordFault {
+    match fault {
+        SsidFault::Empty | SsidFault::Long => RecordFault::Capacity,
+        SsidFault::Zero => RecordFault::Text,
+    }
+}
+
+const fn passphrase_fault(fault: PassphraseFault) -> RecordFault {
+    match fault {
+        PassphraseFault::Short | PassphraseFault::Long => RecordFault::Capacity,
+        PassphraseFault::Character | PassphraseFault::Digit => RecordFault::Text,
+    }
+}
