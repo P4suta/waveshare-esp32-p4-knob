@@ -819,6 +819,13 @@ The update target reached 33 coverage points, so its runs from an empty corpus s
 The random test of the core reaches each class of verdict, and a corpus with the first bytes of a built image would carry the target past the header.
 Before that pass, the update target ran once with a check that read past the header, and it stopped on the read.
 The suite ran again after the credentials kinds joined the host link, and the frame target reached 288 coverage points without a crash.
+The update target then also placed each input after a header, a segment header, and a descriptor magic that pass the checks.
+The texts of the descriptor met fuzzed bytes, and the target reached 164 coverage points in place of 33.
+It stopped on a descriptor read past the end of the descriptor, which a passing header alone reaches.
+A check that took the character 127 as printable survived 100,000 runs of the target, and the core tests catch that change.
+Two runs under a temporary change compiled a cut copy of the changed source and failed on an unclosed delimiter.
+Each container had started within seconds of an edit that changed the length of the file, and the same run compiled the edit after 90 seconds.
+Start a bounded run a minute or more after the last edit, because no check yet compares the files that the container reads with the files of the host.
 The profile target first stayed green under the flipped home byte for 100,000 runs, because no input reached an accepted record.
 Its coverage count still grew, and no target had run under a defect before.
 It now also edits the body of the built-in desk profile, and it then caught a channel write that changes only channels from 3 upward.
