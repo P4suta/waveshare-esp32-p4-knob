@@ -463,6 +463,8 @@ Each write and each read runs as one bus transfer to the address of the controll
 The board module builds the bus once with the first generation of the bus driver, because the firmware gate forbids the second one.
 The framework warns at the start that the first generation is old.
 The settings store port takes the adapter of `store.rs`, which keeps one settings record in the non-volatile storage partition of the framework.
+Each store adapter writes through the vendored service crate, whose blob write replaces the blob of a key without an erase first.
+The storage library writes the new blob before it removes the old one, so a failed write keeps the record before it.
 The record lives under the namespace `knob` and the key `settings`, and a write commits before it returns.
 A missing entry or one of another length fails the load, so the runtime takes the defaults.
 The profile store port takes `NvsProfiles` of the same module, which keeps the record of each slot under the keys `profile0` to `profile3` of that namespace.

@@ -1146,6 +1146,10 @@ The refusal of a zero octet in a network name rests on the layout of the station
 No session has shown how the closed Wi-Fi library reads a name with a zero octet.
 No device has written an image over the air.
 No device has confirmed an updated image, and no device has returned to the image before an update.
+The blob write of the vendored service crate erased the key of a record before it wrote the new blob, which an independent review found.
+A failed write or a reset between the two steps would have lost the record while the adapter reported a refusal of the new one.
+The violated contract was the refusal of a store port, which leaves the record before it in place.
+No host test runs a store adapter, and the emulated runs never fail a write, so no check met the erase.
 The guide first named `state=unknown` for the first start after a console write, a reading of the update API alone.
 The bootloader writes a valid entry for the first update slot when it starts that slot from blank update data, so the guide names `state=valid` since then.
 No check reads the bootloader or a device, so the wrong line passed every gate until a reading of the bootloader source.
