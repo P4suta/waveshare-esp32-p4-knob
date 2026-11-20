@@ -1176,6 +1176,10 @@ The violated contract was the change rule of the link, which reports each depart
 The earlier component cases ran the configuration and its callback in one step, so no case read the port between them.
 The component now holds the readiness back until the callback ran.
 A case reads the port in that window, after a bus reset, across a suspend, and after a reset at the end of a suspend.
+The first review found that the clock adapter read the timer before it entered the critical section of the clock rule.
+A reading that a newer reading of another context overtook would have entered the rule late, and the rule would have taken it as a step back.
+The violated contract was the timebase, whose instants follow the timer and never move backward.
+No host test runs the adapter from two contexts, and the clock rule takes each reading as given, so no check met the order.
 The same review found that the serial adapter moved its count of departures back for a chunk that a departure had yet to empty from the queue.
 The adapter would then have reported the loss up to three times and passed the bytes of the program that left.
 The violated contract was the byte channel, which promises one loss for each departure and no byte of an earlier program for a later reader.

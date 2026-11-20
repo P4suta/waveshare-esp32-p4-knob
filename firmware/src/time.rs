@@ -22,11 +22,13 @@ pub fn waits() -> u32 {
 /// The time since the device started, which never moves backward.
 ///
 /// The timer of the chip can step back while the motor spins, and the clock rule of the board keeps every instant from falling.
-/// No guard restores that timer yet, so a wait that such a step interrupts lasts longer by the step.
+/// The timer guard repairs such a step within 500 µs, and the rule takes back the lead of a repaired step.
+///
+/// The reading happens inside the section, so the readings of the tasks and of the sampler enter the rule in the order of their reads.
 #[must_use]
 pub fn now() -> Micros {
-    let reading = Micros(Instant::now().as_micros());
     critical_section::with(|section| {
+        let reading = Micros(Instant::now().as_micros());
         let cell = CLOCK.borrow(section);
         let mut clock = cell.get();
         let at = clock.at(reading);
