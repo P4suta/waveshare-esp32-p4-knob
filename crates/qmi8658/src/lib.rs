@@ -17,15 +17,17 @@ const AUTO_INCREMENT_LITTLE_ENDIAN: u8 = 0x40;
 const RANGE_FIELD: u8 = 0x70;
 /// The full-scale value of ±8 g.
 const RANGE_8G: u8 = 0b010 << 4;
-/// The output rate value of 250 Hz in bits 3 to 0 of Control 2.
-const RATE_250_HZ: u8 = 0x03;
+/// The output rate value of 1000 Hz in bits 3 to 0 of Control 2, as the QMI8658C data sheet maps it.
+///
+/// The publisher's example writes the same value and names it 250 Hz, which the data sheet gives to `0x05`.
+const RATE_1000_HZ: u8 = 0x03;
 /// Control 7 with the accelerometer on.
 const ACCELEROMETER_ON: u8 = 0x01;
 
 /// The register writes of the publisher's example, in its order, each as the register and its value.
 pub const SETUP: [[u8; 2]; 3] = [
     [CTRL1, AUTO_INCREMENT_LITTLE_ENDIAN],
-    [CTRL2, RANGE_8G | RATE_250_HZ],
+    [CTRL2, RANGE_8G | RATE_1000_HZ],
     [CTRL7, ACCELEROMETER_ON],
 ];
 
