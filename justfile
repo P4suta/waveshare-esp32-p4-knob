@@ -62,6 +62,10 @@ fuzz:
 miri:
     cargo run --locked --target-dir target/xtask -p xtask -- miri
 
+# Refuses a bounded suite whose receipt is missing, records no pass, or names another inventory or other covered files.
+check-assurance:
+    cargo run --locked --target-dir target/xtask -p xtask -- check-assurance
+
 # Writes the device image of a variant to the device on a serial port, for example `just flash /dev/cu.usbmodem1101`.
 [positional-arguments]
 flash port variant="radio-a":

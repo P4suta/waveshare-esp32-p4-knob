@@ -1,0 +1,768 @@
+use sha2::{Digest, Sha256};
+use std::{
+    env, fmt, fs,
+    path::{Path, PathBuf},
+    process::{self, Command},
+};
+use xtask::{
+    assurance::{Suite, inventory},
+    receipts::{
+        Image, Outcome, Receipt, ReceiptFault, Refusal, RunFault, Tools, check, covered, digest,
+        parse, receipt_path, run,
+    },
+};
+
+const IMAGE: &str = "sha256:259eba47e888047bbe2e7d822fb5d6e1ce32b9a5b0158d50f865b4c0a15a5fb1";
+const INVENTORY_PATH: &str = "verification/inventory.toml";
+const INVENTORY: &str = r#"version = 1
+nightly = "nightly-2026-08-21"
+kani = "0.68.0"
+cargo_mutants = "27.1.0"
+cargo_fuzz = "0.13.2"
+fuzz_runs = 1000
+fuzz_seed = 104
+core_harnesses = ["first_proof", "second_proof"]
+mutation_files = ["crates/device-core/src/midi.rs"]
+mutation_shards = 2
+fuzz_targets = ["settings_record", "host_frames"]
+miri_tests = ["midi"]
+"#;
+
+/// A small checkout with the inventory, the core, the host link, the fuzz package, and files that no suite builds.
+const FILES: &[(&str, &str)] = &[
+    (INVENTORY_PATH, INVENTORY),
+    ("verification/Dockerfile", "FROM scratch\n"),
+    (
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/device-core\", \"crates/host-link\", \"crates/device-ui\"]\n",
+    ),
+    ("Cargo.lock", "version = 4\n"),
+    ("README.md", "# Knob\n"),
+    (
+        "crates/device-core/Cargo.toml",
+        "[package]\nname = \"device-core\"\n",
+    ),
+    (
+        "crates/device-core/src/lib.rs",
+        "pub mod input;\npub mod midi;\n",
+    ),
+    ("crates/device-core/src/input.rs", "pub mod knob;\n"),
+    ("crates/device-core/src/input/knob.rs", "pub fn step() {}\n"),
+    ("crates/device-core/src/midi.rs", "pub fn value() {}\n"),
+    (
+        "crates/device-core/src/proofs.rs",
+        "#[kani::proof]\nfn first_proof() {}\n",
+    ),
+    ("crates/device-core/src/notes.txt", "Not a source.\n"),
+    ("crates/device-core/tests/app.rs", "#[test]\nfn runs() {}\n"),
+    (
+        "crates/device-core/tests/midi.rs",
+        "#[test]\nfn reads() {}\n",
+    ),
+    (
+        "crates/host-link/Cargo.toml",
+        "[package]\nname = \"host-link\"\n",
+    ),
+    ("crates/host-link/src/lib.rs", "pub fn frame() {}\n"),
+    (
+        "crates/device-ui/Cargo.toml",
+        "[package]\nname = \"device-ui\"\n\n[dependencies]\ndevice-core = { path = \"../device-core\", version = \"=0.1.0\" }\n",
+    ),
+    ("crates/device-ui/src/lib.rs", "pub fn draw() {}\n"),
+    (
+        "fuzz/Cargo.toml",
+        "[package]\nname = \"p4knob-fuzz\"\n\n[dependencies]\ndevice-core = { path = \"../crates/device-core\", version = \"=0.1.0\" }\nhost-link = { path = \"../crates/host-link\", version = \"=0.1.0\" }\nlibfuzzer-sys = \"=0.4.13\"\n\n[workspace]\n",
+    ),
+    ("fuzz/Cargo.lock", "version = 4\n"),
+    ("fuzz/fuzz_targets/host_frames.rs", "fn main() {}\n"),
+    ("fuzz/fuzz_targets/settings_record.rs", "fn main() {}\n"),
+    ("fuzz/fuzz_targets/profile_record.rs", "fn main() {}\n"),
+    ("fuzz/artifacts/settings_record/crash-1", "\u{1}"),
+    ("target/debug/build/out.rs", "pub fn generated() {}\n"),
+];
+
+/// The files of the core that each suite of the core covers, in byte order.
+const CORE_FILES: [&str; 6] = [
+    "crates/device-core/Cargo.toml",
+    "crates/device-core/src/input.rs",
+    "crates/device-core/src/input/knob.rs",
+    "crates/device-core/src/lib.rs",
+    "crates/device-core/src/midi.rs",
+    "crates/device-core/src/proofs.rs",
+];
+
+type Checked = Result<(), String>;
+
+fn text(error: impl fmt::Display) -> String {
+    error.to_string()
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// The digest of files that come in the byte order of their paths, written apart from the one under test.
+fn framed(files: &[(&str, &[u8])]) -> String {
+    let mut hasher = Sha256::new();
+    for (path, bytes) in files {
+        hasher.update((path.len() as u64).to_le_bytes());
+        hasher.update(path.as_bytes());
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(bytes);
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+fn image() -> Result<Image, String> {
+    Image::parse(IMAGE).ok_or_else(|| format!("{IMAGE} names no image"))
+}
+
+fn tools() -> Tools {
+    Tools {
+        nightly: "nightly-2026-08-21".to_owned(),
+        kani: "0.68.0".to_owned(),
+        cargo_mutants: "27.1.0".to_owned(),
+        cargo_fuzz: "0.13.2".to_owned(),
+    }
+}
+
+fn owned(paths: &[&str]) -> Vec<String> {
+    paths.iter().map(|path| (*path).to_owned()).collect()
+}
+
+/// A checkout in a directory of its own under the temporary directory, which it removes when it drops.
+struct Checkout(PathBuf);
+
+impl Checkout {
+    fn new(name: &str) -> Result<Self, String> {
+        let root = env::temp_dir().join(format!("p4knob-receipts-{}-{name}", process::id()));
+        if root.exists() {
+            fs::remove_dir_all(&root).map_err(text)?;
+        }
+        let checkout = Self(root);
+        for (path, contents) in FILES {
+            checkout.write(path, contents)?;
+        }
+        Ok(checkout)
+    }
+
+    fn root(&self) -> &Path {
+        &self.0
+    }
+
+    fn write(&self, path: &str, contents: &str) -> Result<(), String> {
+        let path = self.0.join(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(text)?;
+        }
+        fs::write(&path, contents).map_err(text)
+    }
+
+    fn remove(&self, path: &str) -> Result<(), String> {
+        fs::remove_file(self.0.join(path)).map_err(text)
+    }
+
+    fn read(&self, path: &str) -> Option<String> {
+        fs::read_to_string(self.0.join(path)).ok()
+    }
+
+    /// Runs every suite with commands that pass, so that each suite holds the receipt of a pass.
+    fn passed(&self) -> Checked {
+        let image = image()?;
+        for suite in Suite::ALL {
+            run(self.root(), suite, &image, |_| Ok::<(), String>(())).map_err(text)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Checkout {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn each_suite_covers_the_packages_that_it_builds_with_the_tests_and_targets_that_it_runs() -> Checked
+{
+    let checkout = Checkout::new("covered")?;
+    let inventory = inventory(INVENTORY).map_err(|fault| format!("{fault:?}"))?;
+    let covered_by = |suite| covered(checkout.root(), suite, &inventory).map_err(text);
+    assert_eq!(covered_by(Suite::Proofs)?, CORE_FILES);
+    assert_eq!(
+        covered_by(Suite::Mutations)?,
+        [
+            &CORE_FILES[..],
+            &[
+                "crates/device-core/tests/app.rs",
+                "crates/device-core/tests/midi.rs",
+            ],
+        ]
+        .concat()
+    );
+    assert_eq!(
+        covered_by(Suite::Miri)?,
+        [&CORE_FILES[..], &["crates/device-core/tests/midi.rs"]].concat()
+    );
+    assert_eq!(
+        covered_by(Suite::Fuzz)?,
+        [
+            &CORE_FILES[..],
+            &[
+                "crates/host-link/Cargo.toml",
+                "crates/host-link/src/lib.rs",
+                "fuzz/Cargo.lock",
+                "fuzz/Cargo.toml",
+                "fuzz/fuzz_targets/host_frames.rs",
+                "fuzz/fuzz_targets/settings_record.rs",
+            ],
+        ]
+        .concat()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_package_brings_its_build_script_its_path_dependencies_and_the_lockfile_of_a_registry_dependency()
+-> Checked {
+    let checkout = Checkout::new("packages")?;
+    checkout.write(
+        "crates/device-core/Cargo.toml",
+        "[package]\nname = \"device-core\"\n\n[dev-dependencies]\nproptest = \"=1.7.0\"\n\n[target.'cfg(unix)'.dependencies]\nunits = { path = \"../units\" }\n",
+    )?;
+    checkout.write("crates/device-core/build.rs", "fn main() {}\n")?;
+    checkout.write("crates/units/Cargo.toml", "[package]\nname = \"units\"\n")?;
+    checkout.write("crates/units/src/lib.rs", "pub struct Hertz;\n")?;
+    let inventory = inventory(INVENTORY).map_err(|fault| format!("{fault:?}"))?;
+    assert_eq!(
+        covered(checkout.root(), Suite::Proofs, &inventory).map_err(text)?,
+        [
+            "Cargo.lock",
+            "crates/device-core/Cargo.toml",
+            "crates/device-core/build.rs",
+            "crates/device-core/src/input.rs",
+            "crates/device-core/src/input/knob.rs",
+            "crates/device-core/src/lib.rs",
+            "crates/device-core/src/midi.rs",
+            "crates/device-core/src/proofs.rs",
+            "crates/units/Cargo.toml",
+            "crates/units/src/lib.rs",
+        ]
+    );
+    for dependency in [
+        "shared = { path = \"../../../outside\" }",
+        "shared = { path = \"/opt/shared\" }",
+        "shared = { workspace = true }",
+    ] {
+        checkout.write(
+            "crates/units/Cargo.toml",
+            &format!("[package]\nname = \"units\"\n\n[dependencies]\n{dependency}\n"),
+        )?;
+        let refused = covered(checkout.root(), Suite::Proofs, &inventory)
+            .err()
+            .map(|fault| fault.path);
+        assert_eq!(
+            refused.as_deref(),
+            Some("crates/units/Cargo.toml"),
+            "{dependency}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_digest_frames_each_path_in_byte_order_with_the_length_and_the_bytes_of_its_file() -> Checked
+{
+    let checkout = Checkout::new("digest")?;
+    let digest_of = |paths: &[&str]| digest(checkout.root(), &owned(paths)).map_err(text);
+    let given = [
+        "crates/device-core/src/input/knob.rs",
+        "crates/device-core/src/input.rs",
+    ];
+    let expected = framed(&[
+        (
+            "crates/device-core/src/input.rs",
+            "pub mod knob;\n".as_bytes(),
+        ),
+        (
+            "crates/device-core/src/input/knob.rs",
+            "pub fn step() {}\n".as_bytes(),
+        ),
+    ]);
+    assert_eq!(digest_of(&given)?, expected);
+
+    checkout.write("crates/device-core/src/input.rs", "pub mod knob;")?;
+    checkout.write(
+        "crates/device-core/src/input/knob.rs",
+        "\npub fn step() {}\n",
+    )?;
+    let moved = digest_of(&given)?;
+    assert_ne!(moved, expected, "a byte moved to the next file");
+    assert_eq!(
+        moved,
+        framed(&[
+            (
+                "crates/device-core/src/input.rs",
+                "pub mod knob;".as_bytes()
+            ),
+            (
+                "crates/device-core/src/input/knob.rs",
+                "\npub fn step() {}\n".as_bytes(),
+            ),
+        ])
+    );
+
+    checkout.write("crates/device-core/src/input.rs", "pub mod knob;\n")?;
+    checkout.write("crates/device-core/src/input/knob.rs", "pub fn step() {}\n")?;
+    checkout.write("crates/device-core/src/input/dial.rs", "pub fn step() {}\n")?;
+    assert_eq!(digest_of(&given)?, expected);
+    let renamed = digest_of(&[
+        "crates/device-core/src/input.rs",
+        "crates/device-core/src/input/dial.rs",
+    ])?;
+    assert_ne!(renamed, expected, "a file under another name");
+    let added = digest_of(&[
+        "crates/device-core/src/input.rs",
+        "crates/device-core/src/input/dial.rs",
+        "crates/device-core/src/input/knob.rs",
+    ])?;
+    assert_ne!(added, expected, "an added file");
+
+    let missing = digest(checkout.root(), &owned(&["crates/device-core/src/gone.rs"]));
+    assert_eq!(
+        missing.err().map(|fault| fault.path).as_deref(),
+        Some("crates/device-core/src/gone.rs")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_passed_run_writes_the_receipt_of_what_its_suite_ran_over() -> Checked {
+    let checkout = Checkout::new("pass")?;
+    let image = image()?;
+    let mut started = Vec::new();
+    let written = run(checkout.root(), Suite::Proofs, &image, |index| {
+        started.push(index);
+        Ok::<(), String>(())
+    })
+    .ok();
+    let sources = CORE_FILES
+        .iter()
+        .map(|path| checkout.read(path).map(|contents| (*path, contents)))
+        .collect::<Option<Vec<_>>>()
+        .ok_or("a file of the core is missing")?;
+    let expected = Receipt {
+        suite: Suite::Proofs,
+        outcome: Outcome::Pass,
+        image,
+        inventory_sha256: sha256(INVENTORY.as_bytes()),
+        sources_sha256: framed(
+            &sources
+                .iter()
+                .map(|(path, contents)| (*path, contents.as_bytes()))
+                .collect::<Vec<_>>(),
+        ),
+        containers: 2,
+        tools: tools(),
+    };
+    assert_eq!(started, [0, 1]);
+    assert_eq!(written, Some(expected.clone()));
+    assert_eq!(
+        checkout
+            .read(&receipt_path(Suite::Proofs))
+            .map(|contents| parse(&contents)),
+        Some(Ok(expected))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failed_container_records_a_failure_in_place_of_an_earlier_pass() -> Checked {
+    let checkout = Checkout::new("failure")?;
+    checkout.passed()?;
+    let failed = run(checkout.root(), Suite::Fuzz, &image()?, |index| {
+        if index == 1 {
+            Err("crash".to_owned())
+        } else {
+            Ok(())
+        }
+    });
+    assert!(
+        matches!(&failed, Err(RunFault::Command { index: 1, error, unwritten: None }) if error == "crash"),
+        "{failed:?}"
+    );
+    let recorded = checkout
+        .read(&receipt_path(Suite::Fuzz))
+        .map(|contents| parse(&contents));
+    assert!(
+        matches!(
+            recorded,
+            Some(Ok(Receipt {
+                outcome: Outcome::Fail,
+                containers: 2,
+                ..
+            }))
+        ),
+        "{recorded:?}"
+    );
+    let refusal = check(checkout.root(), Suite::Fuzz).err();
+    assert_eq!(
+        refusal,
+        Some(Refusal {
+            suite: Suite::Fuzz,
+            fault: ReceiptFault::Failed
+        })
+    );
+    let message = refusal
+        .map(|refusal| refusal.to_string())
+        .unwrap_or_default();
+    assert!(
+        message.contains("suite fuzz") && message.contains("failed"),
+        "{message}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_run_whose_inventory_or_covered_files_change_writes_no_receipt() -> Checked {
+    let checkout = Checkout::new("change")?;
+    let image = image()?;
+    let changed = run(checkout.root(), Suite::Miri, &image, |_| {
+        checkout.write(
+            "crates/device-core/src/midi.rs",
+            "pub fn value() -> u8 { 1 }\n",
+        )
+    });
+    assert!(matches!(changed, Err(RunFault::Changed)), "{changed:?}");
+    assert_eq!(checkout.read(&receipt_path(Suite::Miri)), None);
+
+    checkout.passed()?;
+    let passed = checkout.read(&receipt_path(Suite::Proofs));
+    let changed = run(checkout.root(), Suite::Proofs, &image, |_| {
+        checkout.write(
+            INVENTORY_PATH,
+            &INVENTORY.replace("fuzz_runs = 1000", "fuzz_runs = 2000"),
+        )
+    });
+    assert!(matches!(changed, Err(RunFault::Changed)), "{changed:?}");
+    assert_eq!(checkout.read(&receipt_path(Suite::Proofs)), passed);
+    Ok(())
+}
+
+#[test]
+fn the_gate_accepts_the_receipt_that_each_suite_wrote_for_its_checkout() -> Checked {
+    let checkout = Checkout::new("accept")?;
+    let image = image()?;
+    for suite in Suite::ALL {
+        let written =
+            run(checkout.root(), suite, &image, |_| Ok::<(), String>(())).map_err(text)?;
+        assert_eq!(check(checkout.root(), suite), Ok(written));
+    }
+    Ok(())
+}
+
+#[test]
+fn the_gate_refuses_a_suite_without_a_receipt_and_names_the_suite_and_the_cause() -> Checked {
+    let checkout = Checkout::new("missing")?;
+    for suite in Suite::ALL {
+        let refusal = check(checkout.root(), suite).err();
+        assert_eq!(
+            refusal,
+            Some(Refusal {
+                suite,
+                fault: ReceiptFault::Missing
+            })
+        );
+        let name = suite.name();
+        let message = refusal
+            .map(|refusal| refusal.to_string())
+            .unwrap_or_default();
+        assert!(
+            message.contains(&format!("suite {name} has no receipt"))
+                && message.contains(&format!("mise x -- just {name}")),
+            "{message}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_gate_refuses_a_receipt_without_a_pass() -> Checked {
+    let checkout = Checkout::new("no-pass")?;
+    checkout.passed()?;
+    let path = receipt_path(Suite::Proofs);
+    let passed = checkout.read(&path).ok_or("no receipt of the proofs")?;
+    assert!(passed.contains("result = \"pass\""), "{passed}");
+    for (result, fault) in [
+        ("result = \"fail\"", ReceiptFault::Failed),
+        ("result = \"skipped\"", ReceiptFault::Field("result")),
+        ("", ReceiptFault::Field("result")),
+    ] {
+        checkout.write(&path, &passed.replace("result = \"pass\"", result))?;
+        assert_eq!(
+            check(checkout.root(), Suite::Proofs).err(),
+            Some(Refusal {
+                suite: Suite::Proofs,
+                fault
+            }),
+            "{result}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_gate_refuses_every_receipt_after_the_inventory_changes() -> Checked {
+    let checkout = Checkout::new("inventory")?;
+    checkout.passed()?;
+    let changed = INVENTORY.replace("fuzz_runs = 1000", "fuzz_runs = 2000");
+    checkout.write(INVENTORY_PATH, &changed)?;
+    for suite in Suite::ALL {
+        let refusal = check(checkout.root(), suite).err();
+        assert_eq!(
+            refusal,
+            Some(Refusal {
+                suite,
+                fault: ReceiptFault::Inventory {
+                    recorded: sha256(INVENTORY.as_bytes()),
+                    current: sha256(changed.as_bytes()),
+                }
+            })
+        );
+        let message = refusal
+            .map(|refusal| refusal.to_string())
+            .unwrap_or_default();
+        assert!(
+            message.contains(&format!("suite {}", suite.name())) && message.contains("inventory"),
+            "{message}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_gate_refuses_a_receipt_whose_covered_files_changed_and_keeps_the_others() -> Checked {
+    const EVERY: &[Suite] = &Suite::ALL;
+    let cases: [(&str, Option<&str>, &[Suite]); 17] = [
+        (
+            "crates/device-core/src/input/knob.rs",
+            Some("pub fn step() -> i8 { 1 }\n"),
+            EVERY,
+        ),
+        (
+            "crates/device-core/src/extra.rs",
+            Some("pub fn extra() {}\n"),
+            EVERY,
+        ),
+        ("crates/device-core/src/proofs.rs", None, EVERY),
+        (
+            "crates/device-core/Cargo.toml",
+            Some("[package]\nname = \"device-core\"\nedition = \"2024\"\n"),
+            EVERY,
+        ),
+        (
+            "crates/device-core/tests/app.rs",
+            Some("#[test]\nfn stops() {}\n"),
+            &[Suite::Mutations],
+        ),
+        (
+            "crates/device-core/tests/midi.rs",
+            Some("#[test]\nfn clamps() {}\n"),
+            &[Suite::Mutations, Suite::Miri],
+        ),
+        (
+            "crates/host-link/src/lib.rs",
+            Some("pub fn stuff() {}\n"),
+            &[Suite::Fuzz],
+        ),
+        (
+            "fuzz/fuzz_targets/host_frames.rs",
+            Some("fn main() { let _ = 1; }\n"),
+            &[Suite::Fuzz],
+        ),
+        ("fuzz/Cargo.lock", Some("version = 3\n"), &[Suite::Fuzz]),
+        (
+            "fuzz/fuzz_targets/profile_record.rs",
+            Some("fn main() { let _ = 2; }\n"),
+            &[],
+        ),
+        (
+            "crates/device-core/src/notes.txt",
+            Some("Still not a source.\n"),
+            &[],
+        ),
+        (
+            "crates/device-ui/src/lib.rs",
+            Some("pub fn paint() {}\n"),
+            &[],
+        ),
+        ("verification/Dockerfile", Some("FROM busybox\n"), &[]),
+        ("Cargo.toml", Some("[workspace]\nmembers = []\n"), &[]),
+        ("Cargo.lock", Some("version = 3\n"), &[]),
+        ("fuzz/artifacts/settings_record/crash-2", Some("\u{2}"), &[]),
+        (
+            "target/debug/build/out.rs",
+            Some("pub fn regenerated() {}\n"),
+            &[],
+        ),
+    ];
+    for (index, (path, contents, stale)) in cases.into_iter().enumerate() {
+        let checkout = Checkout::new(&format!("sources-{index}"))?;
+        checkout.passed()?;
+        match contents {
+            Some(contents) => checkout.write(path, contents)?,
+            None => checkout.remove(path)?,
+        }
+        for suite in Suite::ALL {
+            let fault = check(checkout.root(), suite)
+                .err()
+                .map(|refusal| refusal.fault);
+            if stale.contains(&suite) {
+                assert!(
+                    matches!(fault, Some(ReceiptFault::Sources { .. })),
+                    "{path} {suite:?} {fault:?}"
+                );
+            } else {
+                assert_eq!(fault, None, "{path} {suite:?}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_gate_refuses_a_receipt_of_another_suite_of_other_tools_or_of_another_container_count()
+-> Checked {
+    let checkout = Checkout::new("fields")?;
+    checkout.passed()?;
+    let path = receipt_path(Suite::Proofs);
+    let passed = checkout.read(&path).ok_or("no receipt of the proofs")?;
+    for (from, to, fault) in [
+        (
+            "suite = \"proofs\"",
+            "suite = \"miri\"",
+            ReceiptFault::Suite(Suite::Miri),
+        ),
+        (
+            "kani = \"0.68.0\"",
+            "kani = \"0.69.0\"",
+            ReceiptFault::Tools,
+        ),
+        (
+            "containers = 2",
+            "containers = 1",
+            ReceiptFault::Containers {
+                recorded: 1,
+                current: 2,
+            },
+        ),
+    ] {
+        assert!(passed.contains(from), "{passed}");
+        checkout.write(&path, &passed.replace(from, to))?;
+        assert_eq!(
+            check(checkout.root(), Suite::Proofs).err(),
+            Some(Refusal {
+                suite: Suite::Proofs,
+                fault
+            }),
+            "{to}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_receipt_reads_back_as_written_and_refuses_each_malformed_field() -> Checked {
+    let receipt = Receipt {
+        suite: Suite::Mutations,
+        outcome: Outcome::Pass,
+        image: image()?,
+        inventory_sha256: sha256(b"inventory"),
+        sources_sha256: sha256(b"sources"),
+        containers: 4,
+        tools: tools(),
+    };
+    let written = receipt.text();
+    assert_eq!(parse(&written), Ok(receipt.clone()));
+    let failed = Receipt {
+        outcome: Outcome::Fail,
+        ..receipt.clone()
+    };
+    assert_eq!(parse(&failed.text()), Ok(failed));
+
+    let inventory_digest = sha256(b"inventory");
+    let sources_digest = sha256(b"sources");
+    let shouted = sources_digest.to_uppercase();
+    let foreign = IMAGE.replace("sha256:", "sha512:");
+    for (from, to, fault) in [
+        ("version = 1", "version = 2", ReceiptFault::Version(2)),
+        (
+            "version = 1",
+            "version = \"1\"",
+            ReceiptFault::Field("version"),
+        ),
+        ("version = 1", "", ReceiptFault::Field("version")),
+        (
+            "suite = \"mutations\"",
+            "suite = \"lint\"",
+            ReceiptFault::Field("suite"),
+        ),
+        (IMAGE, "sha256:259e", ReceiptFault::Field("image")),
+        (IMAGE, foreign.as_str(), ReceiptFault::Field("image")),
+        (
+            inventory_digest.as_str(),
+            "xyz",
+            ReceiptFault::Field("inventory_sha256"),
+        ),
+        (
+            sources_digest.as_str(),
+            shouted.as_str(),
+            ReceiptFault::Field("sources_sha256"),
+        ),
+        (
+            "containers = 4",
+            "containers = 0",
+            ReceiptFault::Field("containers"),
+        ),
+        (
+            "cargo_fuzz = \"0.13.2\"",
+            "",
+            ReceiptFault::Field("tools.cargo_fuzz"),
+        ),
+    ] {
+        assert!(written.contains(from), "{written}");
+        assert_eq!(parse(&written.replace(from, to)), Err(fault), "{to}");
+    }
+    assert!(matches!(parse("suite = "), Err(ReceiptFault::Syntax(_))));
+    Ok(())
+}
+
+#[test]
+fn the_assurance_command_names_each_suite_without_a_receipt_and_passes_receipts_that_hold()
+-> Checked {
+    let checkout = Checkout::new("command")?;
+    let gate = || {
+        Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .arg("check-assurance")
+            .current_dir(checkout.root())
+            .output()
+            .map_err(text)
+    };
+    let refused = gate()?;
+    let diagnostic = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success(), "{diagnostic}");
+    for suite in Suite::ALL {
+        assert!(
+            diagnostic.contains(&format!("suite {} has no receipt", suite.name())),
+            "{diagnostic}"
+        );
+    }
+    checkout.passed()?;
+    let accepted = gate()?;
+    assert!(
+        accepted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    Ok(())
+}

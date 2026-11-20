@@ -1,19 +1,20 @@
-//! The bounded verification: the static check of its inventory, its image, and its runs inside that image.
+//! The bounded verification: the static check of its inventory, its image, its runs inside that image, and the gate over their receipts.
 
 use crate::{TaskError, at, run};
 use std::{
     env, fs,
     path::{Path, PathBuf},
 };
-use xtask::assurance::{self, Inventory, Sources, Suite, build_arguments, commands, harnesses};
+use xtask::{
+    assurance::{self, INVENTORY, Inventory, Sources, Suite, build_arguments, commands, harnesses},
+    receipts::{self, Image},
+};
 
-const INVENTORY: &str = "verification/inventory.toml";
 const DOCKERFILE: &str = "verification/Dockerfile";
 const IMAGE_IDENTITY: &str = "target/verification-image.id";
 const PROOFS: &str = "crates/device-core/src/proofs.rs";
 const FUZZ_TARGETS: &str = "fuzz/fuzz_targets";
 const CORE_TESTS: &str = "crates/device-core/tests";
-const SHA256_HEX_DIGITS: usize = 64;
 /// The limits of a run without the policy file of the dotfiles, which match the memory limit of that file.
 const MEMORY: &str = "2048m";
 const PROCESSORS: &str = "2";
@@ -92,36 +93,57 @@ pub fn image() -> Result<(), TaskError> {
     Ok(())
 }
 
-/// Runs each command of one suite in a container of its own, inside the verification image under the resource limits.
+/// Runs each command of one suite in a container of its own, inside the verification image under the resource limits, and writes the receipt of the run.
 ///
 /// Each container takes the time limit of the policy for one command, so a long suite never meets that limit as a whole.
 pub fn bounded(suite: Suite) -> Result<(), TaskError> {
     let image = image_identity()?;
-    let count = commands(suite, &inventory()?).len();
-    for index in 0..count {
-        contained(suite, index, &image)?;
-    }
+    let receipt = receipts::run(Path::new("."), suite, &image, |index| {
+        contained(suite, index, image.as_str())
+    })
+    .map_err(|fault| TaskError(format!("suite {}: {fault}", suite.name())))?;
     println!(
-        "Suite {} passed in {count} containers of {image}",
-        suite.name()
+        "Suite {} passed in {} containers of {}, and {} records the pass",
+        suite.name(),
+        receipt.containers,
+        image.as_str(),
+        receipts::receipt_path(suite)
     );
     Ok(())
 }
 
+/// Compares the receipt of each suite with the inventory and the covered files of the checkout, without the container engine.
+pub fn check_assurance() -> Result<(), TaskError> {
+    let mut refusals = Vec::new();
+    for suite in Suite::ALL {
+        match receipts::check(Path::new("."), suite) {
+            Ok(receipt) => println!(
+                "Suite {} passed in {} containers of {} over the present inventory and covered files",
+                suite.name(),
+                receipt.containers,
+                receipt.image.as_str()
+            ),
+            Err(refusal) => refusals.push(refusal.to_string()),
+        }
+    }
+    if refusals.is_empty() {
+        Ok(())
+    } else {
+        Err(TaskError(refusals.join("\n")))
+    }
+}
+
 /// The identity of the built image, read once for a suite so that each of its containers runs the same image.
-fn image_identity() -> Result<String, TaskError> {
+fn image_identity() -> Result<Image, TaskError> {
     let identity = fs::read_to_string(IMAGE_IDENTITY).map_err(|_| {
         TaskError("no verification image; run `mise x -- just verification-image`".to_owned())
     })?;
     let image = identity.trim();
-    if !image.strip_prefix("sha256:").is_some_and(|digest| {
-        digest.len() == SHA256_HEX_DIGITS && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }) {
-        return Err(TaskError(format!(
+    Image::parse(image).ok_or_else(|| {
+        TaskError(format!(
             "{IMAGE_IDENTITY} names no immutable image: {image}"
-        )));
-    }
-    Ok(image.to_owned())
+        ))
+    })
 }
 
 /// Runs one command of a suite inside the verification image under the resource limits.

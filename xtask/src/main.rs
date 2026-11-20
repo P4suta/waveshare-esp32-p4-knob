@@ -34,7 +34,7 @@ mod dependencies;
 mod device;
 mod verify;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, verify-container <proofs|mutations|fuzz|miri> <index>";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, check-assurance, verify-container <proofs|mutations|fuzz|miri> <index>";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 const ASSETS: &str = "crates/device-ui/assets";
 const FONT: &str = "upstream/roboto/Roboto.ttf";
@@ -240,6 +240,8 @@ enum Task {
     FirmwareProbe,
     VerificationImage,
     Bounded(Suite),
+    /// Compares the receipt of each bounded suite with the checkout.
+    CheckAssurance,
     VerifyContainer(Suite, usize),
     /// Writes the device image of a variant to the device on a serial port.
     Flash {
@@ -283,6 +285,7 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
         }
         Some("firmware-probe") => Task::FirmwareProbe,
         Some("verification-image") => Task::VerificationImage,
+        Some("check-assurance") => Task::CheckAssurance,
         Some("verify-container") => {
             let name = arguments.next().unwrap_or_default();
             let suite = Suite::parse(name).ok_or_else(|| {
@@ -1269,6 +1272,7 @@ fn main() -> ExitCode {
         Task::Peripherals => peripherals(),
         Task::VerificationImage => verify::image(),
         Task::Bounded(suite) => verify::bounded(suite),
+        Task::CheckAssurance => verify::check_assurance(),
         Task::VerifyContainer(suite, index) => verify::inside(suite, index),
     });
     match outcome {

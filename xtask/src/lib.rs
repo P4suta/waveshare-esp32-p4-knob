@@ -6,6 +6,7 @@ pub mod firmware;
 pub mod foreign;
 pub mod image;
 pub mod probe;
+pub mod receipts;
 pub mod registry;
 pub mod screens;
 pub mod sources;

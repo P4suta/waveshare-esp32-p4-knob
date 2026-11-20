@@ -1,5 +1,8 @@
 //! The plan of the bounded verification: the inventory that pins its selections and the tool commands that the pinned image runs.
 
+/// The inventory of the bounded verification, relative to the root of the checkout.
+pub const INVENTORY: &str = "verification/inventory.toml";
+
 /// One suite of the bounded verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Suite {

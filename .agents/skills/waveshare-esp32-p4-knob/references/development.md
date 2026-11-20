@@ -526,6 +526,26 @@ Each suite reads the identity once, so each of its containers runs the same imag
 On a machine with `~/.config/dotfiles/bounded-tools.toml`, they run through `dotfiles bounded run`, and elsewhere through `docker run` with 2,048 MiB of memory, two processors, and 256 processes.
 Each tool command of a suite runs in a container of its own, because the policy stops a container after 900 seconds.
 Inside the image, the task runner reads `verification/inventory.toml` and runs the command of its index, and the first failing command stops the suite.
+After the last command passes, `xtask` writes the receipt of the suite to `verification/receipts/<suite>.toml`.
+A receipt holds its layout, the suite, the result, the image, and the count of containers.
+It also holds the SHA-256 of the inventory, the digest of the covered files, and the tool versions of the inventory.
+Both digests come from before the first container, and a run whose inventory or covered files change on the way writes no receipt.
+A failed command writes the receipt of a failure, so an earlier pass over the same digests stops holding, and a run that stops early writes nothing.
+A suite covers each package that its commands build, with the path dependencies in every dependency table of each package.
+A package brings its manifest, its build script `build.rs`, and the Rust files under its `src` directory.
+The proofs, the mutations, and the interpreter build the core, and the fuzz suite builds the fuzz package with the core and the host link crate that its manifest names.
+The mutation suite adds every Rust file under `crates/device-core/tests`, because every test of the core judges each mutant.
+The interpreter adds the core test of each name in the inventory, and the fuzz suite adds the file of each target in the inventory.
+A suite adds the lockfile of its workspace once one of its packages takes a dependency without a path.
+The fuzz suite covers `fuzz/Cargo.lock` for that reason, and the core suites cover no lockfile.
+The digest takes the paths in byte order.
+For each path it takes the length of the path, the path, the length of the file, and the bytes of the file.
+Each length takes eight little-endian bytes.
+The [receipt decision record](../../../../docs/adr/hash-the-packages-that-a-bounded-suite-builds-into-its-receipt.md) states why the covered files end there.
+`mise x -- just check-assurance` computes both digests again from the files of the checkout, without the container engine.
+It refuses a missing receipt, a receipt without a pass, and a receipt whose inventory or covered files differ, and each refusal names the suite and the cause.
+It also refuses a receipt of another suite, other tool versions, and another count of containers than the inventory gives the suite.
+The fast gate doesn't run it, so an edit of a covered file leaves `mise x -- just check` green and the receipt stale.
 The mutation run splits into the shards that the inventory names, and each shard keeps its outcomes under `target/mutants`.
 Each shard copies the checkout without its ignored files, because a copy with the build trees took nine minutes of each shard.
 An exact harness name takes the path of the proof module.

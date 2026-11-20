@@ -679,6 +679,18 @@ The firmware sources have to keep the format of the formatter.
 The fast gate formatted the root workspace alone, so one file of the bring-up program kept another import order.
 The gate formats the firmware workspace too since then, and it failed on that file before the repair.
 The script tests reject an unknown command, a missing or surplus argument, a malformed number, a number outside its range, and a script past its line limit.
+The receipt tests build a small checkout in a temporary directory and run each suite there with commands that pass or fail.
+The cover tests compare the covered files of each suite with their list, and they reject a path dependency that leaves the checkout or takes its source from the workspace.
+The digest tests compare the digest with one written apart from the code.
+They reject a digest that stays the same after a rename, an added file, or a byte that moves into the next file.
+The run tests reject a pass without its receipt, a failed command that leaves an earlier pass in place, and a receipt after a change during the run.
+The gate tests reject a missing receipt and a receipt without a pass.
+They reject a receipt of another suite, another inventory, other covered files, other tool versions, or another count of containers.
+They also reject a refusal after a change outside the covered files.
+Those cases change the Dockerfile, the workspace manifest, a build output, and a fuzz target that the inventory doesn't name.
+A command test runs `check-assurance` in that checkout and finds each suite and its cause in the refusal.
+Thirteen temporary changes failed those tests.
+Among them were a run that writes its receipt after a change, a digest in the order of path components, and an interpreter that covers an unnamed test.
 The replay tests reject a log line without its time, a report with other bytes, a motor drive at another time, and two replays that differ.
 They reject a log without the brightness commands of the panel or without a stored record.
 They reject an image from a replay that showed no frame.
@@ -746,7 +758,8 @@ Each shard also copied 21.9 GB of build trees in nine minutes, and the shards st
 A sysroot that the image build prepared outside the project failed the interpreter runs, because no interpreter run followed that image change.
 The earlier passes over the encoder left mutants that kept the behavior: `>=` for `>` at the clamp and the sign, and `^` for `|` in a status byte and the sign bit.
 The encoder now takes a range match and the packets take addition, and the encodings proof covers the rewrite.
-The plan's `check-assurance` gate and its host image don't exist yet, so nothing rejects a stale result of these suites.
+`mise x -- just check-assurance` refuses a missing, failed, or stale receipt of each suite, and the plan's host image doesn't exist yet.
+The recorded passes came before the receipts, so the gate refuses each suite until the suite runs again.
 
 ## Completion before device delivery
 
