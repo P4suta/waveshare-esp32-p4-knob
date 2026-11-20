@@ -291,6 +291,11 @@ They reject a press from before a link loss on the next link, and a new link tha
 The link tests reject a choice that puts the radio link ahead of a USB link that holds a host.
 The cross-link cases reject a report on the radio while the USB link holds a host and a radio link that takes the reports back without the releases.
 They reject a press that was in flight on the USB link or that predates a change of the carrying link on the radio link.
+The handover cases reject a radio host that keeps a held modifier or an owed release once the USB link takes over.
+They reject a second round of releases or a lost hold on the USB link when the radio comes up or drops under it.
+The first two-link runtime handed the reports to the USB link without releasing the keys on the radio link, whose host stays connected.
+The violated contract was the rule of the plan that a release follows every press.
+The cross-link cases came from the single-link cases, whose old link had lost its host, so no case held a key on a link that kept its host.
 They reject a contact that an unreadable report lifts, and a contact that outlives a silent controller.
 They reject a held knob binding or a gesture from a cancelled contact and from a position past the panel.
 They reject a panel start that differs from the codec, a frame that differs from the layer of that time, and a second frame for an unchanged layer.
@@ -804,5 +809,6 @@ The counters of the audio page brought the host size to 5,992 bytes and the emul
 The microphones page and the drains of the input channel brought the host size to 6,208 bytes and the emulated size to 4,936 bytes.
 The program page brought the host size to 6,448 bytes and the emulated size to 5,136 bytes.
 The radio link brought the host size to 6,600 bytes and the emulated size to 5,144 bytes.
+The releases of a handover brought the host size to 6,664 bytes and the emulated size to 5,192 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

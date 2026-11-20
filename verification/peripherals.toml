@@ -97,6 +97,9 @@ cases = [
   "the_usb_link_takes_the_reports_from_the_radio_and_starts_with_the_releases",
   "a_report_in_flight_when_the_usb_link_drops_releases_first_on_the_radio",
   "a_report_from_before_a_change_of_link_never_reaches_the_radio",
+  "a_hold_on_the_radio_ends_with_the_releases_when_the_usb_link_takes_over",
+  "a_release_owed_on_the_radio_reaches_it_when_the_usb_link_takes_over",
+  "a_change_of_the_radio_under_the_usb_link_reaches_no_host",
 ]
 simulator = { commands = ["radio"], outputs = ["radio"] }
 diagnostics = { deferred = "wireless" }

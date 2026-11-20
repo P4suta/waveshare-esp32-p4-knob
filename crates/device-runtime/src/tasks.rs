@@ -17,7 +17,8 @@ use device_core::{
         AudioCounters, BusAnswers, CardAnswer, Counted, LinkCounters, MicrophoneReading,
         ProgramReading, Sheet, UsbCounters, per_second,
     },
-    link::{Transport, carrier},
+    hid::RELEASES,
+    link::{Transport, carrier, handover},
     power::Battery,
     settings::Settings,
     sound::Cue,
@@ -371,6 +372,7 @@ async fn app_task(
 ///
 /// The core chooses the carrying link from the hosts that the USB link and the radio link hold.
 /// A change of the carrying link reaches the core as a loss and a new link, so the next link starts with the releases.
+/// A link that stops carrying while its host stays takes the releases first, so no key stays down on that host.
 /// The core asks for a report under the link changes that it has taken.
 /// A report from before a change that the core hasn't taken yet belongs to an earlier link, so it goes nowhere.
 async fn hid_task(system: &System, mut usb: impl HidIo, mut radio: impl HidIo) -> Infallible {
@@ -404,6 +406,18 @@ async fn hid_task(system: &System, mut usb: impl HidIo, mut radio: impl HidIo) -
         if carrying.is_some() {
             link_changes = link_changes.wrapping_add(1);
             system.events.send(Event::LinkDown).await;
+        }
+        // The core forgets what was down on a lost link, so a host that stays takes the releases from this task.
+        let released = handover(carrying, usb_held, radio_held);
+        for report in RELEASES {
+            let sent = match released {
+                Some(Transport::Usb) => usb.send(report).await,
+                Some(Transport::Radio) => radio.send(report).await,
+                None => break,
+            };
+            if sent.is_err() {
+                break;
+            }
         }
         carrying = next;
         if carrying.is_some() {

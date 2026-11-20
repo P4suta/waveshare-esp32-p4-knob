@@ -29,6 +29,17 @@ impl ReportId {
     pub const ALL: [Self; 3] = [Self::Keyboard, Self::Consumer, Self::Pointer];
 }
 
+/// The reports that release every key, control, and button, one for each identifier in ascending order.
+pub const RELEASES: [Report; ReportId::ALL.len()] = {
+    let mut releases = [Report::released(ReportId::Keyboard); ReportId::ALL.len()];
+    let mut index = 0;
+    while index < ReportId::ALL.len() {
+        releases[index] = Report::released(ReportId::ALL[index]);
+        index += 1;
+    }
+    releases
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Input,

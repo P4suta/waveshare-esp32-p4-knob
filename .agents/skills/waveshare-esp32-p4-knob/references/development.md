@@ -182,6 +182,8 @@ The link task holds two `HidIo` ports, the USB link and the radio link, and a fu
 The USB link carries them while a host holds it, and the radio link carries them otherwise.
 A change of the carrying link reaches the core as a loss and a new link, so the guard of the link changes holds across both links.
 A change of the other link reaches the core as nothing.
+The core forgets what was down on a lost link.
+A link that stops carrying while its host stays takes the releases of every report from the link task first.
 The firmware fills the radio port with a placeholder whose link never comes up, until the wireless issues start the coprocessor.
 The [link decision record](../../../../docs/adr/carry-the-reports-over-the-usb-link-first-and-the-radio-link-otherwise.md) states why the USB link comes first.
 The bus task owns the shared bus, starts the capacitive controller, and reads it every 10 ms.

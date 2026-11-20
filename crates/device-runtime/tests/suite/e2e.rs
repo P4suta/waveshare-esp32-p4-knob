@@ -650,17 +650,98 @@ fn the_usb_link_takes_the_reports_from_the_radio_and_starts_with_the_releases() 
         all(&[&RELEASES, &stroke(ConsumerUsage::VOLUME_DECREMENT)]),
         "the USB link starts with the releases"
     );
+    let handed_over = all(&[&on_the_radio, &RELEASES]);
     assert_eq!(
-        bench.radio_sent, on_the_radio,
-        "the radio took nothing once the USB link came up"
+        bench.radio_sent, handed_over,
+        "the radio host ends with the releases and takes nothing more once the USB link came up"
     );
 
     bench.link(false)?;
     bench.advance_us(1_000_000)?;
     assert_eq!(
         bench.radio_sent,
-        all(&[&on_the_radio, &RELEASES]),
+        all(&[&handed_over, &RELEASES]),
         "the radio link takes the reports back with the releases"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_hold_on_the_radio_ends_with_the_releases_when_the_usb_link_takes_over() -> io::Result<()> {
+    bench!(_rig, bench, SWITCHER);
+    bench.radio(true)?;
+    bench.advance_us(CONTROLLER_START_US)?;
+    bench.rest(CENTER, 60_000)?;
+    bench.detent(Turn::Clockwise)?;
+    let held = bench.radio_sent.clone();
+    assert!(
+        held.last().is_some_and(|report| !report.is_released()),
+        "the modifier is down on the radio host: {held:?}"
+    );
+
+    bench.link(true)?;
+    assert_eq!(
+        bench.radio_sent,
+        all(&[&held, &RELEASES]),
+        "the radio host ends with every key up"
+    );
+    assert!(
+        bench.sent.starts_with(&RELEASES),
+        "the USB link starts with the releases: {:?}",
+        bench.sent
+    );
+    Ok(())
+}
+
+#[test]
+fn a_release_owed_on_the_radio_reaches_it_when_the_usb_link_takes_over() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.radio(true)?;
+    bench.prompt = false;
+    bench.detent(Turn::Clockwise)?;
+    let pressed_on_the_radio = all(&[&RELEASES, &[pressed(ConsumerUsage::VOLUME_INCREMENT)]]);
+    assert_eq!(bench.radio_sent, pressed_on_the_radio);
+
+    // The host takes the press after the USB link came up, so the release of the stroke is still owed.
+    bench.queue_link(true)?;
+    bench.prompt = true;
+    bench.answer_radio(Ok(()))?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        bench.radio_sent,
+        all(&[&pressed_on_the_radio, &RELEASES]),
+        "the releases of the handover end the press on the radio host"
+    );
+    assert_eq!(bench.sent, RELEASES);
+    Ok(())
+}
+
+#[test]
+fn a_change_of_the_radio_under_the_usb_link_reaches_no_host() -> io::Result<()> {
+    bench!(_rig, bench, SWITCHER);
+    bench.link(true)?;
+    bench.advance_us(CONTROLLER_START_US)?;
+    let command = |keys: &[KeyCode]| {
+        Report::Keyboard(
+            KeyboardReport::chord(Modifiers::LEFT_GUI, keys).unwrap_or(KeyboardReport::RELEASED),
+        )
+    };
+    bench.rest(CENTER, 60_000)?;
+    bench.detent(Turn::Clockwise)?;
+    let held = bench.sent.clone();
+
+    bench.radio(true)?;
+    bench.radio(false)?;
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.radio_sent,
+        [],
+        "the radio carried nothing under the USB link"
+    );
+    assert_eq!(
+        bench.sent,
+        all(&[&held, &[command(&[KeyCode::TAB]), command(&[])]]),
+        "the USB host keeps the hold without a second round of releases"
     );
     Ok(())
 }

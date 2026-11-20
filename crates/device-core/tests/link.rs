@@ -1,4 +1,7 @@
-use device_core::link::{Transport, carrier};
+use device_core::{
+    hid::{RELEASES, Report, ReportId},
+    link::{Transport, carrier, handover},
+};
 
 #[test]
 fn the_usb_link_carries_the_reports_while_a_host_holds_it() {
@@ -18,4 +21,30 @@ fn the_radio_link_carries_the_reports_without_a_usb_host() {
 #[test]
 fn no_link_carries_the_reports_without_a_host_on_either() {
     assert_eq!(carrier(false, false), None);
+}
+
+#[test]
+fn a_link_that_stops_carrying_takes_the_releases_while_its_host_stays() {
+    assert_eq!(
+        handover(Some(Transport::Radio), true, true),
+        Some(Transport::Radio),
+        "the USB link took over from a radio host that stays"
+    );
+    assert_eq!(
+        handover(Some(Transport::Usb), true, false),
+        Some(Transport::Usb)
+    );
+}
+
+#[test]
+fn a_link_without_its_host_or_no_link_takes_no_releases() {
+    assert_eq!(handover(Some(Transport::Radio), true, false), None);
+    assert_eq!(handover(Some(Transport::Usb), false, true), None);
+    assert_eq!(handover(None, true, true), None);
+}
+
+#[test]
+fn the_releases_end_every_report_in_the_order_of_the_identifiers() {
+    assert_eq!(RELEASES, ReportId::ALL.map(Report::released));
+    assert!(RELEASES.iter().all(|report| report.is_released()));
 }
