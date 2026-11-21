@@ -1148,6 +1148,10 @@ A mutant took about 8 s to build and test in a container of two processors.
 A container of the suite also spends about 95 s on the build of the xtask and the unmutated baseline.
 The new tests changed covered files, so the four suites ran a fourth time from a detached worktree at that commit.
 Every suite passed with the same counts as before, and the run took 48 minutes in 17 containers.
+A survey of every mutant of the core then found mutants whose tests fail after 20 to 30 s while other projects load the host.
+The default lower bound of 20 s on the test timeout reported them as timeouts, and a rerun with 120 s caught each of them.
+The mutation suite now takes round-robin sharding, so the slow mutants of one function spread across the shards.
+It also sets the lower bound of the test timeout to 60 s, and its command test failed on the earlier words.
 
 ## Completion before device delivery
 

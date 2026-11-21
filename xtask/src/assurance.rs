@@ -168,6 +168,10 @@ const PROOF_MODULE: &str = "proofs";
 const CORPUS_ROOT: &str = "/tmp/p4knob-corpus";
 /// The ignored directory of the checkout that keeps the outcomes of each mutation shard after its container ends.
 const MUTANTS_ROOT: &str = "target/mutants";
+/// The lower bound of the test timeout of each mutant, in seconds.
+///
+/// Some mutants of the core slow their tests to 20 or 30 s before a test fails, and the default bound of 20 s reports them as timeouts.
+const MUTANT_TEST_SECONDS: &str = "60";
 
 fn command(words: &[&str]) -> Vec<String> {
     words.iter().map(|&word| word.to_owned()).collect()
@@ -219,6 +223,10 @@ pub fn commands(suite: Suite, inventory: &Inventory) -> Vec<Vec<String>> {
                 words.extend([
                     "--shard".to_owned(),
                     format!("{shard}/{}", inventory.mutation_shards),
+                    "--sharding".to_owned(),
+                    "round-robin".to_owned(),
+                    "--minimum-test-timeout".to_owned(),
+                    MUTANT_TEST_SECONDS.to_owned(),
                     "--output".to_owned(),
                     format!("{MUTANTS_ROOT}/shard-{shard}"),
                 ]);
