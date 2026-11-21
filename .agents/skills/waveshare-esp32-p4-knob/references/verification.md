@@ -1271,7 +1271,8 @@ The third review also found that the stack closes every endpoint at the start of
 The cable port stayed ready for those 10 to 50 ms, so each report of the window would have shown a down and an up of its own.
 The violated contract was the change rule of the link, which reports each departure and each return once.
 The case of the bus reset ran the reset and its end in one step, so no case sent a report inside the window.
-A refused report now ends the readiness until the next configuration, and its case failed before the change.
+A refused report then ended the readiness until the next configuration, and its case failed before that change.
+The fifth review reverted that repair, as the record below states, so the reset window is open again.
 The third review also found that a set refused by the full instrument queue counted nowhere, although the count of dropped sets promises it.
 A host that stops reading the instrument stream fills that queue, so the USB sheet would have shown no drop while every set dropped.
 The violated contract was that count, which the sheet shows.
