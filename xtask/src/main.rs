@@ -23,7 +23,7 @@ use xtask::{
     firmware::{
         FlashFault, Selection, swapped_buses, swapped_streams, unbound_pins, unhelped_outputs,
     },
-    foreign,
+    foreign, lint_inheritance,
     private_copies::PrivateCopies,
     registry::{self, Board, Simulator, Sources},
     retrieval, screens,
@@ -62,6 +62,10 @@ const FIRMWARE_MANIFEST: &str = "firmware/Cargo.toml";
 const OUTPUT_HELPER: &str = "firmware/src/output.rs";
 /// The record of the foreign modules of the firmware with the functions that each one calls.
 const FOREIGN_RECORD: &str = "verification/unsafe.toml";
+/// The lint configuration of the root workspace, whose rules the firmware configuration keeps.
+const ROOT_LINTS: &str = "clippy.toml";
+/// The lint configuration that the firmware workspace reads instead of the root one.
+const FIRMWARE_LINTS: &str = "firmware/clippy.toml";
 /// The firmware module whose types stand for the adapters that later work adds.
 const PLACEHOLDERS: &str = "firmware/src/absent.rs";
 const PERIPHERALS: &str = "verification/peripherals.toml";
@@ -988,6 +992,28 @@ fn foreign_calls() -> Result<(), TaskError> {
     Ok(())
 }
 
+/// Refuses a firmware lint configuration that lacks a rule of the root configuration.
+fn lint_rules() -> Result<(), TaskError> {
+    let root = Path::new(ROOT_LINTS);
+    let firmware = Path::new(FIRMWARE_LINTS);
+    let absent = lint_inheritance::missing(
+        &fs::read_to_string(root).map_err(|error| at(root, error))?,
+        &fs::read_to_string(firmware).map_err(|error| at(firmware, error))?,
+    )
+    .map_err(|fault| at(firmware, fault))?;
+    if !absent.is_empty() {
+        return Err(at(
+            firmware,
+            format!(
+                "the configuration lacks these rules of the root configuration: {}",
+                absent.join(", ")
+            ),
+        ));
+    }
+    println!("The firmware lint configuration keeps every rule of the root configuration");
+    Ok(())
+}
+
 /// The path as text, which the gates compare with recorded paths.
 fn text_path(path: &Path) -> Result<&str, TaskError> {
     path.to_str()
@@ -1342,6 +1368,7 @@ fn check() -> Result<(), TaskError> {
     component_cases()?;
     bindings()?;
     foreign_calls()?;
+    lint_rules()?;
     peripherals()?;
     verify::check()?;
     simulator_arguments()?;

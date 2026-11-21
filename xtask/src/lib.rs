@@ -8,6 +8,7 @@ pub mod firmware;
 pub mod foreign;
 pub mod http;
 pub mod image;
+pub mod lint_inheritance;
 pub mod private_copies;
 pub mod probe;
 pub mod receipts;

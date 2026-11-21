@@ -1261,6 +1261,8 @@ A reply that it handled inside a step would then have left the universal time ah
 The lint configuration refused the raw instants and not the system time, so no gate met the reading.
 The port now takes the time that the client set from its callback with the clock instant of the callback.
 The lint configuration refuses the system time of the standard library, and its run failed on the port before the change.
+The firmware configuration copied the root rules by hand, so a rule that the root configuration gained later would have missed the firmware.
+The fast gate now refuses a firmware configuration that lacks a disallowed type or method of the root configuration, and its tests failed first.
 The third review also found that the USB component never learned of a loss that the delivery limit decided.
 The late completion of that report would have completed the next delivery, and a host that never polls would have filled the report queue.
 Every later send would then have failed at once, and the report task would have traded downs, ups, and releases without a wait.

@@ -470,6 +470,8 @@ An instant of `embassy-time` panics when the timer falls below an earlier instan
 The lint configuration of the firmware refuses both raw instants outside the clock module.
 The system time of the framework follows the same timer, so the network time port takes the time that the client set from its callback.
 The port adds the clock time since that callback, and the lint configuration refuses the system time of the standard library too.
+Clippy reads the nearest configuration of a crate, so the firmware configuration keeps every disallowed type and method of the root configuration.
+The fast gate refuses a firmware configuration that lacks one of those rules and names each missing rule.
 One timer callback reads both knob switches every 500 µs and both side keys every 10 ms, and it stamps each sample with that clock.
 The settle rule of the board crate offers each sample to the queue of its port, so the firmware decides nothing about a sample.
 A full queue counts its loss, and the present levels enter once the queue has room.
