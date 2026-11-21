@@ -1146,6 +1146,8 @@ A test now shows that such an event asks nothing and that the next link secures.
 A rerun over the new tests caught 82 of the 89 mutants and counted the other seven as unviable, with no timeout.
 A mutant took about 8 s to build and test in a container of two processors.
 A container of the suite also spends about 95 s on the build of the xtask and the unmutated baseline.
+The new tests changed covered files, so the four suites ran a fourth time from a detached worktree at that commit.
+Every suite passed with the same counts as before, and the run took 48 minutes in 17 containers.
 
 ## Completion before device delivery
 
