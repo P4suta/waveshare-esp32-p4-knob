@@ -11,4 +11,5 @@ disallowed-methods = [
   { path = "std::boxed::Box::leak", reason = "Resources must not leak." },
   { path = "embassy_time::Instant::now", reason = "The timer steps back while the motor spins, so read the time through `time::now`." },
   { path = "std::time::Instant::now", reason = "The timer steps back while the motor spins, so read the time through `time::now`." },
+  { path = "std::time::SystemTime::now", reason = "The system time follows the timer that steps back, so take the universal time from the time client and the clock rule." },
 ]

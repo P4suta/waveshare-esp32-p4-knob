@@ -466,6 +466,8 @@ Each wait takes a new reading after each wake and arms again until the clock rea
 Every wait of the firmware measures its time through that clock, because the instants of `embassy-time` and of the standard library follow the raw timer.
 An instant of `embassy-time` panics when the timer falls below an earlier instant, and a deadline that a step moved back ends its wait early after the repair.
 The lint configuration of the firmware refuses both raw instants outside the clock module.
+The system time of the framework follows the same timer, so the network time port takes the time that the client set from its callback.
+The port adds the clock time since that callback, and the lint configuration refuses the system time of the standard library too.
 One timer callback reads both knob switches every 500 µs and both side keys every 10 ms, and it stamps each sample with that clock.
 The settle rule of the board crate offers each sample to the queue of its port, so the firmware decides nothing about a sample.
 A full queue counts its loss, and the present levels enter once the queue has room.

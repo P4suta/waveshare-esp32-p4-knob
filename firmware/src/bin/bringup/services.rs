@@ -34,6 +34,10 @@ impl Services {
         Ok(())
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the bring-up program prints the raw system time that the framework set"
+    )]
     pub fn time() -> Result<(), EspError> {
         let sntp = EspSntp::new_default()?;
         let started = time::now();

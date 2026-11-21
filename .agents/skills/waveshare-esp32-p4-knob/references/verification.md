@@ -1248,6 +1248,12 @@ A motor pulse that armed at the start of a spin could then have ended at once.
 The violated contract was the wait of the timebase, which ends once the clock reaches its instant.
 The tests of the clock rule converted an instant under a step that stays and never under a repair after the wait armed.
 The wait rule of the board crate came with a test that failed first, and each wait now arms again after each wake until the clock reaches its instant.
+The fourth review also found that the network time port read the universal time from the system time of the framework.
+The client computes the boot time from the same timer when it sets the time.
+A reply that it handled inside a step would then have left the universal time ahead by the step until the next synchronization.
+The lint configuration refused the raw instants and not the system time, so no gate met the reading.
+The port now takes the time that the client set from its callback with the clock instant of the callback.
+The lint configuration refuses the system time of the standard library, and its run failed on the port before the change.
 The third review also found that the USB component never learned of a loss that the delivery limit decided.
 The late completion of that report would have completed the next delivery, and a host that never polls would have filled the report queue.
 Every later send would then have failed at once, and the report task would have traded downs, ups, and releases without a wait.
