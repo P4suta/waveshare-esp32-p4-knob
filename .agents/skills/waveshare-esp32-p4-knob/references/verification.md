@@ -1205,6 +1205,11 @@ The finding first counted as a limit of the framework, because the events of the
 No host test runs the thread, and the bench radio moves without an address, so no check met the stale peer.
 The tests of the central rule of the board crate came first, and the thread now takes the address of the connection event.
 No check executes the callback that keeps the address, because the emulated runs start no coprocessor.
+A read of that repair found that the thread carried out an order before it read the events that arrived meanwhile.
+A choice or a pairing that met a waiting connection found the core radio without a link, so the core would have advertised the moved slot.
+The connected central would have stayed, and an empty moved slot would have bonded a host that never asked to pair.
+The violated contract was the choice and the pairing of the radio port, as in the record before.
+The thread now reads the events before each order, and no host test runs the thread, so no test shows the order of its steps.
 Both reviews found that the broker thread dropped a connected client without the retained `offline` of the knob.
 A stop that waited on a full queue followed an `offline` that the same queue had refused, and a profile write ended the run without that message.
 The violated contract was the availability of the knob, whose retained status names `offline` whenever no client holds its connection.

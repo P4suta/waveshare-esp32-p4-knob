@@ -470,6 +470,28 @@ impl Host {
         }
     }
 
+    /// Takes the events of the input profile and of the stack that arrived since the last look.
+    ///
+    /// A connection goes before the events of the stack and a loss after them, so the security of a link falls inside that link.
+    fn observe(&mut self, reports: &SyncSender<(u32, bool)>) {
+        let profile = self.hid.events();
+        if profile.connected() {
+            self.take(RadioEvent::Connected, reports);
+        }
+        while let Some(event) = self
+            .held
+            .pop_front()
+            .or_else(|| self.events.try_recv().ok())
+        {
+            if let Some(event) = self.stacked(event) {
+                self.take(event, reports);
+            }
+        }
+        if profile.disconnected() {
+            self.take(RadioEvent::Disconnected, reports);
+        }
+    }
+
     /// Waits for one event of the stack and holds every other event that arrives first.
     fn await_event(&mut self, wanted: fn(&Stack) -> bool) -> bool {
         let started = time::now();
@@ -595,7 +617,10 @@ fn serve(
     };
     // The radio of the core waits for the first choice of the runtime, which advertises the stored slot.
     loop {
-        match orders.recv_timeout(WATCH) {
+        let order = orders.recv_timeout(WATCH);
+        // The events that arrived go first, so an order acts on the link as it stands.
+        host.observe(reports);
+        match order {
             Ok(Order::Choose {
                 generation,
                 host: chosen,
@@ -620,22 +645,6 @@ fn serve(
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
-        }
-        let profile = host.hid.events();
-        if profile.connected() {
-            host.take(RadioEvent::Connected, reports);
-        }
-        while let Some(event) = host
-            .held
-            .pop_front()
-            .or_else(|| host.events.try_recv().ok())
-        {
-            if let Some(event) = host.stacked(event) {
-                host.take(event, reports);
-            }
-        }
-        if profile.disconnected() {
-            host.take(RadioEvent::Disconnected, reports);
         }
     }
 }

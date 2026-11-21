@@ -326,6 +326,8 @@ The radio hands out no key of its own identity, so each slot address stays the i
 The thread disconnects the central that holds the link, whose address the connection event of the stack names.
 The input profile starts the security of each connection, and a central that never secures the link still takes the disconnect.
 The central rule of the board crate keeps the first central of a link and forgets it at each loss, as the input profile does.
+The thread takes the events of the input profile and of the stack before each order of its port.
+A choice or a pairing then acts on the link as it stands.
 The port tags each change of the link with the generation of the last choice or pairing and drops a change of an earlier generation.
 A choice or a pairing that the full queue of the thread refused waits in the port, and the port offers it again at each read of its changes.
 The held order rule of the board crate keeps the last such order alone, because each choice or pairing supersedes the ones before it.
