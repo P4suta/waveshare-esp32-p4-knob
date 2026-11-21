@@ -63,4 +63,9 @@ fn a_sweep_stays_between_none_and_one_turn() {
         Angle::degrees(90)
     );
     assert_eq!(Angle::degrees(10).after(Sweep::TURN), Angle::degrees(10));
+    assert_eq!(
+        Angle::degrees(10).after(Sweep::degrees(90)),
+        Angle::degrees(100),
+        "a quarter turn moves the angle clockwise"
+    );
 }

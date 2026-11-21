@@ -272,4 +272,12 @@ fn no_debug_form_shows_the_host_the_user_or_the_password() {
         assert!(!shown.contains(word), "{shown}");
     }
     assert!(shown.contains("19"), "the debug form shows the host length");
+    assert_eq!(
+        format!("{:?}", host("secret-host.example")),
+        "Host { length: 19, .. }"
+    );
+    assert_eq!(
+        format!("{:?}", secret("hidden-user")),
+        "Secret { length: 11, .. }"
+    );
 }

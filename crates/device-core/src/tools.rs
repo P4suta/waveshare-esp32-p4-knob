@@ -13,10 +13,9 @@ const DAY_SECONDS: i64 = 24 * 60 * 60;
 ///
 /// A backward instant passes no time and keeps `since`, so a fault of the clock adds nothing later.
 const fn passed(since: Micros, at: Micros) -> (u64, Micros) {
-    if at.0 < since.0 {
-        (0, since)
-    } else {
-        (at.0 - since.0, at)
+    match at.0.checked_sub(since.0) {
+        Some(passed) => (passed, at),
+        None => (0, since),
     }
 }
 

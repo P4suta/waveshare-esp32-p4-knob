@@ -2922,6 +2922,19 @@ fn each_acceleration_limit_counts_a_step_at_the_limit_as_the_slower_one() {
 }
 
 #[test]
+fn an_event_at_the_instant_of_the_next_sample_keeps_the_knob_quick() {
+    let mut bench = Bench::rapid(RAPID);
+    bench.strokes_after(195_000, true);
+    assert_eq!(bench.strokes_after(15_000, true), 4);
+    bench.dispatch(Event::Tick(Micros(bench.at)));
+    assert_eq!(
+        bench.strokes_after(15_000, true),
+        4,
+        "a sample at the instant of the tick moves no time backward"
+    );
+}
+
+#[test]
 fn a_turn_back_starts_slow_and_gathers_speed_again() {
     let mut bench = Bench::rapid(RAPID);
     bench.strokes_after(195_000, true);

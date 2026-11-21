@@ -219,18 +219,22 @@ impl NodeName {
     /// The node and the name of the knob whose chip holds this address.
     #[must_use]
     pub const fn of(chip: [u8; 6]) -> Self {
+        let [.., fourth, fifth, sixth] = chip;
+        // The last three bytes of the chip address give the six hex digits of both names.
+        let digits = [
+            hex(fourth >> 4),
+            hex(fourth & 0x0F),
+            hex(fifth >> 4),
+            hex(fifth & 0x0F),
+            hex(sixth >> 4),
+            hex(sixth & 0x0F),
+        ];
         let mut id = *b"p4knob-000000";
         let mut device = *b"P4 knob 000000";
-        let mut index = 0;
-        while index < 3 {
-            let byte = chip[3 + index];
-            let (high, low) = (hex(byte >> 4), hex(byte & 0x0F));
-            id[7 + 2 * index] = high;
-            id[8 + 2 * index] = low;
-            device[8 + 2 * index] = high;
-            device[9 + 2 * index] = low;
-            index += 1;
-        }
+        let (_, id_digits) = id.split_at_mut(7);
+        id_digits.copy_from_slice(&digits);
+        let (_, device_digits) = device.split_at_mut(8);
+        device_digits.copy_from_slice(&digits);
         Self { id, device }
     }
 
