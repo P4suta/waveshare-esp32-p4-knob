@@ -1228,6 +1228,11 @@ The violated contract was the choice and the pairing of the radio port, as in th
 The core tests took each security event on a link that the core still served, and no host test runs the thread, so no check met the paths.
 A link that the core asked to drop now secures nothing until its loss, and the thread drops a central that it finds after the stop of an advertising.
 The core tests of both rules failed first, and a fourth path, a second central under the first one, needs a controller state that no source names.
+A last read of the repairs found that the stack reports a connection to the profile only after the stop of the advertising and the version and feature exchange.
+The look for a central right after the stop could then miss a central that connected to the earlier advertising.
+The thread now waits 500 ms between the stop and the look before a moved state.
+No source bounds the exchange, so the wait narrows the window without a proof.
+No host test runs the thread, and the emulated runs start no coprocessor, so no check runs the wait.
 Both reviews found that the broker thread dropped a connected client without the retained `offline` of the knob.
 A stop that waited on a full queue followed an `offline` that the same queue had refused, and a profile write ended the run without that message.
 The violated contract was the availability of the knob, whose retained status names `offline` whenever no client holds its connection.

@@ -58,7 +58,10 @@ const QUEUE: usize = 16;
 const POLL_MILLISECONDS: u64 = 20;
 /// The time between two looks for the answer of the radio thread, which bounds the delay that the wait adds to a report.
 const ANSWER_POLL_MILLISECONDS: u64 = 1;
-/// The longest wait for the radio thread to answer one report, which exceeds the four advertising steps that it can wait for between two orders.
+/// The longest wait for the radio thread to answer one report.
+///
+/// A pass of the thread advertises at most twice, and an advertising waits for the settle time and four steps of the stack.
+/// The wait exceeds a pass whose steps the stack confirms at once, while a stack that confirms no step can outlast it.
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 /// The time between two offers of a report that a congested stack refused.
 const CONGESTION_WAIT: Duration = Duration::from_millis(10);
@@ -68,6 +71,11 @@ const CONGESTION_LIMIT: Duration = Duration::from_millis(250);
 const WATCH: Duration = Duration::from_millis(10);
 /// The longest wait of the radio thread for the stack to confirm one step of the advertising.
 const STEP_LIMIT: Duration = Duration::from_millis(500);
+/// The time between the stop of an advertising and the look for a central before the thread advertises a moved state.
+///
+/// The stack reports a connection to the profile after the stop of the advertising and after the version and feature exchange of the link.
+/// The time covers those exchanges by an estimate from the sources of the stack, which no device measured.
+const SETTLE: Duration = Duration::from_millis(500);
 /// The longest wait for the input profile to start.
 const PROFILE_LIMIT: Duration = Duration::from_secs(5);
 /// The first and the longest wait between two failed starts of the coprocessor.
@@ -373,6 +381,8 @@ struct Host {
     /// The peer that asked for security last, which an answer addresses.
     peer: Option<BdAddr>,
     generation: u32,
+    /// What the thread advertised last, which a connection of that advertising met.
+    advertised: Option<Advertisement>,
 }
 
 /// Starts the coprocessor, retrying with a growing wait, and reports the outcome of the first start.
@@ -444,6 +454,7 @@ fn start_host(parts: RadioParts) -> Result<Host, EspError> {
         store,
         peer: None,
         generation: 0,
+        advertised: None,
     })
 }
 
@@ -513,6 +524,7 @@ impl Host {
     ///
     /// The radio of the core asks for an advertising only without a known central.
     /// A central that the stack holds after the stop connected to the earlier advertising, so the radio drops it, and its loss advertises again.
+    /// Before a moved state, the thread waits until a connection to the earlier advertising can reach the profile.
     fn advertise(
         &mut self,
         advertisement: Advertisement,
@@ -521,6 +533,12 @@ impl Host {
         // A radio that doesn't advertise refuses the stop, which the change of address needs anyway.
         if self.gap.stop_advertising().is_ok() {
             self.await_event(|event| matches!(event, Stack::AdvertisingStopped));
+        }
+        if self
+            .advertised
+            .is_some_and(|earlier| earlier != advertisement)
+        {
+            thread::sleep(SETTLE);
         }
         if self.hid.central().is_some() {
             self.take(RadioEvent::StaleCentral, reports);
@@ -543,6 +561,7 @@ impl Host {
         self.await_event(|event| matches!(event, Stack::AdvertisingConfigured));
         ble::advertise()?;
         self.await_event(|event| matches!(event, Stack::AdvertisingStarted));
+        self.advertised = Some(advertisement);
         Ok(())
     }
 
