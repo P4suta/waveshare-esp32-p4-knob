@@ -97,15 +97,14 @@ impl Dial {
 
     /// The share of the range up to the value as a whole percentage, rounded down.
     #[must_use]
-    pub const fn share(self) -> u8 {
-        let range = self.highest as i32 - self.lowest as i32;
-        let part = self.value as i32 - self.lowest as i32;
+    pub fn share(self) -> u8 {
+        let range = i32::from(self.highest) - i32::from(self.lowest);
+        let part = i32::from(self.value) - i32::from(self.lowest);
         // The constructor keeps the range positive and the part within it, so the share stays within 100.
-        match (part * 100).checked_div(range) {
-            Some(share) if share > 100 => 100,
-            Some(share) if share > 0 => share as u8,
-            Some(_) | None => 0,
-        }
+        (part * 100)
+            .checked_div(range)
+            .and_then(|share| u8::try_from(share.clamp(0, 100)).ok())
+            .unwrap_or(0)
     }
 }
 

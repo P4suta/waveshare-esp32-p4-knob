@@ -1929,6 +1929,17 @@ fn the_grid_stays_without_input_and_through_a_link_change() {
 }
 
 #[test]
+fn a_tap_on_an_empty_cell_before_the_sixth_does_nothing() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.tap_at(cell(MORE.into()));
+    assert_eq!(bench.app.view(), keys(SPARE, 0));
+    bench.effects.clear();
+    bench.tap_at(cell(3));
+    assert_eq!(bench.effects, [], "the spare page holds two keys");
+    assert_eq!(bench.app.view(), keys(SPARE, 0));
+}
+
+#[test]
 fn a_grid_with_one_page_offers_no_change_of_page() {
     let mut bench = Bench::on_the_grid(single());
     bench.tap_at(cell(MORE.into()));

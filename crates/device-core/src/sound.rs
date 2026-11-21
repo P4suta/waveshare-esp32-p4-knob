@@ -30,13 +30,9 @@ const TURN: u64 = 1 << 32;
 const CREST: i64 = 1 << 15;
 
 /// How many samples a tone takes.
-const fn samples_of(tone: Tone, sample_hz: u32) -> u32 {
-    let samples = tone.ms as u64 * sample_hz as u64 / 1_000;
-    if samples > u32::MAX as u64 {
-        u32::MAX
-    } else {
-        samples as u32
-    }
+fn samples_of(tone: Tone, sample_hz: u32) -> u32 {
+    let samples = u64::from(tone.ms) * u64::from(sample_hz) / 1_000;
+    u32::try_from(samples).unwrap_or(u32::MAX)
 }
 
 /// How far the phase moves from one sample to the next, where a pitch past the sample rate wraps around.

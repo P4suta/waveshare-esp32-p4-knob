@@ -1,13 +1,39 @@
 use device_core::{
+    angle::Angle,
     binding::Page,
     input::{contact::Point, target::Target},
     layout::{
-        GRID_CELLS, LIST, LIST_ROWS, PANEL, RING_CENTER, RING_SLOTS, grid, hit, list, page, ring,
+        GRID_CELLS, LIST, LIST_ROWS, PANEL, RING_CENTER, RING_SLOTS, grid, hit, list, page,
+        pixel_at, ring,
     },
 };
 
 const SIDE: u16 = 466;
 const MIDDLE: f64 = 233.0;
+
+#[test]
+fn a_place_on_a_pixel_edge_takes_the_pixel_nearer_the_middle() {
+    let unit = Angle::UNIT;
+    assert_eq!(
+        pixel_at(0),
+        233,
+        "the middle lies on the edge before pixel 233"
+    );
+    assert_eq!(pixel_at(unit / 2), 233, "the middle of pixel 233");
+    assert_eq!(pixel_at(-unit / 2), 232, "the middle of pixel 232");
+    assert_eq!(
+        pixel_at(unit),
+        233,
+        "an edge right of the middle takes the pixel before it"
+    );
+    assert_eq!(
+        pixel_at(-unit),
+        232,
+        "an edge left of the middle takes the pixel after it"
+    );
+    assert_eq!(pixel_at(3 * unit), 235);
+    assert_eq!(pixel_at(-3 * unit), 230);
+}
 
 fn every_pixel() -> impl Iterator<Item = Point> {
     (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| Point { x, y }))

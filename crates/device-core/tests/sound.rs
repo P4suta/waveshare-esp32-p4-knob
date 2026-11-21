@@ -7,7 +7,7 @@ const PEAK: i16 = 5_000;
 const RAMP: u32 = 16;
 
 /// More fills than any row of the tests needs, so a voice that never ends fails instead of running on.
-const MOST_FILLS: usize = 100_000;
+const MOST_FILLS: usize = 10_000;
 
 fn samples(tones: &[Tone], rate: u32, peak: i16, ramp: u32, chunk: usize) -> Vec<i16> {
     let mut voice = Voice::new(tones, rate, peak, ramp);

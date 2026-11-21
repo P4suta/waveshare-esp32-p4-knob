@@ -361,3 +361,15 @@ fn a_wiped_buffer_holds_no_byte_of_its_last_line() {
     buffer.wipe();
     assert!(buffer.is_blank(), "the wipe leaves no typed byte");
 }
+
+#[test]
+fn the_debug_form_of_a_line_shows_its_length_and_no_typed_byte() {
+    let mut buffer = LineBuffer::new();
+    for &byte in b"wifi join home\tsecret" {
+        assert_eq!(buffer.push(byte), None);
+    }
+    assert_eq!(
+        format!("{buffer:?}"),
+        "LineBuffer { length: 21, fault: None, .. }"
+    );
+}

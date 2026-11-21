@@ -55,17 +55,23 @@ const fn steps_of(degrees: i32) -> i32 {
     (degrees * Angle::TURN as i32 + DEGREES / 2) / DEGREES
 }
 
+/// The odd orders of the terms of the sine series that follow the first one, which reach far below one unit of the table.
+const ORDERS: [f64; 12] = [
+    1.0, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0, 15.0, 17.0, 19.0, 21.0, 23.0,
+];
+
 /// Sums the sine series for each step of a quarter turn in units of [`Angle::UNIT`].
 const fn sines() -> [u16; QUARTER + 1] {
     let mut table = [0; QUARTER + 1];
     let mut step = 0;
     while step <= QUARTER {
         let turn = core::f64::consts::FRAC_PI_2 * step as f64 / QUARTER as f64;
-        let (mut term, mut sum, mut order) = (turn, turn, 1.0);
-        while order < 25.0 {
-            term = -term * turn * turn / ((order + 1.0) * (order + 2.0));
+        let (mut term, mut sum) = (turn, turn);
+        let mut orders: &[f64] = &ORDERS;
+        while let [order, later @ ..] = orders {
+            term = -term * turn * turn / ((*order + 1.0) * (*order + 2.0));
             sum += term;
-            order += 2.0;
+            orders = later;
         }
         table[step] = (sum * Angle::UNIT as f64 + 0.5) as u16;
         step += 1;

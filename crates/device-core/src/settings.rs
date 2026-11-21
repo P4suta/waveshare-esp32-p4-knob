@@ -441,9 +441,8 @@ impl Setting {
 
     /// The settings with the offered value at `choice`, and with the last value for a choice past it.
     #[must_use]
-    pub const fn with(self, mut settings: Settings, choice: u8) -> Settings {
-        let last = self.choices() - 1;
-        let choice = if choice > last { last } else { choice };
+    pub fn with(self, mut settings: Settings, choice: u8) -> Settings {
+        let choice = choice.min(self.choices() - 1);
         match self {
             Self::Brightness => settings.brightness = Percent((choice + 1) * Percent::STEP),
             Self::DimAfter => settings.dim_after_s = self.quiet_s(choice),

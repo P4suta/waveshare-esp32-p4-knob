@@ -49,16 +49,10 @@ impl Target {
 
     /// The length of the shortest side, which is the diameter of a disc.
     #[must_use]
-    pub const fn shortest_side(self) -> u16 {
+    pub fn shortest_side(self) -> u16 {
         match self {
             Self::Disc { radius, .. } => radius.saturating_mul(2),
-            Self::Box { width, height, .. } => {
-                if width < height {
-                    width
-                } else {
-                    height
-                }
-            }
+            Self::Box { width, height, .. } => width.min(height),
         }
     }
 

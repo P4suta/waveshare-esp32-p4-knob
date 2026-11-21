@@ -235,6 +235,23 @@ fn no_step_while_both_switches_hold_closed() {
     );
 
     let mut bench = Bench::new();
+    bench.hold(COUNTERCLOCKWISE, DETENT);
+    bench.hold(BOTH, REST);
+    bench.hold(OPEN, REST);
+    assert_eq!(
+        bench.steps,
+        [KnobStep::Counterclockwise],
+        "the clockwise switch closes while the other one holds closed"
+    );
+    assert_eq!(
+        bench.rejections(),
+        Rejections {
+            too_soon: 0,
+            both_closed: 1
+        }
+    );
+
+    let mut bench = Bench::new();
     bench.hold(BOTH, REST);
     bench.hold(OPEN, REST);
     assert_eq!(bench.steps, []);

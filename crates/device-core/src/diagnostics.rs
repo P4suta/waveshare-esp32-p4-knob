@@ -288,21 +288,15 @@ pub struct Counted {
 ///
 /// Readings at one instant or out of order give none.
 #[must_use]
-pub const fn per_second(earlier: Counted, later: Counted) -> Option<u32> {
-    let Some(elapsed) = later.at.0.checked_sub(earlier.at.0) else {
-        return None;
-    };
+pub fn per_second(earlier: Counted, later: Counted) -> Option<u32> {
+    let elapsed = later.at.0.checked_sub(earlier.at.0)?;
     if elapsed == 0 {
         return None;
     }
     // A growth of at most 2^32 times a million stays far below the largest u64.
-    let growth = later.count.wrapping_sub(earlier.count) as u64 * 1_000_000;
+    let growth = u64::from(later.count.wrapping_sub(earlier.count)) * 1_000_000;
     let rate = growth.saturating_add(elapsed / 2) / elapsed;
-    Some(if rate > u32::MAX as u64 {
-        u32::MAX
-    } else {
-        rate as u32
-    })
+    Some(u32::try_from(rate).unwrap_or(u32::MAX))
 }
 
 /// The output path as the audio task saw it last, and what became of each sound since the start.

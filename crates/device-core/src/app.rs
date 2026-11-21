@@ -1546,7 +1546,7 @@ impl App {
 
     /// The settings in effect, with the value that a highlight previews.
     #[must_use]
-    pub const fn settings(self) -> Settings {
+    pub fn settings(self) -> Settings {
         match self.screen {
             Screen::Values {
                 setting,

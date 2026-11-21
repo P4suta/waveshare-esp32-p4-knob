@@ -470,6 +470,14 @@ fn a_pointer_report_encodes_buttons_then_each_axis() {
         [Buttons::PRIMARY, Buttons::SECONDARY, Buttons::MIDDLE].map(Buttons::bits),
         [0x01, 0x02, 0x04]
     );
+    assert_eq!(
+        Buttons::PRIMARY
+            .with(Buttons::MIDDLE)
+            .with(Buttons::PRIMARY)
+            .bits(),
+        0x05,
+        "a button that a set already holds stays held"
+    );
     let report = PointerReport {
         buttons: Buttons::PRIMARY.with(Buttons::MIDDLE),
         x: Axis::clamped(5),

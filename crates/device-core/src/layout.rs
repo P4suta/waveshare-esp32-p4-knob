@@ -81,7 +81,8 @@ pub const fn list(count: usize, chosen: usize) -> [Option<Target>; LIST_ROWS] {
 /// The pixel whose middle lies nearest to a place at `offset` from the middle of the panel.
 ///
 /// The offset counts in units of [`Angle::UNIT`] per pixel, and a tie goes to the pixel nearer the middle.
-const fn pixel_at(offset: i32) -> u16 {
+#[must_use]
+pub const fn pixel_at(offset: i32) -> u16 {
     let doubled = PANEL.diameter as i32 + 2 * offset / Angle::UNIT;
     let pixel = if doubled % 2 == 0 && doubled > PANEL.diameter as i32 {
         doubled / 2 - 1
