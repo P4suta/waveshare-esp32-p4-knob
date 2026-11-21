@@ -1,4 +1,48 @@
-use p4knob_bsp::link::{Chunk, DELIVERY_LIMIT_US, Delivery, LinkLevel, LinkWatch, Outcome};
+use p4knob_bsp::link::{
+    Central, Chunk, DELIVERY_LIMIT_US, Delivery, LinkLevel, LinkWatch, Outcome,
+};
+
+const FIRST_CENTRAL: [u8; 6] = [0xc0, 0x11, 0x22, 0x33, 0x44, 0x55];
+const SECOND_CENTRAL: [u8; 6] = [0xd0, 0x66, 0x77, 0x88, 0x99, 0xaa];
+
+#[test]
+fn a_connection_without_a_security_event_names_its_central_for_a_disconnect() {
+    let mut central = Central::new();
+    assert_eq!(central.address(), None, "no central before a connection");
+    central.connect(FIRST_CENTRAL);
+    assert_eq!(
+        central.address(),
+        Some(FIRST_CENTRAL),
+        "a disconnect reaches a central that never secured the link"
+    );
+    assert_eq!(Central::default(), Central::new());
+}
+
+#[test]
+fn a_connection_while_a_central_holds_the_link_keeps_that_central() {
+    let mut central = Central::new();
+    central.connect(FIRST_CENTRAL);
+    central.connect(SECOND_CENTRAL);
+    assert_eq!(
+        central.address(),
+        Some(FIRST_CENTRAL),
+        "the input profile serves the first central and ignores the second"
+    );
+}
+
+#[test]
+fn a_loss_forgets_the_central_and_a_later_connection_names_its_own() {
+    let mut central = Central::new();
+    central.connect(FIRST_CENTRAL);
+    central.lose();
+    assert_eq!(
+        central.address(),
+        None,
+        "a loss leaves no central to address"
+    );
+    central.connect(SECOND_CENTRAL);
+    assert_eq!(central.address(), Some(SECOND_CENTRAL));
+}
 
 /// Reads the port until the watch reports no change, and returns the changes in order.
 fn changes(watch: &mut LinkWatch, ready: bool, downs: u32) -> Vec<bool> {

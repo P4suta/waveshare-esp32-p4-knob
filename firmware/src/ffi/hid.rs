@@ -4,12 +4,15 @@
 )]
 
 use core::{
+    cell::Cell,
     ffi::{CStr, c_void},
     ptr::{self, NonNull},
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
+use critical_section::Mutex;
 use device_core::hid::{Payload, REPORT_DESCRIPTOR, Report};
 use esp_idf_svc::sys::{self, ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE, EspError, esp};
+use p4knob_bsp::link::Central;
 
 const VENDOR: u16 = 0x1209;
 const PRODUCT: u16 = 0x0001;
@@ -24,6 +27,8 @@ const DISCONNECTED: u32 = 1 << 2;
 
 static CLAIMED: AtomicBool = AtomicBool::new(false);
 static PENDING: AtomicU32 = AtomicU32::new(0);
+/// The central that holds the link of the low energy transport, as the connection events of the stack name it.
+static CENTRAL: Mutex<Cell<Central>> = Mutex::new(Cell::new(Central::new()));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transport {
@@ -74,6 +79,39 @@ extern "C" fn record(
         _ => 0,
     };
     PENDING.fetch_or(bit, Ordering::AcqRel);
+}
+
+/// Keeps the central of each connection event of the stack, then hands every event to the input profile unchanged.
+///
+/// The profile starts the security of a connection and posts its own connection event, so the callback keeps the central first.
+unsafe extern "C" fn serve_gatt(
+    event: sys::esp_gatts_cb_event_t,
+    interface: sys::esp_gatt_if_t,
+    param: *mut sys::esp_ble_gatts_cb_param_t,
+) {
+    // SAFETY: the stack passes parameters that stay valid for the call.
+    if let Some(param) = unsafe { param.as_ref() } {
+        match event {
+            sys::esp_gatts_cb_event_t_ESP_GATTS_CONNECT_EVT => {
+                // SAFETY: a connection event fills the connection member of the parameters.
+                let address = unsafe { param.connect.remote_bda };
+                keep(|central| central.connect(address));
+            }
+            sys::esp_gatts_cb_event_t_ESP_GATTS_DISCONNECT_EVT => keep(Central::lose),
+            _ => {}
+        }
+    }
+    // SAFETY: the handler of the profile takes the event that the stack passed, as it did as the registered callback.
+    unsafe { sys::esp_hidd_gatts_event_handler(event, interface, param) };
+}
+
+fn keep(change: impl FnOnce(&mut Central)) {
+    critical_section::with(|section| {
+        let cell = CENTRAL.borrow(section);
+        let mut central = cell.get();
+        change(&mut central);
+        cell.set(central);
+    });
 }
 
 /// One report that the framework's parser finds in the shared report descriptor.
@@ -144,10 +182,8 @@ impl HidDevice {
     fn register(transport: Transport, name: &CStr) -> Result<Self, EspError> {
         match transport {
             Transport::LowEnergy => {
-                // SAFETY: the handler is a function of the profile component, which stays linked.
-                esp!(unsafe {
-                    sys::esp_ble_gatts_register_callback(Some(sys::esp_hidd_gatts_event_handler))
-                })?;
+                // SAFETY: the callback is a function of this program, which hands each event to the profile component.
+                esp!(unsafe { sys::esp_ble_gatts_register_callback(Some(serve_gatt)) })?;
             }
             Transport::Classic => Self::prepare_classic(name)?,
         }
@@ -208,6 +244,12 @@ impl HidDevice {
         Events(PENDING.swap(0, Ordering::AcqRel))
     }
 
+    /// The address of the central that holds the link of the low energy transport, which a disconnect addresses.
+    #[must_use]
+    pub fn central(&self) -> Option<[u8; 6]> {
+        critical_section::with(|section| CENTRAL.borrow(section).get().address())
+    }
+
     #[must_use]
     pub fn connected(&self) -> bool {
         // SAFETY: the handle stays valid, because this type never stops the profile.
@@ -239,7 +281,7 @@ impl HidDevice {
     ///
     /// # Errors
     ///
-    /// Returns the framework's error when no host is connected or the profile doesn't know the report.
+    /// Returns the framework's error when no host holds a connection or the profile doesn't know the report.
     pub fn report(&self, report: Report) -> Result<(), EspError> {
         let payload = report.payload();
         let mut bytes = [0_u8; Payload::CAPACITY];

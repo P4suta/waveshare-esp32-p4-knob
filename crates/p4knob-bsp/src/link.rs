@@ -111,6 +111,46 @@ impl Default for LinkLevel {
     }
 }
 
+/// The central that holds a radio link, as the connection events of the stack name it, which a disconnect addresses.
+///
+/// The input profile serves one central, ignores a connection while another one holds the link, and forgets the link at each loss.
+/// The rule keeps the same view, so a disconnect reaches the central that the profile serves.
+/// The central needs no secured link for the disconnect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Central(Option<[u8; 6]>);
+
+impl Central {
+    /// Starts without a central.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    /// Takes a connection, which names its central unless another central holds the link.
+    pub const fn connect(&mut self, address: [u8; 6]) {
+        if self.0.is_none() {
+            self.0 = Some(address);
+        }
+    }
+
+    /// Takes a loss of the link, which forgets the central.
+    pub const fn lose(&mut self) {
+        self.0 = None;
+    }
+
+    /// The address of the central that holds the link.
+    #[must_use]
+    pub const fn address(&self) -> Option<[u8; 6]> {
+        self.0
+    }
+}
+
+impl Default for Central {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// What a reader of the serial interface does with one chunk, by the count of departures at its arrival.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chunk {

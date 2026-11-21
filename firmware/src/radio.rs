@@ -368,7 +368,7 @@ struct Host {
     held: VecDeque<Stack>,
     radio: Radio,
     store: NvsHosts,
-    /// The peer that asked for security or authenticated last, which a disconnect and an answer address.
+    /// The peer that asked for security last, which an answer addresses.
     peer: Option<BdAddr>,
     generation: u32,
 }
@@ -513,8 +513,8 @@ impl Host {
         let asks = self.radio.take(event);
         for ask in asks.as_slice() {
             let done = match *ask {
-                RadioAsk::Disconnect => match self.peer {
-                    Some(peer) => self.gap.disconnect(peer),
+                RadioAsk::Disconnect => match self.hid.central() {
+                    Some(central) => self.gap.disconnect(central.into()),
                     None => Ok(()),
                 },
                 RadioAsk::Advertise(advertisement) => self.advertise(advertisement),
@@ -554,17 +554,14 @@ impl Host {
                 address,
                 random,
                 success,
-            } => {
-                self.peer = Some(address);
-                Some(if success {
-                    RadioEvent::Secured(Peer {
-                        random,
-                        address: address.into(),
-                    })
-                } else {
-                    RadioEvent::Unsecured
+            } => Some(if success {
+                RadioEvent::Secured(Peer {
+                    random,
+                    address: address.into(),
                 })
-            }
+            } else {
+                RadioEvent::Unsecured
+            }),
             Stack::AdvertisingStopped
             | Stack::AddressSet
             | Stack::AdvertisingConfigured

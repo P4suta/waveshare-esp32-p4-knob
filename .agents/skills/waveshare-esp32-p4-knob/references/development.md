@@ -323,6 +323,9 @@ A pairing advertises the next count of the slot, so the earlier host can't recon
 The stack keeps one bond for each peer, so a peer that bonds a second slot leaves its first one.
 The thread changes the address after the stack confirms the stop of the advertising, because the stack refuses a new address while it advertises.
 The radio hands out no key of its own identity, so each slot address stays the identity that a host bonds.
+The thread disconnects the central that holds the link, whose address the connection event of the stack names.
+The input profile starts the security of each connection, and a central that never secures the link still takes the disconnect.
+The central rule of the board crate keeps the first central of a link and forgets it at each loss, as the input profile does.
 The port tags each change of the link with the generation of the last choice or pairing and drops a change of an earlier generation.
 A choice or a pairing that the full queue of the thread refused waits in the port, and the port offers it again at each read of its changes.
 The held order rule of the board crate keeps the last such order alone, because each choice or pairing supersedes the ones before it.
