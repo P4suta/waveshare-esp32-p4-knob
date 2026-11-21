@@ -4,7 +4,7 @@ suite = "miri"
 result = "pass"
 image = "sha256:cb51a4d4cba84842e9955dae90fe5e1d9874eb790cb5b852178b703ec219a80d"
 inventory_sha256 = "a0b06495ad3781151475a13c92bbdf32c267f8ae7b18dec15e97ddc7fe212bc2"
-sources_sha256 = "2acbf52d4754b27ae4b235523397d81c9732715bca69780bceb353c39751f58c"
+sources_sha256 = "7fbd32a642f6cd8bee35ba3a6f89f6b9d848f62a9818c0be48f985e88709a454"
 containers = 4
 
 [tools]

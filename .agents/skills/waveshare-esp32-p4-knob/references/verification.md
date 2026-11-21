@@ -1133,6 +1133,8 @@ The run took a detached worktree at the commit of the congestion repair, so its 
 The later repairs left the covered files of the core, the fuzz package, and both lockfiles as they were, and the gate accepted the receipts in the checkout.
 The proofs passed in three containers, and the six fuzz targets, `app_events` among them, ran 100,000 times each without a crash.
 Miri passed the tests of its four targets, and cargo-mutants caught 37 of the 42 mutants of the instrument encoder and counted the other five as unviable.
+The repair of the core radio after the fourth review changed covered files, so the four suites ran a third time from a detached worktree at that repair.
+The later repairs left the covered files as they were, and every suite passed with the same counts as before.
 
 ## Completion before device delivery
 
