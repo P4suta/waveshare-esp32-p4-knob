@@ -49,7 +49,7 @@ uint32_t knob_usb_failed(void);
  * The packets carry the count of downs that the sender read, and the device task discards them unsent after a later down. */
 bool knob_usb_midi_send(const uint8_t *packets, size_t count, uint32_t downs);
 
-/* Counts the transitions whose packets found no host on the instrument interface or no room for their first packet. */
+/* Counts the transitions whose packets found no host on the instrument interface, no room in the queue, or no room for their first packet. */
 uint32_t knob_usb_midi_failed(void);
 
 #define KNOB_USB_SERIAL_CHUNK 64

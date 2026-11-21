@@ -861,6 +861,19 @@ static void a_set_of_no_packet_or_of_too_many_or_past_a_full_queue_is_refused(vo
     REQUIRE(!knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
 }
 
+/* A set that finds the queue full counts as dropped, as the count promises. */
+static void a_set_past_a_full_queue_counts_as_dropped(void)
+{
+    start();
+    host_arrives();
+    for (int index = 0; index < MIDI_QUEUE_LENGTH; index++) {
+        REQUIRE(knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
+    }
+    uint32_t dropped = knob_usb_midi_failed();
+    REQUIRE(!knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
+    REQUIRE(knob_usb_midi_failed() == dropped + 1);
+}
+
 #define RUN(name)                         \
     do {                                  \
         name();                           \
@@ -897,5 +910,6 @@ int main(void)
     RUN(reports_abandoned_behind_a_busy_endpoint_leave_room_in_the_queue_and_never_leave);
     RUN(a_set_stamped_before_a_down_never_reaches_the_instrument_stream);
     RUN(a_set_of_no_packet_or_of_too_many_or_past_a_full_queue_is_refused);
+    RUN(a_set_past_a_full_queue_counts_as_dropped);
     return 0;
 }

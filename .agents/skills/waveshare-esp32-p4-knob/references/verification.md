@@ -1241,6 +1241,10 @@ The cable port stayed ready for those 10 to 50 ms, so each report of the window 
 The violated contract was the change rule of the link, which reports each departure and each return once.
 The case of the bus reset ran the reset and its end in one step, so no case sent a report inside the window.
 A refused report now ends the readiness until the next configuration, and its case failed before the change.
+The third review also found that a set refused by the full instrument queue counted nowhere, although the count of dropped sets promises it.
+A host that stops reading the instrument stream fills that queue, so the USB sheet would have shown no drop while every set dropped.
+The violated contract was that count, which the sheet shows.
+The case of the full queue checked the refusal and not the count, and the case of the count failed before the component counted the refusal.
 The second review found that a refused set of instrument packets counted nowhere, although the count of dropped sets promises to include it.
 It also found that a report in the input endpoint survived a suspend, and its late completion would have counted as the completion of the next delivery.
 The violated contracts were that count and the report port, and the component cases had taken the uncounted refusal for the expected outcome and modeled no completion.

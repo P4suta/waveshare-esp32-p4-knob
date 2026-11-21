@@ -93,7 +93,7 @@ impl UsbDevice {
         unsafe { sys::knob_usb_hid_abandon() }
     }
 
-    /// Counts the instrument sets that found no host on the interface or no room for their first packet.
+    /// Counts the instrument sets that found no host on the interface, no room in the queue, or no room for their first packet.
     #[must_use]
     pub fn midi_dropped(&self) -> u32 {
         // SAFETY: the function reads one atomic counter and takes no arguments.

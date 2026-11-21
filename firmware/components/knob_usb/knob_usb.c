@@ -343,7 +343,12 @@ bool knob_usb_midi_send(const uint8_t *packets, size_t count, uint32_t downs)
     }
     midi_set_t set = {.downs = downs, .count = (uint8_t)count};
     memcpy(set.packets, packets, count * sizeof set.packets[0]);
-    return xQueueSend(s_midi, &set, 0) == pdTRUE;
+    if (xQueueSend(s_midi, &set, 0) != pdTRUE) {
+        /* A set that finds no room in the queue counts as dropped too. */
+        atomic_fetch_add(&s_midi_failed, 1);
+        return false;
+    }
+    return true;
 }
 
 uint32_t knob_usb_midi_failed(void)
