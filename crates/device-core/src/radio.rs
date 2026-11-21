@@ -112,7 +112,7 @@ pub fn decode(bytes: &[u8]) -> Result<Hosts, RecordFault> {
 pub const fn address(chip: [u8; 6], host: RadioHost, count: u8) -> [u8; 6] {
     let [high, second, third, fourth, fifth, low] = chip;
     let mut moved = [
-        (high & !STATIC_BITS) | STATIC_BITS,
+        high | STATIC_BITS,
         second,
         third,
         fourth ^ host.number(),

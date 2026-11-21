@@ -76,6 +76,58 @@ fn each_slot_and_count_advertises_its_own_static_random_address() {
     }
 }
 
+/// A host keeps the bond of the address that it paired with, so each later build has to advertise the same address.
+#[test]
+fn each_slot_and_count_keeps_the_address_that_its_hosts_bonded() {
+    for (chip, host, count, kept) in [
+        (
+            CHIP,
+            RadioHost::Second,
+            3,
+            [0xD0, 0x20, 0x30, 0x42, 0x53, 0x60],
+        ),
+        // The slot and the count share bits with the bytes that they move.
+        (
+            [0xFF, 0x00, 0x7E, 0x43, 0x0F, 0x81],
+            RadioHost::Third,
+            5,
+            [0xFF, 0x00, 0x7E, 0x40, 0x0A, 0x81],
+        ),
+        // A random part of zeros moves its lowest bit, and one byte away from zeros moves nothing.
+        (
+            [0x00, 0x00, 0x00, 0x01, 0x00, 0x00],
+            RadioHost::First,
+            0,
+            [0xC0, 0x00, 0x00, 0x00, 0x00, 0x01],
+        ),
+        (
+            [0x00, 0x00, 0x00, 0x01, 0x00, 0x60],
+            RadioHost::First,
+            0,
+            [0xC0, 0x00, 0x00, 0x00, 0x00, 0x60],
+        ),
+        // A random part of ones moves its lowest bit, and one byte away from ones moves nothing.
+        (
+            [0xFF, 0xFF, 0xFF, 0xFE, 0xFF, 0xFF],
+            RadioHost::First,
+            0,
+            [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE],
+        ),
+        (
+            [0xFF, 0xFF, 0xFF, 0xFE, 0xFF, 0x60],
+            RadioHost::First,
+            0,
+            [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x60],
+        ),
+    ] {
+        assert_eq!(
+            address(chip, host, count),
+            kept,
+            "{chip:02x?} {host:?} {count}"
+        );
+    }
+}
+
 #[test]
 fn the_record_of_the_hosts_keeps_each_slot_and_refuses_damage() {
     let mut hosts = bonded(RadioHost::Second, 7, MAC_B);
@@ -319,6 +371,24 @@ fn a_central_that_met_an_earlier_advertising_is_dropped_before_the_moved_slot_ad
     assert_eq!(
         asks(&mut radio, RadioEvent::Disconnected),
         [RadioAsk::Advertise(advertised(RadioHost::Second, 0, true))]
+    );
+}
+
+#[test]
+fn an_unsecured_event_without_a_link_leaves_the_next_link_to_secure() {
+    let mut radio = Radio::new(CHIP, bonded(RadioHost::First, 0, MAC_A), RadioHost::First);
+    asks(&mut radio, RadioEvent::Choose(RadioHost::First));
+    asks(&mut radio, RadioEvent::Connected);
+    asks(&mut radio, RadioEvent::Disconnected);
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Unsecured),
+        [],
+        "the security of the lost link failed after its loss"
+    );
+    asks(&mut radio, RadioEvent::Connected);
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Secured(MAC_A)),
+        [RadioAsk::Link(true)]
     );
 }
 

@@ -1135,6 +1135,17 @@ The proofs passed in three containers, and the six fuzz targets, `app_events` am
 Miri passed the tests of its four targets, and cargo-mutants caught 37 of the 42 mutants of the instrument encoder and counted the other five as unviable.
 The repair of the core radio after the fourth review changed covered files, so the four suites ran a third time from a detached worktree at that repair.
 The later repairs left the covered files as they were, and every suite passed with the same counts as before.
+A sample of cargo-mutants over the radio module of the core tested its 92 mutants in two bounded containers on 2026-11-21, and 24 survived.
+Twenty-three survivors changed the derived address, and the tests had checked each address as static, distinct, and valid, without its bytes.
+One of those mutants couldn't change any output, because the derivation cleared the bits that it set next.
+The violated contract was the address of each slot, which a host keeps with its bond, so each later build has to derive the same bytes.
+The tests now pin the address of each slot and count for chips that exercise each moved byte and both adjustments of the random part.
+The derivation now sets the static bits in one operation.
+The last survivor dropped the link on an unsecured event without a link, which would have marked the next link as dropping until its loss.
+A test now shows that such an event asks nothing and that the next link secures.
+A rerun over the new tests caught 82 of the 89 mutants and counted the other seven as unviable, with no timeout.
+A mutant took about 8 s to build and test in a container of two processors.
+A container of the suite also spends about 95 s on the build of the xtask and the unmutated baseline.
 
 ## Completion before device delivery
 
