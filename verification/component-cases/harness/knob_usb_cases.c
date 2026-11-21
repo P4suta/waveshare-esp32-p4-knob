@@ -523,8 +523,8 @@ static void a_current_report_that_the_bus_refuses_counts_as_failed(void)
     REQUIRE(knob_usb_failed() == 1);
 }
 
-/* The stack closes every endpoint at the start of a bus reset and reports the reset at its end, so a report between them fails. */
-static void a_refused_report_ends_the_readiness_until_the_next_configuration(void)
+/* A host that clears a halt of the input endpoint leaves its claim set, so the stack refuses a report with no reset after it. */
+static void a_refused_report_counts_as_failed_and_keeps_both_interfaces_ready(void)
 {
     start();
     host_arrives();
@@ -533,14 +533,27 @@ static void a_refused_report_ends_the_readiness_until_the_next_configuration(voi
     REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
     device_step();
     REQUIRE(knob_usb_failed() == 1);
-    REQUIRE(!knob_usb_ready());
-    device_step();
-    REQUIRE(!knob_usb_ready());
-    uint32_t downs = knob_usb_downs();
-    bus.refuses = false;
-    host_resets_the_bus_and_configures_again();
     REQUIRE(knob_usb_ready());
-    REQUIRE(knob_usb_downs() == downs + 1);
+    REQUIRE(atomic_load(&s_midi_open));
+}
+
+/* The cleared halt frees the endpoint for the stack while the abandoned report stays armed, and the host takes it later. */
+static void a_refused_report_leaves_the_stamps_of_the_report_in_the_endpoint(void)
+{
+    start();
+    host_arrives();
+    bus.slow = true;
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    knob_usb_hid_abandon();
+    bus.busy = false;
+    bus.refuses = true;
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(knob_usb_failed() == 1);
+    uint32_t taken = knob_usb_taken();
+    tud_hid_report_complete_cb(0, press, sizeof press);
+    REQUIRE(knob_usb_taken() == taken);
 }
 
 static void a_report_longer_than_the_capacity_never_enters_the_queue(void)
@@ -891,7 +904,8 @@ int main(void)
     RUN(a_report_stamped_before_a_quick_return_never_leaves);
     RUN(only_the_current_report_behind_a_stale_one_leaves);
     RUN(a_current_report_that_the_bus_refuses_counts_as_failed);
-    RUN(a_refused_report_ends_the_readiness_until_the_next_configuration);
+    RUN(a_refused_report_counts_as_failed_and_keeps_both_interfaces_ready);
+    RUN(a_refused_report_leaves_the_stamps_of_the_report_in_the_endpoint);
     RUN(a_report_longer_than_the_capacity_never_enters_the_queue);
     RUN(serial_bytes_from_the_program_reach_the_reader_in_order);
     RUN(a_departure_drops_the_bytes_of_the_earlier_program);

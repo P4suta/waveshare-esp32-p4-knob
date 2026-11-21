@@ -1263,6 +1263,14 @@ The third review also found that a set refused by the full instrument queue coun
 A host that stops reading the instrument stream fills that queue, so the USB sheet would have shown no drop while every set dropped.
 The violated contract was that count, which the sheet shows.
 The case of the full queue checked the refusal and not the count, and the case of the count failed before the component counted the refusal.
+A fifth review found that the pinned stack also refuses a report after a host clears a halt of the input endpoint.
+The clear leaves the claim of the endpoint set, and no reset or configuration follows.
+The end of the readiness at a refusal then would have held the cable link down and refused every instrument set until the next plug-in.
+An abandoned press that waited in the endpoint could then have reached the host with no release after it.
+The same review found that the component stamped the endpoint before the stack accepted a report, so a late completion counted for a refused report.
+The violated contracts were the change rule of the link and the report port, and the case of the refusal had modeled the reset window alone.
+A refusal again counts as a failure and ends no readiness, and only an accepted report stamps the endpoint.
+The cases of both failed before the change, and a bus reset again shows a down and an up for each report that its window refuses.
 The second review found that a refused set of instrument packets counted nowhere, although the count of dropped sets promises to include it.
 It also found that a report in the input endpoint survived a suspend, and its late completion would have counted as the completion of the next delivery.
 The violated contracts were that count and the report port, and the component cases had taken the uncounted refusal for the expected outcome and modeled no completion.

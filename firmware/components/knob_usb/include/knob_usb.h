@@ -30,7 +30,7 @@ bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t lengt
 void knob_usb_hid_abandon(void);
 
 /* Reports whether a host has configured the device, the device task counted the down of that configuration, and the bus runs without a suspend.
- * A report that the bus refuses ends the readiness until the next configuration, because the bus refuses one only during a reset. */
+ * A refused report ends no readiness, because the bus also refuses one after a host clears a halt of the input endpoint. */
 bool knob_usb_ready(void);
 
 /* Counts the input reports that the host took since the start, wrapping at the end of the range. */
