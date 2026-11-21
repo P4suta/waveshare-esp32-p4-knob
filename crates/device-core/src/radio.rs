@@ -154,6 +154,8 @@ pub enum RadioEvent {
     Pair,
     /// A central connected.
     Connected,
+    /// A central connected to an advertising that a later choice or pairing replaced, so the link met the earlier state.
+    StaleCentral,
     /// The link to the central dropped.
     Disconnected,
     /// The central asked to pair.
@@ -222,6 +224,8 @@ pub struct Radio {
     connected: bool,
     /// The chosen host holds a secure link and can take reports.
     secured: bool,
+    /// The radio asked to drop the link, so a security event of that link changes nothing until its loss.
+    dropping: bool,
     /// The radio advertises nothing until the runtime chooses, so the first choice advertises even the slot that the radio started with.
     awaiting_choice: bool,
 }
@@ -236,6 +240,7 @@ impl Radio {
             pairing: false,
             connected: false,
             secured: false,
+            dropping: false,
             awaiting_choice: true,
         }
     }
@@ -286,25 +291,42 @@ impl Radio {
                 self.moved(&mut asks);
             }
             RadioEvent::Connected => self.connected = true,
+            RadioEvent::StaleCentral => {
+                self.connected = true;
+                self.drop_link(&mut asks);
+            }
             RadioEvent::Disconnected => {
                 if self.secured {
                     asks.push(RadioAsk::Link(false));
                 }
                 self.connected = false;
                 self.secured = false;
+                self.dropping = false;
                 asks.push(RadioAsk::Advertise(self.advertisement()));
             }
+            RadioEvent::SecurityRequest if self.dropping => asks.push(RadioAsk::Accept(false)),
             RadioEvent::SecurityRequest => asks.push(RadioAsk::Accept(self.accepting())),
+            RadioEvent::Secured(_) | RadioEvent::Unsecured if self.dropping => {}
             RadioEvent::Secured(peer) if self.accepting() => self.bond(peer, &mut asks),
             RadioEvent::Secured(peer) if self.slot().peer == Some(peer) => {
                 self.secured = true;
                 asks.push(RadioAsk::Link(true));
             }
-            RadioEvent::Secured(_) => asks.push(RadioAsk::Disconnect),
-            RadioEvent::Unsecured if self.connected => asks.push(RadioAsk::Disconnect),
+            RadioEvent::Secured(_) => self.drop_link(&mut asks),
+            RadioEvent::Unsecured if self.connected => self.drop_link(&mut asks),
             RadioEvent::Unsecured => {}
         }
         asks
+    }
+
+    /// Asks to drop the link, which secures nothing until its loss.
+    fn drop_link(&mut self, asks: &mut RadioAsks) {
+        if self.secured {
+            asks.push(RadioAsk::Link(false));
+        }
+        self.secured = false;
+        self.dropping = true;
+        asks.push(RadioAsk::Disconnect);
     }
 
     /// Drops the link before the radio moves, or advertises the moved slot at once without a link.
@@ -312,11 +334,7 @@ impl Radio {
     /// The advertising of a moved slot waits for the loss that the disconnect asks for.
     fn moved(&mut self, asks: &mut RadioAsks) {
         if self.connected {
-            if self.secured {
-                asks.push(RadioAsk::Link(false));
-            }
-            self.secured = false;
-            asks.push(RadioAsk::Disconnect);
+            self.drop_link(asks);
         } else {
             asks.push(RadioAsk::Advertise(self.advertisement()));
         }

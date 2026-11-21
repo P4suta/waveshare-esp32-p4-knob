@@ -510,10 +510,21 @@ impl Host {
     }
 
     /// Stops any advertising, sets the address of the slot, and advertises it.
-    fn advertise(&mut self, advertisement: Advertisement) -> Result<(), EspError> {
+    ///
+    /// The radio of the core asks for an advertising only without a known central.
+    /// A central that the stack holds after the stop connected to the earlier advertising, so the radio drops it, and its loss advertises again.
+    fn advertise(
+        &mut self,
+        advertisement: Advertisement,
+        reports: &SyncSender<(u32, bool)>,
+    ) -> Result<(), EspError> {
         // A radio that doesn't advertise refuses the stop, which the change of address needs anyway.
         if self.gap.stop_advertising().is_ok() {
             self.await_event(|event| matches!(event, Stack::AdvertisingStopped));
+        }
+        if self.hid.central().is_some() {
+            self.take(RadioEvent::StaleCentral, reports);
+            return Ok(());
         }
         ble::set_static_address(advertisement.address)?;
         self.await_event(|event| matches!(event, Stack::AddressSet));
@@ -549,7 +560,7 @@ impl Host {
                     Some(central) => self.gap.disconnect(central.into()),
                     None => Ok(()),
                 },
-                RadioAsk::Advertise(advertisement) => self.advertise(advertisement),
+                RadioAsk::Advertise(advertisement) => self.advertise(advertisement, reports),
                 RadioAsk::Accept(accept) => match self.peer {
                     Some(peer) => self.gap.security_rsp(peer, accept),
                     None => Ok(()),

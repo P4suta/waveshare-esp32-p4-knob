@@ -141,7 +141,18 @@ fn a_bonded_slot_refuses_a_pairing_and_a_stranger() {
     );
     assert_eq!(
         asks(&mut radio, RadioEvent::Secured(MAC_A)),
-        [RadioAsk::Link(true)]
+        [],
+        "the link that the radio drops secures nothing"
+    );
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Disconnected),
+        [RadioAsk::Advertise(advertised(RadioHost::First, 2, false))]
+    );
+    assert_eq!(asks(&mut radio, RadioEvent::Connected), []);
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Secured(MAC_A)),
+        [RadioAsk::Link(true)],
+        "the peer of the bond secures its own link"
     );
 }
 
@@ -243,6 +254,71 @@ fn a_pairing_with_the_same_peer_forgets_no_bond() {
             RadioAsk::Keep(bonded(RadioHost::First, 2, MAC_A)),
             RadioAsk::Link(true)
         ]
+    );
+}
+
+#[test]
+fn a_link_that_a_pairing_asked_to_drop_secures_nothing() {
+    let mut radio = Radio::new(CHIP, bonded(RadioHost::First, 2, MAC_A), RadioHost::First);
+    asks(&mut radio, RadioEvent::Choose(RadioHost::First));
+    asks(&mut radio, RadioEvent::Connected);
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Pair),
+        [RadioAsk::Disconnect],
+        "the pairing drops the central whose stored key hasn't secured the link yet"
+    );
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Secured(MAC_A)),
+        [],
+        "the stored key completes before the loss and bonds nothing"
+    );
+    assert_eq!(
+        asks(&mut radio, RadioEvent::SecurityRequest),
+        [RadioAsk::Accept(false)]
+    );
+    assert_eq!(radio.hosts(), bonded(RadioHost::First, 2, MAC_A));
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Disconnected),
+        [RadioAsk::Advertise(advertised(RadioHost::First, 3, true))]
+    );
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Connected),
+        [],
+        "the next central meets the pairing"
+    );
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Secured(MAC_B)),
+        [
+            RadioAsk::Forget(MAC_A),
+            RadioAsk::Keep(bonded(RadioHost::First, 3, MAC_B)),
+            RadioAsk::Link(true)
+        ]
+    );
+}
+
+#[test]
+fn a_central_that_met_an_earlier_advertising_is_dropped_before_the_moved_slot_advertises() {
+    let mut radio = Radio::new(CHIP, bonded(RadioHost::First, 2, MAC_A), RadioHost::First);
+    asks(&mut radio, RadioEvent::Choose(RadioHost::First));
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Choose(RadioHost::Second)),
+        [RadioAsk::Advertise(advertised(RadioHost::Second, 0, true))]
+    );
+    assert_eq!(
+        asks(&mut radio, RadioEvent::StaleCentral),
+        [RadioAsk::Disconnect],
+        "the host of the first slot connected before the stop of its advertising"
+    );
+    assert_eq!(asks(&mut radio, RadioEvent::Connected), []);
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Secured(MAC_A)),
+        [],
+        "the empty slot takes no bond from the dropped link"
+    );
+    assert_eq!(radio.hosts(), bonded(RadioHost::First, 2, MAC_A));
+    assert_eq!(
+        asks(&mut radio, RadioEvent::Disconnected),
+        [RadioAsk::Advertise(advertised(RadioHost::Second, 0, true))]
     );
 }
 

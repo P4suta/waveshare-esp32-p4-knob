@@ -1219,6 +1219,15 @@ A choice or a pairing that met a waiting connection found the core radio without
 The connected central would have stayed, and an empty moved slot would have bonded a host that never asked to pair.
 The violated contract was the choice and the pairing of the radio port, as in the record before.
 The thread now reads the events before each order, and no host test runs the thread, so no test shows the order of its steps.
+A fourth review found three paths by which the earlier host of a slot could still bond in a moved slot or at a new count.
+The core judged every security event by its present state.
+A stored key that completed after a choice or a pairing asked to drop its link then met the moved state.
+A central that connected to the earlier advertising before its stop reached the core only after the move.
+A loss read in the pass of a pairing order advertised the earlier count for a few milliseconds before the pairing advertised the next count.
+The violated contract was the choice and the pairing of the radio port, as in the records before.
+The core tests took each security event on a link that the core still served, and no host test runs the thread, so no check met the paths.
+A link that the core asked to drop now secures nothing until its loss, and the thread drops a central that it finds after the stop of an advertising.
+The core tests of both rules failed first, and a fourth path, a second central under the first one, needs a controller state that no source names.
 Both reviews found that the broker thread dropped a connected client without the retained `offline` of the knob.
 A stop that waited on a full queue followed an `offline` that the same queue had refused, and a profile write ended the run without that message.
 The violated contract was the availability of the knob, whose retained status names `offline` whenever no client holds its connection.
