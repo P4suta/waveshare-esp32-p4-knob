@@ -333,6 +333,8 @@ A choice or a pairing that the full queue of the thread refused waits in the por
 The held order rule of the board crate keeps the last such order alone, because each choice or pairing supersedes the ones before it.
 Each pairing order carries the host that the port chose last, and the thread chooses that host before it pairs.
 A pairing that replaced a held choice then pairs the chosen host.
+The pairing steps of the board crate keep the advertising of the pairing alone and one disconnect.
+No bonded host of an earlier count then reconnects between the choice and the pairing.
 A send orders one numbered report and waits up to 5 s for the thread to answer whether the input profile took it.
 The profile returns after the confirmation event of the stack over Bluetooth Low Energy, and after the stack queued the report over Classic Bluetooth.
 The profile ignores the status of that event, so a notification that the stack failed after it took the report still counts as taken.

@@ -38,6 +38,7 @@ use esp_idf_svc::{
 use p4knob_bsp::{
     link::{LinkLevel, LinkWatch},
     order::{Held as HeldOrder, Placed},
+    radio::pair,
 };
 use std::{
     collections::VecDeque,
@@ -537,7 +538,12 @@ impl Host {
     /// Carries out the asks of one event of the radio of the core, in order.
     fn take(&mut self, event: RadioEvent, reports: &SyncSender<(u32, bool)>) {
         let asks = self.radio.take(event);
-        for ask in asks.as_slice() {
+        self.carry(asks.as_slice(), reports);
+    }
+
+    /// Carries out asks of the radio of the core, in order.
+    fn carry(&mut self, asks: &[RadioAsk], reports: &SyncSender<(u32, bool)>) {
+        for ask in asks {
             let done = match *ask {
                 RadioAsk::Disconnect => match self.hid.central() {
                     Some(central) => self.gap.disconnect(central.into()),
@@ -633,9 +639,8 @@ fn serve(
                 host: chosen,
             }) => {
                 host.generation = generation;
-                // The choice of the host goes first, and the radio of the core ignores it when that host is the chosen one.
-                host.take(RadioEvent::Choose(chosen), reports);
-                host.take(RadioEvent::Pair, reports);
+                let steps = pair(&mut host.radio, chosen);
+                host.carry(steps.as_slice(), reports);
             }
             Ok(Order::Report { number, report }) => {
                 let taken = host.deliver(number, report);

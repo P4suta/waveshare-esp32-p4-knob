@@ -10,6 +10,7 @@ pub mod haptics;
 pub mod link;
 pub mod order;
 pub mod pins;
+pub mod radio;
 pub mod sampling;
 pub mod stack;
 pub mod timing;

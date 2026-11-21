@@ -1194,6 +1194,12 @@ The core tests began each case from a radio that the thread had already advertis
 A second review found that a pairing replaced a held choice of the radio port and would have paired the earlier host.
 The violated contract was the pairing of the radio port, which forgets the bond of the chosen host alone.
 Each pairing order now carries the host that the port chose last.
+A third review found that the thread took that choice before each pairing, and the core radio ends a waiting pairing at a choice.
+A second press of the pairing row would then have advertised the earlier count of the slot for a few milliseconds.
+Its bonded host could have reconnected and bonded again once the pairing resumed, and a replaced choice of another host opened the same gap.
+The violated contract was the pairing of the radio port, whose advertising keeps the earlier host out of the slot.
+The core tests take one event at a time, and no host test runs the thread, so no check met the two advertisings of one order.
+The tests of the pairing steps of the board crate came first, and the steps keep the advertising of the pairing alone.
 The same review found that a congested Bluetooth stack would have started a loop of downs, ups, and refused releases without a pause.
 The adapter counted each refusal as a lost report at once, while a congested stack refuses a notification for a moment.
 The violated contract was the report port, which counts a report as lost only when the link can't deliver it.
