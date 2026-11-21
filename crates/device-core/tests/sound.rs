@@ -6,16 +6,26 @@ const PEAK: i16 = 5_000;
 /// The samples over which a tone rises and falls.
 const RAMP: u32 = 16;
 
+/// More fills than any row of the tests needs, so a voice that never ends fails instead of running on.
+const MOST_FILLS: usize = 100_000;
+
 fn samples(tones: &[Tone], rate: u32, peak: i16, ramp: u32, chunk: usize) -> Vec<i16> {
     let mut voice = Voice::new(tones, rate, peak, ramp);
     let mut all = Vec::new();
     let mut buffer = [0_i16; 256];
+    let mut fills = 0;
     loop {
         let written = voice.fill(&mut buffer[..chunk]);
         if written == 0 {
             return all;
         }
         all.extend_from_slice(&buffer[..written]);
+        fills += 1;
+        assert!(
+            fills < MOST_FILLS,
+            "the voice wrote {} samples and never ended",
+            all.len()
+        );
     }
 }
 

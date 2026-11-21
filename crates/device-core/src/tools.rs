@@ -522,9 +522,7 @@ impl Tools {
 
     /// Moves every tool to an instant and reports whether a countdown, a phase, or the alarm ended.
     pub fn advance(&mut self, at: Micros, alarm: Alarm) -> bool {
-        if at.0 > self.now.0 {
-            self.now = at;
-        }
+        self.now = Micros(self.now.0.max(at.0));
         self.stopwatch.advance(at);
         let counted = self.countdown.advance(at);
         let phased = self.focus.advance(at);

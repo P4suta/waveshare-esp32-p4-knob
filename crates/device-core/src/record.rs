@@ -45,21 +45,22 @@ pub enum RecordFault {
 #[must_use]
 pub const fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
-    let mut index = 0;
-    while index < bytes.len() {
-        crc ^= bytes[index] as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            crc = if crc & 1 == 1 {
-                (crc >> 1) ^ CRC_POLYNOMIAL
-            } else {
-                crc >> 1
-            };
-            bit += 1;
-        }
-        index += 1;
+    let mut rest = bytes;
+    while let [first, tail @ ..] = rest {
+        crc ^= *first as u32;
+        crc = shift(shift(shift(shift(shift(shift(shift(shift(crc))))))));
+        rest = tail;
     }
     !crc
+}
+
+/// Shifts the checksum by one bit of the polynomial division.
+const fn shift(crc: u32) -> u32 {
+    if crc & 1 == 1 {
+        (crc >> 1) ^ CRC_POLYNOMIAL
+    } else {
+        crc >> 1
+    }
 }
 
 /// Appends the fields of a record body and remembers whether the output ran out.
