@@ -1306,6 +1306,13 @@ No check reads the bootloader or a device, so the wrong line passed every gate u
 The descriptor of every built image names the project `libespidf`, so the check can't tell the `knob` program from the bring-up program.
 No session has seen the instrument interface on a Mac or the stream of a host app that reads it.
 No device has shown the USB sheet, so no session has compared its counters with the reports that a host took.
+One defect of the pinned stack stays open, which a last read of the cable repairs found.
+A host that sets and then clears a halt of the input endpoint leaves the claim of that endpoint set.
+The stall flushes the armed report without a completion, and the clear removes the busy and stalled bits alone.
+The stack then refuses every later report while the port reads ready.
+The cable link then shows a down and an up for each report until the next reset or configuration.
+Ordinary hosts set no halt on an interrupt input endpoint, so compliance tools and raw requests trigger it.
+The component leaves it open, because a release of the claim would reach into the private interface of the stack.
 No device has shown the card page or mounted a card through the card component, and no session has shared regulator channel 4 with the radio.
 No device has shown the host link page or the profiles page, so no session has compared their lines with what `knobctl` sent and wrote.
 No device has shown the dial of a host or the sheet `Gauges`, and no hand has turned the knob under a dial of a host.
