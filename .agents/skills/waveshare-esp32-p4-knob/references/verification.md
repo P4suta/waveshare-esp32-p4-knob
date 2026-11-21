@@ -1149,9 +1149,36 @@ A container of the suite also spends about 95 s on the build of the xtask and th
 The new tests changed covered files, so the four suites ran a fourth time from a detached worktree at that commit.
 Every suite passed with the same counts as before, and the run took 48 minutes in 17 containers.
 A survey of every mutant of the core then found mutants whose tests fail after 20 to 30 s while other projects load the host.
-The default lower bound of 20 s on the test timeout reported them as timeouts, and a rerun with 120 s caught each of them.
+The default lower bound of 20 s on the test timeout reported them as timeouts.
+A rerun with 120 s stopped at the limit of its container, so its partial outcomes count as no evidence.
+A rerun at 60 s in four completed containers caught each of the three, along with every mutant of the wait after failed joins.
 The mutation suite now takes round-robin sharding, so the slow mutants of one function spread across the shards.
 It also sets the lower bound of the test timeout to 60 s, and its command test failed on the earlier words.
+The survey ran each of the 2,118 mutants of the core at `91528cc` in 72 round-robin shards, two containers at a time, and every shard completed.
+It caught 1,621 mutants, counted 389 as unviable, and left 83 missed and 25 timed out.
+The survivors fell into four families: comparisons whose equal case changes nothing, counted loops that a mutant stops forever, compile-time loops, and boundaries that no test reached.
+Local issues 156 to 165 repaired the families with tests or rewrites.
+A bounded rerun of each changed function caught every mutant or counted it as unviable.
+The rewrites removed two compile-time assertions whose properties tests check, the guard of the press, and the bit form of the owed releases.
+In `angle.rs`, `Angle::after` and `sines` left one survivor each.
+In `app.rs`, `App::pass` and `App::repair` left one each, `App::press` left three, and `App::complete` left seven.
+In `binding.rs`, `Profile::changed` left one, and `diagnostics.rs` left one in `per_second`.
+The debug forms of `Host`, `Secret`, `Broker`, and `LineBuffer` in `broker.rs` and `console.rs` left one each.
+In `hid.rs`, `Axis::clamped` left two, and `Buttons::with` and `Payload::of` left one each.
+In `host.rs`, `Dial::share` left five and `Dial::with_value` left two.
+In `input/contact.rs`, `Contact::swipe` left three and `Panel::contains` left one.
+In `input/knob.rs`, a guard of `KnobDecoder::sample` left one.
+In `input/target.rs`, `Target::shortest_side` left one and `Target::lies_on` left seven.
+In `layout.rs`, the clamps of `ring`, `grid`, and `page` left one each, `list` left three, and `pixel_at` left four.
+In `profile.rs`, `write_layer` left one and the constant of the flags left three.
+In `pump.rs`, the getter of the longest run left two, `Owed::with` left one, and `ReportPump::queue` left two.
+In `settings.rs`, `Setting::with` left one and the compile-time loop of the quiet times left six.
+In `sound.rs`, `Voice::sample` left one and `samples_of` left two.
+In `tools.rs`, `passed` and `Tools::advance` left one each, and `Countdown::start` and `Tools::step` left two each.
+In `update.rs`, `Revision::full` left two, and in `wifi.rs`, `wait_after` left two.
+The timeouts came from `Profile::assemble`, `PeakLevel::of`, `KeyboardReport::chord`, `Gestures::follow`, `Target::contains`, `Target::lies_on`, and two mutants of `Panel::contains`.
+More timeouts came from `ring`, `grid`, `page`, `hit`, `NodeName::of`, `Owed::every`, `Owed::take`, `Setting::nearest`, and two mutants of `crc32`.
+The last ones came from `Voice::next`, `Voice::length`, `Voice::fill`, two mutants of `samples_of`, the minutes of a day, and `Tools::fire`.
 
 ## Completion before device delivery
 
