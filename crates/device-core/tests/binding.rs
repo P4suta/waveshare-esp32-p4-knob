@@ -465,7 +465,7 @@ fn layer_changes_wrap_at_both_ends() {
 }
 
 #[test]
-fn a_change_from_a_missing_layer_leads_home() {
+fn a_change_from_or_to_a_missing_layer_leads_home() {
     let built = profile(&[layer("One"), layer("Two"), layer("Three")], &[], 1);
     let changed = |current, change| {
         built
@@ -474,6 +474,12 @@ fn a_change_from_a_missing_layer_leads_home() {
     };
     assert_eq!(changed(7, LayerChange::Next), Ok(1));
     assert_eq!(changed(7, LayerChange::Previous), Ok(1));
+    assert_eq!(
+        changed(0, LayerChange::To(3)),
+        Ok(1),
+        "the layer just past the last one is missing"
+    );
+    assert_eq!(changed(0, LayerChange::To(u8::MAX)), Ok(1));
 }
 
 fn hold() -> Hold {

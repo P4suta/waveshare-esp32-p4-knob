@@ -206,6 +206,15 @@ fn a_target_lies_on_the_panel_when_each_of_its_pixels_does() {
             height: 465 - offset,
         });
     }
+    // A disc that crosses the edge in one quarter alone shows the look at that quarter.
+    for (x, y) in [(127, 127), (339, 127), (127, 339), (339, 339)] {
+        for radius in [80, 82, 84, 86, 90] {
+            targets.push(Target::Disc {
+                center: Point { x, y },
+                radius,
+            });
+        }
+    }
     targets.push(Target::Box {
         left: 0,
         top: 0,

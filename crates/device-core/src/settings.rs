@@ -486,29 +486,6 @@ impl Setting {
     }
 }
 
-// Each pair of offered quiet times makes valid settings, so a kept choice never breaks the record.
-const _: () = {
-    let mut dim = 0;
-    while dim < Setting::DimAfter.choices() {
-        let mut sleep = 0;
-        while sleep < Setting::SleepAfter.choices() {
-            assert!(
-                Settings::new(
-                    Settings::DEFAULT.brightness,
-                    Setting::DimAfter.quiet_s(dim),
-                    Setting::SleepAfter.quiet_s(sleep),
-                    Settings::DEFAULT.haptics,
-                    Settings::DEFAULT.layout,
-                    Settings::DEFAULT.rotation,
-                )
-                .is_some()
-            );
-            sleep += 1;
-        }
-        dim += 1;
-    }
-};
-
 /// Writes the settings as one record and returns its length.
 ///
 /// # Errors

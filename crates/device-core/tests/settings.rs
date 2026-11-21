@@ -217,13 +217,21 @@ fn the_quiet_times_offer_never_and_rising_times_and_every_pair_stays_valid() {
     assert_eq!(dims.map(Settings::dim_after_s), [0, 10, 20, 30, 45]);
     let sleeps = choices.map(|choice| Setting::SleepAfter.with(Settings::DEFAULT, choice));
     assert_eq!(sleeps.map(Settings::sleep_after_s), [0, 60, 120, 300, 600]);
-    for dim in choices {
-        for sleep in choices {
+    for dim in 0..Setting::DimAfter.choices() {
+        for sleep in 0..Setting::SleepAfter.choices() {
             let pair =
                 Setting::DimAfter.with(Setting::SleepAfter.with(Settings::DEFAULT, sleep), dim);
             assert!(
                 settings(pair.dim_after_s(), pair.sleep_after_s()).is_some(),
                 "{dim} {sleep}"
+            );
+            assert!(
+                settings(
+                    Setting::DimAfter.quiet_s(dim),
+                    Setting::SleepAfter.quiet_s(sleep)
+                )
+                .is_some(),
+                "{dim} {sleep} as offered"
             );
         }
     }

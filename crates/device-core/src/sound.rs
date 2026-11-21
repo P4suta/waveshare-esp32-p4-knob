@@ -84,14 +84,10 @@ impl<'a> Voice<'a> {
 
     /// How many samples a row of tones takes.
     #[must_use]
-    pub const fn length(tones: &[Tone], sample_hz: u32) -> u32 {
-        let mut total = 0_u32;
-        let mut index = 0;
-        while index < tones.len() {
-            total = total.saturating_add(samples_of(tones[index], sample_hz));
-            index += 1;
-        }
-        total
+    pub fn length(tones: &[Tone], sample_hz: u32) -> u32 {
+        tones.iter().fold(0, |total, tone| {
+            total.saturating_add(samples_of(*tone, sample_hz))
+        })
     }
 
     /// Writes the next samples and returns how many it wrote, which is zero after the last tone.

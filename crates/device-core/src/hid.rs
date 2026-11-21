@@ -408,16 +408,11 @@ impl Payload {
     pub const CAPACITY: usize = KeyboardReport::BYTES;
 
     const fn of<const N: usize>(encoded: [u8; N]) -> Self {
+        const { assert!(N <= Self::CAPACITY, "every report fits the payload") };
         let mut bytes = [0; Self::CAPACITY];
-        let mut index = 0;
-        while index < N && index < Self::CAPACITY {
-            bytes[index] = encoded[index];
-            index += 1;
-        }
-        Self {
-            bytes,
-            length: index,
-        }
+        let (head, _) = bytes.split_at_mut(N);
+        head.copy_from_slice(&encoded);
+        Self { bytes, length: N }
     }
 
     #[must_use]

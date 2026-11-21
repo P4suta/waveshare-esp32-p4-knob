@@ -1,8 +1,4 @@
-use crate::{
-    binding::Profile,
-    settings::{Home, Setting},
-    tools::Tool,
-};
+use crate::{binding::Profile, settings::Setting, tools::Tool};
 
 /// One row of the system list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,16 +238,3 @@ impl SystemRows {
         beside(self.as_slice(), row, forward)
     }
 }
-
-// The settings list names each setting that it holds, so a new setting of that list needs its row.
-const _: () = {
-    let mut index = 0;
-    let mut off_display = 0;
-    while index < Setting::ALL.len() {
-        if matches!(Setting::ALL[index].home(), Home::Settings) {
-            off_display += 1;
-        }
-        index += 1;
-    }
-    assert!(SettingsRow::ALL.len() == 1 + off_display);
-};

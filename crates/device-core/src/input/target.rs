@@ -64,21 +64,19 @@ impl Target {
 
     /// Reports whether every pixel of the target lies on the round panel.
     #[must_use]
-    pub const fn lies_on(self, panel: Panel) -> bool {
+    pub fn lies_on(self, panel: Panel) -> bool {
         match self {
             Self::Disc { center, radius } => {
-                let reach = radius as i64;
-                let mut down = -reach;
-                while down <= reach {
+                let reach = i64::from(radius);
+                let (x, y) = (i64::from(center.x), i64::from(center.y));
+                // Each row mirrors the row as far on the other side of the middle, so each quarter needs a look of its own.
+                (0..=reach).all(|down| {
                     let across = (reach * reach - down * down).isqrt();
-                    if !on(panel, center.x as i64 - across, center.y as i64 + down)
-                        || !on(panel, center.x as i64 + across, center.y as i64 + down)
-                    {
-                        return false;
-                    }
-                    down += 1;
-                }
-                true
+                    on(panel, x - across, y - down)
+                        && on(panel, x + across, y - down)
+                        && on(panel, x - across, y + down)
+                        && on(panel, x + across, y + down)
+                })
             }
             Self::Box {
                 left,
