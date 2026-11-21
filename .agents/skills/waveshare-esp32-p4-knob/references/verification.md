@@ -1259,6 +1259,20 @@ The read also found that the profile learns of a connection at the first of thre
 Those are the first data, the change of encryption, and the end of the version and feature exchange, and the references had named the last.
 Each exchange takes a round trip of the link layer, and the specification permits connection intervals up to 4 s.
 A central at a long interval can still reach the profile after the look, so that window stays open.
+One read of the pairing code of the stack in the framework release `v5.5.6` found that the input profile starts the security of each connection.
+The stack then completes a pairing that the central answers, and it raises no security request for the radio to refuse.
+A slot with a bond refuses a pairing when the central starts it before the profile.
+In the other order, the core drops the link at its security event, and the stack keeps the keys of the peer.
+The built configuration keeps 15 bonds, and the stack evicts the oldest disconnected bond beyond that, so strangers could evict the bond of a slot host.
+The stack keeps one bond for each peer, so a host of another slot that pairs at a bonded slot loses the keys of its own slot.
+The core still lists that host in its own slot.
+The violated contract was the refusal of a pairing at a slot with a bond, which the references and the host address record stated.
+No read had covered the pairing code of the stack, and no test runs the thread, so no check met the order.
+The defect stays open, because a repair that forgets a dropped peer needs the stack to report the same address at a pairing and at a reconnection.
+No source shows that for a central with a resolvable private address, and a mismatch would delete the bond of a slot host.
+The stack can mark a bond as excepted from its eviction, which would protect the slot hosts without deleting keys.
+The first device session records whether a Mac sends a security request and which address the stack reports at each event.
+The variant on the framework release `v6.1` stays unread on this point.
 Both reviews found that the broker thread dropped a connected client without the retained `offline` of the knob.
 A stop that waited on a full queue followed an `offline` that the same queue had refused, and a profile write ended the run without that message.
 The violated contract was the availability of the knob, whose retained status names `offline` whenever no client holds its connection.

@@ -612,6 +612,7 @@ impl Host {
     fn stacked(&mut self, event: Stack) -> Option<RadioEvent> {
         match event {
             Stack::SecurityRequest(peer) => {
+                log::info!("radio security request of {peer}");
                 self.peer = Some(peer);
                 Some(RadioEvent::SecurityRequest)
             }
@@ -620,11 +621,13 @@ impl Host {
                 random,
                 success,
             } => Some(if success {
+                log::info!("radio security of {address}, random {random}");
                 RadioEvent::Secured(Peer {
                     random,
                     address: address.into(),
                 })
             } else {
+                log::info!("radio security of {address} failed, random {random}");
                 RadioEvent::Unsecured
             }),
             Stack::AdvertisingStopped

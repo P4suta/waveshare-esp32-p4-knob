@@ -318,7 +318,9 @@ The thread advertises nothing at its start, and the first choice of the runtime 
 The radio of the core decides the address of each slot, each pairing and bond, and the link, as the [host address decision record](../../../../docs/adr/give-each-radio-host-an-address-of-its-own-and-a-fresh-one-for-each-pairing.md) states.
 Each slot advertises its own static random address, which the core derives from the base address of the chip, the slot, and a pairing count.
 An empty slot and a pairing accept a new host and let hosts that look for a new device find the slot.
-A slot with a bond refuses a pairing and drops a peer of another bond.
+A slot with a bond refuses a pairing that the central starts and drops a peer of another bond.
+The input profile starts the security of each connection, and the stack then completes a pairing that the central answers without a security request for the radio.
+The core drops such a link at its security event, and the stack keeps the keys of that peer, which the verification reference records as an open defect.
 A pairing advertises the next count of the slot, so the earlier host can't reconnect into it, and the earlier bond stays until a new host bonds.
 The stack keeps one bond for each peer, so a peer that bonds a second slot leaves its first one.
 The thread changes the address after the stack confirms the stop of the advertising, because the stack refuses a new address while it advertises.
@@ -335,7 +337,7 @@ Each pairing order carries the host that the port chose last, and the thread cho
 A pairing that replaced a held choice then pairs the chosen host.
 The pairing steps of the board crate keep the advertising of the pairing alone and one disconnect.
 No bonded host of an earlier count then reconnects between the choice and the pairing.
-A link that the radio of the core asked to drop secures nothing until its loss, and a pairing request on that link meets a refusal.
+A link that the radio of the core asked to drop secures nothing until its loss, and a pairing request that the central starts on that link meets a refusal.
 A stored key that completes after a choice or a pairing then bonds no host.
 The thread looks for a central after it stops an advertising and before it advertises a moved state.
 A central found then connected to the earlier advertising, so the radio drops it, and its loss advertises the moved state.

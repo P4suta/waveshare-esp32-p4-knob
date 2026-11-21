@@ -248,6 +248,8 @@ Write whether the pairing asked for a code and how long the first report took af
 Keep `Host 2`, pair a second host, and then keep `Host 1` again.
 Write whether the first Mac reconnects and how long its first report takes.
 Choose `Pair` on `Host 1`, and check that the first Mac stays out until it pairs again.
+Write whether the console shows `radio security request` at each pairing, because the input profile starts the security of each connection.
+Write the address and the address type of each `radio security` line at the pairing and at the next reconnection of the same Mac.
 Flip the plug back to the USB side, and check that the reports return to the cable.
 
 ## Dial of a host
