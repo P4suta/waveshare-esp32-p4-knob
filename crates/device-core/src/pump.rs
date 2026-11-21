@@ -11,43 +11,40 @@ struct Run {
     ends: bool,
 }
 
-/// The report identifiers whose release goes out before any press.
+/// The report identifiers whose release goes out before any press, with one flag for each identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Owed(u8);
+struct Owed([bool; ReportId::ALL.len()]);
 
 impl Owed {
-    const NONE: Self = Self(0);
+    const NONE: Self = Self([false; ReportId::ALL.len()]);
+    const EVERY: Self = Self([true; ReportId::ALL.len()]);
 
-    const fn bit(id: ReportId) -> u8 {
-        1 << id as u8
+    /// The place of the flag of an identifier, in the order of [`ReportId::ALL`].
+    const fn place(id: ReportId) -> usize {
+        match id {
+            ReportId::Keyboard => 0,
+            ReportId::Consumer => 1,
+            ReportId::Pointer => 2,
+        }
     }
 
-    /// Owes the release of an identifier whose release isn't owed yet.
-    const fn with(self, id: ReportId) -> Self {
-        debug_assert!(!self.holds(id), "a release is owed once");
-        Self(self.0 + Self::bit(id))
+    /// Owes the release of an identifier, which stays owed once if it already was.
+    const fn with(mut self, id: ReportId) -> Self {
+        self.0[Self::place(id)] = true;
+        self
     }
 
     const fn holds(self, id: ReportId) -> bool {
-        self.0 & Self::bit(id) != 0
-    }
-
-    const fn every() -> Self {
-        let mut owed = Self::NONE;
-        let mut rest: &[ReportId] = &ReportId::ALL;
-        while let [id, later @ ..] = rest {
-            owed = owed.with(*id);
-            rest = later;
-        }
-        owed
+        self.0[Self::place(id)]
     }
 
     /// Takes the lowest owed identifier.
-    const fn take(self) -> (Self, Option<ReportId>) {
+    const fn take(mut self) -> (Self, Option<ReportId>) {
         let mut rest: &[ReportId] = &ReportId::ALL;
         while let [id, later @ ..] = rest {
             if self.holds(*id) {
-                return (Self(self.0 & !Self::bit(*id)), Some(*id));
+                self.0[Self::place(*id)] = false;
+                return (self, Some(*id));
             }
             rest = later;
         }
@@ -55,7 +52,14 @@ impl Owed {
     }
 
     const fn is_empty(self) -> bool {
-        self.0 == 0
+        let mut rest: &[bool] = &self.0;
+        while let [owed, later @ ..] = rest {
+            if *owed {
+                return false;
+            }
+            rest = later;
+        }
+        true
     }
 }
 
@@ -191,7 +195,7 @@ impl ReportPump {
     /// Owes the release of every report identifier ahead of the waiting strokes, which ends a hold.
     #[must_use]
     pub const fn release_all(mut self) -> Self {
-        self.owed = Owed::every();
+        self.owed = Owed::EVERY;
         self.owed_kept = Modifiers::NONE;
         self
     }
