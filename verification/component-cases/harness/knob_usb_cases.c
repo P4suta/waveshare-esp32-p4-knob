@@ -874,6 +874,19 @@ static void a_set_of_no_packet_or_of_too_many_or_past_a_full_queue_is_refused(vo
     REQUIRE(!knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
 }
 
+/* A set waits in the queue while the bus suspends, and the device task discards it for the down of the suspend. */
+static void a_set_that_a_down_discards_counts_as_dropped(void)
+{
+    start();
+    host_arrives();
+    REQUIRE(knob_usb_midi_send(kick[0], 2, knob_usb_downs()));
+    uint32_t dropped = knob_usb_midi_failed();
+    bus.event = host_suspends;
+    device_step();
+    REQUIRE(bus.midi_written == 0);
+    REQUIRE(knob_usb_midi_failed() == dropped + 1);
+}
+
 /* A set that finds the queue full counts as dropped, as the count promises. */
 static void a_set_past_a_full_queue_counts_as_dropped(void)
 {
@@ -925,5 +938,6 @@ int main(void)
     RUN(a_set_stamped_before_a_down_never_reaches_the_instrument_stream);
     RUN(a_set_of_no_packet_or_of_too_many_or_past_a_full_queue_is_refused);
     RUN(a_set_past_a_full_queue_counts_as_dropped);
+    RUN(a_set_that_a_down_discards_counts_as_dropped);
     return 0;
 }

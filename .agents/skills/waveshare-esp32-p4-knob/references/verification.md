@@ -1271,6 +1271,9 @@ The same review found that the component stamped the endpoint before the stack a
 The violated contracts were the change rule of the link and the report port, and the case of the refusal had modeled the reset window alone.
 A refusal again counts as a failure and ends no readiness, and only an accepted report stamps the endpoint.
 The cases of both failed before the change, and a bus reset again shows a down and an up for each report that its window refuses.
+The same review found that the device task discarded a queued instrument set of an earlier link without a count.
+The violated contract was the count of dropped sets, which promises every set that found no host.
+The cases of a set from before a down checked the stream and not the count, and the case of the count failed before the device task counted the set.
 The second review found that a refused set of instrument packets counted nowhere, although the count of dropped sets promises to include it.
 It also found that a report in the input endpoint survived a suspend, and its late completion would have counted as the completion of the next delivery.
 The violated contracts were that count and the report port, and the component cases had taken the uncounted refusal for the expected outcome and modeled no completion.

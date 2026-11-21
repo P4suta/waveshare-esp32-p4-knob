@@ -202,7 +202,7 @@ static void serial_step(void)
 
 /* Writes the held set of the instrument interface, and takes the next current set when it holds none.
  * A set whose first packet left keeps its remaining packets for the next round, so a note-off follows its note-on.
- * A set of an earlier link, a set without a host on the interface, and a set without room for its first packet drop. */
+ * A set of an earlier link, a set without a host on the interface, and a set without room for its first packet drop and count. */
 static void midi_step(void)
 {
     midi_look();
@@ -214,6 +214,8 @@ static void midi_step(void)
             return;
         }
         if (s_midi_set.downs != atomic_load(&s_downs)) {
+            /* A down took the host of the set before it left, so the set counts as one that found no host. */
+            atomic_fetch_add(&s_midi_failed, 1);
             continue;
         }
         if (!tud_midi_mounted()) {

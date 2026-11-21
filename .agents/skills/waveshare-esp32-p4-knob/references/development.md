@@ -642,7 +642,8 @@ The display task names the profile of each slot for the sheet `Profiles` from th
 The USB component queues each set of packets with the count of downs at its arrival and discards a set of an earlier link.
 It refuses a set while no host holds the instrument interface, by a flag that the device task sets at each round and clears at each down.
 It counts such a refused set as dropped, and it counts a set that the full queue refuses the same way.
-Its device task drops a set without a host on the interface or without room for its first packet.
+Its device task drops a set of an earlier link, a set without a host on the interface, and a set without room for its first packet.
+It counts each of them as dropped.
 A set whose first packet left keeps its remaining packets for the next round, so a note-off follows its note-on.
 The card port takes the adapter of `card.rs`, which holds the six card wires and passes their numbers and regulator channel 4 to the C component `knob_card`.
 The component claims the channel once and mounts a card on slot 0 with a 4-bit bus at high speed, without formatting, as the saved board device definition states.
