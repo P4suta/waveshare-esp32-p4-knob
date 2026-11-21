@@ -215,6 +215,28 @@ fn a_target_lies_on_the_panel_when_each_of_its_pixels_does() {
             });
         }
     }
+    // A box with one empty side holds no pixel, even where its corners would leave the panel.
+    targets.push(Target::Box {
+        left: 0,
+        top: 0,
+        width: 0,
+        height: 9,
+    });
+    targets.push(Target::Box {
+        left: 0,
+        top: 0,
+        width: 9,
+        height: 0,
+    });
+    // Boxes from the middle toward the lower right fit the panel up to their last pixel.
+    for side in 160..=170 {
+        targets.push(Target::Box {
+            left: 233,
+            top: 233,
+            width: side,
+            height: side,
+        });
+    }
     targets.push(Target::Box {
         left: 0,
         top: 0,
