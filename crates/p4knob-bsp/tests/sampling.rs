@@ -175,6 +175,26 @@ fn a_forward_jump_without_an_earlier_step_moves_the_clock_with_the_timer() {
 }
 
 #[test]
+fn a_wait_that_arms_inside_a_step_arms_again_at_its_instant_after_the_repair() {
+    let mut clock = Forward::new();
+    assert_eq!(clock.at(Micros(99_999_800)), Micros(99_999_800));
+    // The motor steps the timer back by 3 s, and a pulse of 20 ms arms its wait inside the step.
+    let at = Micros(100_019_800);
+    assert_eq!(clock.arm(Micros(97_000_020), at), Some(Micros(97_020_020)));
+    // The guard repairs the step, so the timer passed the armed reading, and the wake finds the clock short of the instant.
+    assert_eq!(
+        clock.arm(Micros(100_000_500), at),
+        Some(at),
+        "the wait arms again at its instant"
+    );
+    assert_eq!(
+        clock.arm(Micros(100_019_800), at),
+        None,
+        "the clock reached the instant"
+    );
+}
+
+#[test]
 fn the_clock_names_the_timer_reading_of_an_instant() {
     let mut clock = Forward::new();
     assert_eq!(clock.timer(Micros(700)), Micros(700));

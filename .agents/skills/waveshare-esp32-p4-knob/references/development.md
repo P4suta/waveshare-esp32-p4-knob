@@ -457,6 +457,8 @@ A forward jump of the timer by more than 100 ms between two readings counts as t
 The timer guard repairs a step within 500 µs, so a repaired step leaves no leap in the instants.
 A wait ends at the timer reading of its instant, so a step back before a wait changes no later wait.
 A step back during a wait stretches that wait until the guard repairs the step.
+A wait that arms inside a step would end at the repair.
+Each wait takes a new reading after each wake and arms again until the clock reaches its instant.
 Every wait of the firmware measures its time through that clock, because the instants of `embassy-time` and of the standard library follow the raw timer.
 An instant of `embassy-time` panics when the timer falls below an earlier instant, and a deadline that a step moved back ends its wait early after the repair.
 The lint configuration of the firmware refuses both raw instants outside the clock module.

@@ -115,6 +115,18 @@ impl Forward {
         self.reading = reading;
         Micros(reading.0.saturating_add(self.ahead_us))
     }
+
+    /// Takes a reading of the timer for a wait that ends at an instant, and gives the reading at which the wait arms next.
+    ///
+    /// Returns none once the clock reached the instant.
+    /// A wait that armed inside a step ends at the repair of the step, so the wait takes a new reading after each wake.
+    pub const fn arm(&mut self, reading: Micros, at: Micros) -> Option<Micros> {
+        if self.at(reading).0 >= at.0 {
+            None
+        } else {
+            Some(self.timer(at))
+        }
+    }
 }
 
 impl Default for Forward {

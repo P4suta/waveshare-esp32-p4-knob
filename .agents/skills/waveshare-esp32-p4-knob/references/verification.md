@@ -1233,6 +1233,12 @@ The violated contract was the rule of the hardware reference that every decision
 The test of the rule passes the wait as a number, no host test runs an adapter, and no gate refused a raw instant, so no check met the panic.
 The lint configuration of the firmware now refuses both raw instants outside the clock module.
 Before the repair, the lint run of the firmware library failed on nine readings outside that module.
+A fourth review found that a wait of the clock turned its instant into a timer reading once, when it armed.
+A wait that armed inside a step would have ended at the repair of the step.
+A motor pulse that armed at the start of a spin could then have ended at once.
+The violated contract was the wait of the timebase, which ends once the clock reaches its instant.
+The tests of the clock rule converted an instant under a step that stays and never under a repair after the wait armed.
+The wait rule of the board crate came with a test that failed first, and each wait now arms again after each wake until the clock reaches its instant.
 The third review also found that the USB component never learned of a loss that the delivery limit decided.
 The late completion of that report would have completed the next delivery, and a host that never polls would have filled the report queue.
 Every later send would then have failed at once, and the report task would have traded downs, ups, and releases without a wait.

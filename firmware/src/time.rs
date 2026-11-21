@@ -48,10 +48,22 @@ pub fn since(earlier: Micros) -> Duration {
     Duration::from_micros(now().forward_since(earlier))
 }
 
-/// The reading of the timer at which the clock reaches an instant.
-fn timer(at: Micros) -> Instant {
-    let reading = critical_section::with(|section| CLOCK.borrow(section).get().timer(at));
-    Instant::from_micros(reading.0)
+/// The reading of the timer at which a wait for an instant arms next, or none once the clock reached the instant.
+///
+/// The reading happens inside the section, as in [`now`].
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the clock rule reads the timer here alone"
+)]
+fn arm(at: Micros) -> Option<Instant> {
+    critical_section::with(|section| {
+        let reading = Micros(Instant::now().as_micros());
+        let cell = CLOCK.borrow(section);
+        let mut clock = cell.get();
+        let next = clock.arm(reading, at);
+        cell.set(clock);
+        next.map(|reading| Instant::from_micros(reading.0))
+    })
 }
 
 /// The clock of the device, which the framework's timer drives.
@@ -63,8 +75,15 @@ impl Timebase for SystemTime {
         now()
     }
 
+    /// Waits until the clock reaches an instant.
+    ///
+    /// A wait that armed inside a step of the timer ends at the repair of the step, so the wait arms again after each wake.
     fn wait_until(&self, at: Micros) -> impl Future<Output = ()> {
         WAITS.fetch_add(1, Ordering::Relaxed);
-        Timer::at(timer(at))
+        async move {
+            while let Some(reading) = arm(at) {
+                Timer::at(reading).await;
+            }
+        }
     }
 }
