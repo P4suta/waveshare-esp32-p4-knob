@@ -28,10 +28,7 @@ use p4knob_firmware::{
     time,
     update::{Confirmation, Confirmed, Confirmer},
 };
-use std::{
-    thread,
-    time::{Duration, Instant},
-};
+use std::{thread, time::Duration};
 
 /// The time between two status statements, which holds more than one pause of a task that starts again.
 const STATUS_PERIOD: Duration = Duration::from_millis(1500);
@@ -92,8 +89,8 @@ fn report_status(confirmer: Option<Confirmer>) {
             }
             settle_image(confirmer.as_ref(), &statements);
             // One more statement after the first start of the radio shows that the tasks outlive its outcome.
-            let waited = Instant::now();
-            while !radio::settled() && waited.elapsed() < RADIO_LIMIT {
+            let waited = time::now();
+            while !radio::settled() && time::since(waited) < RADIO_LIMIT {
                 thread::sleep(STATUS_PERIOD);
             }
             thread::sleep(STATUS_PERIOD);

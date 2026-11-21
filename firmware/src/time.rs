@@ -1,6 +1,7 @@
 use core::{
     cell::Cell,
     sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
 };
 use critical_section::Mutex;
 use device_core::time::Micros;
@@ -26,6 +27,10 @@ pub fn waits() -> u32 {
 ///
 /// The reading happens inside the section, so the readings of the tasks and of the sampler enter the rule in the order of their reads.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the clock rule reads the timer here alone"
+)]
 pub fn now() -> Micros {
     critical_section::with(|section| {
         let reading = Micros(Instant::now().as_micros());
@@ -35,6 +40,12 @@ pub fn now() -> Micros {
         cell.set(clock);
         at
     })
+}
+
+/// The time from an earlier instant of the clock until now, which a repaired step of the timer shortens by no more than the gap between two readings.
+#[must_use]
+pub fn since(earlier: Micros) -> Duration {
+    Duration::from_micros(now().forward_since(earlier))
 }
 
 /// The reading of the timer at which the clock reaches an instant.

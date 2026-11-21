@@ -1,9 +1,10 @@
 //! The time protocol client of the framework behind the network time port.
 
+use crate::time;
 use device_runtime::ports::{NetworkTime, TimeFault};
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::Timer;
 use esp_idf_svc::sntp::{EspSntp, SyncStatus};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The longest wait for an answer, which covers the start delay and one retry of the client.
 const SYNC_LIMIT: Duration = Duration::from_secs(30);
@@ -23,10 +24,10 @@ impl NetworkTime for SntpTime {
             log::warn!("time client failed to start: {error}");
             TimeFault
         })?;
-        let started = Instant::now();
+        let started = time::now();
         // The client reports a completed synchronization once and then counts as reset, so the wait reads its status alone.
         while client.get_sync_status() != SyncStatus::Completed {
-            if started.elapsed() > SYNC_LIMIT {
+            if time::since(started) > SYNC_LIMIT {
                 log::warn!("time client got no answer");
                 return Err(TimeFault);
             }

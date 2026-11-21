@@ -4,9 +4,10 @@ use esp_idf_svc::{
     sntp::{EspSntp, SyncStatus},
     sys::EspError,
 };
+use p4knob_firmware::time;
 use std::{
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const SYNC_LIMIT: Duration = Duration::from_secs(15);
@@ -35,8 +36,8 @@ impl Services {
 
     pub fn time() -> Result<(), EspError> {
         let sntp = EspSntp::new_default()?;
-        let started = Instant::now();
-        while sntp.get_sync_status() != SyncStatus::Completed && started.elapsed() < SYNC_LIMIT {
+        let started = time::now();
+        while sntp.get_sync_status() != SyncStatus::Completed && time::since(started) < SYNC_LIMIT {
             thread::sleep(SYNC_POLL);
         }
         let seconds = SystemTime::now()

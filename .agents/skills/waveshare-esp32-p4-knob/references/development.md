@@ -452,7 +452,10 @@ The readings of the tasks and of the sampler then enter the rule in the order of
 A forward jump of the timer by more than 100 ms between two readings counts as the repair of a step and takes back the lead of that step.
 The timer guard repairs a step within 500 µs, so a repaired step leaves no leap in the instants.
 A wait ends at the timer reading of its instant, so a step back before a wait changes no later wait.
-No guard restores that timer yet, so a step back during a wait stretches that wait until the motor issue adds the guard.
+A step back during a wait stretches that wait until the guard repairs the step.
+Every wait of the firmware measures its time through that clock, because the instants of `embassy-time` and of the standard library follow the raw timer.
+An instant of `embassy-time` panics when the timer falls below an earlier instant, and a deadline that a step moved back ends its wait early after the repair.
+The lint configuration of the firmware refuses both raw instants outside the clock module.
 One timer callback reads both knob switches every 500 µs and both side keys every 10 ms, and it stamps each sample with that clock.
 The settle rule of the board crate offers each sample to the queue of its port, so the firmware decides nothing about a sample.
 A full queue counts its loss, and the present levels enter once the queue has room.

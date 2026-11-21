@@ -10,6 +10,7 @@ use crate::{
     },
     order::offer,
     store::NvsHosts,
+    time,
 };
 use core::{
     future::pending,
@@ -43,7 +44,7 @@ use std::{
     ffi::CStr,
     sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError, sync_channel},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// The name that hosts list.
@@ -243,13 +244,13 @@ impl RadioHid {
         let Some(answers) = self.answers.as_ref() else {
             return false;
         };
-        let deadline = Instant::now() + ANSWER_LIMIT;
+        let started = time::now();
         loop {
             match answers.try_recv() {
                 Ok((answered, taken)) if answered == number => return taken,
                 // The answer to a report whose wait ran out never counts.
                 Ok(_) => {}
-                Err(TryRecvError::Empty) if Instant::now() < deadline => {
+                Err(TryRecvError::Empty) if time::since(started) < ANSWER_LIMIT => {
                     Timer::after_millis(ANSWER_POLL_MILLISECONDS).await;
                 }
                 Err(TryRecvError::Empty) => {
@@ -422,9 +423,9 @@ fn start_host(parts: RadioParts) -> Result<Host, EspError> {
     })?;
     gap.set_device_name_cstr(DEVICE_NAME)?;
     let hid = HidDevice::start(Transport::LowEnergy, DEVICE_NAME)?;
-    let started = Instant::now();
+    let started = time::now();
     while !hid.events().started() {
-        if started.elapsed() > PROFILE_LIMIT {
+        if time::since(started) > PROFILE_LIMIT {
             log::warn!("radio input profile reported no start");
             break;
         }
@@ -451,14 +452,14 @@ impl Host {
     /// A congested stack refuses a notification for a moment, and the offers end at the congestion limit.
     /// A report whose wait ran out in the port goes no further, unless the profile already holds it.
     fn deliver(&self, number: u32, report: Report) -> bool {
-        let deadline = Instant::now() + CONGESTION_LIMIT;
+        let started = time::now();
         loop {
             if ABANDONED.load(Ordering::Acquire) == number {
                 return false;
             }
             match self.hid.report(report) {
                 Ok(()) => return true,
-                Err(_) if self.hid.connected() && Instant::now() < deadline => {
+                Err(_) if self.hid.connected() && time::since(started) < CONGESTION_LIMIT => {
                     thread::sleep(CONGESTION_WAIT);
                 }
                 Err(error) => {
@@ -471,8 +472,11 @@ impl Host {
 
     /// Waits for one event of the stack and holds every other event that arrives first.
     fn await_event(&mut self, wanted: fn(&Stack) -> bool) -> bool {
-        let deadline = Instant::now() + STEP_LIMIT;
-        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        let started = time::now();
+        while let Some(left) = STEP_LIMIT
+            .checked_sub(time::since(started))
+            .filter(|left| !left.is_zero())
+        {
             match self.events.recv_timeout(left) {
                 Ok(event) if wanted(&event) => return true,
                 Ok(event) => self.held.push_back(event),

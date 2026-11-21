@@ -1,8 +1,8 @@
-use crate::ffi::usb::UsbDevice;
+use crate::{ffi::usb::UsbDevice, time};
 use core::future::pending;
 use device_core::{diagnostics::UsbCounters, hid::Report};
 use device_runtime::ports::{HidIo, LinkLost, MidiIo, MidiRefused, UsbWatch};
-use embassy_time::{Instant, Timer};
+use embassy_time::Timer;
 use p4knob_bsp::link::{Delivery, LinkWatch, Outcome};
 
 /// The time between two reads of the port, which bounds the delay of a report and of a link change.
@@ -106,10 +106,11 @@ impl HidIo for UsbLink {
             return Err(LinkLost);
         }
         let delivery = Delivery::new(start.taken, start.downs, start.failed);
-        let started = Instant::now();
+        // The clock rule keeps the wait whole while the motor of the same detent steps the timer back.
+        let started = time::now();
         loop {
             let now = device.counts();
-            let waited = started.elapsed().as_micros();
+            let waited = time::now().forward_since(started);
             match delivery.outcome(device.ready(), now.taken, now.downs, now.failed, waited) {
                 Outcome::Taken => return Ok(()),
                 Outcome::Lost => {

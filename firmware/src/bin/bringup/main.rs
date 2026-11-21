@@ -33,12 +33,13 @@ use p4knob_bsp::{
 use p4knob_firmware::{
     ffi::{chip::ChipReport, usb::UsbDevice},
     output::output,
+    time,
 };
 use services::Services;
 use std::{
     io::{Read, Write},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use wireless::Wireless;
 
@@ -134,9 +135,9 @@ impl<A: AudioStream> Bench<A> {
     }
 
     fn timer() {
-        let started = Instant::now();
+        let started = time::now();
         block_on(Timer::after_millis(TIMER_MILLISECONDS));
-        println!("timer fired after {} ms", started.elapsed().as_millis());
+        println!("timer fired after {} ms", time::since(started).as_millis());
     }
 
     fn probe(&mut self) {

@@ -21,11 +21,12 @@ use p4knob_firmware::{
         extconn::RadioLink,
         hid::parsed_reports,
     },
+    time,
 };
 use std::{
     sync::mpsc::{RecvTimeoutError, sync_channel},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const TIMER_MILLISECONDS: u64 = 100;
@@ -117,11 +118,11 @@ fn main() {
     println!("probe started");
     let chip = ChipReport::read();
     println!("probe chip cores={} revision={}", chip.cores, chip.revision);
-    let started = Instant::now();
+    let started = time::now();
     block_on(Timer::after_millis(TIMER_MILLISECONDS));
     println!(
         "probe timer requested_ms={TIMER_MILLISECONDS} elapsed_ms={}",
-        started.elapsed().as_millis()
+        time::since(started).as_millis()
     );
     if let Err(error) = Peripherals::take().and_then(|peripherals| display_clock(peripherals.dsi)) {
         println!("probe display link setup failed: {error}");

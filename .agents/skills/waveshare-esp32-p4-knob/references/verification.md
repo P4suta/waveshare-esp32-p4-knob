@@ -1212,6 +1212,13 @@ No host test runs the broker adapter, and the bench broker takes every message a
 The second review found that a cable delivery had no bound, so a host that never polled the input endpoint would have held the report task for good.
 The violated contract was the report port, which counts a report that the link can't deliver as lost.
 The delivery rule of the board crate now counts a report that waits one second as lost, and its test came first.
+A third review found that the repair measured that wait on the raw instant of `embassy-time`, whose `elapsed` panics when the timer falls below the start.
+A detent spins the motor while its report waits, and the spinning motor can step the timer back by seconds, so the chip could have restarted.
+The time synchronization measured its wait the same way, and the radio port and thread took their deadlines from the raw instant of the standard library.
+The violated contract was the rule of the hardware reference that every decision on time bears a timestamp that moves backward.
+The test of the rule passes the wait as a number, no host test runs an adapter, and no gate refused a raw instant, so no check met the panic.
+The lint configuration of the firmware now refuses both raw instants outside the clock module.
+Before the repair, the lint run of the firmware library failed on nine readings outside that module.
 The second review found that a refused set of instrument packets counted nowhere, although the count of dropped sets promises to include it.
 It also found that a report in the input endpoint survived a suspend, and its late completion would have counted as the completion of the next delivery.
 The violated contracts were that count and the report port, and the component cases had taken the uncounted refusal for the expected outcome and modeled no completion.
