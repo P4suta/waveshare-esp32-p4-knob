@@ -519,6 +519,17 @@ pub struct Profile {
     home: u8,
 }
 
+/// The count of the items that fill an array from the front.
+const fn filled<T>(items: &[Option<T>]) -> usize {
+    let mut count = 0;
+    let mut rest = items;
+    while let [Some(_), later @ ..] = rest {
+        count += 1;
+        rest = later;
+    }
+    count
+}
+
 impl Profile {
     pub const LAYERS: usize = 8;
     pub const MACROS: usize = 8;
@@ -608,16 +619,20 @@ impl Profile {
             return Err(ProfileFault::TooManyMacros);
         }
         let mut held_layers = [None; Self::LAYERS];
-        let mut index = 0;
-        while index < layers.len() {
-            held_layers[index] = Some(layers[index]);
-            index += 1;
+        let mut place = 0;
+        let mut rest = layers;
+        while let [layer, later @ ..] = rest {
+            held_layers[place] = Some(*layer);
+            place += 1;
+            rest = later;
         }
         let mut held_macros = [None; Self::MACROS];
-        let mut index = 0;
-        while index < macros.len() {
-            held_macros[index] = Some(macros[index]);
-            index += 1;
+        let mut place = 0;
+        let mut rest = macros;
+        while let [held, later @ ..] = rest {
+            held_macros[place] = Some(*held);
+            place += 1;
+            rest = later;
         }
         Self::assemble(name, held_layers, held_macros, [None; Self::PAGES], home)
     }
@@ -630,14 +645,8 @@ impl Profile {
         pages: [Option<Page>; Self::PAGES],
         home: u8,
     ) -> Result<Self, ProfileFault> {
-        let mut layer_count = 0;
-        while layer_count < Self::LAYERS && layers[layer_count].is_some() {
-            layer_count += 1;
-        }
-        let mut macro_count = 0;
-        while macro_count < Self::MACROS && macros[macro_count].is_some() {
-            macro_count += 1;
-        }
+        let layer_count = filled(&layers);
+        let macro_count = filled(&macros);
         if layer_count == 0 {
             return Err(ProfileFault::NoLayer);
         }

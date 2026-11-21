@@ -22,8 +22,10 @@ impl Owed {
         1 << id as u8
     }
 
+    /// Owes the release of an identifier whose release isn't owed yet.
     const fn with(self, id: ReportId) -> Self {
-        Self(self.0 | Self::bit(id))
+        debug_assert!(!self.holds(id), "a release is owed once");
+        Self(self.0 + Self::bit(id))
     }
 
     const fn holds(self, id: ReportId) -> bool {
@@ -32,23 +34,22 @@ impl Owed {
 
     const fn every() -> Self {
         let mut owed = Self::NONE;
-        let mut index = 0;
-        while index < ReportId::ALL.len() {
-            owed = owed.with(ReportId::ALL[index]);
-            index += 1;
+        let mut rest: &[ReportId] = &ReportId::ALL;
+        while let [id, later @ ..] = rest {
+            owed = owed.with(*id);
+            rest = later;
         }
         owed
     }
 
     /// Takes the lowest owed identifier.
     const fn take(self) -> (Self, Option<ReportId>) {
-        let mut index = 0;
-        while index < ReportId::ALL.len() {
-            let id = ReportId::ALL[index];
-            if self.holds(id) {
-                return (Self(self.0 & !Self::bit(id)), Some(id));
+        let mut rest: &[ReportId] = &ReportId::ALL;
+        while let [id, later @ ..] = rest {
+            if self.holds(*id) {
+                return (Self(self.0 & !Self::bit(*id)), Some(*id));
             }
-            index += 1;
+            rest = later;
         }
         (self, None)
     }

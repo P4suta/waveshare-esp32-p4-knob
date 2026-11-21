@@ -625,7 +625,7 @@ impl Tools {
     /// A step sets a countdown by one minute, resets a stopwatch, and skips a phase of the focus cycle.
     ///
     /// The settings keep the set time of the alarm, so a step changes no tool of the alarm here.
-    pub const fn step(&mut self, tool: Tool, clockwise: bool) -> bool {
+    pub fn step(&mut self, tool: Tool, clockwise: bool) -> bool {
         match tool {
             Tool::Clock | Tool::Alarm => false,
             Tool::Countdown => {
@@ -638,14 +638,8 @@ impl Tools {
                     set.saturating_add(MINUTE_US)
                 } else {
                     set.saturating_sub(MINUTE_US)
-                };
-                let next = if next < shortest {
-                    shortest
-                } else if next > longest {
-                    longest
-                } else {
-                    next
-                };
+                }
+                .clamp(shortest, longest);
                 self.countdown.set(next);
                 next != set
             }

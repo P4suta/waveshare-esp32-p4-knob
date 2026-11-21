@@ -119,6 +119,15 @@ fn a_run_of_equal_strokes_stops_at_its_limit() {
 }
 
 #[test]
+fn a_pump_whose_runs_hold_no_stroke_drops_each_stroke() {
+    let pump = ReportPump::new(0).stroke(VOLUME_UP).stroke(VOLUME_DOWN);
+    assert_eq!(pump.dropped(), 2);
+    let (pump, sent) = drain(pump);
+    assert_eq!(sent, []);
+    assert!(pump.is_idle());
+}
+
+#[test]
 fn a_run_takes_one_slot_and_a_new_run_starts_after_another_stroke() {
     let mut pump = pump();
     for stroke in [VOLUME_UP, VOLUME_UP, VOLUME_DOWN, VOLUME_UP] {
