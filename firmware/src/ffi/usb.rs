@@ -87,6 +87,12 @@ impl UsbDevice {
         unsafe { sys::knob_usb_hid_report(report.id() as u8, bytes.as_ptr(), length, downs) }
     }
 
+    /// Abandons the report that the caller counts as lost, so its late outcome counts nowhere and a queued copy never leaves.
+    pub fn abandon(&self) {
+        // SAFETY: the function raises one atomic counter and takes no arguments.
+        unsafe { sys::knob_usb_hid_abandon() }
+    }
+
     /// Counts the instrument sets that found no host on the interface or no room for their first packet.
     #[must_use]
     pub fn midi_dropped(&self) -> u32 {

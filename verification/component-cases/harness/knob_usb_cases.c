@@ -35,6 +35,9 @@ static struct {
     bool mounted;
     bool suspended;
     bool refuses;
+    /* A host that polls the input endpoint only when the case says so, so each report keeps the endpoint busy until then. */
+    bool slow;
+    bool busy;
     /* The callback that the next round of the device task runs, as TinyUSB runs its callbacks on that task. */
     void (*event)(void);
     /* The sender that queues a report when the device task finds the queue empty after its discard and before its receive. */
@@ -182,9 +185,10 @@ bool tud_ready(void)
     return bus.mounted && !bus.suspended;
 }
 
+/* The stack reports the input endpoint as ready while it holds no report. */
 bool tud_hid_ready(void)
 {
-    return tud_ready();
+    return tud_ready() && !bus.busy;
 }
 
 bool tud_hid_report(uint8_t report_id, const void *report, uint16_t length)
@@ -198,6 +202,7 @@ bool tud_hid_report(uint8_t report_id, const void *report, uint16_t length)
         bus.sent_ids[bus.sent] = report_id;
     }
     bus.sent += 1;
+    bus.busy = bus.slow;
     return true;
 }
 
@@ -325,6 +330,14 @@ static void host_leaves_and_returns(void)
 static const uint8_t descriptor[KNOB_USB_HID_REPORT_BYTES];
 static const uint8_t press[3] = {0xE9, 0x00, 0x00};
 
+/* A slow host polls the input endpoint once, which completes the report that the endpoint holds. */
+static void host_polls(void)
+{
+    REQUIRE(bus.busy);
+    bus.busy = false;
+    tud_hid_report_complete_cb(0, press, sizeof press);
+}
+
 static void start(void)
 {
     s_task = NULL;
@@ -342,6 +355,8 @@ static void start(void)
     atomic_store(&s_midi_open, false);
     atomic_store(&s_configured, false);
     s_endpoint_downs = 0;
+    atomic_store(&s_abandons, 0);
+    s_endpoint_abandons = 0;
     s_midi_holding = false;
     s_midi_sent = 0;
     queues_made = 0;
@@ -748,6 +763,52 @@ static void a_completion_of_a_report_from_before_a_down_counts_nowhere(void)
     REQUIRE(knob_usb_taken() == taken + 1);
 }
 
+/* A slow host keeps the report in the endpoint until the delivery limit of the sender abandons it, and then takes it. */
+static void the_late_completion_of_an_abandoned_report_counts_nowhere(void)
+{
+    start();
+    host_arrives();
+    bus.slow = true;
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.sent == 1);
+    uint32_t taken = knob_usb_taken();
+    knob_usb_hid_abandon();
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.sent == 1);
+    host_polls();
+    REQUIRE(knob_usb_taken() == taken);
+    device_step();
+    REQUIRE(bus.sent == 2);
+    host_polls();
+    REQUIRE(knob_usb_taken() == taken + 1);
+}
+
+/* A host that never polls holds the first report, and each later report waits behind it until its sender abandons it. */
+static void reports_abandoned_behind_a_busy_endpoint_leave_room_in_the_queue_and_never_leave(void)
+{
+    start();
+    host_arrives();
+    bus.slow = true;
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    knob_usb_hid_abandon();
+    for (int index = 0; index < 2 * REPORT_QUEUE_LENGTH; index++) {
+        REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+        device_step();
+        knob_usb_hid_abandon();
+    }
+    uint32_t taken = knob_usb_taken();
+    host_polls();
+    device_step();
+    REQUIRE(bus.sent == 1);
+    REQUIRE(knob_usb_taken() == taken);
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.sent == 2);
+}
+
 static void a_set_stamped_before_a_down_never_reaches_the_instrument_stream(void)
 {
     start();
@@ -811,6 +872,8 @@ int main(void)
     RUN(a_set_without_room_for_its_first_packet_or_without_a_host_drops_and_counts);
     RUN(a_set_while_no_host_holds_the_instrument_interface_is_refused);
     RUN(a_completion_of_a_report_from_before_a_down_counts_nowhere);
+    RUN(the_late_completion_of_an_abandoned_report_counts_nowhere);
+    RUN(reports_abandoned_behind_a_busy_endpoint_leave_room_in_the_queue_and_never_leave);
     RUN(a_set_stamped_before_a_down_never_reaches_the_instrument_stream);
     RUN(a_set_of_no_packet_or_of_too_many_or_past_a_full_queue_is_refused);
     return 0;

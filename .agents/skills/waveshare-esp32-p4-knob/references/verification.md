@@ -1230,6 +1230,12 @@ The violated contract was the rule of the hardware reference that every decision
 The test of the rule passes the wait as a number, no host test runs an adapter, and no gate refused a raw instant, so no check met the panic.
 The lint configuration of the firmware now refuses both raw instants outside the clock module.
 Before the repair, the lint run of the firmware library failed on nine readings outside that module.
+The third review also found that the USB component never learned of a loss that the delivery limit decided.
+The late completion of that report would have completed the next delivery, and a host that never polls would have filled the report queue.
+Every later send would then have failed at once, and the report task would have traded downs, ups, and releases without a wait.
+The violated contracts were the report port, which completes a send once the host took that report, and the bound of a host that never polls.
+The stub of the endpoint was always ready, so no component case held a report behind a busy endpoint.
+A slow host of the stub now holds the endpoint, and the cases of an abandonment failed before the adapter abandoned each lost report.
 The second review found that a refused set of instrument packets counted nowhere, although the count of dropped sets promises to include it.
 It also found that a report in the input endpoint survived a suspend, and its late completion would have counted as the completion of the next delivery.
 The violated contracts were that count and the report port, and the component cases had taken the uncounted refusal for the expected outcome and modeled no completion.

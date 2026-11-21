@@ -23,6 +23,8 @@
 typedef struct {
     /* The count of downs when the report entered the queue, so a report of an earlier link never leaves. */
     uint32_t downs;
+    /* The count of abandonments when the report entered the queue, so a report that its sender abandoned never leaves. */
+    uint32_t abandons;
     uint8_t id;
     uint8_t length;
     uint8_t bytes[KNOB_USB_REPORT_CAPACITY];
@@ -61,6 +63,10 @@ static atomic_uint s_midi_failed;
 static atomic_bool s_midi_open;
 /* The count of downs that the report in the input endpoint carries, which only the device task reads and writes. */
 static uint32_t s_endpoint_downs;
+/* The count of reports that the sender abandoned after its delivery limit. */
+static atomic_uint s_abandons;
+/* The count of abandonments that the report in the input endpoint carries, which only the device task reads and writes. */
+static uint32_t s_endpoint_abandons;
 /* Whether the device task counted the down of the present configuration, which a bus reset and a departure clear.
  * A suspend leaves it, because the stack reports the suspend in its own readiness. */
 static atomic_bool s_configured;
@@ -135,13 +141,19 @@ void tud_suspend_cb(bool remote_wakeup_en)
     link_down();
 }
 
-/* A report in the endpoint survives a suspend, so its late outcome counts only while its link holds. */
+/* Whether a report still counts for its sender: its link holds, and the sender abandoned no report since it queued this one. */
+static bool report_counts(uint32_t downs, uint32_t abandons)
+{
+    return downs == atomic_load(&s_downs) && abandons == atomic_load(&s_abandons);
+}
+
+/* A report in the endpoint survives a suspend and an abandonment, so its late outcome counts only while it still counts. */
 void tud_hid_report_complete_cb(uint8_t instance, uint8_t const *report, uint16_t length)
 {
     (void)instance;
     (void)report;
     (void)length;
-    if (s_endpoint_downs == atomic_load(&s_downs)) {
+    if (report_counts(s_endpoint_downs, s_endpoint_abandons)) {
         atomic_fetch_add(&s_taken, 1);
     }
 }
@@ -153,7 +165,7 @@ void tud_hid_report_failed_cb(uint8_t instance, hid_report_type_t report_type, u
     (void)report_type;
     (void)report;
     (void)transferred;
-    if (s_endpoint_downs == atomic_load(&s_downs)) {
+    if (report_counts(s_endpoint_downs, s_endpoint_abandons)) {
         atomic_fetch_add(&s_failed, 1);
     }
 }
@@ -224,18 +236,19 @@ static void midi_step(void)
 }
 
 /* Runs one round of the device task, which the host cases of the component also run.
- * A report of an earlier link leaves the queue unsent before the next host arrives, and no counter changes.
- * Its sender already reads the changed count of downs, so a count would fall on the delivery after it. */
+ * A report of an earlier link or an abandoned report leaves the queue unsent before the next host arrives, and no counter changes.
+ * Its sender already reads the changed count of downs or abandoned it, so a count would fall on the delivery after it. */
 static void device_step(void)
 {
     report_t report;
     tud_task_ext(TASK_WAIT_MILLISECONDS, false);
-    while (xQueuePeek(s_reports, &report, 0) == pdTRUE && report.downs != atomic_load(&s_downs)) {
+    while (xQueuePeek(s_reports, &report, 0) == pdTRUE && !report_counts(report.downs, report.abandons)) {
         (void)xQueueReceive(s_reports, &report, 0);
     }
     if (tud_mounted() && tud_hid_ready() && xQueueReceive(s_reports, &report, 0) == pdTRUE &&
-        report.downs == atomic_load(&s_downs)) {
+        report_counts(report.downs, report.abandons)) {
         s_endpoint_downs = report.downs;
+        s_endpoint_abandons = report.abandons;
         if (!tud_hid_report(report.id, report.bytes, report.length)) {
             atomic_fetch_add(&s_failed, 1);
         }
@@ -335,12 +348,17 @@ uint32_t knob_usb_midi_failed(void)
     return atomic_load(&s_midi_failed);
 }
 
+void knob_usb_hid_abandon(void)
+{
+    atomic_fetch_add(&s_abandons, 1);
+}
+
 bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t length, uint32_t downs)
 {
     if (s_reports == NULL || report == NULL || length > KNOB_USB_REPORT_CAPACITY) {
         return false;
     }
-    report_t item = {.downs = downs, .id = report_id, .length = length};
+    report_t item = {.downs = downs, .abandons = atomic_load(&s_abandons), .id = report_id, .length = length};
     memcpy(item.bytes, report, length);
     return xQueueSend(s_reports, &item, 0) == pdTRUE;
 }

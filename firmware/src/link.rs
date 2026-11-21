@@ -114,6 +114,8 @@ impl HidIo for UsbLink {
             match delivery.outcome(device.ready(), now.taken, now.downs, now.failed, waited) {
                 Outcome::Taken => return Ok(()),
                 Outcome::Lost => {
+                    // The host can still take a report that waited past the limit, so the component forgets it first.
+                    device.abandon();
                     self.watch.lose();
                     return Err(LinkLost);
                 }

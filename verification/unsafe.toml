@@ -79,6 +79,7 @@ functions = [
   "knob_usb_downs",
   "knob_usb_failed",
   "knob_usb_hid_report",
+  "knob_usb_hid_abandon",
   "knob_usb_midi_send",
   "knob_usb_midi_failed",
   "knob_usb_serial_open",

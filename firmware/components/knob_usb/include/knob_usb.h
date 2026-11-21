@@ -25,6 +25,10 @@ bool knob_usb_mounted(void);
  * A discarded report changes no counter, because its sender reads the changed count of downs. */
 bool knob_usb_hid_report(uint8_t report_id, const uint8_t *report, uint8_t length, uint32_t downs);
 
+/* Abandons the report that the sender counts as lost, which the host may still take later.
+ * The late outcome of that report counts nowhere, and the device task discards a report queued before the call unsent. */
+void knob_usb_hid_abandon(void);
+
 /* Reports whether a host has configured the device, the device task counted the down of that configuration, and the bus runs without a suspend. */
 bool knob_usb_ready(void);
 
@@ -39,7 +43,7 @@ uint32_t knob_usb_failed(void);
 
 #define KNOB_USB_MIDI_PACKETS 2
 
-/* Queues the event packets of one transition for the instrument interface, every packet or none.
+/* Queues all event packets of one transition for the instrument interface or none of them.
  * Returns false while no host holds the instrument interface, for a count outside 1 through KNOB_USB_MIDI_PACKETS, or for a full queue, and queues nothing then.
  * The packets carry the count of downs that the sender read, and the device task discards them unsent after a later down. */
 bool knob_usb_midi_send(const uint8_t *packets, size_t count, uint32_t downs);
