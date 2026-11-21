@@ -523,6 +523,26 @@ static void a_current_report_that_the_bus_refuses_counts_as_failed(void)
     REQUIRE(knob_usb_failed() == 1);
 }
 
+/* The stack closes every endpoint at the start of a bus reset and reports the reset at its end, so a report between them fails. */
+static void a_refused_report_ends_the_readiness_until_the_next_configuration(void)
+{
+    start();
+    host_arrives();
+    REQUIRE(knob_usb_ready());
+    bus.refuses = true;
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(knob_usb_failed() == 1);
+    REQUIRE(!knob_usb_ready());
+    device_step();
+    REQUIRE(!knob_usb_ready());
+    uint32_t downs = knob_usb_downs();
+    bus.refuses = false;
+    host_resets_the_bus_and_configures_again();
+    REQUIRE(knob_usb_ready());
+    REQUIRE(knob_usb_downs() == downs + 1);
+}
+
 static void a_report_longer_than_the_capacity_never_enters_the_queue(void)
 {
     start();
@@ -858,6 +878,7 @@ int main(void)
     RUN(a_report_stamped_before_a_quick_return_never_leaves);
     RUN(only_the_current_report_behind_a_stale_one_leaves);
     RUN(a_current_report_that_the_bus_refuses_counts_as_failed);
+    RUN(a_refused_report_ends_the_readiness_until_the_next_configuration);
     RUN(a_report_longer_than_the_capacity_never_enters_the_queue);
     RUN(serial_bytes_from_the_program_reach_the_reader_in_order);
     RUN(a_departure_drops_the_bytes_of_the_earlier_program);

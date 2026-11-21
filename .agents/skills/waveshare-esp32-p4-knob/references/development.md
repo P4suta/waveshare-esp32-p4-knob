@@ -530,6 +530,8 @@ The link counts as up once the device task counted the down of the configuration
 The stack marks the device configured before the callback that counts that down, so the component holds the readiness back until the callback ran.
 A bus reset ends the readiness in the event hook of the stack, which runs in the interrupt of the bus before the device task clears the configuration.
 A departure ends it too, while a suspend leaves it to the stack, so a reset at the end of a suspend still ends it.
+The stack closes every endpoint at the start of a reset and raises the event only at its end, 10 to 50 ms later.
+The stack refuses a report only while its endpoint stays closed, so a refused report ends the readiness until the next configuration.
 The link rule of the board crate turns the readiness and the count of downs into changes one by one.
 A departure and a return between two reads show as a down and an up.
 A send queues one report and completes when the count of taken reports grows, and the delivery rule of the board crate decides that outcome.

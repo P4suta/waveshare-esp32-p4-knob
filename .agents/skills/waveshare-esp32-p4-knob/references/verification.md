@@ -1236,6 +1236,11 @@ Every later send would then have failed at once, and the report task would have 
 The violated contracts were the report port, which completes a send once the host took that report, and the bound of a host that never polls.
 The stub of the endpoint was always ready, so no component case held a report behind a busy endpoint.
 A slow host of the stub now holds the endpoint, and the cases of an abandonment failed before the adapter abandoned each lost report.
+The third review also found that the stack closes every endpoint at the start of a bus reset and reports the reset at its end.
+The cable port stayed ready for those 10 to 50 ms, so each report of the window would have shown a down and an up of its own.
+The violated contract was the change rule of the link, which reports each departure and each return once.
+The case of the bus reset ran the reset and its end in one step, so no case sent a report inside the window.
+A refused report now ends the readiness until the next configuration, and its case failed before the change.
 The second review found that a refused set of instrument packets counted nowhere, although the count of dropped sets promises to include it.
 It also found that a report in the input endpoint survived a suspend, and its late completion would have counted as the completion of the next delivery.
 The violated contracts were that count and the report port, and the component cases had taken the uncounted refusal for the expected outcome and modeled no completion.

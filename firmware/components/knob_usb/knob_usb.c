@@ -67,7 +67,7 @@ static uint32_t s_endpoint_downs;
 static atomic_uint s_abandons;
 /* The count of abandonments that the report in the input endpoint carries, which only the device task reads and writes. */
 static uint32_t s_endpoint_abandons;
-/* Whether the device task counted the down of the present configuration, which a bus reset and a departure clear.
+/* Whether the device task counted the down of the present configuration, which a bus reset, a departure, and a refused report clear.
  * A suspend leaves it, because the stack reports the suspend in its own readiness. */
 static atomic_bool s_configured;
 /* The set that the device task writes and the count of its packets that left, which only that task reads and writes. */
@@ -251,6 +251,9 @@ static void device_step(void)
         s_endpoint_abandons = report.abandons;
         if (!tud_hid_report(report.id, report.bytes, report.length)) {
             atomic_fetch_add(&s_failed, 1);
+            /* The stack refuses a ready endpoint only while a bus reset holds the endpoint closed.
+             * The stack reports the reset only at its end, so the readiness ends here until the next configuration. */
+            atomic_store(&s_configured, false);
         }
     }
     midi_step();
