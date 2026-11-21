@@ -429,6 +429,26 @@ fn two_taps_inside_the_window_complete_one_double_tap() {
 }
 
 #[test]
+fn a_second_tap_counts_from_the_shortest_double_tap_interval() {
+    // The release reads one period after the tap, and each later reading adds one period to the wait.
+    let shortest = u64::from(TIMING.double_tap_shortest_us);
+    let mut bench = Bench::new(true);
+    assert_eq!(bench.tap(CENTER), None);
+    bench.wait(shortest - 2 * PERIOD);
+    bench.press(CENTER, TAP);
+    assert_eq!(
+        bench.release(),
+        None,
+        "a contact before the shortest interval joins the first tap"
+    );
+    let mut bench = Bench::new(true);
+    assert_eq!(bench.tap(CENTER), None);
+    bench.wait(shortest - PERIOD);
+    bench.press(CENTER, TAP);
+    assert_eq!(bench.release(), Some(Gesture::DoubleTap(CENTER)));
+}
+
+#[test]
 fn a_lone_tap_completes_when_the_double_tap_window_closes() {
     let mut bench = Bench::new(true);
     assert_eq!(bench.tap(CENTER), None);

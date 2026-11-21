@@ -122,8 +122,9 @@ impl<'a> Voice<'a> {
 
     /// The sample at the present place and phase of a tone of `total` samples.
     fn sample(&self, total: u32) -> i16 {
-        let turn = self.phase >> 16;
-        let half = i64::from(turn) % CREST;
+        let turn = i64::from(self.phase >> 16);
+        // A turn holds two half waves, the first above zero and the second below it.
+        let (wave, half) = (turn / CREST, turn % CREST);
         let height = 4 * half * (CREST - half) / CREST;
         let (rise, ramp) = if self.ramp == 0 {
             (1, 1)
@@ -131,13 +132,8 @@ impl<'a> Voice<'a> {
             let edge = self.place.min(total - 1 - self.place);
             (i64::from(edge.min(self.ramp)), i64::from(self.ramp))
         };
-        let size = i64::from(self.peak).abs() * height * rise / (CREST * ramp);
-        let rising = i64::from(turn) < CREST;
-        let value = if rising == (self.peak >= 0) {
-            size
-        } else {
-            -size
-        };
+        let size = i64::from(self.peak) * height * rise / (CREST * ramp);
+        let value = if wave == 0 { size } else { -size };
         value.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16
     }
 }

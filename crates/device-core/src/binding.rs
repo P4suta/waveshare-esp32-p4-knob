@@ -601,6 +601,12 @@ impl Profile {
         u8::try_from(self.pages.iter().flatten().count()).unwrap_or(u8::MAX)
     }
 
+    /// Whether the profile holds more than one page, which gives each page a change of page in its sixth cell.
+    #[must_use]
+    pub fn has_more_pages(&self) -> bool {
+        self.page_count() > 1
+    }
+
     /// Checks the capacities, every layer and macro reference, and every binding that sends a report.
     ///
     /// # Errors

@@ -1382,6 +1382,20 @@ fn a_tap_beside_the_chosen_row_moves_the_highlight_there_with_a_tick() {
 }
 
 #[test]
+fn a_tap_above_a_later_tool_row_moves_the_highlight_to_the_row_before() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.tap_at(row(2));
+    bench.key(BOOT_KEY);
+    let (first, second) = (ToolRow::ALL[0], ToolRow::ALL[1]);
+    assert_eq!(bench.app.view(), View::Tools { chosen: first });
+    bench.detent(true);
+    assert_eq!(bench.app.view(), View::Tools { chosen: second });
+    bench.tap_at(row(0));
+    assert_eq!(bench.app.view(), View::Tools { chosen: first });
+}
+
+#[test]
 fn a_tap_on_an_empty_row_place_and_a_tap_off_the_rows_do_nothing() {
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
@@ -1912,6 +1926,26 @@ fn the_grid_stays_without_input_and_through_a_link_change() {
         "a temporary layer returned under the grid"
     );
     assert_eq!(quick.app.view(), keys(EDIT, 0));
+}
+
+#[test]
+fn a_grid_with_one_page_offers_no_change_of_page() {
+    let mut bench = Bench::on_the_grid(single());
+    bench.tap_at(cell(MORE.into()));
+    assert_eq!(
+        bench.effects,
+        [],
+        "a tap on the sixth cell of one page does nothing"
+    );
+    assert_eq!(bench.app.view(), keys(EDIT, 0));
+    for _ in 0..5 {
+        bench.detent(true);
+    }
+    assert_eq!(
+        bench.app.view(),
+        keys(EDIT, 2),
+        "the highlight stops at the last key of the only page"
+    );
 }
 
 #[test]

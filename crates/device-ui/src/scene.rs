@@ -205,7 +205,7 @@ pub fn draw(
                 KeyGrid {
                     title: title.as_str(),
                     keys: entries.get(..count).unwrap_or(&[]),
-                    more: profile.page_count() > 1,
+                    more: profile.has_more_pages(),
                     chosen: usize::from(chosen),
                 }
                 .draw(canvas);

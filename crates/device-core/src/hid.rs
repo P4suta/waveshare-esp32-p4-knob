@@ -315,13 +315,12 @@ impl Axis {
     /// Clamps a movement to the declared range.
     #[must_use]
     pub const fn clamped(movement: i32) -> Self {
-        let limit = Self::LIMIT as i32;
-        if movement > limit {
-            Self(Self::LIMIT)
-        } else if movement < -limit {
-            Self(-Self::LIMIT)
-        } else {
-            Self(movement as i8)
+        const HIGHEST: i32 = Axis::LIMIT as i32;
+        const LOWEST: i32 = -HIGHEST;
+        match movement {
+            ..LOWEST => Self(-Self::LIMIT),
+            LOWEST..=HIGHEST => Self(movement as i8),
+            _ => Self(Self::LIMIT),
         }
     }
 

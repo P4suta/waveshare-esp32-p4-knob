@@ -269,6 +269,11 @@ enum Destination {
 const MORE: u8 = (layout::GRID_CELLS - 1) as u8;
 const SECOND_US: u64 = 1_000_000;
 
+/// The place of the chosen row among the rows of a list, or the first place for a row that the list lacks.
+fn place_of<T: PartialEq>(rows: &[T], chosen: &T) -> usize {
+    rows.iter().position(|row| row == chosen).unwrap_or(0)
+}
+
 /// What an input asks of the adapters beside its view and its report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct Asked {
@@ -966,10 +971,7 @@ impl App {
                     .beside(chosen, forward)
                     .map(|chosen| Screen::System { chosen }),
                 Screen::Display { chosen } => {
-                    let place = Setting::DISPLAY
-                        .iter()
-                        .position(|setting| *setting == chosen)
-                        .unwrap_or(0);
+                    let place = place_of(&Setting::DISPLAY, &chosen);
                     let next = if forward {
                         place.checked_add(1)
                     } else {
@@ -1047,7 +1049,7 @@ impl App {
             return false;
         };
         let last_key = held.key_count().saturating_sub(1);
-        let more = profile.page_count() > 1;
+        let more = profile.has_more_pages();
         let next = if !forward && chosen == MORE {
             Some(last_key)
         } else if !forward {
@@ -1084,7 +1086,7 @@ impl App {
                 self.run(profile, action);
                 Asked::tick(true)
             }
-            None if cell == MORE && profile.page_count() > 1 => {
+            None if cell == MORE && profile.has_more_pages() => {
                 let next = page.wrapping_add(1) % profile.page_count();
                 self.go(
                     profile,
@@ -1112,7 +1114,7 @@ impl App {
                 }
             }
             Screen::Keys { page, chosen } => {
-                let more = profile.page_count() > 1;
+                let more = profile.has_more_pages();
                 let holds = |held: &Page| chosen < held.key_count() || (chosen == MORE && more);
                 match (
                     profile.page(page),
@@ -1315,13 +1317,12 @@ impl App {
                 let row = rows.position(chosen).unwrap_or(0);
                 self.touch(profile, gesture, rows.as_slice().len(), row)
             }
-            Screen::Display { chosen } => {
-                let place = Setting::DISPLAY
-                    .iter()
-                    .position(|setting| *setting == chosen)
-                    .unwrap_or(0);
-                self.touch(profile, gesture, Setting::DISPLAY.len(), place)
-            }
+            Screen::Display { chosen } => self.touch(
+                profile,
+                gesture,
+                Setting::DISPLAY.len(),
+                place_of(&Setting::DISPLAY, &chosen),
+            ),
             Screen::Values {
                 setting, chosen, ..
             } => self.touch(
@@ -1338,59 +1339,53 @@ impl App {
                 let keys = profile
                     .page(page)
                     .map_or(0, |held| usize::from(held.key_count()));
-                let cells = layout::page(keys, profile.page_count() > 1);
+                let cells = layout::page(keys, profile.has_more_pages());
                 match layout::hit(&cells, point).and_then(|cell| u8::try_from(cell).ok()) {
                     Some(cell) => self.press(profile, page, cell),
                     None => Asked::default(),
                 }
             }
-            Screen::Tools { chosen } => {
-                let place = ToolRow::ALL
-                    .iter()
-                    .position(|row| *row == chosen)
-                    .unwrap_or(0);
-                self.touch(profile, gesture, ToolRow::ALL.len(), place)
-            }
-            Screen::Timers { chosen } => {
-                let place = Tool::TIMERS
-                    .iter()
-                    .position(|tool| *tool == chosen)
-                    .unwrap_or(0);
-                self.touch(profile, gesture, Tool::TIMERS.len(), place)
-            }
-            Screen::Settings { chosen } => {
-                let place = SettingsRow::ALL
-                    .iter()
-                    .position(|row| *row == chosen)
-                    .unwrap_or(0);
-                self.touch(profile, gesture, SettingsRow::ALL.len(), place)
-            }
-            Screen::Device { chosen } => {
-                let place = DeviceRow::ALL
-                    .iter()
-                    .position(|row| *row == chosen)
-                    .unwrap_or(0);
-                self.touch(profile, gesture, DeviceRow::ALL.len(), place)
-            }
+            Screen::Tools { chosen } => self.touch(
+                profile,
+                gesture,
+                ToolRow::ALL.len(),
+                place_of(&ToolRow::ALL, &chosen),
+            ),
+            Screen::Timers { chosen } => self.touch(
+                profile,
+                gesture,
+                Tool::TIMERS.len(),
+                place_of(&Tool::TIMERS, &chosen),
+            ),
+            Screen::Settings { chosen } => self.touch(
+                profile,
+                gesture,
+                SettingsRow::ALL.len(),
+                place_of(&SettingsRow::ALL, &chosen),
+            ),
+            Screen::Device { chosen } => self.touch(
+                profile,
+                gesture,
+                DeviceRow::ALL.len(),
+                place_of(&DeviceRow::ALL, &chosen),
+            ),
             Screen::Wireless { chosen } => {
                 let rows = WirelessRows::of(self.radios);
                 let row = rows.position(chosen).unwrap_or(0);
                 self.touch(profile, gesture, rows.as_slice().len(), row)
             }
-            Screen::Bluetooth { chosen } => {
-                let place = BluetoothRow::ALL
-                    .iter()
-                    .position(|row| *row == chosen)
-                    .unwrap_or(0);
-                self.touch(profile, gesture, BluetoothRow::ALL.len(), place)
-            }
-            Screen::Diagnostics { chosen } => {
-                let place = Sheet::LISTED
-                    .iter()
-                    .position(|page| *page == chosen)
-                    .unwrap_or(0);
-                self.touch(profile, gesture, Sheet::LISTED.len(), place)
-            }
+            Screen::Bluetooth { chosen } => self.touch(
+                profile,
+                gesture,
+                BluetoothRow::ALL.len(),
+                place_of(&BluetoothRow::ALL, &chosen),
+            ),
+            Screen::Diagnostics { chosen } => self.touch(
+                profile,
+                gesture,
+                Sheet::LISTED.len(),
+                place_of(&Sheet::LISTED, &chosen),
+            ),
             Screen::Tool(_) | Screen::Battery | Screen::Sheet(_) => {
                 self.quiet_us = 0;
                 Asked::default()

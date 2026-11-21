@@ -203,6 +203,12 @@ fn built_shown<'a>(version: &'a str, project_name: &'a str, framework: &'a str) 
 }
 
 #[test]
+fn a_revision_keeps_its_full_count() {
+    assert_eq!(CHIP.full(), 300);
+    assert_eq!(Revision::new(301).full(), 301);
+}
+
+#[test]
 fn built_images_pass_and_show_their_names() {
     assert_eq!(PREFIX_BYTES, PREFIX);
     assert_eq!(

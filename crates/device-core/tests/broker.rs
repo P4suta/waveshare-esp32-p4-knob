@@ -280,4 +280,8 @@ fn no_debug_form_shows_the_host_the_user_or_the_password() {
         format!("{:?}", secret("hidden-user")),
         "Secret { length: 11, .. }"
     );
+    assert_eq!(
+        format!("{kept:?}"),
+        "Broker { host: Host { length: 19, .. }, port: 1883, user: Some(Secret { length: 11, .. }), password: Some(Secret { length: 15, .. }) }"
+    );
 }

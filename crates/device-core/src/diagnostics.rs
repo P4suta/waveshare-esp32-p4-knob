@@ -196,11 +196,13 @@ impl PeakLevel {
             return Self::Silent;
         }
         let mut below = 0;
-        while below < SMALLEST.len() {
-            if size >= SMALLEST[below] {
-                return Self::Below(below as u8);
+        let mut rest: &[u16] = &SMALLEST;
+        while let [smallest, later @ ..] = rest {
+            if size >= *smallest {
+                return Self::Below(below);
             }
             below += 1;
+            rest = later;
         }
         Self::Below(DEEPEST)
     }

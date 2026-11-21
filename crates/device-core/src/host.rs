@@ -89,14 +89,9 @@ impl Dial {
 
     /// The dial with a value that a host sets, which takes the nearer bound when it lies outside the bounds.
     #[must_use]
-    pub const fn with_value(self, value: i16) -> Self {
-        let value = if value < self.lowest {
-            self.lowest
-        } else if value > self.highest {
-            self.highest
-        } else {
-            value
-        };
+    pub fn with_value(self, value: i16) -> Self {
+        // The bounds of a dial hold the lowest below the highest, so the clamp never meets crossed bounds.
+        let value = value.clamp(self.lowest, self.highest);
         Self { value, ..self }
     }
 

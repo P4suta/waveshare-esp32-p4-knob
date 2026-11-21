@@ -41,7 +41,8 @@ const FLAG_INVERTED: u8 = 0b001;
 const FLAG_HAPTIC: u8 = 0b010;
 const FLAG_TEMPORARY: u8 = 0b100;
 const FLAG_ACCELERATES: u8 = 0b1000;
-const FLAGS: u8 = FLAG_INVERTED | FLAG_HAPTIC | FLAG_TEMPORARY | FLAG_ACCELERATES;
+// The flags hold distinct bits, so their sum is their union.
+const FLAGS: u8 = FLAG_INVERTED + FLAG_HAPTIC + FLAG_TEMPORARY + FLAG_ACCELERATES;
 
 const ACTION_NONE: u8 = 0;
 const ACTION_CONSUMER: u8 = 1;
@@ -118,7 +119,8 @@ fn write_layer(writer: &mut Writer<'_>, layer: &Layer) {
     ]
     .into_iter()
     .filter(|(set, _)| *set)
-    .fold(0, |flags, (_, flag)| flags | flag);
+    .map(|(_, flag)| flag)
+    .sum::<u8>();
     write_name(writer, layer.name());
     writer.bytes(&[
         layer.icon().code(),

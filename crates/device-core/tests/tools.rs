@@ -15,6 +15,22 @@ const fn at(offset: u64) -> Micros {
 }
 
 #[test]
+fn a_second_start_keeps_the_first_start_and_no_set_time_starts_nothing() {
+    let mut countdown = Countdown::new(3 * SECOND);
+    countdown.start(at(0));
+    countdown.start(at(SECOND));
+    assert!(!countdown.advance(at(2 * SECOND)));
+    assert_eq!(
+        countdown.left_us(),
+        SECOND,
+        "the countdown runs from its first start"
+    );
+    let mut empty = Countdown::new(0);
+    empty.start(at(0));
+    assert!(!empty.running(), "a countdown without time stays stopped");
+}
+
+#[test]
 fn a_countdown_runs_down_pauses_and_alerts_once_at_zero() {
     let mut countdown = Countdown::new(3 * SECOND);
     assert!(!countdown.running());
