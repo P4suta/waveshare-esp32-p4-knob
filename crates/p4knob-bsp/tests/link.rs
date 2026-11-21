@@ -44,6 +44,27 @@ fn a_loss_forgets_the_central_and_a_later_connection_names_its_own() {
     assert_eq!(central.address(), Some(SECOND_CENTRAL));
 }
 
+#[test]
+fn a_central_that_left_before_the_look_met_the_advertising_while_the_profile_holds_its_connection()
+{
+    let mut central = Central::new();
+    assert!(
+        !central.met(false),
+        "no central and no untaken connection met the advertising"
+    );
+    central.connect(FIRST_CENTRAL);
+    assert!(central.met(false), "a central that holds the link met it");
+    central.lose();
+    assert!(
+        central.met(true),
+        "the connection of a central that left during the wait still waits in the profile"
+    );
+    assert!(
+        !central.met(false),
+        "the core took the connection of a central that left"
+    );
+}
+
 /// Reads the port until the watch reports no change, and returns the changes in order.
 fn changes(watch: &mut LinkWatch, ready: bool, downs: u32) -> Vec<bool> {
     let mut seen = Vec::new();

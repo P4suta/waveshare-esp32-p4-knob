@@ -339,8 +339,12 @@ A link that the radio of the core asked to drop secures nothing until its loss, 
 A stored key that completes after a choice or a pairing then bonds no host.
 The thread looks for a central after it stops an advertising and before it advertises a moved state.
 A central found then connected to the earlier advertising, so the radio drops it, and its loss advertises the moved state.
-The stack reports a connection to the profile after the stop and after the version and feature exchange of the link.
+The look also counts a connection that the profile reported and the thread hasn't handed to the core, because a central can connect and leave before the look.
+The rule of that look sits in the board crate.
+The stack reports a connection to the profile after the stop, at the first of three exchanges of the link.
+Those are the first data, the change of encryption, and the end of the version and feature exchange, and each takes a round trip of the link layer.
 Before a moved state, the thread waits 500 ms between the stop and the look, an estimate from the sources that no device measured.
+The specification permits connection intervals up to 4 s, so a central at a long interval can still reach the profile after the look and meet the moved state.
 A send orders one numbered report and waits up to 5 s for the thread to answer whether the input profile took it.
 The profile returns after the confirmation event of the stack over Bluetooth Low Energy, and after the stack queued the report over Classic Bluetooth.
 The profile ignores the status of that event, so a notification that the stack failed after it took the report still counts as taken.

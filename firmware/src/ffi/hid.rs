@@ -250,6 +250,15 @@ impl HidDevice {
         critical_section::with(|section| CENTRAL.borrow(section).get().address())
     }
 
+    /// Whether a central met the advertising that the radio stopped, as the central that holds the link and the untaken connection of the profile tell.
+    ///
+    /// The read leaves the connection of the profile for the next call of `events`.
+    #[must_use]
+    pub fn met(&self) -> bool {
+        let untaken = PENDING.load(Ordering::Acquire) & CONNECTED != 0;
+        critical_section::with(|section| CENTRAL.borrow(section).get()).met(untaken)
+    }
+
     #[must_use]
     pub fn connected(&self) -> bool {
         // SAFETY: the handle stays valid, because this type never stops the profile.

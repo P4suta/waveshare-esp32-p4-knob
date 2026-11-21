@@ -143,6 +143,14 @@ impl Central {
     pub const fn address(&self) -> Option<[u8; 6]> {
         self.0
     }
+
+    /// Whether a central met the advertising that the radio stopped, given whether the profile holds a connection that the core hasn't taken.
+    ///
+    /// A central that connected and left before the look leaves no central, and its connection still waits in the profile.
+    #[must_use]
+    pub const fn met(&self, untaken: bool) -> bool {
+        self.0.is_some() || untaken
+    }
 }
 
 impl Default for Central {

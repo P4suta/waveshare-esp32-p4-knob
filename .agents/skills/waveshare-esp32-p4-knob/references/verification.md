@@ -1246,6 +1246,17 @@ The look for a central right after the stop could then miss a central that conne
 The thread now waits 500 ms between the stop and the look before a moved state.
 No source bounds the exchange, so the wait narrows the window without a proof.
 No host test runs the thread, and the emulated runs start no coprocessor, so no check runs the wait.
+A read of the wait found that the look read the central that held the link at that moment.
+A central that connected, secured, and left during the wait left its events in the queues, and the look found no central.
+The core would then have taken that security in the moved state, and a host of another slot would have moved its bond to the chosen slot.
+The violated contract was the choice and the pairing of the radio port, as in the records before.
+No host test runs the thread, so no check met the sequence.
+The look now also counts a connection that the profile reported and the thread hasn't handed to the core.
+The rule of the look sits in the board crate, and its test failed on the earlier rule.
+The read also found that the profile learns of a connection at the first of three exchanges of the link.
+Those are the first data, the change of encryption, and the end of the version and feature exchange, and the references had named the last.
+Each exchange takes a round trip of the link layer, and the specification permits connection intervals up to 4 s.
+A central at a long interval can still reach the profile after the look, so that window stays open.
 Both reviews found that the broker thread dropped a connected client without the retained `offline` of the knob.
 A stop that waited on a full queue followed an `offline` that the same queue had refused, and a profile write ended the run without that message.
 The violated contract was the availability of the knob, whose retained status names `offline` whenever no client holds its connection.

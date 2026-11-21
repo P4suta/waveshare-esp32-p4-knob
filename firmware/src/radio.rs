@@ -73,8 +73,10 @@ const WATCH: Duration = Duration::from_millis(10);
 const STEP_LIMIT: Duration = Duration::from_millis(500);
 /// The time between the stop of an advertising and the look for a central before the thread advertises a moved state.
 ///
-/// The stack reports a connection to the profile after the stop of the advertising and after the version and feature exchange of the link.
-/// The time covers those exchanges by an estimate from the sources of the stack, which no device measured.
+/// The stack reports a connection to the profile after the stop of the advertising, at the first of three exchanges of the link.
+/// Those are the first data, the change of encryption, and the end of the version and feature exchange.
+/// Each takes a round trip of the link layer, and the time covers it by an estimate from the sources of the stack, which no device measured.
+/// A central at a connection interval long enough to reach the profile after the look still meets the moved state.
 const SETTLE: Duration = Duration::from_millis(500);
 /// The longest wait for the input profile to start.
 const PROFILE_LIMIT: Duration = Duration::from_secs(5);
@@ -524,6 +526,7 @@ impl Host {
     ///
     /// The radio of the core asks for an advertising only without a known central.
     /// A central that the stack holds after the stop connected to the earlier advertising, so the radio drops it, and its loss advertises again.
+    /// A connection that the profile reported and the thread hasn't handed to the core met the earlier advertising too, even when its central already left.
     /// Before a moved state, the thread waits until a connection to the earlier advertising can reach the profile.
     fn advertise(
         &mut self,
@@ -540,7 +543,7 @@ impl Host {
         {
             thread::sleep(SETTLE);
         }
-        if self.hid.central().is_some() {
+        if self.hid.met() {
             self.take(RadioEvent::StaleCentral, reports);
             return Ok(());
         }
