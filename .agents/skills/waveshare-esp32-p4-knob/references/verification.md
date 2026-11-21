@@ -99,6 +99,7 @@ The controller model writes the reports of the publisher trace, and a test holds
 Each case compares what the host, the panel, and the motor took with the whole expected sequence.
 One case refuses the report in flight of the radio link four times, each time with a down and an up, as the radio adapter does under a lasting congestion.
 Each return of that link starts with the first release alone, and the USB link takes the reports once it comes up.
+That case failed at its first return under a planted send step that marked no report in flight.
 A frame comparison uses the interface crate with the icon that the case names.
 The fakes model no electrical timing, so a case shows the order and the timing that the runtime asks for and nothing about the chips.
 
@@ -126,6 +127,8 @@ After the inputs lift with the cable link up and 6 s pass, the last report of ea
 The test failed under the planted consumer press without its release, and a run of 150 seeds passed in a release build.
 A first version left a report unanswered across a drop of its link, and the report task waited for that answer for the rest of the run.
 The port contract asks the adapter to fail such a report as a lost link, so the test answers a report in flight that way before it drops the link.
+After the repairs of the third review, both tests ran again in release builds at commit 6d0f7c0.
+The core test passed 6,000 seeds of 400 inputs and 6,000 seeds of 800 inputs, and the bench test passed 150 seeds.
 A check of the pixels past the round edge stayed green under a copy and a blend that ignored the edge.
 No run reached the minute that moves the frame, and no screen draws past the edge, so the tests of the interface crate keep that rule.
 
