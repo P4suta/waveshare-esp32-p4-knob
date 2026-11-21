@@ -400,6 +400,12 @@ fn the_row_places_of_a_list_surround_the_chosen_row() {
         list(3, 2),
         "a chosen row past the last one counts as the last one"
     );
+    assert_eq!(
+        list(1, 1),
+        [None, middle, None],
+        "the row just past the only row counts as that row"
+    );
+    assert_eq!(list(1, 7), [None, middle, None]);
 }
 
 #[test]

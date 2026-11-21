@@ -32,9 +32,7 @@ impl Panel {
     /// Reports whether the pixel lies inside the round panel.
     #[must_use]
     pub const fn contains(self, point: Point) -> bool {
-        if point.x >= self.diameter || point.y >= self.diameter {
-            return false;
-        }
+        // A pixel past the bounding square lies farther than the diameter from the middle, so the circle check alone refuses it.
         let diameter = self.diameter as i64;
         let across = 2 * point.x as i64 - (diameter - 1);
         let down = 2 * point.y as i64 - (diameter - 1);

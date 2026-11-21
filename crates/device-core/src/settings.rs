@@ -383,24 +383,22 @@ impl Setting {
     }
 
     /// The choice of a quiet time nearest to a time, the longer one at an equal distance, and never for zero alone.
-    const fn nearest(self, value: u16) -> u8 {
+    fn nearest(self, value: u16) -> u8 {
         if value == 0 {
             return 0;
         }
-        let mut best = 1;
-        let mut choice = 2;
-        while choice < self.choices() {
+        (2..self.choices()).fold(1, |best, choice| {
             if value.abs_diff(self.quiet_s(choice)) <= value.abs_diff(self.quiet_s(best)) {
-                best = choice;
+                choice
+            } else {
+                best
             }
-            choice += 1;
-        }
-        best
+        })
     }
 
     /// The offered value nearest to the present one, and the higher one at an equal distance.
     #[must_use]
-    pub const fn chosen(self, settings: Settings) -> u8 {
+    pub fn chosen(self, settings: Settings) -> u8 {
         match self {
             Self::Brightness => {
                 let steps = (settings.brightness.0 + Percent::STEP / 2) / Percent::STEP;
