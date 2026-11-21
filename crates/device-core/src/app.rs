@@ -1086,7 +1086,9 @@ impl App {
                 self.run(profile, action);
                 Asked::tick(true)
             }
-            None if cell == MORE && profile.has_more_pages() => {
+            // Each page holds a key in its first cell, and the layout and the walk offer the sixth cell with more than one page alone.
+            // A cell without a key reaches the press as the change of page.
+            None => {
                 let next = page.wrapping_add(1) % profile.page_count();
                 self.go(
                     profile,
@@ -1097,7 +1099,6 @@ impl App {
                 );
                 Asked::tick(true)
             }
-            None => Asked::default(),
         }
     }
 
