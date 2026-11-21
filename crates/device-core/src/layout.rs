@@ -93,51 +93,38 @@ const fn pixel_at(offset: i32) -> u16 {
 
 /// The places of up to eight items around the panel, clockwise from the top.
 #[must_use]
-pub const fn ring(count: usize) -> [Option<Target>; RING_SLOTS] {
-    let count = if count > RING_SLOTS {
-        RING_SLOTS
-    } else {
-        count
-    };
+pub fn ring(count: usize) -> [Option<Target>; RING_SLOTS] {
+    let shown = count.min(RING_SLOTS);
     let mut places = [None; RING_SLOTS];
-    let mut index = 0;
-    while index < count {
-        let steps = Angle::TURN as usize * index / count;
+    for (index, place) in places.iter_mut().enumerate().take(shown) {
+        let steps = Angle::TURN as usize * index / shown;
         let (across, down) = Angle::steps(steps as i32).direction();
-        places[index] = Some(Target::Disc {
+        *place = Some(Target::Disc {
             center: Point {
                 x: pixel_at(RING_RADIUS * across),
                 y: pixel_at(RING_RADIUS * down),
             },
             radius: RING_PLACE_RADIUS,
         });
-        index += 1;
     }
     places
 }
 
 /// The cells of up to six keys in two columns, row by row from the top left.
 #[must_use]
-pub const fn grid(count: usize) -> [Option<Target>; GRID_CELLS] {
-    let count = if count > GRID_CELLS {
-        GRID_CELLS
-    } else {
-        count
-    };
+pub fn grid(count: usize) -> [Option<Target>; GRID_CELLS] {
     let lefts = [
         MIDDLE - Target::GAP / 2 - CELL_WIDTH,
         MIDDLE + Target::GAP / 2,
     ];
     let mut cells = [None; GRID_CELLS];
-    let mut index = 0;
-    while index < count {
-        cells[index] = Some(Target::Box {
+    for (index, cell) in cells.iter_mut().enumerate().take(count) {
+        *cell = Some(Target::Box {
             left: lefts[index % 2],
             top: ROW_TOPS[index / 2],
             width: CELL_WIDTH,
             height: Target::SHORTEST_SIDE,
         });
-        index += 1;
     }
     cells
 }
@@ -147,15 +134,12 @@ pub const fn grid(count: usize) -> [Option<Target>; GRID_CELLS] {
 /// The keys fill the cells in order from the top left, five at most.
 /// The sixth cell holds the key that opens the next page when the profile has one.
 #[must_use]
-pub const fn page(keys: usize, more: bool) -> [Option<Target>; GRID_CELLS] {
+pub fn page(keys: usize, more: bool) -> [Option<Target>; GRID_CELLS] {
     let last = GRID_CELLS - 1;
-    let keys = if keys > last { last } else { keys };
     let full = grid(GRID_CELLS);
     let mut cells = [None; GRID_CELLS];
-    let mut index = 0;
-    while index < keys {
-        cells[index] = full[index];
-        index += 1;
+    for (cell, held) in cells.iter_mut().zip(full).take(keys.min(last)) {
+        *cell = held;
     }
     if more {
         cells[last] = full[last];
@@ -165,15 +149,8 @@ pub const fn page(keys: usize, more: bool) -> [Option<Target>; GRID_CELLS] {
 
 /// The index of the first target that holds the pixel.
 #[must_use]
-pub const fn hit(targets: &[Option<Target>], point: Point) -> Option<usize> {
-    let mut index = 0;
-    while index < targets.len() {
-        if let Some(target) = targets[index]
-            && target.contains(point)
-        {
-            return Some(index);
-        }
-        index += 1;
-    }
-    None
+pub fn hit(targets: &[Option<Target>], point: Point) -> Option<usize> {
+    targets
+        .iter()
+        .position(|target| target.is_some_and(|target| target.contains(point)))
 }

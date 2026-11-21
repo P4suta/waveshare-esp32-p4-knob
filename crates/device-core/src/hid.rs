@@ -162,6 +162,18 @@ pub struct KeyboardReport {
     keys: [Option<KeyCode>; KeyboardReport::KEYS],
 }
 
+/// Whether a key comes again among the later keys of a chord.
+const fn repeats(key: KeyCode, later: &[KeyCode]) -> bool {
+    let mut rest = later;
+    while let [other, more @ ..] = rest {
+        if other.0 == key.0 {
+            return true;
+        }
+        rest = more;
+    }
+    false
+}
+
 impl KeyboardReport {
     pub const KEYS: usize = 6;
     pub const BYTES: usize = 8;
@@ -177,17 +189,15 @@ impl KeyboardReport {
             return None;
         }
         let mut held = [None; Self::KEYS];
-        let mut index = 0;
-        while index < keys.len() {
-            let mut earlier = 0;
-            while earlier < index {
-                if keys[earlier].0 == keys[index].0 {
-                    return None;
-                }
-                earlier += 1;
+        let mut place = 0;
+        let mut rest = keys;
+        while let [key, later @ ..] = rest {
+            if repeats(*key, later) {
+                return None;
             }
-            held[index] = Some(keys[index]);
-            index += 1;
+            held[place] = Some(*key);
+            place += 1;
+            rest = later;
         }
         Some(Self {
             modifiers,

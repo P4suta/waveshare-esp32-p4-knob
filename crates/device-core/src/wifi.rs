@@ -420,21 +420,18 @@ impl Station {
     }
 }
 
+/// The count of doublings from which the doubled wait would pass [`LONGEST_WAIT_US`].
+const LONGEST_DOUBLINGS: u16 = (LONGEST_WAIT_US / FIRST_WAIT_US).ilog2() as u16 + 1;
+
 /// The wait after a count of failed joins or failed synchronizations in a row.
 ///
 /// The first failure waits [`FIRST_WAIT_US`], each later one doubles the wait, and no wait passes [`LONGEST_WAIT_US`].
 #[must_use]
 pub const fn wait_after(failures: u16) -> u64 {
-    // Sixteen doublings pass the longest wait and keep the product far inside a `u64`.
-    let doublings = if failures > 17 {
-        16
+    let doublings = failures.saturating_sub(1);
+    if doublings < LONGEST_DOUBLINGS {
+        FIRST_WAIT_US << doublings
     } else {
-        failures.saturating_sub(1)
-    };
-    let wait = FIRST_WAIT_US.saturating_mul(1 << doublings);
-    if wait > LONGEST_WAIT_US {
         LONGEST_WAIT_US
-    } else {
-        wait
     }
 }

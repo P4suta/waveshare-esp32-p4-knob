@@ -378,6 +378,13 @@ fn a_swipe_needs_its_full_distance_along_one_axis() {
         let mut bench = Bench::new(false);
         bench.drag(CENTER, point(233 + travel, 233), 150_000);
         assert_eq!(bench.release().is_some(), swipes, "travel {travel}");
+        let mut bench = Bench::new(false);
+        bench.drag(CENTER, point(233, 233 + travel), 150_000);
+        assert_eq!(
+            bench.release().is_some(),
+            swipes,
+            "downward travel {travel}"
+        );
     }
     let mut bench = Bench::new(false);
     bench.drag(CENTER, point(233 + 70, 233 + 70), 150_000);

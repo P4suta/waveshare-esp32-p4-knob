@@ -205,11 +205,6 @@ impl ReportPump {
         self
     }
 
-    #[must_use]
-    pub const fn longest_run(self) -> u8 {
-        self.longest_run
-    }
-
     /// The keyboard report that holds these modifiers down and no key.
     const fn alone(modifiers: Modifiers) -> Report {
         Report::Keyboard(KeyboardReport::modifiers_alone(modifiers))

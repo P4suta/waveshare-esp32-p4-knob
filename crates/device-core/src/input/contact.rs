@@ -139,13 +139,17 @@ impl Contact {
         if across.abs() < swipe_px as i32 && down.abs() < swipe_px as i32 {
             None
         } else if across.abs() >= down.abs() {
-            Some(if across > 0 {
+            Some(if across.is_positive() {
                 Swipe::Right
             } else {
                 Swipe::Left
             })
         } else {
-            Some(if down > 0 { Swipe::Down } else { Swipe::Up })
+            Some(if down.is_positive() {
+                Swipe::Down
+            } else {
+                Swipe::Up
+            })
         }
     }
 }

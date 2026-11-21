@@ -1615,6 +1615,17 @@ fn paged() -> Profile {
         .unwrap_or_else(|fault| unreachable!("the paged profile is valid: {fault:?}"))
 }
 
+/// The paged test profile whose spare page lost its second key.
+fn shortened() -> Profile {
+    let spare = page_of(
+        "Spare",
+        &[soft("Play", Action::Consumer(ConsumerUsage::PLAY_PAUSE))],
+    );
+    profile()
+        .with_pages(&[edit(), spare])
+        .unwrap_or_else(|fault| unreachable!("the shortened profile is valid: {fault:?}"))
+}
+
 /// The test profile with the edit page alone.
 fn single() -> Profile {
     profile()
@@ -1917,6 +1928,17 @@ fn a_finger_path_on_the_grid_runs_no_key() {
 
 #[test]
 fn a_screen_that_the_profile_no_longer_holds_gives_way_to_one_that_it_holds() {
+    let mut bench = Bench::on_the_grid(paged());
+    bench.tap_at(cell(5));
+    bench.detent(true);
+    assert_eq!(bench.app.view(), keys(SPARE, 1));
+    assert_eq!(
+        bench.swap(shortened()),
+        [Logged::Keys(SPARE, 0)],
+        "a lost last key has to give way to the first key of its page"
+    );
+    assert_eq!(bench.app.view(), keys(SPARE, 0));
+
     let mut bench = Bench::on_the_grid(paged());
     bench.tap_at(cell(5));
     bench.detent(true);
