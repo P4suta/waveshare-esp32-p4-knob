@@ -13,6 +13,10 @@ const PARTITION_ADDRESS_OFFSET: usize = 4;
 const PARTITION_SIZE_OFFSET: usize = 8;
 const PARTITION_KIND_APP: u8 = 0;
 const PARTITION_CAPACITY: usize = 95;
+/// The flash that the cache maps through 24-bit addresses, which bounds where an app can run and where the update check of the framework reads it.
+///
+/// The framework release `v5.5.6` maps flash past 16 MiB only through `CONFIG_BOOTLOADER_CACHE_32BIT_ADDR_QUAD_FLASH`, an experimental option.
+pub const CACHE_WINDOW: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -124,6 +128,11 @@ pub enum ImageFault {
         length: usize,
         slot: usize,
     },
+    /// An app slot of the partition table ends past the window of the flash cache, where no image can run or pass the update check.
+    SlotPastCacheWindow {
+        offset: usize,
+        end: usize,
+    },
     /// The app holds no mark of its source, or a mark without its end.
     NoSource,
     /// A mark of the app names another source than the build.
@@ -170,6 +179,10 @@ impl fmt::Display for ImageFault {
             Self::UpdateExceedsSlot { length, slot } => write!(
                 formatter,
                 "update image of {length} bytes exceeds the app slot of {slot} bytes"
+            ),
+            Self::SlotPastCacheWindow { offset, end } => write!(
+                formatter,
+                "app slot at {offset:#x} ends at {end:#x}, past the {CACHE_WINDOW:#x} bytes that the flash cache maps"
             ),
             Self::NoSource => write!(
                 formatter,
@@ -314,6 +327,12 @@ pub fn check(image: &[u8], expectation: &Expectation<'_>) -> Result<(), ImageFau
         return Err(ImageFault::Framework {
             actual: app.framework().to_owned(),
         });
+    }
+    for (offset, size) in app_partitions(image, expectation.partition_table_offset)? {
+        let end = offset.saturating_add(size);
+        if end > CACHE_WINDOW {
+            return Err(ImageFault::SlotPastCacheWindow { offset, end });
+        }
     }
     let image_app = image
         .get(first_app(image, expectation.partition_table_offset)?..)

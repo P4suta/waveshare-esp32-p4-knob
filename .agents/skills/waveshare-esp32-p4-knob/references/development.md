@@ -404,6 +404,10 @@ The console port takes `StdioConsole` of `console.rs`, whose thread copies the s
 The receive buffer of the serial port holds 128 bytes, so a pasted line of up to 128 bytes keeps every byte while the thread sleeps.
 The port reads the queue every 20 ms on the thread of the device tasks and writes each reply to the standard output.
 The update port takes `OtaSlots` of `update.rs`, which writes the free one of the two update slots through the update API of the vendored `esp-idf-svc`.
+Both slots of 7 MiB end inside the first 16 MiB of the flash, because the cache maps flash through 24-bit addresses.
+A device refused the end of an update into a slot at `0xd10000`, where `spi_flash_mmap` failed past 16 MiB.
+The image check of the gate refuses a slot that ends past that window.
+The update thread logs the error of the framework behind each failed order, because the host link names it with the one refusal `Store`.
 An update of the update API borrows its one instance, so a thread of the adapter keeps both in its frame.
 Each call of the port hands the thread one order and waits for its outcome, so the device tasks wait for each flash write.
 The adapter opens each update for sequential writes, so the framework erases each sector of the slot when the writes reach it.

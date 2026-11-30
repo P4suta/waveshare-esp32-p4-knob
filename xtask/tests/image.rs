@@ -348,7 +348,8 @@ fn an_app_partition_beyond_the_flash_is_rejected() {
 }
 
 /// The size of each app slot in the partition table of the firmware.
-const SLOT: usize = 0xC0_0000;
+/// The app slot of the firmware, which keeps both slots inside the first 16 MiB that the flash cache maps.
+const SLOT: usize = 0x70_0000;
 
 /// A partition entry whose size field holds `size` bytes.
 fn sized(mut entry: [u8; 32], size: usize) -> [u8; 32] {
@@ -392,6 +393,32 @@ fn a_merged_image_fails_the_update_check_of_the_core() {
         check_update(&merged, &merged, &EXPECTATION),
         Err(ImageFault::Magic { part: Part::App }),
         "a merged image starts with the padding before the bootloader"
+    );
+}
+
+#[test]
+fn an_app_slot_past_the_window_of_the_flash_cache_is_rejected() {
+    // A device refused an update into a slot at 0xd10000 of 12 MiB, because the cache maps no flash past 16 MiB.
+    let mut layout = slotted();
+    layout.table[2] = sized(partition(0, 0xD1_0000), 0xC0_0000);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::SlotPastCacheWindow {
+            offset: 0xD1_0000,
+            end: 0x191_0000
+        })
+    );
+    layout.table[2] = sized(partition(0, 0x81_0000), 0x70_0000);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Ok(()),
+        "a slot that ends at 0xf10000 lies inside the window"
+    );
+    layout.table[2] = sized(partition(0, 0x81_0000), 0x7F_0000);
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Ok(()),
+        "a slot that ends at 16 MiB lies inside the window"
     );
 }
 

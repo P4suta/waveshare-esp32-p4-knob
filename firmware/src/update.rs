@@ -257,7 +257,12 @@ fn session(
 }
 
 /// Hands the outcome of an order to the port, which waits for it.
+///
+/// The host link names a failed order with one refusal, so the console names the error of the framework behind it.
 fn answer(outcomes: &SyncSender<Outcome>, outcome: Outcome) {
+    if let Err(error) = &outcome {
+        log::warn!("update order failed: {error}");
+    }
     if outcomes.send(outcome).is_err() {
         log::warn!("update port left before the outcome of its order");
     }

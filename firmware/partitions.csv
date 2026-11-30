@@ -1,7 +1,8 @@
 # Name,   Type, SubType, Offset,    Size
+# Both app slots end inside the first 16 MiB, which the flash cache maps through 24-bit addresses.
 nvs,      data, nvs,     0x9000,    0x100000
 otadata,  data, ota,     0x109000,  0x2000
 phy_init, data, phy,     0x10b000,  0x1000
-ota_0,    app,  ota_0,   0x110000,  0xc00000
-ota_1,    app,  ota_1,   0xd10000,  0xc00000
-storage,  data, fat,     0x1910000, 0x6f0000
+ota_0,    app,  ota_0,   0x110000,  0x700000
+ota_1,    app,  ota_1,   0x810000,  0x700000
+storage,  data, fat,     0xf10000,  0x6f0000

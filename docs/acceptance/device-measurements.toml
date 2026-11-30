@@ -116,3 +116,24 @@ command = "the plug turned to the USB orientation, then the screen, the keys, an
 firmware = "4a4d825, radio-a"
 observed = "The Mac saw P4 knob at 480 Mb/s, and knobctl status answered over the host link. A person saw USB at the top of the layer view, went back from a list with a horizontal Swipe, saw the panel dim after 10 s and turn off after one minute, and felt no tick on a detent."
 verdict = "pass: the words of the link, the horizontal Swipe, and the defaults work on the device"
+
+[[observation]]
+date = "2026-12-01"
+command = "espflash monitor of a diagnostic build that copies the running app through the update API at each start"
+firmware = "e1e325e with local changes, radio-a, the earlier partition table"
+observed = "The running app at 0x110000 passed esp_image_verify, the copy of 3,963,072 bytes into the slot at 0xd10000 passed, and esp_ota_end failed with ESP_ERR_OTA_VALIDATE_FAILED. The log named flash_mmap: Address 0x00ec0000 is out of range for 24bit flash mapping, because segment 4 of the copy ends past 16 MiB."
+verdict = "cause of issue 200: a slot that ends past the 16 MiB that the cache maps can't pass the update check, and the bootloader couldn't run it either"
+
+[[observation]]
+date = "2026-12-01"
+command = "espflash monitor of the same diagnostic with both app slots of 7 MiB at 0x110000 and 0x810000"
+firmware = "e1e325e with local changes, radio-a, the new partition table"
+observed = "The copy into the slot at 0x810000 passed esp_ota_end, esp_image_verify of the slot, and both choices of the boot slot. On three of the five starts, the tight copy loop ended in Guru Meditation Error with Interrupt wdt timeout on CPU0 before its end."
+verdict = "pass for the partition table; the panic of the tight copy, which the paced writes of knobctl update don't repeat, stays open"
+
+[[observation]]
+date = "2026-12-01"
+command = "espflash monitor started again and again, 15 s apart, under three diagnostic builds"
+firmware = "e1e325e with local changes, radio-a"
+observed = "The coprocessor started on 6 of 8 starts with the card bus at 40 MHz, on 6 of 10 at 20 MHz, and on 4 of 10 with the reset of the coprocessor held for 100 ms and a wait of 300 ms after it."
+verdict = "fail: neither the bus speed nor the length of the reset explains the failed starts, so issue 191 takes a restart of the program instead"
