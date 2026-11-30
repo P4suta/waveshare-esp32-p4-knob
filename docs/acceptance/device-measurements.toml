@@ -51,5 +51,33 @@ verdict = "pass: the PWR key rests low, the sampler reads about every 500 micros
 date = "2026-11-30"
 command = "the screen, the ring, and the touch by hand"
 firmware = "radio-a built at 17:29, after commit dc7e19a and before the next commit, which issue 186 leaves unproven"
-observed = "Not yet observed: no person looked at the screen or turned the ring after the write."
-verdict = "open"
+observed = "A person turned the ring and touched the screen, and reported the program as good. Nothing reached the Mac, because the plug sat in the console orientation, where the board offers no USB device, and no host had paired over the radio."
+verdict = "observed: the screen, the ring, and the touch work; the USB orientation and the radio link stay unchecked"
+
+[[observation]]
+date = "2026-11-30"
+command = "mise x -- just flash PORT, then espflash monitor at once"
+firmware = "38457d0, radio-a"
+observed = "The board started twice within about a second, once after the write and once for the console. On the second start, the transfer of the coprocessor firmware ended with sdmmc_host_wait_for_event returned 0x107 and esp_sip_write_mem Send buffer failed, and the program printed knob radio failed: ESP_FAIL. Each later try after 30, 60, 120, and 240 s ended with ESP_ERR_INVALID_STATE, because the component takes the firmware once per start. A plain reset afterward started the coprocessor at once."
+verdict = "fail: issue 191 records the retry that can't succeed, and the cause of the time-out stays open"
+
+[[observation]]
+date = "2026-11-30"
+command = "espflash monitor --chip esp32p4 --port PORT --non-interactive"
+firmware = "38457d0, radio-a"
+observed = "With the plug in the console orientation and no input, the first core spent 773 to 780 thousandths of each 30 s idle, and the second core 998. Turns of the ring with the motor lowered the first core to 650. The main stack kept 44,492 bytes free. The timer guard put the system timer back 2 to 10 times while the motor ran."
+verdict = "baseline of the idle shares"
+
+[[observation]]
+date = "2026-11-30"
+command = "mise x -- just flash PORT, a wait of 15 s, then espflash monitor for 345 s"
+firmware = "de751d4, radio-a"
+observed = "The image holds the panel sleep, the back-off of the USB polls, and the speed build together. With the plug in the console orientation and no input, the first core spent 912 to 922 thousandths of each 30 s idle, and the second core 998, before and after the panel went dark at 120 s. The main stack kept 43,772 bytes free, and no fault or overflow appeared. On this first start after the console reset, the coprocessor failed again with fw_dl: bootup failed and ESP_ERR_TIMEOUT. Three plain resets afterward each started the coprocessor."
+verdict = "pass: the busy share of the first core fell from about 22 to about 8 percent for the three changes together; the coprocessor failure joins issue 191"
+
+[[observation]]
+date = "2026-11-30"
+command = "the screen after two minutes without input, then a turn of the ring"
+firmware = "de751d4, radio-a"
+observed = "Not yet observed: no person watched the panel go to sleep and wake under this image."
+verdict = "open: a black screen after a wake points at the panel sleep"
