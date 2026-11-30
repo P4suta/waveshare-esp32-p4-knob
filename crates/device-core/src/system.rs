@@ -1,4 +1,4 @@
-use crate::{binding::Profile, settings::Setting, tools::Tool};
+use crate::{binding::Profile, link::Transport, settings::Setting, tools::Tool};
 
 /// One row of the system list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +13,24 @@ pub enum SystemRow {
     Device,
     /// The wireless list, which a board with either radio part offers.
     Wireless,
+}
+
+/// Whether a host takes the reports of the device, which the functions that send reports need.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportHost {
+    Present,
+    Absent,
+}
+
+impl ReportHost {
+    /// A host takes the reports while a transport carries them.
+    #[must_use]
+    pub const fn carried_by(carrier: Option<Transport>) -> Self {
+        match carrier {
+            Some(_) => Self::Present,
+            None => Self::Absent,
+        }
+    }
 }
 
 /// The parts of the radio that a board holds, kept apart because a board can hold one without the other.
@@ -202,11 +220,12 @@ impl SystemRows {
 
     /// The rows for a profile on a board in their order.
     ///
-    /// The key row comes first when the profile holds a page of soft keys.
+    /// The key row comes first when the profile holds a page of soft keys and a host takes their reports.
     /// The settings row, the tools row, and the device row follow, and the wireless row ends the list of a board with either radio part.
     #[must_use]
-    pub fn of(profile: &Profile, radios: Radios) -> Self {
-        let keys = (profile.page_count() > 0).then_some(SystemRow::Keys);
+    pub fn of(profile: &Profile, radios: Radios, host: ReportHost) -> Self {
+        let keys =
+            (profile.page_count() > 0 && host == ReportHost::Present).then_some(SystemRow::Keys);
         let wireless = radios.any().then_some(SystemRow::Wireless);
         let listed = keys
             .into_iter()

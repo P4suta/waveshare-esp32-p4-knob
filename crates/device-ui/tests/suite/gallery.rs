@@ -21,11 +21,11 @@ const RECORDED: [(&str, &str); 36] = [
     ),
     (
         "layer-with-level",
-        "64d6cb0b833a9c9d9a94798c8758d2ac40e850baa7aff47844749e548bc61daa",
+        "af56ae0a48296c921aff5c9831942c4a8f13b15a71ea1f726d8e5ceedf13caac",
     ),
     (
         "layer-without-level",
-        "9b454fabd6b4354ea1aff3a882b5652500b1c194f7fe4bbcfb8bc8e7b531004a",
+        "57def375f52338b374c096aae103e76c1df3bf7af62766c277a40b68f604fec3",
     ),
     (
         "ring-menu",

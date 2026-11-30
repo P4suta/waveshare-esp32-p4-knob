@@ -14,7 +14,7 @@ use device_core::{
     profile::SLOTS,
     registry::DESK,
     settings::{Setting, Settings},
-    system::{BluetoothRow, Radios, SystemRows, ToolRow, WirelessRow},
+    system::{BluetoothRow, Radios, ReportHost, SystemRows, ToolRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, Tool},
     wifi::Station,
 };
@@ -109,7 +109,6 @@ fn layer_view(profile: &Profile, layer: u8, level: Option<Level>) -> Vec<u16> {
             index: layer,
             count: profile.layer_count(),
             level,
-            carrier: None,
         }
         .draw(&mut canvas);
     }
@@ -143,7 +142,7 @@ fn views(profile: &Profile) -> Vec<(View, Settings)> {
     for setting in Setting::ALL {
         for chosen in 0..setting.choices() {
             let settings = setting.with(Settings::DEFAULT, chosen);
-            for row in SystemRows::of(profile, Radios::BOTH).as_slice() {
+            for row in SystemRows::of(profile, Radios::BOTH, ReportHost::Present).as_slice() {
                 views.push((View::System { chosen: *row }, settings));
             }
             for chosen in Setting::DISPLAY {

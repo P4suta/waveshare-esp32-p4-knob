@@ -20,7 +20,7 @@ use device_core::{
     mqtt::ClientPhase,
     power::Battery,
     settings::Settings,
-    system::{Radios, SystemRows, WirelessRows},
+    system::{Radios, ReportHost, SystemRows, WirelessRows},
 };
 
 /// What the device reads from outside its profile and its settings.
@@ -82,7 +82,6 @@ pub fn draw(
                     index: layer,
                     count: profile.layer_count(),
                     level: volume.filter(|_| shown.turns_volume()).map(Level::percent),
-                    carrier: status.carrier,
                 }
                 .draw(canvas);
             }
@@ -115,7 +114,12 @@ pub fn draw(
         }
         View::System { chosen } => {
             SystemList {
-                rows: SystemRows::of(profile, status.radios).as_slice(),
+                rows: SystemRows::of(
+                    profile,
+                    status.radios,
+                    ReportHost::carried_by(status.carrier),
+                )
+                .as_slice(),
                 chosen,
             }
             .draw(canvas);

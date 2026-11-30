@@ -16,8 +16,8 @@ use crate::{
     shift::Shift,
     sound::Cue,
     system::{
-        BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow,
-        WirelessRows, beside,
+        BluetoothRow, DeviceRow, Radios, ReportHost, SettingsRow, SystemRow, SystemRows, ToolRow,
+        WirelessRow, WirelessRows, beside,
     },
     time::Micros,
     tools::{Alarm, Readout, Tool, Tools, WallTime},
@@ -321,6 +321,8 @@ pub struct App {
     keys: SideKeys,
     pump: ReportPump,
     link: Link,
+    /// The active layer binds an action that reaches its target without a host that takes reports.
+    layer_works_alone: bool,
     quiet_us: u32,
     previous_at: Option<Micros>,
     /// The forward time since the last step and its direction.
@@ -373,6 +375,7 @@ impl App {
             keys: SideKeys::new(tuning.keys),
             pump: ReportPump::new(tuning.longest_run),
             link: Link::Down,
+            layer_works_alone: false,
             quiet_us: 0,
             previous_at: None,
             since_step_us: u32::MAX,
@@ -429,6 +432,7 @@ impl App {
             self.screen = Screen::Menu { chosen: self.layer };
         }
         self.repair(profile);
+        self.layer_works_alone = Self::works_alone(profile, self.layer);
         let mut clock = None;
         match event {
             Event::Knob(sample) => {
@@ -442,6 +446,7 @@ impl App {
                     asked = Asked::tick(match self.screen {
                         Screen::Layer => match self.dial {
                             Some(dial) => self.turn_dial(dial, step),
+                            None if self.clock_in_place_of_layer() => false,
                             None => self.turn(profile, step),
                         },
                         Screen::Menu { chosen } => {
@@ -589,6 +594,7 @@ impl App {
         let dial = self.dial_event.take();
         let dial_closed = core::mem::take(&mut self.dial_closed);
         let signal = core::mem::take(&mut self.signaled);
+        self.layer_works_alone = Self::works_alone(profile, self.layer);
         self.light = self.lit();
         self.stirred &= self.light == Light::Full;
         Transition {
@@ -758,6 +764,7 @@ impl App {
         let to = match self.screen {
             Screen::Layer => match self.dial {
                 Some(dial) => return self.press_dial(dial),
+                None if self.clock_in_place_of_layer() => return asked,
                 None => Destination::Menu,
             },
             Screen::Menu { chosen } => Destination::Layer(chosen),
@@ -887,7 +894,10 @@ impl App {
             return;
         }
         let to = match self.screen {
-            Screen::Layer => match SystemRows::of(profile, self.radios).as_slice().first() {
+            Screen::Layer => match SystemRows::of(profile, self.radios, self.report_host())
+                .as_slice()
+                .first()
+            {
                 Some(first) => Screen::System { chosen: *first },
                 None => Screen::Layer,
             },
@@ -972,72 +982,73 @@ impl App {
     fn scroll(&mut self, profile: &Profile, forward: bool) -> bool {
         self.quiet_us = 0;
         self.last_step = None;
-        let to =
-            match self.screen {
-                Screen::System { chosen } => SystemRows::of(profile, self.radios)
-                    .beside(chosen, forward)
-                    .map(|chosen| Screen::System { chosen }),
-                Screen::Display { chosen } => {
-                    let place = place_of(&Setting::DISPLAY, &chosen);
-                    let next = if forward {
-                        place.checked_add(1)
-                    } else {
-                        place.checked_sub(1)
-                    };
-                    next.and_then(|next| Setting::DISPLAY.get(next))
-                        .map(|chosen| Screen::Display { chosen: *chosen })
+        let to = match self.screen {
+            Screen::System { chosen } => SystemRows::of(profile, self.radios, self.report_host())
+                .beside(chosen, forward)
+                .map(|chosen| Screen::System { chosen }),
+            Screen::Display { chosen } => {
+                let place = place_of(&Setting::DISPLAY, &chosen);
+                let next = if forward {
+                    place.checked_add(1)
+                } else {
+                    place.checked_sub(1)
+                };
+                next.and_then(|next| Setting::DISPLAY.get(next))
+                    .map(|chosen| Screen::Display { chosen: *chosen })
+            }
+            Screen::Values {
+                setting, chosen, ..
+            } => {
+                let next = if forward {
+                    chosen
+                        .checked_add(1)
+                        .filter(|next| *next < setting.choices())
+                } else {
+                    chosen.checked_sub(1)
+                };
+                next.map(|chosen| Screen::Values {
+                    setting,
+                    chosen,
+                    moved: true,
+                })
+            }
+            Screen::Tools { chosen } => {
+                beside(&ToolRow::ALL, chosen, forward).map(|chosen| Screen::Tools { chosen })
+            }
+            Screen::Timers { chosen } => {
+                beside(&Tool::TIMERS, chosen, forward).map(|chosen| Screen::Timers { chosen })
+            }
+            Screen::Settings { chosen } => {
+                beside(&SettingsRow::ALL, chosen, forward).map(|chosen| Screen::Settings { chosen })
+            }
+            Screen::Device { chosen } => {
+                beside(&DeviceRow::ALL, chosen, forward).map(|chosen| Screen::Device { chosen })
+            }
+            Screen::Wireless { chosen } => WirelessRows::of(self.radios)
+                .beside(chosen, forward)
+                .map(|chosen| Screen::Wireless { chosen }),
+            Screen::Bluetooth { chosen } => beside(&BluetoothRow::ALL, chosen, forward)
+                .map(|chosen| Screen::Bluetooth { chosen }),
+            Screen::Diagnostics { chosen } => {
+                beside(&Sheet::LISTED, chosen, forward).map(|chosen| Screen::Diagnostics { chosen })
+            }
+            Screen::Sheet(_) => return false,
+            Screen::Tool(Tool::Alarm) => {
+                // A step under a resting finger moves by an hour, and the finger completes no gesture after it.
+                let held = self.gestures.holds();
+                if held {
+                    self.gestures = self.gestures.consume();
                 }
-                Screen::Values {
-                    setting, chosen, ..
-                } => {
-                    let next = if forward {
-                        chosen
-                            .checked_add(1)
-                            .filter(|next| *next < setting.choices())
-                    } else {
-                        chosen.checked_sub(1)
-                    };
-                    next.map(|chosen| Screen::Values {
-                        setting,
-                        chosen,
-                        moved: true,
-                    })
-                }
-                Screen::Tools { chosen } => {
-                    beside(&ToolRow::ALL, chosen, forward).map(|chosen| Screen::Tools { chosen })
-                }
-                Screen::Timers { chosen } => {
-                    beside(&Tool::TIMERS, chosen, forward).map(|chosen| Screen::Timers { chosen })
-                }
-                Screen::Settings { chosen } => beside(&SettingsRow::ALL, chosen, forward)
-                    .map(|chosen| Screen::Settings { chosen }),
-                Screen::Device { chosen } => {
-                    beside(&DeviceRow::ALL, chosen, forward).map(|chosen| Screen::Device { chosen })
-                }
-                Screen::Wireless { chosen } => WirelessRows::of(self.radios)
-                    .beside(chosen, forward)
-                    .map(|chosen| Screen::Wireless { chosen }),
-                Screen::Bluetooth { chosen } => beside(&BluetoothRow::ALL, chosen, forward)
-                    .map(|chosen| Screen::Bluetooth { chosen }),
-                Screen::Diagnostics { chosen } => beside(&Sheet::LISTED, chosen, forward)
-                    .map(|chosen| Screen::Diagnostics { chosen }),
-                Screen::Sheet(_) => return false,
-                Screen::Tool(Tool::Alarm) => {
-                    // A step under a resting finger moves by an hour, and the finger completes no gesture after it.
-                    let held = self.gestures.holds();
-                    if held {
-                        self.gestures = self.gestures.consume();
-                    }
-                    let Some(alarm) = self.kept.alarm().stepped(forward, held) else {
-                        return false;
-                    };
-                    self.kept = self.kept.with_alarm(alarm);
-                    return true;
-                }
-                Screen::Tool(tool) => return self.tools.step(tool, forward),
-                Screen::Battery => return false,
-                Screen::Layer | Screen::Menu { .. } | Screen::Keys { .. } => None,
-            };
+                let Some(alarm) = self.kept.alarm().stepped(forward, held) else {
+                    return false;
+                };
+                self.kept = self.kept.with_alarm(alarm);
+                return true;
+            }
+            Screen::Tool(tool) => return self.tools.step(tool, forward),
+            Screen::Battery => return false,
+            Screen::Layer | Screen::Menu { .. } | Screen::Keys { .. } => None,
+        };
         let Some(to) = to else {
             return false;
         };
@@ -1113,7 +1124,7 @@ impl App {
     fn repair(&mut self, profile: &Profile) {
         let to = match self.screen {
             Screen::System { chosen } => {
-                let rows = SystemRows::of(profile, self.radios);
+                let rows = SystemRows::of(profile, self.radios, self.report_host());
                 match rows.as_slice().first() {
                     Some(first) if rows.position(chosen).is_none() => {
                         Screen::System { chosen: *first }
@@ -1126,7 +1137,9 @@ impl App {
                 let holds = |held: &Page| chosen < held.key_count() || (chosen == MORE && more);
                 match (
                     profile.page(page),
-                    SystemRows::of(profile, self.radios).as_slice().first(),
+                    SystemRows::of(profile, self.radios, self.report_host())
+                        .as_slice()
+                        .first(),
                 ) {
                     (Some(held), _) if holds(held) => return,
                     (Some(_), _) => Screen::Keys { page, chosen: 0 },
@@ -1320,6 +1333,8 @@ impl App {
                     self.quiet_us = 0;
                     Asked::default()
                 }
+                // The clock in place of the layer takes no gesture, because no host takes what the layer would send.
+                (None, _) if self.clock_in_place_of_layer() => Asked::default(),
                 (None, _) => {
                     self.act(profile, gesture);
                     Asked::default()
@@ -1340,7 +1355,7 @@ impl App {
                 Asked::default()
             }
             Screen::System { chosen } => {
-                let rows = SystemRows::of(profile, self.radios);
+                let rows = SystemRows::of(profile, self.radios, self.report_host());
                 let row = rows.position(chosen).unwrap_or(0);
                 self.touch(profile, gesture, rows.as_slice().len(), row)
             }
@@ -1516,6 +1531,32 @@ impl App {
         }
     }
 
+    /// Whether a host takes the reports of the device.
+    fn report_host(&self) -> ReportHost {
+        if self.link == Link::Down {
+            ReportHost::Absent
+        } else {
+            ReportHost::Present
+        }
+    }
+
+    /// Whether a layer of the profile binds an action that reaches its target without a host that takes reports.
+    fn works_alone(profile: &Profile, layer: u8) -> bool {
+        profile
+            .layer(layer)
+            .is_some_and(|layer| layer.works_without_report_host())
+    }
+
+    /// Whether the layer view shows the clock in place of its layer.
+    ///
+    /// No host takes the reports of the layer, no host dial shows, and the layer binds nothing that works without a host.
+    fn clock_in_place_of_layer(&self) -> bool {
+        self.screen == Screen::Layer
+            && self.dial.is_none()
+            && self.link == Link::Down
+            && !self.layer_works_alone
+    }
+
     /// Strokes the opening key of a hold, or its moving key once the pump holds its modifiers.
     ///
     /// The pump keeps the hold, so a stroke that found no room leaves the next step to open again.
@@ -1549,6 +1590,9 @@ impl App {
     pub fn view(self) -> View {
         if let Some(tool) = self.tools.ended() {
             return View::Tool(self.tools.readout(tool, self.kept.alarm()));
+        }
+        if self.clock_in_place_of_layer() {
+            return View::Tool(self.tools.readout(Tool::Clock, self.kept.alarm()));
         }
         match self.screen {
             Screen::Layer => self.dial.map_or(View::Layer(self.layer), View::Dial),

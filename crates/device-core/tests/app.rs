@@ -25,7 +25,8 @@ use device_core::{
     shift::Shift,
     sound::{Cue, Loudness},
     system::{
-        BluetoothRow, DeviceRow, Radios, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow,
+        BluetoothRow, DeviceRow, Radios, ReportHost, SettingsRow, SystemRow, SystemRows, ToolRow,
+        WirelessRow,
     },
     time::Micros,
     tools::{Alarm, MinuteOfDay, Phase, Readout, TimeOfDay, Tool, WallTime},
@@ -367,9 +368,20 @@ impl Bench {
         Self::linked(Self::offline(layer))
     }
 
+    /// The releases of the link and the return of the same layer in place of the clock leave no effect behind.
     fn linked(mut bench: Self) -> Self {
+        let (layer, seen) = (bench.app.layer(), bench.effects.len());
         bench.dispatch(Event::LinkUp);
         bench.settle();
+        if bench.app.layer() == layer
+            && let Some(back) = bench
+                .effects
+                .iter()
+                .skip(seen)
+                .position(|effect| *effect == Logged::Layer(layer))
+        {
+            bench.effects.remove(seen + back);
+        }
         bench
             .effects
             .retain(|effect| !matches!(effect, Logged::Send(_)));
@@ -774,11 +786,15 @@ fn an_acknowledgement_without_a_report_in_flight_changes_nothing() {
 }
 
 #[test]
-fn steps_without_a_link_tick_and_reach_no_host_later() {
+fn steps_without_a_link_tick_nothing_and_reach_no_host_later() {
     let mut bench = Bench::offline(VOLUME);
     bench.detent(true);
     bench.detent(true);
-    assert_eq!(bench.effects, [Logged::Haptic, Logged::Haptic]);
+    assert_eq!(
+        bench.effects,
+        [],
+        "the clock in place of the layer takes no step"
+    );
     bench.dispatch(Event::LinkUp);
     bench.settle();
     bench.tick(1_000_000);
@@ -790,7 +806,8 @@ fn a_link_that_comes_up_releases_every_identifier_before_any_stroke() {
     let mut bench = Bench::offline(VOLUME);
     assert_eq!(
         bench.dispatch(Event::LinkUp),
-        [Logged::Send(KEYBOARD_RELEASE)]
+        [Logged::Layer(VOLUME), Logged::Send(KEYBOARD_RELEASE)],
+        "the layer view returns in place of the clock as the releases leave"
     );
     bench.detent(true);
     bench.settle();
@@ -1774,6 +1791,89 @@ impl Bench {
         bench.ticks.clear();
         bench
     }
+}
+
+#[test]
+fn without_a_host_the_layer_view_shows_the_clock() {
+    let bench = Bench::offline(VOLUME);
+    assert!(
+        matches!(bench.app.view(), View::Tool(Readout::Clock(_))),
+        "{:?}",
+        bench.app.view()
+    );
+}
+
+#[test]
+fn a_host_that_takes_reports_brings_back_the_layer_view() {
+    let mut bench = Bench::linked(Bench::offline(VOLUME));
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+    bench.dispatch(Event::LinkDown);
+    assert!(matches!(bench.app.view(), View::Tool(Readout::Clock(_))));
+    bench.dispatch(Event::LinkUp);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
+}
+
+#[test]
+fn the_clock_without_a_host_takes_no_step_no_gesture_and_no_boot_key() {
+    let mut bench = Bench::offline(VOLUME);
+    let shown = bench.app.view();
+    bench.detent(true);
+    bench.detent(false);
+    bench.key(BOOT_KEY);
+    bench.tap();
+    bench.swipe(150);
+    bench.press(Point { x: 233, y: 233 }, 900_000);
+    bench.lift();
+    assert_eq!(bench.app.view(), shown);
+    assert_eq!(bench.haptics(), 0, "nothing ticks on the clock");
+    assert!(
+        bench
+            .effects
+            .iter()
+            .all(|effect| !matches!(effect, Logged::Menu(_))),
+        "the ring menu of the layers stays shut"
+    );
+}
+
+#[test]
+fn the_power_key_and_a_pull_down_open_the_system_list_from_the_clock_without_a_host() {
+    for pull in [false, true] {
+        let mut bench = Bench::offline(VOLUME);
+        if pull {
+            bench.path(Point { x: 233, y: 20 }, Point { x: 233, y: 220 });
+        } else {
+            bench.key(POWER_KEY);
+        }
+        assert_eq!(bench.app.view(), SETTINGS_ROW, "pull {pull}");
+    }
+}
+
+#[test]
+fn a_layer_that_publishes_to_home_assistant_keeps_its_view_and_works_without_a_host() {
+    let mut bench = Bench::offline_under(assisting(), 0);
+    bench.tick(10_000);
+    assert_eq!(bench.app.view(), View::Layer(0));
+    bench.tap();
+    bench.tick(1_000_000);
+    bench.settle();
+    assert!(
+        bench
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Logged::Assistant(_))),
+        "the tap reaches Home Assistant without a host: {:?}",
+        bench.effects
+    );
+}
+
+#[test]
+fn the_system_list_offers_the_soft_keys_while_a_host_takes_reports() {
+    let mut offline = Bench::offline_under(paged(), VOLUME);
+    offline.key(POWER_KEY);
+    assert_eq!(offline.app.view(), SETTINGS_ROW, "no host takes the keys");
+    let mut linked = Bench::linked(Bench::offline_under(paged(), VOLUME));
+    linked.key(POWER_KEY);
+    assert_eq!(linked.app.view(), KEY_ROW);
 }
 
 #[test]
@@ -3303,7 +3403,7 @@ fn key_samples_pass_the_time_that_returns_a_temporary_layer() {
 #[test]
 fn a_layer_that_the_profile_lacks_gives_way_to_the_home_layer() {
     let mut bench = Bench::in_layer(7);
-    assert_eq!(bench.layers(), [VOLUME]);
+    assert_eq!(bench.app.view(), View::Layer(VOLUME));
     assert_eq!(bench.app.layer(), VOLUME);
     bench.detent(true);
     bench.settle();
@@ -3523,10 +3623,8 @@ fn hosting() -> Profile {
 
 #[test]
 fn a_host_action_asks_the_host_once_without_a_report() {
-    for mut bench in [
-        Bench::linked(Bench::offline_under(hosting(), 0)),
-        Bench::offline_under(hosting(), 0),
-    ] {
+    {
+        let mut bench = Bench::linked(Bench::offline_under(hosting(), 0));
         bench.tap();
         bench.tick(1_000_000);
         bench.settle();
@@ -3553,10 +3651,8 @@ fn switching() -> Profile {
 
 #[test]
 fn a_profile_action_asks_for_its_change_once_without_a_report() {
-    for mut bench in [
-        Bench::linked(Bench::offline_under(switching(), 0)),
-        Bench::offline_under(switching(), 0),
-    ] {
+    {
+        let mut bench = Bench::linked(Bench::offline_under(switching(), 0));
         bench.tap();
         bench.tick(1_000_000);
         bench.settle();
@@ -3644,7 +3740,7 @@ impl Bench {
     /// Opens a tool from the layer view through the system list and the tool list.
     fn open_tool(&mut self, tool: Tool) {
         self.key(POWER_KEY);
-        let steps = SystemRows::of(&self.profile, self.app.radios())
+        let steps = SystemRows::of(&self.profile, self.app.radios(), ReportHost::Present)
             .position(SystemRow::Tools)
             .unwrap_or(0);
         for _ in 0..steps {
@@ -3750,7 +3846,7 @@ fn the_tools_row_opens_the_tool_list_and_the_timers_row_opens_the_timers_list_an
  {
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
-    let steps = SystemRows::of(&bench.profile, Radios::NONE)
+    let steps = SystemRows::of(&bench.profile, Radios::NONE, ReportHost::Present)
         .position(SystemRow::Tools)
         .unwrap_or(0);
     for _ in 0..steps {
@@ -5625,7 +5721,12 @@ fn an_armed_alarm_fires_on_the_layer_view_and_shows_until_an_input_that_does_not
         at: MinuteOfDay::at(7, 0).unwrap_or_else(|| unreachable!("07:00 is valid")),
         armed: true,
     };
-    let mut bench = Bench::offline_set(TUNING, profile(), 0, BASE.with_alarm(alarm));
+    let mut bench = Bench::linked(Bench::offline_set(
+        TUNING,
+        profile(),
+        0,
+        BASE.with_alarm(alarm),
+    ));
     bench.dispatch(Event::Time {
         // 2026-11-16 06:59:58 universal time.
         seconds: 1_794_812_398,
@@ -5755,7 +5856,7 @@ fn a_step_under_a_relative_control_change_sends_its_signed_count_on_the_channel_
 
 #[test]
 fn a_tap_sends_the_note_on_and_the_note_off_of_its_note_together() {
-    let mut bench = Bench::offline_under(mixer(), 0);
+    let mut bench = Bench::linked(Bench::offline_under(mixer(), 0));
     bench.tap();
     bench.tick(1_000_000);
     bench.settle();

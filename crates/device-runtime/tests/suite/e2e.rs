@@ -21,7 +21,6 @@ use device_core::{
     host::{Dial, Gauge, Gauges, HostGauges},
     input::{contact::Point, target::Target},
     layout,
-    link::Transport,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     mqtt::{ClientPhase, Device, EventType, NodeName, Status},
     power::{Battery, Charge, StateOfCharge},
@@ -32,7 +31,9 @@ use device_core::{
     },
     shift::Shift,
     sound::{Loudness, Voice},
-    system::{Radios, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow, WirelessRows},
+    system::{
+        Radios, ReportHost, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow, WirelessRows,
+    },
     tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
     update::{self, Revision},
     wifi::{
@@ -73,56 +74,47 @@ use p4knob_bsp::{
 use pcf85063::{Kept, write};
 use std::io;
 
-/// The frame of one layer as the panel takes it while the USB link carries, with the icon that the test expects.
+/// The frame of one layer as the panel takes it while a host takes reports, with the icon that the test expects.
 fn layer_frame(profile: &Profile, layer: u8, icon: Icon) -> io::Result<Vec<u8>> {
-    layer_frame_at(profile, layer, icon, Shift::MIDDLE, LINKED)
+    layer_frame_at(profile, layer, icon, Shift::MIDDLE)
 }
 
-/// The frame of one layer as the panel takes it while no host holds a link.
-fn unlinked_frame(profile: &Profile, layer: u8, icon: Icon) -> io::Result<Vec<u8>> {
-    layer_frame_at(profile, layer, icon, Shift::MIDDLE, None)
+/// The frame of the clock without a time, which the layer view shows while no host takes reports.
+fn hostless_frame() -> io::Result<Vec<u8>> {
+    tool_frame(Readout::Clock(None))
 }
-
-/// The link that carries the reports in the cases that raise the USB link, which the layer view names.
-const LINKED: Option<Transport> = Some(Transport::Usb);
 
 #[test]
-fn the_layer_view_names_each_link_that_carries_the_reports() -> io::Result<()> {
+fn the_layer_view_shows_the_clock_until_a_host_takes_reports() -> io::Result<()> {
     bench!(_rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    let home = |carrier| layer_frame_at(&DESK, 0, Icon::VolumeUp, Shift::MIDDLE, carrier);
+    let home = layer_frame(&DESK, 0, Icon::VolumeUp)?;
     assert!(
-        bench.frames.last() == Some(&home(None)?),
-        "no host before a link"
+        bench.frames.last() == Some(&hostless_frame()?),
+        "the clock before a link"
     );
     bench.radio(true)?;
-    assert!(
-        bench.frames.last() == Some(&home(Some(Transport::Radio))?),
-        "a radio host"
-    );
+    assert!(bench.frames.last() == Some(&home), "a radio host");
     bench.link(true)?;
     assert!(
-        bench.frames.last() == Some(&home(Some(Transport::Usb))?),
+        bench.frames.last() == Some(&home),
         "the USB host comes first"
     );
     bench.link(false)?;
     assert!(
-        bench.frames.last() == Some(&home(Some(Transport::Radio))?),
+        bench.frames.last() == Some(&home),
         "the radio host after the USB host left"
     );
     bench.radio(false)?;
-    assert!(bench.frames.last() == Some(&home(None)?), "no host again");
+    assert!(
+        bench.frames.last() == Some(&hostless_frame()?),
+        "the clock again"
+    );
     Ok(())
 }
 
-/// The frame of one layer as the panel takes it at an offset under a carrying link.
-fn layer_frame_at(
-    profile: &Profile,
-    layer: u8,
-    icon: Icon,
-    shift: Shift,
-    carrier: Option<Transport>,
-) -> io::Result<Vec<u8>> {
+/// The frame of one layer as the panel takes it at an offset.
+fn layer_frame_at(profile: &Profile, layer: u8, icon: Icon, shift: Shift) -> io::Result<Vec<u8>> {
     let shown = profile
         .layer(layer)
         .ok_or_else(|| io::Error::other("the profile lacks the layer"))?;
@@ -137,7 +129,6 @@ fn layer_frame_at(
         index: layer,
         count: profile.layer_count(),
         level: None,
-        carrier,
     }
     .draw(&mut canvas);
     Ok(canvas
@@ -193,17 +184,27 @@ const fn present(percent: u8, charge: Charge) -> Battery {
 /// The battery that the bench reads unless a case sets another.
 const BENCH_BATTERY: Battery = present(82, Charge::Discharging);
 
-/// The frame of the system list of a profile as the panel takes it, with one row highlighted.
+/// The frame of the system list of a profile while a host takes reports, with one row highlighted.
 fn system_frame_of(profile: &Profile, chosen: SystemRow) -> io::Result<Vec<u8>> {
-    system_frame_on(profile, Radios::BOTH, chosen)
+    system_frame_with(profile, Radios::BOTH, ReportHost::Present, chosen)
 }
 
-/// The frame of the system list of a profile on a board with these radio parts, with one row highlighted.
+/// The frame of the system list of a profile on a board with these radio parts without a host, with one row highlighted.
 fn system_frame_on(profile: &Profile, radios: Radios, chosen: SystemRow) -> io::Result<Vec<u8>> {
+    system_frame_with(profile, radios, ReportHost::Absent, chosen)
+}
+
+/// The frame of the system list of a profile on a board with these radio parts under a host state.
+fn system_frame_with(
+    profile: &Profile,
+    radios: Radios,
+    host: ReportHost,
+    chosen: SystemRow,
+) -> io::Result<Vec<u8>> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(canvas(&mut pixels)?);
     SystemList {
-        rows: SystemRows::of(profile, radios).as_slice(),
+        rows: SystemRows::of(profile, radios, host).as_slice(),
         chosen,
     }
     .draw(&mut canvas);
@@ -354,7 +355,7 @@ fn open_row(bench: &mut Bench<'_>, row: SystemRow) -> io::Result<()> {
 
 /// Opens the system list and highlights a row of the list of a profile.
 fn open_row_in(bench: &mut Bench<'_>, profile: &Profile, row: SystemRow) -> io::Result<()> {
-    let place = SystemRows::of(profile, Radios::BOTH)
+    let place = SystemRows::of(profile, Radios::BOTH, bench.report_host())
         .position(row)
         .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
     bench.press(Key::Power)?;
@@ -367,7 +368,7 @@ fn open_row_in(bench: &mut Bench<'_>, profile: &Profile, row: SystemRow) -> io::
 
 /// The frames of the system list that the way to a row of the built-in profile shows.
 fn way_to(row: SystemRow) -> io::Result<Vec<Vec<u8>>> {
-    let rows = SystemRows::of(&DESK, Radios::BOTH);
+    let rows = SystemRows::of(&DESK, Radios::BOTH, ReportHost::Present);
     let place = rows
         .position(row)
         .ok_or_else(|| io::Error::other("the profile lacks the row"))?;
@@ -891,7 +892,7 @@ fn keep_radio_host(
     from: RadioHost,
     to: RadioHost,
 ) -> io::Result<()> {
-    let place = SystemRows::of(profile, Radios::BOTH)
+    let place = SystemRows::of(profile, Radios::BOTH, bench.report_host())
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("a board with a radio offers the wireless row"))?;
     bench.press(Key::Power)?;
@@ -1078,7 +1079,7 @@ fn a_radio_host_chosen_under_the_usb_link_reaches_no_host() -> io::Result<()> {
 fn a_moving_highlight_over_the_radio_hosts_moves_no_radio() -> io::Result<()> {
     bench!(rig, bench, DESK);
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    let place = SystemRows::of(&DESK, Radios::BOTH)
+    let place = SystemRows::of(&DESK, Radios::BOTH, bench.report_host())
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("a board with a radio offers the wireless row"))?;
     bench.press(Key::Power)?;
@@ -1106,7 +1107,7 @@ fn a_moving_highlight_over_the_radio_hosts_moves_no_radio() -> io::Result<()> {
 
 /// Asks the radio to pair from the Bluetooth list, from the layer view of a profile, and returns to the layer view.
 fn pair_radio_host(bench: &mut Bench<'_>, profile: &Profile) -> io::Result<()> {
-    let place = SystemRows::of(profile, Radios::BOTH)
+    let place = SystemRows::of(profile, Radios::BOTH, bench.report_host())
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("a board with a radio offers the wireless row"))?;
     bench.press(Key::Power)?;
@@ -1302,7 +1303,7 @@ fn the_power_key_opens_the_system_list_and_the_knob_moves_its_highlight() -> io:
     bench!(_rig, bench, DESK);
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    let rows = SystemRows::of(&DESK, Radios::BOTH);
+    let rows = SystemRows::of(&DESK, Radios::BOTH, bench.report_host());
     let [first, second, ..] = rows.as_slice() else {
         return Err(io::Error::other(
             "the system list holds fewer than two rows",
@@ -1733,8 +1734,8 @@ fn the_panel_starts_with_the_traced_sequence_and_shows_the_home_layer() -> io::R
     assert_eq!(bench.panel, expected);
     assert_eq!(bench.frames.len(), 1);
     assert!(
-        bench.frames[0] == unlinked_frame(&DESK, 0, Icon::VolumeUp)?,
-        "the first frame has to show the home layer"
+        bench.frames[0] == hostless_frame()?,
+        "the first frame without a host shows the clock"
     );
 
     bench.advance_us(2_000_000)?;
@@ -1746,6 +1747,7 @@ fn the_panel_starts_with_the_traced_sequence_and_shows_the_home_layer() -> io::R
 #[test]
 fn a_layer_change_presents_the_frame_of_the_new_layer() -> io::Result<()> {
     bench!(_rig, bench, DESK);
+    bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     for (shown, (layer, icon)) in [(1, Icon::SwapVert), (2, Icon::PlayPause), (3, Icon::ZoomIn)]
         .into_iter()
@@ -1754,7 +1756,7 @@ fn a_layer_change_presents_the_frame_of_the_new_layer() -> io::Result<()> {
         next_layer(&mut bench)?;
         assert_eq!(bench.frames.len(), shown + 2);
         assert!(
-            bench.frames[shown + 1] == unlinked_frame(&DESK, layer, icon)?,
+            bench.frames[shown + 1] == layer_frame(&DESK, layer, icon)?,
             "the frame has to show layer {layer}"
         );
     }
@@ -1824,13 +1826,14 @@ fn a_panel_that_takes_no_start_starts_again_after_a_pause() -> io::Result<()> {
     bench.advance_us(RESTART_US + panel_start_us() + FIRST_FRAME_US)?;
     assert_eq!(lines(&bench.panel), 6);
     assert_eq!(bench.frames.len(), 1);
-    assert!(bench.frames[0] == unlinked_frame(&DESK, 0, Icon::VolumeUp)?);
+    assert!(bench.frames[0] == hostless_frame()?);
     Ok(())
 }
 
 #[test]
 fn a_frame_that_the_panel_refuses_starts_the_panel_again() -> io::Result<()> {
     bench!(_rig, bench, DESK, |rig| rig.panel.refuse_frames(1));
+    bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     assert_eq!(bench.frames.len(), 0);
     assert_eq!(bench.panel, panel_start());
@@ -1842,7 +1845,7 @@ fn a_frame_that_the_panel_refuses_starts_the_panel_again() -> io::Result<()> {
     assert_eq!(bench.panel, expected);
     assert_eq!(bench.frames.len(), 1);
     assert!(
-        bench.frames[0] == unlinked_frame(&DESK, 1, Icon::SwapVert)?,
+        bench.frames[0] == layer_frame(&DESK, 1, Icon::SwapVert)?,
         "the frame after the second start has to show the layer of that time"
     );
     Ok(())
@@ -1905,12 +1908,13 @@ fn a_layer_shows_the_icon_that_it_holds() -> io::Result<()> {
     let profile = Profile::new(name("Icons"), &layers, &[], 0)
         .map_err(|fault| io::Error::other(format!("{fault:?}")))?;
     bench!(_rig, bench, profile);
+    bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     for (layer, icon) in [(0, Icon::Timer), (1, Icon::Lock), (2, Icon::Info)] {
         let shown = usize::from(layer);
         assert_eq!(bench.frames.len(), shown + 1);
         assert!(
-            bench.frames[shown] == unlinked_frame(&profile, layer, icon)?,
+            bench.frames[shown] == layer_frame(&profile, layer, icon)?,
             "layer {layer} has to show its icon"
         );
         next_layer(&mut bench)?;
@@ -2219,7 +2223,7 @@ fn the_highlighted_strength_shapes_the_tick_of_the_vibration_values() -> io::Res
         bench.detent(turn)?;
         bench.advance_us(200_000)?;
     }
-    let steps_to_the_row = SystemRows::of(&DESK, Radios::BOTH)
+    let steps_to_the_row = SystemRows::of(&DESK, Radios::BOTH, bench.report_host())
         .position(SystemRow::Settings)
         .ok_or_else(|| io::Error::other("the profile lacks the row"))?
         + settings_place(row(Setting::Haptics))?;
@@ -2607,8 +2611,9 @@ fn a_greeting_gets_the_active_slot_the_filled_slots_and_the_firmware() -> io::Re
 #[test]
 fn a_profile_in_the_first_slot_replaces_the_built_in_one() -> io::Result<()> {
     bench!(rig, bench, DESK, |rig| rig.profiles.put(0, &second()));
+    bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    let shown = unlinked_frame(&second(), DESK.home(), SECOND_ICON)?;
+    let shown = layer_frame(&second(), DESK.home(), SECOND_ICON)?;
     assert!(
         bench.frames.last() == Some(&shown),
         "the panel shows another frame"
@@ -2640,10 +2645,11 @@ fn a_selection_of_a_filled_slot_takes_its_home_and_releases_every_key() -> io::R
 #[test]
 fn a_selection_of_a_profile_with_the_shown_home_draws_the_new_profile() -> io::Result<()> {
     bench!(rig, bench, DESK, |rig| rig.profiles.put(1, &second()));
+    bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     bench.host(Incoming::Arrive)?;
     bench.host_sends(&Message::Select { slot: slot(1) })?;
-    let shown = unlinked_frame(&second(), DESK.home(), SECOND_ICON)?;
+    let shown = layer_frame(&second(), DESK.home(), SECOND_ICON)?;
     assert!(
         bench.frames.last() == Some(&shown),
         "the panel shows another frame"
@@ -3478,7 +3484,7 @@ fn a_board_with_neither_radio_part_hides_the_wireless_row() -> io::Result<()> {
         rig.network.remove_radio();
     });
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    let rows = SystemRows::of(&DESK, Radios::NONE);
+    let rows = SystemRows::of(&DESK, Radios::NONE, bench.report_host());
     bench.press(Key::Power)?;
     for _ in 0..rows.as_slice().len() {
         bench.detent(Turn::Clockwise)?;
@@ -4238,6 +4244,7 @@ fn a_length_without_the_checked_bytes_or_a_failing_slot_is_refused() -> io::Resu
 #[test]
 fn a_host_action_reaches_the_host_and_never_a_later_one() -> io::Result<()> {
     bench!(rig, bench, hosting());
+    bench.link(true)?;
     bench.advance_us(CONTROLLER_START_US)?;
     bench.host(Incoming::Arrive)?;
     bench.rest(CENTER, 60_000)?;
@@ -4301,8 +4308,6 @@ fn level_frame(profile: &Profile, layer: u8, level: Option<Level>) -> io::Result
         index: layer,
         count: profile.layer_count(),
         level,
-        // The cases of the volume of a host raise no report link.
-        carrier: None,
     }
     .draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
@@ -4318,6 +4323,7 @@ fn volume(percent: u8, muted: bool) -> Message<'static> {
 #[test]
 fn a_host_volume_shows_on_the_volume_layer_and_a_silenced_output_shows_zero() -> io::Result<()> {
     bench!(rig, bench, DESK);
+    bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     bench.host(Incoming::Arrive)?;
     bench.host_sends(&volume(40, false))?;
@@ -4336,6 +4342,7 @@ fn a_host_volume_shows_on_the_volume_layer_and_a_silenced_output_shows_zero() ->
 #[test]
 fn a_host_volume_shows_no_level_on_another_layer() -> io::Result<()> {
     bench!(rig, bench, second());
+    bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     bench.host(Incoming::Arrive)?;
     bench.host_sends(&volume(40, false))?;
@@ -4880,6 +4887,7 @@ fn the_bus_task_sets_up_the_motion_sensor_once_and_reads_it_every_tenth_of_a_sec
 #[test]
 fn a_still_view_takes_its_frame_at_the_next_offset_once_a_minute() -> io::Result<()> {
     bench!(_rig, bench, DESK, |rig| rig.store.keep(&TICKING));
+    bench.link(true)?;
     bench.advance_us(50_000_000)?;
     let started = bench.panel.len();
     let frames = bench.frames.len();
@@ -4891,14 +4899,7 @@ fn a_still_view_takes_its_frame_at_the_next_offset_once_a_minute() -> io::Result
     );
     assert_eq!(bench.frames.len(), frames + 1);
     assert!(
-        bench.frames.last()
-            == Some(&layer_frame_at(
-                &DESK,
-                0,
-                Icon::VolumeUp,
-                Shift::PATH[1],
-                None
-            )?),
+        bench.frames.last() == Some(&layer_frame_at(&DESK, 0, Icon::VolumeUp, Shift::PATH[1])?),
         "the frame of the minute shows the home layer at the second offset"
     );
     Ok(())

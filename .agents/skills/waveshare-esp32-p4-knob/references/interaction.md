@@ -197,7 +197,7 @@ The built-in profile holds no temporary layer, so the host link issue has to add
 ## System list
 
 The `PWR` key opens the system list on the layer view, with its first row highlighted.
-The list holds the row `Keys` when the profile holds a page of soft keys, and then the rows `Settings`, `Tools`, and `Device`, which show no value.
+The list holds the row `Keys` when the profile holds a page of soft keys and a host takes reports, and then the rows `Settings`, `Tools`, and `Device`, which show no value.
 A board with either radio part adds the row `Wireless` at the end, so a profile with soft keys fills all five places.
 The row `Settings` opens the settings list of `Display`, `Vibration`, and `Sound` with `Display` highlighted.
 The chosen row `Vibration` or `Sound` shows its present value.
@@ -602,9 +602,11 @@ The tables hold the printable characters from the space to the tilde, and any ot
 
 Every authored pixel takes black or white ink, and a gray level arises at a faded edge alone.
 The layer view shows the icon and the name of the active layer, a mark for its place among the layers, and the level that a host reports.
-At the top of the panel, small words name the link that carries the reports: `USB`, `Bluetooth`, or `No host`.
-The report task sets that link in the shared state before it sends the link event of the change, and the core task passes it in the next scene.
-A person whose plug sat in the console orientation saw nothing reach the Mac, and the words name the cause on the panel.
+While no host takes reports, the layer view shows the analog face of the clock in place of a layer that binds no action for Home Assistant.
+On that face, knob steps, `Tap`, `Swipe`, `LongPress`, and the `BOOT` key do nothing and tick nothing, and the `PWR` key and `PullDown` open the system list.
+A host that comes up brings the layer back, and the layer view names no transport.
+A layer that binds an action for Home Assistant keeps its view without a host, because the broker carries that action over the network.
+A person asked to see the functions that work and to leave out the ones that can't, as the [hostless home decision](../../../../docs/adr/show-the-clock-in-place-of-the-layers-without-a-host.md) records.
 The icon is the one that the layer holds, and a layer without its own icon shows the information icon.
 The level shows as an arc along the rim and as a percentage in digits.
 The ring menu shows up to eight choices as icons and names the chosen one in the middle.

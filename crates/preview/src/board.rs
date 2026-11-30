@@ -13,6 +13,7 @@ use device_core::{
     power::Charge,
     profile::{self, RECORD_CAPACITY},
     settings::{RECORD_BYTES, RadioHost, Settings, decode, encode},
+    system::ReportHost,
     time::Micros,
     update::Revision,
     wifi::{self, Lengths},
@@ -3500,6 +3501,12 @@ impl<'a> Bench<'a> {
     #[must_use]
     pub fn host_heard(&self) -> Vec<Vec<u8>> {
         payloads(&self.serial)
+    }
+
+    /// Whether a host takes the reports of the device, which the rows of the system list follow.
+    #[must_use]
+    pub fn report_host(&self) -> ReportHost {
+        ReportHost::carried_by(self.system.carrier.get())
     }
 
     /// Changes the link while the tasks run.

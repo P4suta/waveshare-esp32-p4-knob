@@ -5,7 +5,7 @@ use device_core::{
     power::{Battery, Charge, StateOfCharge},
     registry::DESK,
     settings::{Home, RECORD_BYTES, Setting, Settings, encode},
-    system::{DeviceRow, Radios, SettingsRow, SystemRow, SystemRows},
+    system::{DeviceRow, Radios, ReportHost, SettingsRow, SystemRow, SystemRows},
     update,
     wifi::{self, Credentials, Passphrase, Ssid},
 };
@@ -119,7 +119,7 @@ fn open_values(setting: Setting) -> io::Result<String> {
     } else {
         SettingsRow::Setting(setting)
     };
-    let place = SystemRows::of(&DESK, Radios::BOTH)
+    let place = SystemRows::of(&DESK, Radios::BOTH, ReportHost::Present)
         .position(SystemRow::Settings)
         .ok_or_else(|| io::Error::other("the profile lacks the settings row"))?;
     let listed = SettingsRow::ALL
@@ -152,7 +152,9 @@ fn untimed<'a>(log: &'a str, kind: &str) -> Vec<&'a str> {
 #[test]
 fn the_log_holds_each_brightness_that_the_panel_takes_from_its_start_on() -> io::Result<()> {
     let opened = open_values(Setting::Brightness)?;
-    let recording = record(&format!("wait 600\n{opened}turn cw\npress power\n"))?;
+    let recording = record(&format!(
+        "link up\nwait 600\n{opened}turn cw\npress power\n"
+    ))?;
     let log = recording.log();
     assert_eq!(
         untimed(&log, "brightness"),
@@ -176,7 +178,7 @@ fn the_log_holds_each_brightness_that_the_panel_takes_from_its_start_on() -> io:
 #[test]
 fn the_log_holds_each_record_that_the_store_takes() -> io::Result<()> {
     let opened = open_values(Setting::Brightness)?;
-    let recording = record(&format!("wait 600\n{opened}turn cw\npress boot\n"))?;
+    let recording = record(&format!("link up\nwait 600\n{opened}turn cw\npress boot\n"))?;
     let mut bytes = [0; RECORD_BYTES];
     encode(&Setting::Brightness.with(Settings::DEFAULT, 3), &mut bytes)
         .map_err(|fault| io::Error::other(format!("{fault:?}")))?;
@@ -186,14 +188,16 @@ fn the_log_holds_each_record_that_the_store_takes() -> io::Result<()> {
         [format!("store {record}")]
     );
 
-    let unkept = record_of(&format!("wait 600\n{opened}turn cw\npress power\n"))?;
+    let unkept = record_of(&format!(
+        "link up\nwait 600\n{opened}turn cw\npress power\n"
+    ))?;
     assert_eq!(untimed(&unkept, "store"), [""; 0]);
     Ok(())
 }
 
 #[test]
 fn the_log_names_each_frame_by_its_digest() -> io::Result<()> {
-    let recording = record("wait 600\npress boot\n")?;
+    let recording = record("link up\nwait 600\npress boot\n")?;
     let log = recording.log();
     let frames = lines(&log, "frame");
     assert_eq!(frames.len(), 2);
@@ -216,13 +220,13 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
     .log();
     // The first loudness starts the output path and ticks, and the step back to no sound stops the path.
     let sounded = record(&format!(
-        "wait 600\n{}turn cw\nwait 300\nturn ccw\nwait 500\n",
+        "link up\nwait 600\n{}turn cw\nwait 300\nturn ccw\nwait 500\n",
         open_values(Setting::Sound)?
     ))?
     .log();
     // The microphones page starts the input path, and leaving it stops the path.
     let listened = record(
-        "wait 600\npress power\nturn cw 3\nwait 200\npress boot\nturn cw 3\nwait 200\npress boot\nvoice 1000 2000\nwait 300\npress power\nwait 300\n",
+        "link up\nwait 600\npress power\nturn cw 3\nwait 200\npress boot\nturn cw 3\nwait 200\npress boot\nvoice 1000 2000\nwait 300\npress power\nwait 300\n",
     )?
     .log();
     assert_eq!(
@@ -233,7 +237,7 @@ fn every_line_of_a_log_starts_with_a_time_and_a_listed_output() -> io::Result<()
         ["on", "off"]
     );
     // The radio link carries the reports while no USB host holds the device, and the pair row of the Bluetooth list pairs.
-    let wireless = SystemRows::of(&DESK, Radios::BOTH)
+    let wireless = SystemRows::of(&DESK, Radios::BOTH, ReportHost::Present)
         .position(SystemRow::Wireless)
         .ok_or_else(|| io::Error::other("the built-in profile lists the wireless row"))?;
     let radioed = record(&format!(
@@ -402,7 +406,7 @@ fn a_replay_that_ends_before_the_first_frame_holds_no_image() -> io::Result<()> 
     assert_eq!(record("wait 100\n")?.frame(), Err(NoFrame));
     assert_eq!(record("")?.frame(), Err(NoFrame));
     assert_eq!(
-        record("wait 600\n")?.frame().map(<[u8]>::len),
+        record("link up\nwait 600\n")?.frame().map(<[u8]>::len),
         Ok(FRAME_BYTES)
     );
     Ok(())
@@ -443,7 +447,7 @@ fn battery_frame(battery: Battery) -> io::Result<Vec<u8>> {
 
 #[test]
 fn a_battery_line_sets_what_the_battery_view_shows() -> io::Result<()> {
-    let steps = SystemRows::of(&DESK, Radios::BOTH)
+    let steps = SystemRows::of(&DESK, Radios::BOTH, ReportHost::Present)
         .position(SystemRow::Device)
         .ok_or_else(|| io::Error::other("the built-in profile lists the device row"))?;
     let open = format!(
@@ -479,7 +483,7 @@ fn program_frame(reading: ProgramReading) -> io::Result<Vec<u8>> {
 
 #[test]
 fn fail_and_lose_lines_set_what_the_program_page_shows() -> io::Result<()> {
-    let steps = SystemRows::of(&DESK, Radios::BOTH)
+    let steps = SystemRows::of(&DESK, Radios::BOTH, ReportHost::Present)
         .position(SystemRow::Device)
         .ok_or_else(|| io::Error::other("the built-in profile lists the device row"))?;
     let rows = DeviceRow::ALL
@@ -487,7 +491,7 @@ fn fail_and_lose_lines_set_what_the_program_page_shows() -> io::Result<()> {
         .position(|row| *row == DeviceRow::Program)
         .ok_or_else(|| io::Error::other("the device list holds the program row"))?;
     let recording = record(&format!(
-        "fail stream\nlose 7\nwait 600\npress power\nturn cw {steps}\nwait 200\npress boot\nturn cw {rows}\nwait 200\npress boot\nwait 2100\n"
+        "fail stream\nlose 7\nlink up\nwait 600\npress power\nturn cw {steps}\nwait 200\npress boot\nturn cw {rows}\nwait 200\npress boot\nwait 2100\n"
     ))?;
     assert!(
         recording.frame().map_err(io::Error::other)?

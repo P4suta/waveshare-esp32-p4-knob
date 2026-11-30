@@ -265,6 +265,16 @@ pub struct Layer {
 }
 
 impl Layer {
+    /// Whether the layer binds an action that reaches its target without a host that takes reports.
+    ///
+    /// The broker of Home Assistant carries an assistant action over the network, so that action alone works without such a host.
+    #[must_use]
+    pub fn works_without_report_host(&self) -> bool {
+        self.bindings
+            .iter()
+            .any(|action| matches!(action, Action::Assistant(_)))
+    }
+
     /// A lasting layer that binds nothing, feels plain, shows the information icon, and sends MIDI on the first channel.
     #[must_use]
     pub const fn new(name: Name) -> Self {
