@@ -4,6 +4,8 @@ CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_HEX=y
 CONFIG_SPIRAM_SPEED_200M=y
+# The program and its read-only data run from PSRAM, so a write of the flash keeps the cache that the pixel stream reads through.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 

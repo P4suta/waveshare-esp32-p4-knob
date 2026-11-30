@@ -172,3 +172,24 @@ command = "espflash write-bin of a diagnostic app at the first app slot, then es
 firmware = "b83cdb6-dirty, radio-a, two resets of the coprocessor with a stay of 1 s in download mode between them"
 observed = "The coprocessor started on 19 of 20 first starts. The failed first start stopped in the first block with a time-out 0x107 of the card bus, and the restart brought the coprocessor up."
 verdict = "pass with a remainder: the second reset raises the share of good first starts from 63 of 100 across the earlier records to 19 of 20; the cause of the stall and the start after a cold power-up stay unmeasured"
+
+[[observation]]
+date = "2026-12-01"
+command = "the user watched the panel during three updates over the host link and during a diagnostic copy into an update slot"
+firmware = "0f5dba9 and 0f5dba9-dirty, radio-a"
+observed = "The panel flashed blue during each write of the flash."
+verdict = "fail: a write of the flash interrupts the pixel stream, which issue 205 follows"
+
+[[observation]]
+date = "2026-12-01"
+command = "espflash write-bin of two diagnostic images, each copying the running app into the update slot in 4,096-byte chunks with a pause of 50 ms after each chunk, while the user watched the panel"
+firmware = "b83cdb6-dirty and 15bc459-dirty, radio-a, the program run from PSRAM in the first and from flash in the second"
+observed = "From PSRAM, six copies of about 90 s each ended without a panic, a seventh ran when the console record stopped, and the user saw no blue flash. From flash, the user saw blue flashes at once. The first copy from flash ended in an interrupt watchdog panic on core 0 after about 60 s, and three copies after the restart ended. Neither run printed the underrun line of the pixel driver."
+verdict = "pass: a program run from PSRAM keeps the panel through writes of the flash at the pace of an update"
+
+[[observation]]
+date = "2026-12-01"
+command = "espflash write-bin of two diagnostic images, each copying the running app into the update slot without a pause, then espflash monitor with the program file"
+firmware = "b83cdb6-dirty, radio-a, the program run from flash in the first and from PSRAM in the second"
+observed = "From flash, the copy of 3,900,000 bytes ended without a panic. From PSRAM, the first copy ended in an interrupt watchdog panic on core 0, and the copy after the restart ended. The decoded backtrace showed core 0 in vPortExitCriticalMultiCore under esp_timer_start_once, called through EspTimer::after from the wake schedule of the embassy timer driver."
+verdict = "open: a copy without a pause meets the interrupt watchdog with code in flash or in PSRAM, which issue 203 follows"

@@ -416,6 +416,9 @@ The update thread logs the error of the framework behind each failed order, beca
 An update of the update API borrows its one instance, so a thread of the adapter keeps both in its frame.
 Each call of the port hands the thread one order and waits for its outcome, so the device tasks wait for each flash write.
 The adapter opens each update for sequential writes, so the framework erases each sector of the slot when the writes reach it.
+The device image runs its code and read-only data from PSRAM, so a flash write keeps the cache of external memory on and the pixel stream keeps its frame.
+A device that ran the code from flash flashed the panel blue during each write, as [the decision](../../../../docs/adr/run-the-program-from-psram.md) records.
+The firmware gate refuses a device build without `CONFIG_SPIRAM_XIP_FROM_PSRAM`, and the emulator build, which has no PSRAM, runs from flash.
 It reads the chip revision from the chip report of the framework, which counts the major revision times 100 plus the minor revision, as the update check does.
 A finished update restarts the chip 300 ms after its confirmation, so the bootloader starts the new image.
 The framework refuses an update while the running image waits for its confirmation, so the adapter confirms such an image before it opens an update.

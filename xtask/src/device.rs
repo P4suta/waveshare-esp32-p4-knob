@@ -104,7 +104,9 @@ const WRAPPED_SYMBOLS: [&str; 4] = [
 /// The init of the pixel panel starts the transfer, the video mode, and the pixel output of the display link, which the publisher driver runs after its commands.
 const PROGRAM_SYMBOLS: [&str; 1] = ["esp_lcd_panel_init"];
 /// The settings that the generated configuration has to carry, beside the pins that the board crate owns.
-const REQUIRED_SETTINGS: [(&str, &str); 23] = [
+const REQUIRED_SETTINGS: [(&str, &str); 24] = [
+    // The program runs from PSRAM, so a write of the flash keeps the cache that the pixel stream reads through.
+    ("CONFIG_SPIRAM_XIP_FROM_PSRAM", "y"),
     // The board defaults ask the C code for speed over the level that the bindings derive from the release profile.
     ("CONFIG_COMPILER_OPTIMIZATION_PERF", "y"),
     // The status statements read the run time of the idle task of each core in microseconds of the timer.
