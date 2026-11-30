@@ -109,3 +109,10 @@ command = "mise x -- just flash PORT, a wait of 20 s, then espflash monitor twic
 firmware = "4a4d825, radio-a"
 observed = "The write erased the settings and the bonds, so the new defaults apply. The first start showed no start of the coprocessor within 16 s, and the second start started it. The main stack kept about 43,700 bytes free."
 verdict = "pass: the head image starts; the words of the link, the horizontal Swipe, and the defaults wait for a person"
+
+[[observation]]
+date = "2026-11-30"
+command = "the plug turned to the USB orientation, then the screen, the keys, and the ring by hand"
+firmware = "4a4d825, radio-a"
+observed = "The Mac saw P4 knob at 480 Mb/s, and knobctl status answered over the host link. A person saw USB at the top of the layer view, went back from a list with a horizontal Swipe, saw the panel dim after 10 s and turn off after one minute, and felt no tick on a detent."
+verdict = "pass: the words of the link, the horizontal Swipe, and the defaults work on the device"
