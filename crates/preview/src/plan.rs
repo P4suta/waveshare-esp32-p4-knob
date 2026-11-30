@@ -5,18 +5,27 @@ use crate::{
 use std::{
     ffi::OsString,
     fmt,
+    net::SocketAddr,
     num::NonZeroU32,
     path::{Path, PathBuf},
 };
 
 /// The options of the simulator, each of which takes a value.
-pub const OPTIONS: [&str; 7] = [
-    "--replay", "--frames", "--png", "--raw", "--log", "--serial", "--card",
+pub const OPTIONS: [&str; 8] = [
+    "--replay",
+    "--frames",
+    "--png",
+    "--raw",
+    "--log",
+    "--serial",
+    "--card",
+    "--browser",
 ];
 
 /// How a person calls the simulator.
 pub const HELP: &str = "\
 Usage: sim [--replay SCRIPT] [--frames COUNT] [--serial SOCKET] [--card DIRECTORY]
+       sim --browser ADDRESS [--replay SCRIPT] [--serial SOCKET] [--card DIRECTORY]
        sim --replay SCRIPT [--png FILE] [--raw FILE] [--log FILE]
 
 Without a file to write, a window shows the panel.
@@ -24,6 +33,7 @@ Without a file to write, a window shows the panel.
   --frames COUNT   close the window after this many frames
   --serial SOCKET  listen on a local socket that stands in for the serial port of the device
   --card DIRECTORY let a directory stand for a card in the card slot
+  --browser ADDRESS show the panel to a browser at this loopback address, such as 127.0.0.1:8466, in place of the window
 With a file to write, no window opens.
   --png FILE       write the last frame as an image
   --raw FILE       write the last frame as the panel took it
@@ -96,6 +106,13 @@ pub enum Plan {
         /// The directory that stands for a card in the card slot.
         card: Option<PathBuf>,
     },
+    /// Serves the panel to a browser at a loopback address, after an optional script.
+    Browser {
+        address: SocketAddr,
+        script: Option<PathBuf>,
+        serial: Option<PathBuf>,
+        card: Option<PathBuf>,
+    },
 }
 
 /// Why a list of arguments states no plan.
@@ -113,6 +130,8 @@ pub enum PlanFault {
     NeedsScript(&'static str),
     /// An option of the window came with a file to write, and such a run opens no window.
     NeedsWindow(&'static str),
+    /// The address of the browser names no loopback address and port, so another machine could reach it.
+    Loopback,
 }
 
 impl fmt::Display for PlanFault {
@@ -126,6 +145,9 @@ impl fmt::Display for PlanFault {
             Self::NeedsWindow(option) => {
                 write!(formatter, "{option} applies to a run with a window")
             }
+            Self::Loopback => formatter.write_str(
+                "--browser takes a loopback address with a port, such as 127.0.0.1:8466",
+            ),
         }
     }
 }
@@ -173,7 +195,30 @@ impl Plan {
             ("--raw", values.raw.is_some()),
             ("--log", values.log.is_some()),
         ];
-        let Some((option, _)) = written.into_iter().find(|(_, stated)| *stated) else {
+        let writes = written
+            .iter()
+            .find(|(_, stated)| *stated)
+            .map(|(option, _)| *option);
+        if let Some(text) = values.browser {
+            let address = text
+                .to_str()
+                .and_then(|text| text.parse::<SocketAddr>().ok())
+                .filter(|address| address.ip().is_loopback())
+                .ok_or(PlanFault::Loopback)?;
+            if writes.is_some() {
+                return Err(PlanFault::NeedsWindow("--browser"));
+            }
+            if frames.is_some() {
+                return Err(PlanFault::NeedsWindow("--frames"));
+            }
+            return Ok(Self::Browser {
+                address,
+                script,
+                serial,
+                card,
+            });
+        }
+        let Some(option) = writes else {
             return Ok(Self::Window {
                 script,
                 frames,
@@ -210,6 +255,7 @@ struct Values {
     log: Option<OsString>,
     serial: Option<OsString>,
     card: Option<OsString>,
+    browser: Option<OsString>,
 }
 
 impl Values {
@@ -223,6 +269,7 @@ impl Values {
             "--log" => Some(("--log", &mut self.log)),
             "--serial" => Some(("--serial", &mut self.serial)),
             "--card" => Some(("--card", &mut self.card)),
+            "--browser" => Some(("--browser", &mut self.browser)),
             _ => None,
         }
     }

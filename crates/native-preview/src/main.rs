@@ -10,6 +10,7 @@ use std::{
     process::ExitCode,
 };
 
+mod browser;
 mod window;
 
 /// Why a run of the simulator stopped.
@@ -75,6 +76,21 @@ fn run() -> Result<(), Fault> {
             window::show(
                 &steps.unwrap_or_default(),
                 frames,
+                serial.as_deref(),
+                card.as_deref(),
+            )
+            .map_err(Fault::Run)
+        }
+        Plan::Browser {
+            address,
+            script,
+            serial,
+            card,
+        } => {
+            let steps = script.as_deref().map(steps).transpose()?;
+            browser::serve(
+                address,
+                &steps.unwrap_or_default(),
                 serial.as_deref(),
                 card.as_deref(),
             )

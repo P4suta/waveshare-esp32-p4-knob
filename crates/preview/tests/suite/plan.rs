@@ -202,6 +202,61 @@ fn a_request_for_help_wins_over_every_other_argument() {
 }
 
 #[test]
+fn a_loopback_address_serves_the_panel_to_a_browser_with_the_options_of_the_window() {
+    assert_eq!(
+        plan(&[
+            "--browser",
+            "127.0.0.1:8466",
+            "--replay",
+            "desk steps.events",
+            "--card",
+            "card",
+        ]),
+        Ok(Plan::Browser {
+            address: ([127, 0, 0, 1], 8466).into(),
+            script: path("desk steps.events"),
+            serial: None,
+            card: path("card"),
+        })
+    );
+    assert!(matches!(
+        plan(&["--browser", "[::1]:0"]),
+        Ok(Plan::Browser { .. })
+    ));
+}
+
+#[test]
+fn a_browser_takes_a_loopback_address_and_no_file_or_frame_limit() {
+    for address in [
+        "0.0.0.0:8466",
+        "192.168.1.20:8466",
+        "localhost:8466",
+        "8466",
+    ] {
+        assert_eq!(
+            plan(&["--browser", address]),
+            Err(PlanFault::Loopback),
+            "{address}"
+        );
+    }
+    assert_eq!(
+        plan(&["--browser", "127.0.0.1:8466", "--frames", "3"]),
+        Err(PlanFault::NeedsWindow("--frames"))
+    );
+    assert_eq!(
+        plan(&[
+            "--browser",
+            "127.0.0.1:8466",
+            "--replay",
+            "desk steps.events",
+            "--png",
+            "last.png",
+        ]),
+        Err(PlanFault::NeedsWindow("--browser"))
+    );
+}
+
+#[test]
 fn each_listed_option_takes_a_value_and_the_help_text_names_it() {
     for option in OPTIONS {
         assert!(HELP.contains(option), "the help text lacks {option}");

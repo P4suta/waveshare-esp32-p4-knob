@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knob simulator</title>
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" defer></script>
+</head>
+<body>
+<main>
+<h1>Knob simulator</h1>
+<p id="status" role="status">Connecting to the simulator.</p>
+
+<section aria-labelledby="panel-heading">
+<h2 id="panel-heading">Panel</h2>
+<p id="panel-help">The wheel over the panel turns the knob, and a press or a drag on it touches the panel.
+While the panel has focus, the arrow keys turn the knob, B presses BOOT, P presses PWR, L raises or drops the link, and T tilts the device.</p>
+<div id="panel" class="panel" tabindex="0" aria-describedby="panel-help">
+<img id="frame" src="/frame.png" width="466" height="466" alt="The panel of the simulated knob, as the device draws it" draggable="false">
+</div>
+</section>
+
+<section aria-labelledby="controls-heading">
+<h2 id="controls-heading">Controls</h2>
+<div class="controls">
+<div class="group" role="group" aria-labelledby="knob-heading">
+<h3 id="knob-heading">Knob</h3>
+<button type="button" data-input="turn ccw"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M7 7a7 7 0 1 1-2 5M7 3v4H3"/></svg>Turn counterclockwise</button>
+<button type="button" data-input="turn cw"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M17 7a7 7 0 1 0 2 5M17 3v4h4"/></svg>Turn clockwise</button>
+</div>
+<div class="group" role="group" aria-labelledby="keys-heading">
+<h3 id="keys-heading">Side keys</h3>
+<button type="button" data-input="press boot"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M5 5h14v14H5zM9 8v8h4a2 2 0 0 0 0-4H9h3a2 2 0 0 0 0-4H9"/></svg>BOOT</button>
+<button type="button" data-input="press power"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v8M7 6a7 7 0 1 0 10 0"/></svg>PWR</button>
+</div>
+<div class="group" role="group" aria-labelledby="gestures-heading">
+<h3 id="gestures-heading">Panel gestures</h3>
+<button type="button" data-input="tap 233 233"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 8a4 4 0 1 1 0 8a4 4 0 1 1 0-8M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Tap the center</button>
+<button type="button" data-input="swipe 333 233 133 233 200"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M20 12H4M9 7l-5 5l5 5"/></svg>Swipe left</button>
+<button type="button" data-input="swipe 133 233 333 233 200"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 12h16M15 7l5 5l-5 5"/></svg>Swipe right</button>
+<button type="button" data-input="swipe 233 333 233 133 200"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 20V4M7 9l5-5l5 5"/></svg>Swipe up</button>
+<button type="button" data-input="swipe 233 133 233 333 200"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 4v16M7 15l5 5l5-5"/></svg>Swipe down</button>
+</div>
+<div class="group" role="group" aria-labelledby="device-heading">
+<h3 id="device-heading">Device</h3>
+<button type="button" id="link" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>USB link</button>
+<button type="button" data-input="tilt"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M6 9l9-4l3 8l-9 4zM4 20h16"/></svg>Tilt</button>
+</div>
+</div>
+</section>
+
+<section aria-labelledby="log-heading">
+<h2 id="log-heading">Outputs</h2>
+<p>Each line gives the time in microseconds and one output, such as a report, a frame, or a motor drive.</p>
+<ol id="log" class="log" role="log" aria-labelledby="log-heading"></ol>
+</section>
+</main>
+</body>
+</html>

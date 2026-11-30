@@ -1,0 +1,128 @@
+/* The page keeps black on white, and the panel shows what the device draws. */
+html {
+  color: #000;
+  background: #fff;
+  font-family: system-ui, sans-serif;
+  font-size: 1.125rem;
+  line-height: 1.75;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+h1 {
+  font-size: 2rem;
+  line-height: 1.25;
+  margin-block: 0 1rem;
+}
+
+h2 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  margin-block: 2.5rem 0.75rem;
+  padding-block-start: 1rem;
+  border-block-start: 2px solid #000;
+}
+
+h3 {
+  font-size: 1.125rem;
+  margin-block: 0 0.5rem;
+}
+
+p {
+  margin-block: 0 1.5rem;
+}
+
+.panel {
+  inline-size: min(100%, 466px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #000;
+  background: #000;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.panel:focus-visible {
+  outline: 4px solid #000;
+  outline-offset: 4px;
+}
+
+.panel img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  user-select: none;
+}
+
+.controls {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.group h3 {
+  flex-basis: 100%;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 3rem;
+  min-inline-size: 3rem;
+  padding: 0.5rem 1rem;
+  font: inherit;
+  color: #000;
+  background: #fff;
+  border: 2px solid #000;
+  border-radius: 0.25rem;
+  cursor: pointer;
+}
+
+button svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  flex: none;
+}
+
+button:hover {
+  text-decoration: underline;
+}
+
+button:focus-visible {
+  outline: 3px solid #000;
+  outline-offset: 3px;
+}
+
+button:active,
+button[aria-pressed="true"] {
+  color: #fff;
+  background: #000;
+}
+
+.log {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  max-block-size: 24rem;
+  overflow-y: auto;
+  border: 2px solid #000;
+  font-family: ui-monospace, monospace;
+  font-size: 1rem;
+  line-height: 1.5;
+  list-style: none;
+  overflow-wrap: anywhere;
+}

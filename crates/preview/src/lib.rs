@@ -5,3 +5,4 @@ pub mod plan;
 pub mod replay;
 pub mod script;
 pub mod socket;
+pub mod web;

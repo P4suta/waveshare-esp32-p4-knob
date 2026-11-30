@@ -6,3 +6,4 @@ mod plan;
 mod replay;
 mod script;
 mod socket;
+mod web;

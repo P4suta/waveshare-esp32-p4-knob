@@ -23,7 +23,7 @@ use xtask::{
     firmware::{
         FlashFault, Selection, swapped_buses, swapped_streams, unbound_pins, unhelped_outputs,
     },
-    foreign, lint_inheritance,
+    foreign, lint_inheritance, page_style,
     private_copies::PrivateCopies,
     registry::{self, Board, Simulator, Sources},
     retrieval, screens,
@@ -77,6 +77,10 @@ const SIMULATOR_SCRATCH: &str = "target/sim arguments";
 /// A script that raises the link, shows two layers, and turns the knob.
 const SIMULATOR_SCRIPT: &str = "link up\nwait 600\nturn cw\npress boot\nwait 100\n";
 /// The case programs and stubs that run the C components of the firmware on the host.
+/// The sheet, the markup, and the script of the simulator page, which the black and white gate reads.
+const PAGE_SHEET: &str = "crates/preview/web/page.css";
+const PAGE_MARKUP: &str = "crates/preview/web/index.html";
+const PAGE_SCRIPT: &str = "crates/preview/web/page.js";
 const COMPONENT_CASES: &str = "verification/component-cases";
 const COMPONENT_PROGRAMS: &str = "target/component-cases";
 /// Each C component with a case program, which includes the source of the component.
@@ -1040,6 +1044,25 @@ fn lint_rules() -> Result<(), TaskError> {
     Ok(())
 }
 
+/// Refuses a style of the simulator page other than black and white, in its sheet, its markup, or its script.
+fn page_style() -> Result<(), TaskError> {
+    let read = |path: &str| fs::read_to_string(path).map_err(|error| at(Path::new(path), error));
+    let refused: Vec<String> = [
+        page_style::refused_sheet(&read(PAGE_SHEET)?),
+        page_style::refused_markup(&read(PAGE_MARKUP)?),
+        page_style::refused_script(&read(PAGE_SCRIPT)?),
+    ]
+    .concat();
+    if !refused.is_empty() {
+        return Err(TaskError(format!(
+            "the simulator page breaks its black and white rule: {}",
+            refused.join("; ")
+        )));
+    }
+    println!("The simulator page keeps black and white in its sheet, its markup, and its script");
+    Ok(())
+}
+
 /// The path as text, which the gates compare with recorded paths.
 fn text_path(path: &Path) -> Result<&str, TaskError> {
     path.to_str()
@@ -1395,6 +1418,7 @@ fn check() -> Result<(), TaskError> {
     bindings()?;
     foreign_calls()?;
     lint_rules()?;
+    page_style()?;
     peripherals()?;
     verify::check()?;
     simulator_arguments()?;
