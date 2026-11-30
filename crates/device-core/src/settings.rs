@@ -176,11 +176,12 @@ pub struct Settings {
 impl Settings {
     /// The shortest time without input before the panel dims or turns off.
     pub const SHORTEST_IDLE_S: u16 = 5;
+    /// A new device dims after the shortest choice of 10 s, turns off after the shortest choice of 60 s, and leaves the motor off.
     pub const DEFAULT: Self = Self {
         brightness: Percent(60),
-        dim_after_s: 30,
-        sleep_after_s: 120,
-        haptics: Haptics::Medium,
+        dim_after_s: 10,
+        sleep_after_s: 60,
+        haptics: Haptics::Off,
         layout: KeyboardLayout::Us,
         rotation: Rotation::Upright,
         alarm: Alarm::DEFAULT,

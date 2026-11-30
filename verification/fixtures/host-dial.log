@@ -8,15 +8,6 @@
 600000 frame 54386d6e86367ffb14026027ba9d299dd296dba9ffb242d5c49b61c14b35f536
 802000 dial turned cw 31
 802000 frame b6252691b106491da607298564095b6a92b25b9cf53f31eef3eba27eea39da0b
-802000 motor spin
 820500 dial turned cw 32
 820500 frame f1ca66dc119e1db558b8982f8c85d7979e82967bef1b52fd31b67d75556f4f8e
-837000 motor brake
-852000 motor coast
-852000 motor spin
-887000 motor brake
-902000 motor coast
 1098000 dial tapped 32
-1098000 motor spin
-1133000 motor brake
-1148000 motor coast

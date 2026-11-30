@@ -1893,6 +1893,8 @@ const fn settings(brightness: u8, haptics: Haptics) -> Settings {
 /// Settings that differ from the defaults in the brightness and turn the motor off.
 const DIM_AND_STILL: Settings = settings(30, Haptics::Off);
 const STRONG: Settings = settings(60, Haptics::Strong);
+/// Settings that tick the motor at medium strength, dim after 30 s, and turn off after 120 s, which the cases of ticks and of quiet times keep.
+const TICKING: Settings = settings(60, Haptics::Medium);
 /// The brightness command of the panel.
 const BRIGHTNESS: u8 = 0x51;
 
@@ -2160,7 +2162,7 @@ fn a_brightness_that_the_panel_refuses_starts_the_panel_again() -> io::Result<()
 
 #[test]
 fn the_highlighted_strength_shapes_the_tick_of_the_vibration_values() -> io::Result<()> {
-    bench!(_rig, bench, DESK);
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&TICKING));
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     open_values(&mut bench, Setting::Haptics)?;
     for turn in [
@@ -2289,8 +2291,23 @@ fn pulses(motor: &[(u64, Drive)]) -> io::Result<Vec<(u64, u64)>> {
 }
 
 #[test]
-fn a_detent_ticks_the_motor_once_with_the_default_strength() -> io::Result<()> {
+fn a_detent_leaves_the_motor_still_under_the_default_settings() -> io::Result<()> {
     bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(200_000)?;
+    assert_eq!(bench.motor, [(0, Drive::Coast)]);
+    assert_eq!(
+        bench.sent.len(),
+        RELEASES.len() + 2,
+        "the detent reaches the host"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_detent_ticks_the_motor_once_with_a_kept_medium_strength() -> io::Result<()> {
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&TICKING));
     bench.link(true)?;
     assert_eq!(bench.motor, [(0, Drive::Coast)]);
     bench.detent(Turn::Clockwise)?;
@@ -2303,7 +2320,7 @@ fn a_detent_ticks_the_motor_once_with_the_default_strength() -> io::Result<()> {
 
 #[test]
 fn ticks_inside_one_pulse_join_into_the_next_pulse() -> io::Result<()> {
-    bench!(_rig, bench, DESK);
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&TICKING));
     bench.link(true)?;
     for _ in 0..3 {
         bench.detent(Turn::Clockwise)?;
@@ -2353,6 +2370,25 @@ fn a_stored_strength_shapes_the_motor_pulse() -> io::Result<()> {
     Ok(())
 }
 
+/// Checks what follows a detent under the default settings: a still motor, and a dim panel 10 s later, where the kept settings of these cases dim after 30 s.
+fn shows_the_defaults_after_a_detent(bench: &mut Bench<'_>) -> io::Result<()> {
+    assert_eq!(
+        bench.motor,
+        [(0, Drive::Coast)],
+        "the defaults leave the motor off"
+    );
+    let lit = brightness_levels(&bench.panel).len();
+    bench.advance_us(10_000_000)?;
+    assert_eq!(
+        brightness_levels(&bench.panel)
+            .get(lit..)
+            .unwrap_or_default(),
+        [[38]],
+        "the defaults dim the panel 10 s after the detent"
+    );
+    Ok(())
+}
+
 #[test]
 fn a_damaged_settings_record_yields_the_defaults() -> io::Result<()> {
     bench!(_rig, bench, DESK, |rig| {
@@ -2364,8 +2400,7 @@ fn a_damaged_settings_record_yields_the_defaults() -> io::Result<()> {
     assert_eq!(brightness_levels(&bench.panel), [[153]]);
     bench.detent(Turn::Clockwise)?;
     bench.advance_us(200_000)?;
-    assert_eq!(pulses(&bench.motor)?, [(35_000, 15_000)]);
-    Ok(())
+    shows_the_defaults_after_a_detent(&mut bench)
 }
 
 #[test]
@@ -2379,8 +2414,7 @@ fn a_store_that_fails_yields_the_defaults() -> io::Result<()> {
     assert_eq!(brightness_levels(&bench.panel), [[153]]);
     bench.detent(Turn::Clockwise)?;
     bench.advance_us(200_000)?;
-    assert_eq!(pulses(&bench.motor)?, [(35_000, 15_000)]);
-    Ok(())
+    shows_the_defaults_after_a_detent(&mut bench)
 }
 
 /// The name that the device gives in its welcome.
@@ -4667,7 +4701,7 @@ fn wrote(bench: &Bench<'_>, from: usize, opcode: u8) -> bool {
 
 #[test]
 fn a_wake_right_after_the_sleep_waits_out_both_settle_times_of_the_panel() -> io::Result<()> {
-    bench!(_rig, bench, DESK);
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&TICKING));
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     let started = bench.panel.len();
@@ -4798,7 +4832,7 @@ fn the_bus_task_sets_up_the_motion_sensor_once_and_reads_it_every_tenth_of_a_sec
 
 #[test]
 fn a_still_view_takes_its_frame_at_the_next_offset_once_a_minute() -> io::Result<()> {
-    bench!(_rig, bench, DESK);
+    bench!(_rig, bench, DESK, |rig| rig.store.keep(&TICKING));
     bench.advance_us(50_000_000)?;
     let started = bench.panel.len();
     let frames = bench.frames.len();
@@ -4956,7 +4990,7 @@ fn shake(bench: &mut Bench<'_>, rig: &Rig) -> io::Result<()> {
 
 #[test]
 fn readings_under_the_layer_view_draw_no_frame() -> io::Result<()> {
-    bench!(rig, bench, DESK);
+    bench!(rig, bench, DESK, |rig| rig.store.keep(&TICKING));
     bench.advance_us(panel_start_us() + FIRST_FRAME_US + 1_000_000)?;
     let frames = bench.frames.len();
     shake(&mut bench, &rig)?;
@@ -4970,7 +5004,7 @@ fn readings_under_the_layer_view_draw_no_frame() -> io::Result<()> {
 
 #[test]
 fn readings_under_the_bus_page_draw_one_frame_in_each_power_period() -> io::Result<()> {
-    bench!(rig, bench, DESK);
+    bench!(rig, bench, DESK, |rig| rig.store.keep(&TICKING));
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     open_bus_sheet(&mut bench)?;
     bench.advance_us(1_000_000)?;
@@ -5546,7 +5580,7 @@ fn tick_of(loudness: Loudness) -> (u64, u16, u64) {
 
 #[test]
 fn a_detent_makes_no_sound_and_leaves_the_codec_alone_under_the_default_sound() -> io::Result<()> {
-    bench!(rig, bench, DESK);
+    bench!(rig, bench, DESK, |rig| rig.store.keep(&TICKING));
     bench.link(true)?;
     bench.detent(Turn::Clockwise)?;
     bench.advance_us(1_000_000)?;

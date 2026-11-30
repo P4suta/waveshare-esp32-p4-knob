@@ -57,6 +57,21 @@ const TUNING: Tuning = Tuning {
         fastest_us: 40_000,
     },
 };
+/// The settings that these cases start from, which tick the motor at medium strength, dim after 30 s, and turn off after 120 s.
+///
+/// The cases name their own settings, so a change of the defaults of a new device changes none of their meanings.
+const BASE: Settings = match Settings::new(
+    Settings::DEFAULT.brightness(),
+    30,
+    120,
+    Haptics::Medium,
+    Settings::DEFAULT.layout(),
+    Settings::DEFAULT.rotation(),
+) {
+    Some(settings) => settings,
+    None => panic!("the base settings are valid"),
+};
+
 const START: u64 = 100_000_000;
 const KNOB_PERIOD: u64 = 500;
 const CONTACT_PERIOD: u64 = 10_000;
@@ -325,7 +340,7 @@ impl Bench {
     }
 
     fn offline_with(tuning: Tuning, profile: Profile, layer: u8) -> Self {
-        Self::offline_set(tuning, profile, layer, Settings::DEFAULT)
+        Self::offline_set(tuning, profile, layer, BASE)
     }
 
     fn offline_set(tuning: Tuning, profile: Profile, layer: u8, settings: Settings) -> Self {
@@ -1011,7 +1026,7 @@ fn row(index: usize) -> Point {
 
 /// The default settings with one offered value of one setting.
 fn with(setting: Setting, choice: u8) -> Settings {
-    setting.with(Settings::DEFAULT, choice)
+    setting.with(BASE, choice)
 }
 
 /// The default settings with a brightness halfway between two offered values.
@@ -1120,7 +1135,7 @@ fn the_highlight_of_the_system_list_changes_no_setting() {
         bench.detent(clockwise);
     }
     bench.key(POWER_KEY);
-    assert_eq!(bench.app.settings(), Settings::DEFAULT);
+    assert_eq!(bench.app.settings(), BASE);
     assert_eq!(bench.applied, []);
     assert_eq!(bench.kept, []);
 }
@@ -1178,11 +1193,8 @@ fn the_power_key_restores_the_kept_value_and_returns_to_its_list() {
     bench.detent(false);
     bench.key(POWER_KEY);
     assert_eq!(bench.app.view(), display(Setting::Brightness));
-    assert_eq!(
-        bench.applied,
-        [with(Setting::Brightness, 1), Settings::DEFAULT]
-    );
-    assert_eq!(bench.app.settings(), Settings::DEFAULT);
+    assert_eq!(bench.applied, [with(Setting::Brightness, 1), BASE]);
+    assert_eq!(bench.app.settings(), BASE);
     assert_eq!(bench.kept, []);
     bench.key(BOOT_KEY);
     assert_eq!(bench.app.view(), values(Setting::Brightness, 2));
@@ -1221,7 +1233,7 @@ fn a_keep_without_a_move_names_the_kept_settings_and_changes_none() {
     bench.open_display();
     bench.key(BOOT_KEY);
     bench.key(BOOT_KEY);
-    assert_eq!(bench.kept, [Settings::DEFAULT]);
+    assert_eq!(bench.kept, [BASE]);
     assert_eq!(bench.applied, []);
 }
 
@@ -1339,7 +1351,7 @@ fn a_rotation_applies_when_a_key_keeps_it_and_never_before() {
     bench.detent(true);
     assert_eq!(bench.app.view(), values(Setting::Rotation, 2));
     assert_eq!(bench.applied, [], "a rotation showed before a key kept it");
-    assert_eq!(bench.app.settings(), Settings::DEFAULT);
+    assert_eq!(bench.app.settings(), BASE);
     bench.key(BOOT_KEY);
     let half = with(Setting::Rotation, 2);
     assert_eq!(bench.applied, [half]);
@@ -3381,7 +3393,7 @@ fn a_selection_leaves_a_preview_the_grid_and_a_layer_that_the_new_profile_lacks(
     assert_eq!(bench.app.view(), View::Layer(VOLUME));
     assert_eq!(
         bench.applied.last(),
-        Some(&Settings::DEFAULT),
+        Some(&BASE),
         "the kept brightness returns"
     );
 
@@ -4276,20 +4288,14 @@ impl Bench {
             )
         });
         assert!(settings.is_some(), "{dim_after_s} {sleep_after_s}");
-        let settings = settings.unwrap_or(Settings::DEFAULT);
+        let settings = settings.unwrap_or(BASE);
         Self::linked(Self::offline_set(TUNING, profile(), VOLUME, settings))
     }
 }
 
 #[test]
 fn the_panel_dims_after_the_time_to_dim_and_turns_off_after_the_time_to_turn_off() {
-    assert_eq!(
-        (
-            Settings::DEFAULT.dim_after_s(),
-            Settings::DEFAULT.sleep_after_s()
-        ),
-        (30, 120)
-    );
+    assert_eq!((BASE.dim_after_s(), BASE.sleep_after_s()), (30, 120));
     let mut bench = Bench::new();
     assert_eq!(bench.app.light(), Light::Full);
     bench.jump(DIM_US - SECOND_US);
@@ -4434,7 +4440,7 @@ fn the_dim_light_takes_a_quarter_of_the_kept_brightness() {
                     Rotation::Upright,
                 )
             })
-            .unwrap_or(Settings::DEFAULT)
+            .unwrap_or(BASE)
     };
     let shown = |light: Light, percent| light.brightness(at(percent)).map(Percent::value);
     assert_eq!(shown(Light::Full, 60), Some(60));
@@ -5529,7 +5535,7 @@ fn an_armed_alarm_fires_on_the_layer_view_and_shows_until_an_input_that_does_not
         at: MinuteOfDay::at(7, 0).unwrap_or_else(|| unreachable!("07:00 is valid")),
         armed: true,
     };
-    let mut bench = Bench::offline_set(TUNING, profile(), 0, Settings::DEFAULT.with_alarm(alarm));
+    let mut bench = Bench::offline_set(TUNING, profile(), 0, BASE.with_alarm(alarm));
     bench.dispatch(Event::Time {
         // 2026-11-16 06:59:58 universal time.
         seconds: 1_794_812_398,
@@ -5701,7 +5707,7 @@ fn a_tick_cues_the_speaker_at_the_loudness_in_effect() {
         (Sound::Medium, Loudness::Medium),
         (Sound::Loud, Loudness::Loud),
     ] {
-        let mut bench = Bench::keeping(Settings::DEFAULT.with_sound(sound));
+        let mut bench = Bench::keeping(BASE.with_sound(sound));
         bench.detent(true);
         bench.detent(false);
         assert_eq!(bench.cues, [Cue::Tick(loudness); 2], "{sound:?}");
@@ -5719,9 +5725,7 @@ fn the_sound_that_is_off_cues_no_tick_and_leaves_the_motor_its_tick() {
 
 #[test]
 fn a_tick_of_the_speaker_needs_no_tick_of_the_motor() {
-    let still = Setting::Haptics
-        .with(Settings::DEFAULT, 0)
-        .with_sound(Sound::Soft);
+    let still = Setting::Haptics.with(BASE, 0).with_sound(Sound::Soft);
     assert_eq!(still.haptics(), Haptics::Off);
     let mut bench = Bench::keeping(still);
     bench.detent(true);
@@ -5735,7 +5739,7 @@ fn before_the_alarm(sound: Sound) -> Bench {
         at: MinuteOfDay::at(7, 0).unwrap_or_else(|| unreachable!("07:00 is valid")),
         armed: true,
     };
-    let mut bench = Bench::keeping(Settings::DEFAULT.with_alarm(alarm).with_sound(sound));
+    let mut bench = Bench::keeping(BASE.with_alarm(alarm).with_sound(sound));
     bench.dispatch(Event::Time {
         // 2026-11-16 06:59:58 universal time.
         seconds: 1_794_812_398,

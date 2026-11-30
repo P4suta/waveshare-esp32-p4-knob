@@ -391,7 +391,8 @@ wires = ["motor in 1", "motor in 2"]
 port = "MotorIo"
 fake = "FakeMotor"
 cases = [
-  "a_detent_ticks_the_motor_once_with_the_default_strength",
+  "a_detent_leaves_the_motor_still_under_the_default_settings",
+  "a_detent_ticks_the_motor_once_with_a_kept_medium_strength",
   "ticks_inside_one_pulse_join_into_the_next_pulse",
   "haptics_that_the_settings_turn_off_drive_nothing",
   "the_highlighted_strength_shapes_the_tick_of_the_vibration_values",

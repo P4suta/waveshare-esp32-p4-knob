@@ -92,7 +92,8 @@ A layer that the profile lacks gives way to the home layer at the next event.
 A binding can ask the host to run a command by a number, and the host maps that number to its own command, so the binding sends no report.
 A host can select one of the four stored profiles, and the selection takes the home layer of that profile on the layer view.
 A selection lets go of every key, modifier, control, and button, and it drops a tap that waits for a second tap.
-A binding can select the next filled slot, the previous filled slot, or one slot from 0 to 3 in the same way, so the knob reaches a second profile without a host.
+A binding can select the next filled slot, the previous filled slot, or one slot from 0 to 3 in the same way.
+The knob then reaches a second profile without a host.
 The next and the previous change skip empty slots and wrap, and a change to an empty slot or to the active slot selects nothing.
 A layer whose knob step turns the volume shows the output volume that the host reports, and a silenced output shows as zero.
 Another layer shows no level, and the view shows none before the host reports a volume.
@@ -418,7 +419,7 @@ A firing of `Alarm` follows an arming with the same key, and a disarming before 
 The core counts the time since the last knob step, key press, contact, motion, or end of a tool.
 After the time to dim of the kept settings, the panel shows a quarter of the kept brightness, and at least 1%.
 After the time to turn off, the panel turns its pixels off, and a zero time never dims or never turns off.
-The defaults dim after 30 seconds and turn off after 2 minutes.
+The defaults dim after 10 seconds and turn off after 1 minute, the shortest choice of each list, as a person who used the device asked.
 An input on a dimmed panel lights it fully and acts as usual, because the view stays visible.
 The input that wakes a dark panel lights it and does nothing else, so a step sends no report and ticks nothing.
 A finger that wakes a dark panel closes every gesture, and its samples reach no gesture until it lifts.
@@ -454,7 +455,7 @@ The settings hold the panel brightness from 1 to 100 percent.
 They hold one idle time before the panel dims and one before it turns off.
 An idle time of zero means never, any other idle time is five seconds or more, and the panel turns off later than it dims.
 The settings also hold the haptic strength, the host's keyboard layout for typed text, and the rotation of the screen content in quarter turns.
-The defaults are 60 percent, 30 seconds, 120 seconds, medium haptics, the `Us` layout, and no rotation.
+The defaults are 60 percent, 10 seconds, 60 seconds, no haptics, the `Us` layout, and no rotation.
 No primary source gives those limits and defaults, so they stay project judgments until a device session tunes them.
 
 ## Reports

@@ -75,15 +75,32 @@ fn the_log_holds_each_report_that_the_radio_took_and_none_for_the_absent_usb_lin
 
 #[test]
 fn the_log_holds_each_drive_of_the_motor_with_its_time() -> io::Result<()> {
-    let recording = record("link up\nwait 600\nturn cw\nwait 100\n")?;
+    // A new device leaves the motor off, so the script keeps the medium strength before it turns the layer.
+    let opened = open_values(Setting::Haptics)?;
+    let recording = record(&format!(
+        "link up\nwait 600\n{opened}turn cw 2\npress boot\npress power\npress power\nwait 600\nturn cw\nwait 100\n"
+    ))?;
+    let log = recording.log();
+    let motor = lines(&log, "motor");
+    assert_eq!(motor.first(), Some(&"0 motor coast"));
+    let last: Vec<(u64, &str)> = motor
+        .get(motor.len().saturating_sub(3)..)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|line| {
+            let mut parts = line.split(' ');
+            Some((parts.next()?.parse().ok()?, parts.nth(1)?))
+        })
+        .collect();
+    let spun = last.first().map_or(0, |(at, _)| *at);
     assert_eq!(
-        lines(&recording.log(), "motor"),
+        last,
         [
-            "0 motor coast",
-            "602000 motor spin",
-            "637000 motor brake",
-            "652000 motor coast",
-        ]
+            (spun, "spin"),
+            (spun + 35_000, "brake"),
+            (spun + 50_000, "coast")
+        ],
+        "the detent on the layer drives one medium pulse: {motor:?}"
     );
     Ok(())
 }

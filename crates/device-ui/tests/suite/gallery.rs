@@ -97,7 +97,7 @@ const RECORDED: [(&str, &str); 36] = [
     ),
     (
         "display-list",
-        "bacc2f3db3f93e3f05128dbb52588cc24b6f0ac8fa6f9d9a6b847b78fe813c85",
+        "d49326c272e3b1f99afa090eb4a0c1558ae1469d98c6e34da8af7f7ce665bdbd",
     ),
     (
         "battery-charging",

@@ -423,8 +423,8 @@ fn the_default_settings_are_valid_settings() {
         Some(default)
     );
     assert_eq!(default.brightness().value(), 60);
-    assert_eq!((default.dim_after_s(), default.sleep_after_s()), (30, 120));
-    assert_eq!(default.haptics(), Haptics::Medium);
+    assert_eq!((default.dim_after_s(), default.sleep_after_s()), (10, 60));
+    assert_eq!(default.haptics(), Haptics::Off);
     assert_eq!(default.layout(), KeyboardLayout::Us);
     assert_eq!(default.rotation(), Rotation::Upright);
     assert_eq!(default.sound(), Sound::Off);
@@ -611,7 +611,7 @@ fn each_field_outside_its_range_is_rejected() {
         Some(RecordFault::Usage)
     );
     assert_eq!(
-        rejected(&[(SLEEP, 30), (SLEEP + 1, 0)]),
+        rejected(&[(SLEEP, 10), (SLEEP + 1, 0)]),
         Some(RecordFault::Usage)
     );
     assert_eq!(
@@ -694,4 +694,21 @@ fn every_choice_of_every_setting_keeps_the_set_time_and_the_armed_flag() {
             );
         }
     }
+}
+
+#[test]
+fn the_default_quiet_times_are_the_shortest_choices_of_their_lists() {
+    let settings = Settings::DEFAULT;
+    assert_eq!(
+        (settings.dim_after_s(), settings.sleep_after_s()),
+        (Setting::DimAfter.quiet_s(1), Setting::SleepAfter.quiet_s(1))
+    );
+    assert_eq!(
+        (
+            Setting::DimAfter.with(settings, 1),
+            Setting::SleepAfter.with(settings, 1)
+        ),
+        (settings, settings),
+        "the lists open on the defaults"
+    );
 }

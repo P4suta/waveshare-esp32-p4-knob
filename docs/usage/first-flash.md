@@ -103,14 +103,15 @@ The link has to come back each time without a key that stays down.
 
 Rest a finger on the panel and turn the knob, and note whether the turn starts before the ring menu opens at the `LongPress` time.
 Hold a contact that keeps Command down and watch what the Mac does.
-In the console orientation, a tick on each step of the knob shows the motor adapter.
+In the console orientation, set `Vibration` to a strength first, because a new device leaves the motor off.
+A tick on each step of the knob then shows the motor adapter.
 The timer guard then logs how often it restored a counter when its tail ends.
 Change a setting, flip the plug twice, and check that the setting stays.
 
 ## Quiet panel and clock
 
-Leave the device alone for two minutes, and check that the panel dims after 30 seconds and turns dark after two minutes.
-The dark panel shows that it takes the display-off command over the display link, which no driver of the publisher sends there.
+Leave the device alone for two minutes, and check that the panel dims after 10 seconds and turns dark after one minute under the defaults.
+The dark panel shows that it takes the display-off and sleep-in commands over the display link, which no driver of the publisher sends there.
 A step of the knob then lights the panel and changes no volume.
 Run `knobctl daemon` once, so the device takes the time of the Mac, and write a profile, so the device restarts.
 The clock tool shows the time before the daemon greets the device again, because the real-time clock kept it.

@@ -233,8 +233,8 @@ fn the_key_grid_shows_five_keys_at_most_and_names_its_page() {
 fn rows() -> Vec<Row<'static>> {
     [
         (Icon::LightMode, "Brightness", "60%"),
-        (Icon::Timer, "Dim after", "30 s"),
-        (Icon::Bedtime, "Screen off", "2 min"),
+        (Icon::Timer, "Dim after", "10 s"),
+        (Icon::Bedtime, "Screen off", "1 min"),
         (Icon::Vibration, "Vibration", "Medium"),
         (Icon::Keyboard, WIDEST_NAME, WIDEST_NAME),
     ]
@@ -342,7 +342,7 @@ fn settings(brightness: u8, haptics: Haptics, rotation: Rotation) -> Settings {
 #[test]
 fn the_settings_list_names_the_display_group_the_vibration_and_the_sound_with_their_values() {
     for (settings, vibration, sound) in [
-        (Settings::DEFAULT, "Medium", "Off"),
+        (Settings::DEFAULT, "Off", "Off"),
         (
             settings(30, Haptics::Strong, Rotation::Quarter).with_sound(Sound::Soft),
             "Strong",
@@ -1091,8 +1091,8 @@ fn a_tool_draws_its_share_of_the_time_along_the_rim() {
 fn the_display_list_names_each_display_setting_with_its_present_value() {
     let rows = [
         (Icon::LightMode, "Brightness", "60%"),
-        (Icon::Timer, "Dim after", "30 s"),
-        (Icon::Bedtime, "Screen off", "2 min"),
+        (Icon::Timer, "Dim after", "10 s"),
+        (Icon::Bedtime, "Screen off", "1 min"),
         (Icon::ScreenRotation, "Rotation", "0 deg"),
     ];
     for (index, chosen) in Setting::DISPLAY.into_iter().enumerate() {
