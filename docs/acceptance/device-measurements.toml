@@ -95,3 +95,17 @@ command = "espflash monitor started again and again, 14 s apart, which resets th
 firmware = "de751d4 and 38457d0, radio-a"
 observed = "Under de751d4, the coprocessor started on 3 of 3, then 6 of 8, then after a rewrite 4 of 6 starts, and it failed on the first start after each write and on one start of a long capture. Under 38457d0, written back between the two batches of de751d4, it started on 1 of 8 starts. The failures showed either sdmmc_host_wait_for_event returned 0x107 with esp_sip_write_mem Send buffer failed, or fw_dl: bootup failed. The two starts under dc7e19a earlier in the day both started the coprocessor."
 verdict = "fail: the coprocessor fails on a share of starts under both the size build and the speed build, so the speed build doesn't explain it; the cause stays open in issue 191, and no start after a power cycle has been counted"
+
+[[observation]]
+date = "2026-11-30"
+command = "mise x -- just knobctl --port PORT update target/firmware/knob-radio-a-update.bin, twice, in the USB orientation"
+firmware = "de751d4 running, images of 6fa777e and 4a4d825 sent"
+observed = "Each update wrote 3,959,504 bytes in about 45 s, and the device then refused the end of the image with the refusal Store. The device kept running de751d4. A later read of the update slot at 0xd10000 in the console orientation held the bytes of the second image without one difference, and the flash after the image read erased."
+verdict = "fail: the transfer and the writes hold, and the check or the boot choice of the framework at the end refused; issue 200 takes the cause"
+
+[[observation]]
+date = "2026-11-30"
+command = "mise x -- just flash PORT, a wait of 20 s, then espflash monitor twice"
+firmware = "4a4d825, radio-a"
+observed = "The write erased the settings and the bonds, so the new defaults apply. The first start showed no start of the coprocessor within 16 s, and the second start started it. The main stack kept about 43,700 bytes free."
+verdict = "pass: the head image starts; the words of the link, the horizontal Swipe, and the defaults wait for a person"
