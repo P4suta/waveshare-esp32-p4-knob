@@ -79,8 +79,15 @@ verdict = "pass: the busy share of the first core fell from about 22 to about 8 
 date = "2026-11-30"
 command = "the screen after two minutes without input, then a turn of the ring"
 firmware = "de751d4, radio-a"
-observed = "Not yet observed: no person watched the panel go to sleep and wake under this image."
-verdict = "open: a black screen after a wake points at the panel sleep"
+observed = "A person left the device until the screen went off and turned the ring, and the screen came back without a fault."
+verdict = "pass: the panel takes sleep-in and sleep-out over the display link and shows its frame after a wake"
+
+[[observation]]
+date = "2026-11-30"
+command = "the plug turned at the board, then the ring and the keys by hand"
+firmware = "de751d4, radio-a"
+observed = "With the plug in the USB orientation, the Mac took the device as a keyboard, and the ring worked the Mac."
+verdict = "pass: the USB device enumerates under macOS and carries the reports; which reports the Mac took stays unrecorded"
 
 [[observation]]
 date = "2026-11-30"
