@@ -114,6 +114,15 @@ pub enum LayerChange {
     To(u8),
 }
 
+/// A move from the active profile slot to another filled one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileChange {
+    Next,
+    Previous,
+    /// The slot from 0 to 3, where a slot past 3 names no profile and selects nothing.
+    To(u8),
+}
+
 /// What a trigger does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -124,6 +133,8 @@ pub enum Action {
     /// The strokes of one macro of the profile, in order.
     Macro(u8),
     Layer(LayerChange),
+    /// Selects another profile slot, as a selection from a host does.
+    Profile(ProfileChange),
     /// Strokes under modifiers that stay down while a contact holds the knob.
     Hold(Hold),
     /// Asks the host over the host link to run the command that the host maps to this number.
@@ -584,6 +595,7 @@ impl Profile {
             | Action::Pointer(_)
             | Action::Macro(_)
             | Action::Layer(_)
+            | Action::Profile(_)
             | Action::Hold(_)
             | Action::Host(_)
             | Action::Assistant(_)

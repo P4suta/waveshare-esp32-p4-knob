@@ -1,6 +1,7 @@
 use crate::{
     binding::{
-        Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger,
+        Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, ProfileChange,
+        SoftKey, Trigger,
     },
     hid::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
@@ -18,6 +19,26 @@ pub const MAGIC: [u8; 4] = *b"P4KP";
 pub const FORMAT: u8 = 1;
 /// The profile slots that a device keeps, which the host link names by index.
 pub const SLOTS: usize = 4;
+
+/// The slot that a change of profile selects, from the filled slots and the active slot, or none for no change.
+///
+/// The next and the previous change skip empty slots and wrap.
+/// A change that names an empty slot, a slot past the last one, or the active slot selects nothing.
+#[must_use]
+pub fn chosen(filled: [bool; SLOTS], active: u8, change: ProfileChange) -> Option<u8> {
+    let full = |slot: u8| filled.get(usize::from(slot)).copied().unwrap_or(false);
+    // The slots from the one after the active slot to the one before it, in the order of the change.
+    let others = (1..SLOTS as u8).map(|offset| match change {
+        ProfileChange::Previous => (active + SLOTS as u8 - offset) % SLOTS as u8,
+        ProfileChange::Next | ProfileChange::To(_) => (active + offset) % SLOTS as u8,
+    });
+    match change {
+        ProfileChange::Next | ProfileChange::Previous => {
+            others.into_iter().find(|&slot| full(slot))
+        }
+        ProfileChange::To(slot) => (slot != active && full(slot)).then_some(slot),
+    }
+}
 
 const NAME_BYTES: usize = 1 + Name::CAPACITY;
 const KEYBOARD_BYTES: usize = 2 + KeyboardReport::KEYS;
@@ -54,6 +75,7 @@ const ACTION_HOLD: u8 = 6;
 const ACTION_HOST: u8 = 7;
 const ACTION_MIDI: u8 = 8;
 const ACTION_ASSISTANT: u8 = 9;
+const ACTION_PROFILE: u8 = 10;
 const EVENT_CLOCKWISE: u8 = 0;
 const EVENT_COUNTERCLOCKWISE: u8 = 1;
 const EVENT_TAP: u8 = 2;
@@ -201,6 +223,13 @@ fn write_action(writer: &mut Writer<'_>, action: Action) {
                 EventType::Tap => EVENT_TAP,
             },
         ]),
+        Action::Profile(ProfileChange::Next) => writer.bytes(&[ACTION_PROFILE, CHANGE_NEXT]),
+        Action::Profile(ProfileChange::Previous) => {
+            writer.bytes(&[ACTION_PROFILE, CHANGE_PREVIOUS]);
+        }
+        Action::Profile(ProfileChange::To(slot)) => {
+            writer.bytes(&[ACTION_PROFILE, CHANGE_TO, slot]);
+        }
     }
 }
 
@@ -346,6 +375,15 @@ fn read_action(reader: &mut Reader<'_>) -> Result<Action, RecordFault> {
             EVENT_CLOCKWISE => Ok(Action::Assistant(EventType::Clockwise)),
             EVENT_COUNTERCLOCKWISE => Ok(Action::Assistant(EventType::Counterclockwise)),
             EVENT_TAP => Ok(Action::Assistant(EventType::Tap)),
+            tag => Err(RecordFault::Tag(tag)),
+        },
+        ACTION_PROFILE => match reader.byte()? {
+            CHANGE_NEXT => Ok(Action::Profile(ProfileChange::Next)),
+            CHANGE_PREVIOUS => Ok(Action::Profile(ProfileChange::Previous)),
+            CHANGE_TO => match reader.byte()? {
+                slot if usize::from(slot) < SLOTS => Ok(Action::Profile(ProfileChange::To(slot))),
+                slot => Err(RecordFault::Tag(slot)),
+            },
             tag => Err(RecordFault::Tag(tag)),
         },
         tag => Err(RecordFault::Tag(tag)),

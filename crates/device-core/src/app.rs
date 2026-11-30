@@ -1,5 +1,5 @@
 use crate::{
-    binding::{Action, Hold, KnobFeel, LayerChange, Page, Profile, Trigger},
+    binding::{Action, Hold, KnobFeel, LayerChange, Page, Profile, ProfileChange, Trigger},
     diagnostics::Sheet,
     hid::{ConsumerReport, Report},
     host::{Dial, DialEvent},
@@ -198,6 +198,8 @@ pub struct Effects {
     pub dial_closed: bool,
     /// Publish this event type of the dial to Home Assistant through the broker.
     pub assistant: Option<EventType>,
+    /// Select another profile slot by this change, as a selection from a host does.
+    pub select: Option<ProfileChange>,
 }
 
 /// The next state with the effects of one event.
@@ -333,6 +335,8 @@ pub struct App {
     host: Option<u16>,
     /// The event type of the dial that the current transition publishes to Home Assistant.
     assistant: Option<EventType>,
+    /// The change of profile slot that the current transition asked for.
+    select: Option<ProfileChange>,
     /// The MIDI messages that the current transition asked for.
     midi: Option<Midi>,
     tools: Tools,
@@ -378,6 +382,7 @@ impl App {
             kept: settings,
             host: None,
             assistant: None,
+            select: None,
             midi: None,
             tools: Tools::new(),
             signaled: false,
@@ -579,6 +584,7 @@ impl App {
         let strength = settings.haptics();
         let host = self.host.take();
         let assistant = self.assistant.take();
+        let select = self.select.take();
         let midi = self.midi.take();
         let dial = self.dial_event.take();
         let dial_closed = core::mem::take(&mut self.dial_closed);
@@ -604,6 +610,7 @@ impl App {
                 dial,
                 dial_closed,
                 assistant,
+                select,
                 cue: if signal {
                     Some(Cue::Signal)
                 } else if asked.tick {
@@ -1224,6 +1231,7 @@ impl App {
             Action::Macro(_) => feel.strokes_per_step(),
             Action::None
             | Action::Layer(_)
+            | Action::Profile(_)
             | Action::Hold(_)
             | Action::Host(_)
             | Action::Assistant(_)
@@ -1458,6 +1466,7 @@ impl App {
             Action::Hold(hold) => self.hold(hold),
             Action::Host(id) => self.host = Some(id),
             Action::Assistant(event) => self.assistant = Some(event),
+            Action::Profile(change) => self.select = Some(change),
             Action::Midi(action) => {
                 let channel = profile
                     .layer(self.layer)

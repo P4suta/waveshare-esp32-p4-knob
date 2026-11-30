@@ -1,5 +1,8 @@
 use device_core::{
-    binding::{Action, Hold, KnobFeel, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
+    binding::{
+        Action, Hold, KnobFeel, Layer, LayerChange, Name, Page, Profile, ProfileChange, SoftKey,
+        Trigger,
+    },
     hid::{ConsumerUsage, KeyCode, KeyboardReport, Modifiers},
     icon::Icon,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
@@ -248,6 +251,52 @@ fn an_assistant_text_builds_the_profile_that_code_builds_and_turns_back_unchange
         ),
         "an event type that Home Assistant takes from the knob"
     );
+}
+
+/// The text of a layer whose tap, swipes, and double tap select other profile slots.
+const SWITCH_TEXT: &str = r#"
+name = "Switch"
+home = "Switch"
+
+[[layer]]
+name = "Switch"
+icon = "Info"
+strokes = 1
+
+[layer.bindings]
+tap = { profile = "next" }
+swipe_left = { profile = "previous" }
+double_tap = { profile = "3" }
+"#;
+
+/// The profile that the switch text describes, as code builds it.
+fn switch() -> Profile {
+    let layer = Layer::new(name("Switch"))
+        .with_icon(Icon::Info)
+        .bind(Trigger::Tap, Action::Profile(ProfileChange::Next))
+        .bind(Trigger::SwipeLeft, Action::Profile(ProfileChange::Previous))
+        .bind(Trigger::DoubleTap, Action::Profile(ProfileChange::To(3)));
+    Profile::new(name("Switch"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the switch profile is valid: {fault:?}"))
+}
+
+#[test]
+fn a_profile_text_builds_the_profile_that_code_builds_and_turns_back_unchanged() {
+    assert_eq!(from_text(SWITCH_TEXT), Ok(switch()));
+    let text = to_text(&switch());
+    assert!(
+        text.as_ref()
+            .is_ok_and(|text| text.contains("profile = \"previous\"")),
+        "{text:?}"
+    );
+    assert_eq!(text.and_then(|text| from_text(&text)), Ok(switch()));
+    for slot in ["\"4\"", "\"first\"", "\"-1\""] {
+        assert_eq!(
+            from_text(&SWITCH_TEXT.replace("\"3\"", slot)),
+            Err(TextFault::Value { field: "profile" }),
+            "{slot}"
+        );
+    }
 }
 
 #[test]

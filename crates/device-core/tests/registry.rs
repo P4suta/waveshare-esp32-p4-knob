@@ -32,6 +32,7 @@ fn sent(layer: u8, trigger: Trigger) -> Option<Vec<u8>> {
         Action::None
         | Action::Macro(_)
         | Action::Layer(_)
+        | Action::Profile(_)
         | Action::Hold(_)
         | Action::Host(_)
         | Action::Assistant(_)
@@ -318,6 +319,7 @@ fn the_holds_of_the_switch_layer_name_the_usages_of_their_cited_keys() {
             | Action::Pointer(_)
             | Action::Macro(_)
             | Action::Layer(_)
+            | Action::Profile(_)
             | Action::Host(_)
             | Action::Assistant(_)
             | Action::Midi(_),
@@ -342,6 +344,7 @@ fn key_sent(page: u8, key: u8) -> Option<Vec<u8>> {
         Action::None
         | Action::Macro(_)
         | Action::Layer(_)
+        | Action::Profile(_)
         | Action::Hold(_)
         | Action::Host(_)
         | Action::Assistant(_)

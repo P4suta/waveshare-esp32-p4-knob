@@ -2,7 +2,10 @@
 
 use crate::names::{MODIFIERS, TRIGGERS, control_name, control_usage, icon, key_name, key_usage};
 use device_core::{
-    binding::{Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey},
+    binding::{
+        Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, ProfileChange,
+        SoftKey,
+    },
     hid::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
         PointerReport, Report,
@@ -98,6 +101,8 @@ enum ActionText {
     Macro(u8),
     /// `next`, `previous`, or the name of a layer.
     Layer(String),
+    /// `next`, `previous`, or a profile slot from `0` to `3`.
+    Profile(String),
     Hold(HoldText),
     Host(u16),
     Midi(MidiText),
@@ -265,6 +270,16 @@ fn action(text: &ActionText, layers: &[LayerText]) -> Result<Action, TextFault> 
             "next" => LayerChange::Next,
             "previous" => LayerChange::Previous,
             name => LayerChange::To(layer_index(layers, name)?),
+        }),
+        ActionText::Profile(target) => Action::Profile(match target.as_str() {
+            "next" => ProfileChange::Next,
+            "previous" => ProfileChange::Previous,
+            slot => ProfileChange::To(
+                slot.parse()
+                    .ok()
+                    .filter(|&slot: &u8| usize::from(slot) < device_core::profile::SLOTS)
+                    .ok_or(TextFault::Value { field: "profile" })?,
+            ),
         }),
         ActionText::Hold(hold) => Action::Hold(
             Hold::new(
@@ -494,6 +509,9 @@ fn action_text(action: Action, profile: &Profile) -> Result<Option<ActionText>, 
             EventType::Counterclockwise => EventTypeText::Counterclockwise,
             EventType::Tap => EventTypeText::Tap,
         }),
+        Action::Profile(ProfileChange::Next) => ActionText::Profile("next".to_owned()),
+        Action::Profile(ProfileChange::Previous) => ActionText::Profile("previous".to_owned()),
+        Action::Profile(ProfileChange::To(slot)) => ActionText::Profile(slot.to_string()),
     }))
 }
 

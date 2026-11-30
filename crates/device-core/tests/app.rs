@@ -1,7 +1,8 @@
 use device_core::{
     app::{Acceleration, App, Effects, Event, Light, Tuning, View},
     binding::{
-        Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, SoftKey, Trigger,
+        Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, ProfileChange,
+        SoftKey, Trigger,
     },
     diagnostics::Sheet,
     hid::{
@@ -309,6 +310,8 @@ struct Bench {
     kept: Vec<Settings>,
     /// The wall times that each transition named for the real-time clock.
     clocks: Vec<WallTime>,
+    /// The changes of profile slot that each transition asked for.
+    selections: Vec<ProfileChange>,
     in_flight: bool,
 }
 
@@ -336,6 +339,7 @@ impl Bench {
             applied: Vec::new(),
             kept: Vec::new(),
             clocks: Vec::new(),
+            selections: Vec::new(),
             in_flight: false,
         };
         bench.knob(false, false, KNOB_PERIOD);
@@ -418,8 +422,10 @@ impl Bench {
             dial,
             dial_closed,
             assistant,
+            select,
         } = transition.effects;
         self.cues.extend(cue);
+        self.selections.extend(select);
         self.clocks.extend(clock);
         let mut effects = Vec::new();
         if let Some(strength) = haptic {
@@ -3429,6 +3435,30 @@ fn a_host_action_asks_the_host_once_without_a_report() {
             .filter(|effect| matches!(effect, Logged::Host(_)))
             .collect();
         assert_eq!(asked, [Logged::Host(7)]);
+        assert_eq!(bench.sent(), []);
+    }
+}
+
+/// A layer whose tap selects the next profile slot and whose swipes select the previous one and the last one.
+fn switching() -> Profile {
+    let layer = Layer::new(name("Switch"))
+        .bind(Trigger::Tap, Action::Profile(ProfileChange::Next))
+        .bind(Trigger::SwipeLeft, Action::Profile(ProfileChange::Previous))
+        .bind(Trigger::SwipeRight, Action::Profile(ProfileChange::To(3)));
+    Profile::new(name("Switching"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the switching profile is valid: {fault:?}"))
+}
+
+#[test]
+fn a_profile_action_asks_for_its_change_once_without_a_report() {
+    for mut bench in [
+        Bench::linked(Bench::offline_under(switching(), 0)),
+        Bench::offline_under(switching(), 0),
+    ] {
+        bench.tap();
+        bench.tick(1_000_000);
+        bench.settle();
+        assert_eq!(bench.selections, [ProfileChange::Next]);
         assert_eq!(bench.sent(), []);
     }
 }

@@ -1,7 +1,7 @@
 use device_core::{
     binding::{
         Action, ActionFault, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile,
-        ProfileFault, SoftKey, Trigger,
+        ProfileChange, ProfileFault, SoftKey, Trigger,
     },
     hid::{
         Axis, Buttons, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers,
@@ -10,7 +10,7 @@ use device_core::{
     icon::Icon,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     mqtt::EventType,
-    profile::{FORMAT, MAGIC, RECORD_CAPACITY, decode, encode},
+    profile::{FORMAT, MAGIC, RECORD_CAPACITY, chosen, decode, encode},
     record::{RecordFault, crc32},
 };
 
@@ -86,6 +86,66 @@ fn a_host_action_keeps_its_number_through_a_record() {
     let record = encoded(&profile);
     assert_eq!(record.get(ACTION..ACTION + 3), Some(&[7, 0xEF, 0xBE][..]));
     assert_eq!(decode(&record), Ok(profile));
+}
+
+#[test]
+fn a_profile_action_keeps_its_change_through_a_record() {
+    for (change, bytes) in [
+        (ProfileChange::Next, &[10, 0][..]),
+        (ProfileChange::Previous, &[10, 1][..]),
+        (ProfileChange::To(3), &[10, 2, 3][..]),
+    ] {
+        let profile = tiny(Action::Profile(change), &[]);
+        let record = encoded(&profile);
+        assert_eq!(record.get(ACTION..ACTION + bytes.len()), Some(bytes));
+        assert_eq!(decode(&record), Ok(profile));
+    }
+    let last = tiny(Action::Profile(ProfileChange::To(3)), &[]);
+    assert_eq!(
+        rejected(&last, &[(ACTION + 2, 4)]),
+        Some(RecordFault::Tag(4)),
+        "a slot past the last one"
+    );
+    assert_eq!(
+        rejected(&last, &[(ACTION + 1, 3)]),
+        Some(RecordFault::Tag(3)),
+        "a change without a code"
+    );
+}
+
+#[test]
+fn a_change_of_profile_selects_the_next_or_previous_filled_slot_and_wraps() {
+    let filled = [true, false, true, true];
+    assert_eq!(chosen(filled, 0, ProfileChange::Next), Some(2));
+    assert_eq!(chosen(filled, 3, ProfileChange::Next), Some(0));
+    assert_eq!(chosen(filled, 0, ProfileChange::Previous), Some(3));
+    assert_eq!(chosen(filled, 2, ProfileChange::Previous), Some(0));
+    assert_eq!(
+        chosen([true, false, false, false], 0, ProfileChange::Next),
+        None,
+        "the active slot alone holds a profile"
+    );
+}
+
+#[test]
+fn a_change_to_an_empty_absent_or_active_slot_selects_nothing() {
+    let filled = [true, false, true, false];
+    assert_eq!(chosen(filled, 0, ProfileChange::To(2)), Some(2));
+    assert_eq!(
+        chosen(filled, 0, ProfileChange::To(1)),
+        None,
+        "an empty slot"
+    );
+    assert_eq!(
+        chosen(filled, 0, ProfileChange::To(4)),
+        None,
+        "no such slot"
+    );
+    assert_eq!(
+        chosen(filled, 2, ProfileChange::To(2)),
+        None,
+        "the active slot"
+    );
 }
 
 #[test]
@@ -440,8 +500,8 @@ fn the_fields_of_a_page_are_checked() {
         );
     }
     assert_eq!(
-        rejected(&one, &[(pages + 7, 10)]),
-        Some(RecordFault::Tag(10))
+        rejected(&one, &[(pages + 7, 11)]),
+        Some(RecordFault::Tag(11))
     );
 
     let jump = SoftKey::new(name("K"), Icon::Info, Action::Layer(LayerChange::To(0)));
@@ -635,7 +695,7 @@ fn an_icon_code_without_an_icon_is_rejected_with_its_value() {
 #[test]
 fn an_unknown_tag_is_rejected_with_its_value() {
     let plain = tiny(Action::None, &[]);
-    for tag in [10, 11, 0x80, 0xFF] {
+    for tag in [11, 12, 0x80, 0xFF] {
         assert_eq!(
             rejected(&plain, &[(ACTION, tag)]),
             Some(RecordFault::Tag(tag))

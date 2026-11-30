@@ -28,6 +28,7 @@ use device_core::{
     link::{Transport, carrier, handover},
     mqtt::ClientPhase,
     power::Battery,
+    profile,
     settings::{RadioHost, Settings},
     sound::Cue,
     system::Radios,
@@ -378,6 +379,13 @@ async fn app_task(
             if let Some(id) = effects.host {
                 // A full queue drops the host action, so no wait for the host holds the core.
                 let _dropped = system.asks.try_send(HostAsk::Action(id));
+            }
+            if let Some(slot) = effects
+                .select
+                .and_then(|change| profile::chosen(slots.filled(), active, change))
+            {
+                // The slot takes the way of a selection from a host, so the next round lets go of every key first.
+                system.selections.signal(slot);
             }
             if let Some(event) = effects.dial {
                 // A full queue drops the detent or the press, as it drops a host action.

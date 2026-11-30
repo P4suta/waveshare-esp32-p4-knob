@@ -2,7 +2,9 @@ use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON, RESET, ResetStep, Step, start}
 use core::num::NonZeroU16;
 use device_core::{
     app::Light,
-    binding::{Action, Hold, Layer, LayerChange, Name, Page, Profile, SoftKey, Trigger},
+    binding::{
+        Action, Hold, Layer, LayerChange, Name, Page, Profile, ProfileChange, SoftKey, Trigger,
+    },
     broker::{self, Broker, Host, Secret},
     console::{CommandFault, LINE_CAPACITY, LineFault, Reply},
     diagnostics::{
@@ -2373,6 +2375,46 @@ fn second() -> Profile {
         .bind(Trigger::Clockwise, Action::Consumer(ConsumerUsage::MUTE));
     Profile::new(label("Second"), &[layer], &[], DESK.home())
         .unwrap_or_else(|fault| unreachable!("the second profile is valid: {fault:?}"))
+}
+
+/// A profile whose tap selects the next filled slot.
+fn switching() -> Profile {
+    let layer = Layer::new(label("Switch"))
+        .bind(Trigger::Tap, Action::Profile(ProfileChange::Next))
+        .bind(
+            Trigger::Clockwise,
+            Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
+        );
+    Profile::new(label("Switching"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the switching profile is valid: {fault:?}"))
+}
+
+#[test]
+fn a_profile_action_selects_the_next_filled_slot_and_takes_its_home() -> io::Result<()> {
+    bench!(rig, bench, switching(), |rig| rig
+        .profiles
+        .put(2, &second()));
+    bench.link(true)?;
+    bench.advance_us(CONTROLLER_START_US)?;
+    let before = bench.sent.len();
+    bench.rest(CENTER, 60_000)?;
+    bench.lift()?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        bench.sent[before..],
+        RELEASES,
+        "the selection lets go of every key"
+    );
+    bench.detent(Turn::Clockwise)?;
+    assert_eq!(
+        bench.sent[before..],
+        all(&[&RELEASES, &stroke(ConsumerUsage::MUTE)]),
+        "the step runs the binding of the selected profile"
+    );
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Hello)?;
+    assert_eq!(bench.host_heard(), [welcome(2, [true, false, true, false])]);
+    Ok(())
 }
 
 /// A profile whose tap and clockwise step ask the host to run a command, and whose other step turns the volume down.

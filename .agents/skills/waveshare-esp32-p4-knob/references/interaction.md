@@ -92,6 +92,8 @@ A layer that the profile lacks gives way to the home layer at the next event.
 A binding can ask the host to run a command by a number, and the host maps that number to its own command, so the binding sends no report.
 A host can select one of the four stored profiles, and the selection takes the home layer of that profile on the layer view.
 A selection lets go of every key, modifier, control, and button, and it drops a tap that waits for a second tap.
+A binding can select the next filled slot, the previous filled slot, or one slot from 0 to 3 in the same way, so the knob reaches a second profile without a host.
+The next and the previous change skip empty slots and wrap, and a change to an empty slot or to the active slot selects nothing.
 A layer whose knob step turns the volume shows the output volume that the host reports, and a silenced output shows as zero.
 Another layer shows no level, and the view shows none before the host reports a volume.
 The core names the view of the panel, which is the view of the active layer or the ring menu.

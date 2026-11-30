@@ -652,6 +652,7 @@ The serial task sends each host action and each step and press of the dial from 
 The close of the `PWR` key has a signal of its own, and the serial task sends it after the asks that wait.
 The core task reads the gauges on its tick of one second and signals a scene for them only while the sheet `Gauges` shows.
 A selection of a filled slot reaches the core task, which takes the profile of that slot from the next event and shows the slot in each scene.
+A profile action of the core reaches the same selection, after the slot rule of the core turns the change, the filled slots, and the active slot into a slot.
 The core task drops an ask for the host when the queue of four asks is full, so no wait for the host holds the core.
 The core task passes the instrument packets of each transition to the `MidiIo` port, which queues every packet or none without waiting.
 The core task reads the `UsbWatch` port on the first tick of each second and keeps the counters for the scene.
@@ -711,6 +712,7 @@ A binding or a soft key takes a `midi` action, such as `{ midi = { relative = { 
 A note takes `note` and `velocity`, a control change takes `controller` and `value`, and a program change takes its number.
 A field outside its range fails with its name, and a relative control change off the knob steps fails as a profile that the core refuses.
 A binding or a soft key takes an `assistant` action with `clockwise`, `counterclockwise`, or `tap`, such as `{ assistant = "tap" }`.
+A binding or a soft key takes a `profile` action with `next`, `previous`, or a slot from `0` to `3`, such as `{ profile = "next" }`, and refuses another slot.
 An apply waits up to 20 s for the device to return after its restart, greets it, and compares the stored record with the written one.
 A write without a confirmation counts as unknown, because the device can restart before the confirmation leaves, so the read back decides.
 The knob program waits 300 ms after a profile write before it restarts the chip, so the confirmation can leave the serial interface.
