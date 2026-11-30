@@ -561,7 +561,8 @@ A function of the guard module reads the count of those repairs without the proo
 The counter of the component lives in static storage, so it holds zero before any start.
 It logs how often it restored a counter when its tail ends.
 Every output pin takes its first level from the board crate through the helper of `output.rs`, and each line starts inactive or in reset.
-The host link port takes the USB adapter of `link.rs`, which reads the USB component every 500 µs.
+The host link port takes the USB adapter of `link.rs`, which reads the USB component every 500 µs while a report waits for its delivery.
+While it watches the link, the wait between two reads that found no change doubles from 500 µs up to 8 ms, as `p4knob_bsp::link::Backoff` decides.
 The link counts as up once the device task counted the down of the configuration that a host set, while the bus runs without a suspend.
 The stack marks the device configured before the callback that counts that down, so the component holds the readiness back until the callback ran.
 A bus reset ends the readiness in the event hook of the stack, which runs in the interrupt of the bus before the device task clears the configuration.
@@ -589,7 +590,8 @@ A completion or a failure of a report counts only while the link of that report 
 Each report carries the count of downs that its sender read, because a report can enter the queue after that reset.
 The device task discards a report with an earlier count before the next host arrives, and no counter changes, so no report of an earlier link reaches a later host.
 A port that fails to start leaves a link that stays down, and the tasks keep running.
-The host serial port takes the adapter of `serial.rs`, which reads and writes the serial interface of the same USB component every 500 µs.
+The host serial port takes the adapter of `serial.rs`, which reads and writes the serial interface of the same USB component.
+Its reads back off from 500 µs up to 8 ms while no byte and no departure arrives, and a full queue takes a new try every 500 µs.
 The device task of the component moves the bytes of that interface between the bus and two queues of 64-byte chunks.
 Every call of the stack stays on that task as a result.
 A program that drops its line state or a bus that goes down counts as a departure, which empties both queues and the buffers of the interface.

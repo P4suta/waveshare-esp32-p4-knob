@@ -1,6 +1,6 @@
 use device_core::time::Micros;
 use p4knob_bsp::link::{
-    Central, Chunk, DELIVERY_LIMIT_US, DISCONNECT_AGAIN_US, Delivery, Dropping, LinkLevel,
+    Backoff, Central, Chunk, DELIVERY_LIMIT_US, DISCONNECT_AGAIN_US, Delivery, Dropping, LinkLevel,
     LinkWatch, Outcome,
 };
 
@@ -352,4 +352,28 @@ fn a_report_that_the_host_doesnt_take_within_the_limit_counts_as_lost() {
         Outcome::Taken,
         "a report that the host took by the limit"
     );
+}
+
+#[test]
+fn a_quiet_port_doubles_the_wait_from_the_shortest_to_the_longest() {
+    let mut backoff = Backoff::new();
+    let waits: Vec<u64> = (0..7).map(|_| backoff.quiet()).collect();
+    assert_eq!(
+        waits,
+        [500, 1_000, 2_000, 4_000, 8_000, 8_000, 8_000],
+        "{waits:?}"
+    );
+    assert_eq!((Backoff::SHORTEST_US, Backoff::LONGEST_US), (500, 8_000));
+}
+
+#[test]
+fn a_change_on_the_port_starts_the_waits_from_the_shortest_again() {
+    let mut backoff = Backoff::new();
+    for _ in 0..5 {
+        backoff.quiet();
+    }
+    backoff.found();
+    assert_eq!(backoff.quiet(), Backoff::SHORTEST_US);
+    assert_eq!(backoff.quiet(), 2 * Backoff::SHORTEST_US);
+    assert_eq!(Backoff::default(), Backoff::new());
 }

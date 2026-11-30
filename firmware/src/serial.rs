@@ -4,9 +4,9 @@ use crate::ffi::usb::{SERIAL_CHUNK, UsbDevice};
 use core::future::pending;
 use device_runtime::ports::{ByteLink, LinkLost};
 use embassy_time::Timer;
-use p4knob_bsp::link::Chunk;
+use p4knob_bsp::link::{Backoff, Chunk};
 
-/// The time between two reads of the port, which bounds the delay of a message and of a departure.
+/// The time between two tries to queue bytes while the serial queue stays full.
 const POLL_MICROSECONDS: u64 = 500;
 
 /// The host serial port over the serial interface of the USB component.
@@ -20,6 +20,8 @@ pub struct SerialLink {
     chunk: [u8; SERIAL_CHUNK],
     start: usize,
     end: usize,
+    /// The wait between two reads that found no byte and no departure.
+    backoff: Backoff,
 }
 
 impl SerialLink {
@@ -31,6 +33,7 @@ impl SerialLink {
             chunk: [0; SERIAL_CHUNK],
             start: 0,
             end: 0,
+            backoff: Backoff::new(),
         }
     }
 }
@@ -50,11 +53,13 @@ impl ByteLink for SerialLink {
                     into.copy_from_slice(from);
                 }
                 self.start += count;
+                self.backoff.found();
                 return Ok(count);
             }
             let departures = device.serial_departures();
             if departures != self.seen {
                 self.seen = departures;
+                self.backoff.found();
                 return Err(LinkLost);
             }
             if let Some((count, arrival)) = device.serial_read(&mut self.chunk) {
@@ -63,6 +68,7 @@ impl ByteLink for SerialLink {
                     Chunk::Later => {
                         (self.start, self.end) = (0, count);
                         self.seen = arrival;
+                        self.backoff.found();
                         return Err(LinkLost);
                     }
                     // A departure can count before it empties the queue, so a chunk of the program that left drops unread.
@@ -70,7 +76,7 @@ impl ByteLink for SerialLink {
                 }
                 continue;
             }
-            Timer::after_micros(POLL_MICROSECONDS).await;
+            Timer::after_micros(self.backoff.quiet()).await;
         }
     }
 

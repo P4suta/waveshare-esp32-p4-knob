@@ -3,9 +3,9 @@ use core::future::pending;
 use device_core::{diagnostics::UsbCounters, hid::Report};
 use device_runtime::ports::{HidIo, LinkLost, MidiIo, MidiRefused, UsbWatch};
 use embassy_time::Timer;
-use p4knob_bsp::link::{Delivery, LinkWatch, Outcome};
+use p4knob_bsp::link::{Backoff, Delivery, LinkWatch, Outcome};
 
-/// The time between two reads of the port, which bounds the delay of a report and of a link change.
+/// The time between two reads of the port while a report waits for its delivery.
 const POLL_MICROSECONDS: u64 = 500;
 
 /// The host link over the USB port.
@@ -14,6 +14,8 @@ const POLL_MICROSECONDS: u64 = 500;
 pub struct UsbLink {
     device: Option<UsbDevice>,
     watch: LinkWatch,
+    /// The wait between two reads that found no change of the link.
+    backoff: Backoff,
 }
 
 impl UsbLink {
@@ -22,6 +24,7 @@ impl UsbLink {
         Self {
             device,
             watch: LinkWatch::new(),
+            backoff: Backoff::new(),
         }
     }
 }
@@ -87,9 +90,10 @@ impl HidIo for UsbLink {
         };
         loop {
             if let Some(up) = self.watch.change(device.ready(), device.counts().downs) {
+                self.backoff.found();
                 return up;
             }
-            Timer::after_micros(POLL_MICROSECONDS).await;
+            Timer::after_micros(self.backoff.quiet()).await;
         }
     }
 

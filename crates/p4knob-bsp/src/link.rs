@@ -1,5 +1,45 @@
 use device_core::time::Micros;
 
+/// The wait between two reads of a port that found nothing new, which doubles from the shortest wait up to the longest.
+///
+/// A host takes about 100 ms to configure the port, and a message waits for a person, so a quiet port needs no read every 500 µs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Backoff {
+    next_us: u64,
+}
+
+impl Backoff {
+    /// The wait after a read that found something.
+    pub const SHORTEST_US: u64 = 500;
+    /// The longest wait, which bounds the delay of a host that arrives and of a message.
+    pub const LONGEST_US: u64 = 8_000;
+
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            next_us: Self::SHORTEST_US,
+        }
+    }
+
+    /// The wait after a read that found nothing, which doubles the wait after the next such read.
+    pub fn quiet(&mut self) -> u64 {
+        let wait = self.next_us;
+        self.next_us = wait.saturating_mul(2).min(Self::LONGEST_US);
+        wait
+    }
+
+    /// A read that found a change, a byte, or a departure starts the waits from the shortest again.
+    pub const fn found(&mut self) {
+        self.next_us = Self::SHORTEST_US;
+    }
+}
+
+impl Default for Backoff {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Turns the state of a host port into the changes of the link that the runtime takes.
 ///
 /// The port counts each time its link went down, so a departure and a return between two reads still show as a down and an up.
