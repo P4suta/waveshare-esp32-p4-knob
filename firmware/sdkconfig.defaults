@@ -23,6 +23,12 @@ CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
 CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
 
+# The framework speed guide names -O2 among the settings that speed up most code, and the app fills about a third of its slot.
+# These lines override the level that the Rust bindings derive from the release profile, which keeps its debug information.
+CONFIG_COMPILER_OPTIMIZATION_DEBUG=n
+CONFIG_COMPILER_OPTIMIZATION_SIZE=n
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
 # Rust tasks need more stack than the framework defaults.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=65536
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096

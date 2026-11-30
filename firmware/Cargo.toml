@@ -79,7 +79,9 @@ wildcard_enum_match_arm = "deny"
 mem_forget = "deny"
 
 [profile.release]
-opt-level = "s"
+# The app fills about a third of its slot, so the build asks for speed.
+# The bindings forward a profile with debug information to the C code as `-Og`, so the board defaults set `-O2` there.
+opt-level = 3
 debug = 2
 overflow-checks = true
 

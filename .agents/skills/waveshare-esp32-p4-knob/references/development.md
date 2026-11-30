@@ -873,6 +873,9 @@ The first build downloads the framework and its C toolchain into `firmware/.embu
 `mise x -- just firmware` builds the bring-up image and the image of the `knob` program for three variants.
 It writes merged 32 MB images under `target/firmware`, and the image of the `knob` program carries that name before its variant.
 Beside each merged image of the `knob` program, it writes the app image that `knobctl update` sends, such as `knob-radio-a-update.bin`.
+The release profile takes `opt-level = 3`, and the board defaults set `CONFIG_COMPILER_OPTIMIZATION_PERF` for the C code, which the gate requires.
+The Rust bindings derive the C level from the profile, and a profile with debug information gives `-Og`, so the defaults override that level.
+The speed guide of the framework release `v5.5.6`, `docs/en/api-guides/performance/speed.rst`, names `-O2` among the settings that speed up most code.
 The `radio-a` variant uses framework release `v5.5.6` with the vendored `esp-extconn` component.
 The `radio-b` variant uses the same release with registry release 0.4.0 of the component.
 That release still writes the register window of the link past its buffer and keeps a buffer after a failed start, which the vendored copy repairs.
