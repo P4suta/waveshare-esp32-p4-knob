@@ -100,7 +100,7 @@ A fault other than a truncation holds for every image that starts with the check
 A caller can refuse an image of another chip from its first 24 bytes for that reason.
 The image check of `xtask` reads the app of each merged image through the same check.
 It still requires the lowest revision of the build and the framework release of the variant.
-Each firmware build takes the mark `knob-source=COMMIT;` through `KNOB_SOURCE_MARK`, where the commit gets `-dirty` while a tracked file differs from it.
+Each firmware build takes the mark `knob-source=COMMIT;` through `KNOB_SOURCE_MARK`, where the commit gets `-dirty` while a file outside the ignore rules changed or stands untracked.
 Each program prints the commit at its start, and the image check refuses an app without a whole mark or with a mark of another source.
 The framework fills the version of the descriptor once at its first configuration and keeps it through later builds.
 The defaults fix that version to `knob`, and the mark names the source instead.

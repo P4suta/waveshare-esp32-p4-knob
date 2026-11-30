@@ -50,7 +50,7 @@ mise x -- just flash PORT
 ```
 
 The recipe checks the image as the firmware gate does, prints the commit of its source as `source=`, and writes all 32 MB at `0x0`.
-The program prints the same commit as `knob source=` at its start, with `-dirty` when the build saw a changed tracked file.
+The program prints the same commit as `knob source=` at its start, with `-dirty` when the build saw a changed or untracked file outside the ignore rules.
 The write replaces the factory firmware and the stored settings.
 A second argument such as `radio-b` or `idf61` writes another variant.
 The flasher resets the chip into its serial bootloader through the bridge.

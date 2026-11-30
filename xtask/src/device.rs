@@ -282,12 +282,12 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
     Ok(target_directory)
 }
 
-/// The source of a build: the commit of the checkout, with `-dirty` while a tracked file differs from it.
+/// The source of a build: the commit of the checkout, with `-dirty` while a file outside the ignore rules differs from it or stands untracked.
 ///
 /// The framework names a source in the app descriptor only from its first configuration, so each program carries this mark instead.
 fn source() -> Result<String, TaskError> {
     let commit = git(&["rev-parse", "--short=12", "HEAD"])?;
-    let changed = git(&["status", "--porcelain", "--untracked-files=no"])?;
+    let changed = git(&["status", "--porcelain"])?;
     Ok(if changed.is_empty() {
         commit
     } else {
