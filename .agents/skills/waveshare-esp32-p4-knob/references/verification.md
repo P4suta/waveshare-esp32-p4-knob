@@ -1426,7 +1426,7 @@ No device has connected to a broker, and the client of the framework has run in 
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
-No radio link has come up, because the firmware fills its port with a placeholder, so no host has taken a report over the radio.
+No radio link has come up on a device, because no session has started the coprocessor under the `knob` program, so no host has taken a report over the radio.
 No device has advertised a slot address, and no host has bonded to the device.
 No session has seen a host reconnect after a change of slot, or the earlier host stay out of a pairing.
 No case covers a previous host that never answers the releases of a move, so a move waits for those answers as each send of the link task does.
