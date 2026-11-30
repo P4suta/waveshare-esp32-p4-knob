@@ -2,7 +2,9 @@ use device_core::{
     radio::{Advertisement, Hosts, Peer, Radio, RadioAsk, RadioEvent, Slot, address},
     settings::RadioHost,
 };
-use p4knob_bsp::radio::{QUEUED, SENT, carried, pair, protected};
+use p4knob_bsp::radio::{
+    QUEUED, SENT, StartCause, carried, pair, protected, restart_after_failed_start,
+};
 
 const CHIP: [u8; 6] = [0x24, 0x0a, 0xc4, 0x12, 0x34, 0x56];
 const EARLIER: Peer = Peer {
@@ -115,5 +117,18 @@ fn a_notification_that_the_stack_dropped_or_never_confirmed_counts_as_refused() 
             !carried(status),
             "status {status:#x} names a send that never left"
         );
+    }
+}
+
+#[test]
+fn a_failed_first_start_after_power_or_the_reset_line_restarts_the_program_once() {
+    assert!(restart_after_failed_start(StartCause::PowerOn));
+    assert!(restart_after_failed_start(StartCause::Pin));
+}
+
+#[test]
+fn a_failed_start_after_a_restart_or_a_fault_keeps_the_schedule_of_tries() {
+    for cause in [StartCause::Software, StartCause::Fault, StartCause::Other] {
+        assert!(!restart_after_failed_start(cause), "{cause:?}");
     }
 }

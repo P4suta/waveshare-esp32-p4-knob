@@ -369,6 +369,11 @@ The thread skips a report whose wait ran out, unless the input profile already h
 The link rule of the board crate then shows a down and an up while the thread holds the link.
 The port counts each fall of the level that the thread reports, so one rule decides the changes of both report links.
 The thread tries a failed start of the coprocessor again after 30 s and doubles the wait up to 600 s.
+The component takes the firmware of the coprocessor once in each run, so those tries can only help a run that never transferred it.
+A failed first start in a run that power or the reset line began restarts the program once, as `p4knob_bsp::radio::restart_after_failed_start` decides.
+A device failed about a third of its first starts with a time-out of the card bus.
+Neither a bus of 20 MHz nor a longer reset of the coprocessor changed that share.
+A run that a restart or a fault began keeps the tries, so a coprocessor that never answers restarts the board once, as the emulator shows.
 The store keeps the record of the hosts in the entry `radio_hosts` of the namespace `knob`.
 The port states that the board holds the Bluetooth part once its thread started with the radio parts.
 The firmware keeps the credentials record in the entry `credentials` of the namespace `knob` in the storage partition, and a forget removes that entry.

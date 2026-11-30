@@ -31,14 +31,19 @@ use esp_idf_svc::{
             IOCapabilities, KeyMask, SecurityConfiguration,
         },
     },
-    hal::{cpu::Core, modem::BluetoothModem, task::thread::ThreadSpawnConfiguration},
+    hal::{
+        cpu::Core,
+        modem::BluetoothModem,
+        reset::{self, ResetReason},
+        task::thread::ThreadSpawnConfiguration,
+    },
     nvs::EspDefaultNvsPartition,
     sys::{ESP_FAIL, EspError},
 };
 use p4knob_bsp::{
     link::{Dropping, LinkLevel, LinkWatch},
     order::{Held as HeldOrder, Placed},
-    radio::{pair, protected},
+    radio::{StartCause, pair, protected, restart_after_failed_start},
 };
 use std::{
     collections::VecDeque,
@@ -389,7 +394,31 @@ struct Host {
     dropping: Dropping,
 }
 
+/// What started the present run of the program, from the reset reason of the framework.
+fn start_cause() -> StartCause {
+    match ResetReason::get() {
+        ResetReason::PowerOn => StartCause::PowerOn,
+        ResetReason::ExternalPin => StartCause::Pin,
+        ResetReason::Software => StartCause::Software,
+        ResetReason::Panic
+        | ResetReason::InterruptWatchdog
+        | ResetReason::TaskWatchdog
+        | ResetReason::Watchdog
+        | ResetReason::Brownout
+        | ResetReason::EfuseError
+        | ResetReason::PowerGlitch
+        | ResetReason::CPULockup => StartCause::Fault,
+        ResetReason::Sdio
+        | ResetReason::Unknown
+        | ResetReason::DeepSleep
+        | ResetReason::USBPeripheral
+        | ResetReason::JTAG => StartCause::Other,
+    }
+}
+
 /// Starts the coprocessor, retrying with a growing wait, and reports the outcome of the first start.
+///
+/// A failed first start in a run that power or the reset line began restarts the program once, as the rule of the board crate decides.
 fn start_link() -> RadioLink {
     let mut wait = FIRST_RETRY;
     loop {
@@ -403,6 +432,10 @@ fn start_link() -> RadioLink {
             Err(error) => {
                 if !SETTLED.swap(true, Ordering::AcqRel) {
                     println!("knob radio failed: {error}");
+                    if restart_after_failed_start(start_cause()) {
+                        println!("knob radio restarts the program to start the coprocessor again");
+                        reset::restart();
+                    }
                 }
                 log::warn!(
                     "radio failed to start the coprocessor and tries again in {} s: {error}",

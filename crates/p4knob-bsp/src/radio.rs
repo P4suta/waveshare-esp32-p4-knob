@@ -13,6 +13,30 @@ pub const SENT: u32 = 0x00;
 /// The status of a confirmation of the stack for a notification that it queued on a channel that became congested, `ESP_GATT_CONGESTED`.
 pub const QUEUED: u32 = 0x8F;
 
+/// What started the present run of the program, as the reset reason of the framework names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartCause {
+    /// The supply came up.
+    PowerOn,
+    /// The reset line of the chip, which the bridge of the console drives.
+    Pin,
+    /// A restart of the program itself.
+    Software,
+    /// A panic, a watchdog, or a brownout.
+    Fault,
+    /// Any other cause.
+    Other,
+}
+
+/// Whether a failed first start of the coprocessor restarts the program, so the next run resets the coprocessor and transfers its firmware again.
+///
+/// The component takes the firmware once in each run, and a device failed a share of first starts with a time-out of the card bus.
+/// A run that a restart or a fault began keeps the schedule of tries, so a coprocessor that never answers restarts the board once at most.
+#[must_use]
+pub const fn restart_after_failed_start(cause: StartCause) -> bool {
+    matches!(cause, StartCause::PowerOn | StartCause::Pin)
+}
+
 /// Whether the stack carries a notification whose confirmation names this status.
 ///
 /// The stack drops a notification on a channel that was already congested and names `ESP_GATT_BUSY`.
