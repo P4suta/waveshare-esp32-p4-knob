@@ -10,13 +10,13 @@ pub enum Layout {
     /// The American layout, whose legends the usage tables name.
     #[default]
     Us,
-    /// The Japanese layout of Japanese Industrial Standard X 6002.
+    /// The Japanese layout, whose key positions this module infers from common Japanese keyboards without a source that confirms them.
     Jis,
 }
 
 /// The modifiers and the key of one stroke that types the character, or none for a character that the layout doesn't type.
 ///
-/// The Japanese layout types the backslash and the underscore with other keys and modifiers on macOS than on Windows, so it types neither.
+/// The Japanese layout types neither the backslash nor the underscore, whose keys and modifiers on macOS no source settles.
 #[must_use]
 pub fn stroke(character: char, layout: Layout) -> Option<(Modifiers, KeyCode)> {
     let byte = u8::try_from(u32::from(character)).ok()?;

@@ -87,7 +87,9 @@ impl UsbDevice {
         unsafe { sys::knob_usb_hid_report(report.id() as u8, bytes.as_ptr(), length, downs) }
     }
 
-    /// Abandons the report that the caller counts as lost, so its late outcome counts nowhere and a queued copy never leaves.
+    /// Abandons the report that the caller counts as lost, so its late outcome counts nowhere and a queued copy leaves no later than the device task takes it.
+    ///
+    /// The device task checks a report before it sends the report, so a report that the caller abandons between the two still reaches the host.
     pub fn abandon(&self) {
         // SAFETY: the function raises one atomic counter and takes no arguments.
         unsafe { sys::knob_usb_hid_abandon() }

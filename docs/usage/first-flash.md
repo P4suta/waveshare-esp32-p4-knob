@@ -181,6 +181,14 @@ Insert a card without a FAT file system, press `BOOT`, and check that the page s
 Open `Device`, `Diagnostics`, and `Host link`, and run `knobctl status` three times on the Mac.
 Each run sends one frame and leaves once, so write how far `Frames` and `Departures` grow.
 Write a profile to the second slot with `knobctl apply`, open `Profiles` after the restart, and check that the page names that profile on its second slot line.
+Bind a tap to `{ profile = "next" }`, tap twice, and write which slot each tap shows.
+
+## Text macros
+
+Open `Keyboard` in the settings of the Mac and write which layout macOS applies to the knob, because it may differ from the layout of the built-in keyboard.
+Write a macro with `text` of every printable character under `layout = "us"` and type it into a text editor, then repeat it under `layout = "jis"` with an input source of the Japanese layout.
+A macro holds 8 characters, so split the characters over several macros.
+Write each character that the editor shows differently, because no source confirms the table of the Japanese layout.
 
 ## Update over the cable
 

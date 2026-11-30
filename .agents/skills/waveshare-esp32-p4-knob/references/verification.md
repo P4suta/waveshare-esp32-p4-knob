@@ -1200,6 +1200,13 @@ The violated contract was the record, whose decoder takes every record that the 
 The host text refused such a slot and the fuzz generator names no profile action, so no check built one.
 The constructor now refuses that slot for a binding and for a soft key, and the test of both refusals failed first.
 That refusal changed covered files again, so the four suites ran a sixth time in the checkout on 2026-11-30 and passed in 17 containers within 9 minutes.
+The same review left three points undecided.
+A host that enables confirmations for an input report makes the profile ask for one at each send, and a congested stack may then confirm one send twice.
+The repair of the confirmation status pairs each send with one confirmation, so a second one would fall on the next send, and no source shows when the stack sends it.
+The USB component checks that a report still counts before it sends the report, so a report that its sender abandons between the two still reaches the host.
+The binding of the USB port states that window, and the next down and up lead with the releases.
+The present looks at the end of a copy every 250 µs, and the executor and the time driver of the chip decide the real interval.
+The issue of the owed selection names a case that fails before the change, while its case passed before the change, as its commit states.
 
 ## Completion before device delivery
 
