@@ -144,3 +144,10 @@ command = "mise x -- just flash PORT, then espflash monitor started eight times,
 firmware = "0f5dba9, radio-a"
 observed = "Each start printed rst:0x1 (POWERON). The coprocessor started on 5 of 8 first starts. Each of the 3 failed first starts printed knob radio restarts the program to start the coprocessor again and rst:0xc (SW_CPU_RESET), and the coprocessor then started on 2 of those 3 runs. The run after the third restart kept its tries without a further restart."
 verdict = "pass: the radio came up in 7 of 8 starts against about 2 of 3 before, and a failed run after a restart restarts nothing more; the cause of the failed transfers stays open"
+
+[[observation]]
+date = "2026-12-01"
+command = "mise x -- just knobctl --port PORT update target/firmware/knob-radio-a-update.bin, three times in a row, in the USB orientation"
+firmware = "0f5dba9 written through the bridge, image of 7fef552 sent"
+observed = "Each update wrote 3,959,856 bytes in about 52 s, and knobctl printed the device took the image and starts it. The device left the bus, came back, and answered knobctl status after the first and the third update."
+verdict = "pass: an update over the host link ends and starts its image with both slots inside 16 MiB; the slot and the source of the running image after the updates wait for a console"
