@@ -1102,6 +1102,48 @@ fn the_power_key_opens_the_system_list_at_its_first_row_and_closes_it() {
 }
 
 #[test]
+fn a_horizontal_swipe_leaves_each_screen_outside_the_layer_view_as_the_power_key_does() {
+    for across in [-150, 150] {
+        for boots in 0..3 {
+            let mut keyed = Bench::in_layer(SCROLL);
+            let mut swiped = Bench::in_layer(SCROLL);
+            for bench in [&mut keyed, &mut swiped] {
+                bench.key(POWER_KEY);
+                for _ in 0..boots {
+                    bench.key(BOOT_KEY);
+                }
+            }
+            let before = swiped.app.view();
+            keyed.key(POWER_KEY);
+            swiped.swipe(across);
+            assert_ne!(swiped.app.view(), before, "{boots} {across}");
+            assert_eq!(swiped.app.view(), keyed.app.view(), "{boots} {across}");
+            assert_eq!(swiped.app.settings(), keyed.app.settings());
+            assert_eq!(swiped.effects, keyed.effects, "{boots} {across}");
+        }
+    }
+}
+
+#[test]
+fn a_swipe_on_the_layer_view_keeps_the_binding_of_its_profile() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.swipe(150);
+    assert!(
+        matches!(bench.app.view(), View::Layer(_)),
+        "a swipe on the layer view opens no list"
+    );
+}
+
+#[test]
+fn a_vertical_swipe_on_a_list_leaves_nothing() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.path(Point { x: 233, y: 120 }, Point { x: 233, y: 340 });
+    bench.path(Point { x: 233, y: 340 }, Point { x: 233, y: 120 });
+    assert_eq!(bench.app.view(), SETTINGS_ROW);
+}
+
+#[test]
 fn a_knob_step_on_the_system_list_moves_the_highlight_and_stops_at_both_ends() {
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
@@ -1475,8 +1517,8 @@ fn a_finger_that_rests_while_the_highlight_moves_does_nothing_when_it_lifts() {
 fn a_path_on_a_system_screen_runs_nothing_and_two_taps_count_one_by_one() {
     let mut bench = Bench::new();
     bench.key(POWER_KEY);
-    bench.swipe(-150);
-    bench.swipe(150);
+    bench.path(Point { x: 233, y: 120 }, Point { x: 233, y: 340 });
+    bench.path(Point { x: 233, y: 340 }, Point { x: 233, y: 120 });
     assert_eq!(bench.effects, [Logged::System(SystemRow::Settings)]);
     bench.tap_at(row(2));
     bench.tick(100_000);
@@ -1980,13 +2022,25 @@ fn a_grid_with_one_page_offers_no_change_of_page() {
 #[test]
 fn a_finger_path_on_the_grid_runs_no_key() {
     let mut bench = Bench::on_the_grid(paged());
-    bench.swipe(-150);
-    bench.swipe(150);
-    bench.path(cell(0), cell(1));
-    bench.path(cell(1), CENTER);
-    bench.path(CENTER, cell(2));
+    bench.path(Point { x: 233, y: 120 }, Point { x: 233, y: 340 });
+    bench.path(Point { x: 233, y: 340 }, Point { x: 233, y: 120 });
+    bench.path(
+        cell(0),
+        Point {
+            x: cell(0).x,
+            y: 340,
+        },
+    );
     bench.settle();
     assert_eq!(bench.effects, []);
+    bench.swipe(-150);
+    assert_eq!(
+        bench.app.view(),
+        View::System {
+            chosen: SystemRow::Keys
+        },
+        "a horizontal swipe leaves the grid as the power key does"
+    );
 }
 
 #[test]
@@ -2937,6 +2991,13 @@ fn a_finger_in_the_menu_runs_no_binding_of_the_layer() {
     let mut bench = Bench::new();
     bench.key(BOOT_KEY);
     bench.swipe(-100);
+    assert_eq!(
+        bench.app.view(),
+        View::Layer(VOLUME),
+        "a horizontal swipe leaves the menu as the power key does and changes no layer"
+    );
+    bench.key(BOOT_KEY);
+    bench.path(Point { x: 233, y: 120 }, Point { x: 233, y: 340 });
     assert_eq!(bench.app.view(), View::Menu { chosen: VOLUME });
     bench.press(BETWEEN_PLACES, 100_000);
     bench.detent(true);

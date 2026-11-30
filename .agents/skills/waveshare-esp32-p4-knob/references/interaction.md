@@ -181,6 +181,9 @@ The `PWR` key opens the system list on the layer view.
 The project adopts five criteria of the [Web Content Accessibility Guidelines 2.2](https://www.w3.org/TR/WCAG22/) for those rules.
 [Keyboard](https://www.w3.org/TR/WCAG22/#keyboard) asks that a keyboard operates every function, and the knob with both keys stands for the keyboard here.
 [No Keyboard Trap](https://www.w3.org/TR/WCAG22/#no-keyboard-trap) asks for a way back with the same means, which the `PWR` key gives.
+On every screen outside the layer view, a `Swipe` to the left or to the right leaves the screen as the `PWR` key does, like the back gesture of a phone.
+The layer view keeps the bindings of its profile for each `Swipe`, and a vertical `Swipe` changes nothing on the other screens.
+A person who used the device asked for the gesture, and the `PWR` key stays its route without a path.
 [Timing Adjustable](https://www.w3.org/TR/WCAG22/#timing-adjustable) covers each time limit, so the menu has none.
 [Consistent Navigation](https://www.w3.org/TR/WCAG22/#consistent-navigation) asks for the same relative order each time, so the ring keeps the order of the profile.
 [Consistent Identification](https://www.w3.org/TR/WCAG22/#consistent-identification) asks that one function keeps one identity, so each key keeps its role on every screen.

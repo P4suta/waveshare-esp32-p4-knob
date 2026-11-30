@@ -1295,6 +1295,14 @@ impl App {
         if self.dismissed(showing) {
             return Asked::default();
         }
+        // A horizontal swipe outside the layer view leaves the screen as the `PWR` key does, like the back gesture of a phone.
+        if self.screen != Screen::Layer
+            && matches!(gesture, Gesture::Swipe(Swipe::Left | Swipe::Right))
+        {
+            self.quiet_us = 0;
+            self.back(profile);
+            return Asked::default();
+        }
         match self.screen {
             Screen::Layer => match (self.dial, gesture) {
                 (Some(dial), Gesture::Tap(_)) => self.press_dial(dial),
