@@ -57,6 +57,10 @@ esp-idf-hal = { path = "../vendor/esp-idf-hal" }
 esp-idf-svc = { path = "../vendor/esp-idf-svc" }
 
 [lints.rust]
+# The build script of the framework crate sets the major release of the framework, which the variants differ in.
+unexpected_cfgs = { level = "deny", check-cfg = [
+  'cfg(esp_idf_version_major, values("5", "6"))',
+] }
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"

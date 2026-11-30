@@ -1,6 +1,6 @@
 #![expect(
     unsafe_code,
-    reason = "the framework sets the static random address, advertises from it, and removes a bond through C alone"
+    reason = "the framework sets the static random address, advertises from it, and keeps or removes a bond through C alone"
 )]
 
 use esp_idf_svc::sys::{self, EspError, esp};
@@ -54,6 +54,28 @@ pub fn advertise() -> Result<(), EspError> {
     };
     // SAFETY: the stack copies the parameters before the call returns.
     esp!(unsafe { sys::esp_ble_gap_start_advertising(&mut parameters) })
+}
+
+/// Marks the bond of a peer as excepted from the eviction of the stack, which keeps the mark in its storage.
+///
+/// # Errors
+///
+/// Returns the error of the framework when the stack holds no such bond or the excepted bonds reached their limit.
+/// The framework release `v6.1` offers no mark and returns `ESP_ERR_NOT_SUPPORTED`.
+#[cfg(esp_idf_version_major = "5")]
+pub fn protect_bond(mut address: [u8; 6]) -> Result<(), EspError> {
+    // SAFETY: the stack reads the six bytes during the call.
+    esp!(unsafe { sys::esp_ble_gap_set_bond_device_except(address.as_mut_ptr(), true) })
+}
+
+/// Marks the bond of a peer as excepted from the eviction of the stack, which the framework release `v6.1` doesn't offer.
+///
+/// # Errors
+///
+/// Returns `ESP_ERR_NOT_SUPPORTED`.
+#[cfg(not(esp_idf_version_major = "5"))]
+pub fn protect_bond(_address: [u8; 6]) -> Result<(), EspError> {
+    Err(EspError::from_infallible::<{ sys::ESP_ERR_NOT_SUPPORTED }>())
 }
 
 /// Removes the bond of a peer from the stack and its storage.

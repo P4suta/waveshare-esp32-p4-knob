@@ -3,11 +3,12 @@
 
 [[module]]
 path = "firmware/src/ffi/ble.rs"
-reason = "The framework reads the base address of the chip, sets the static random address, advertises from it, and removes a bond through C alone."
+reason = "The framework reads the base address of the chip, sets the static random address, advertises from it, and keeps a bond from eviction or removes it through C alone."
 functions = [
   "esp_efuse_mac_get_default",
   "esp_ble_gap_set_rand_addr",
   "esp_ble_gap_start_advertising",
+  "esp_ble_gap_set_bond_device_except",
   "esp_ble_remove_bond_device",
 ]
 

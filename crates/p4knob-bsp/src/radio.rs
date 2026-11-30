@@ -1,7 +1,7 @@
 //! The steps that a radio thread takes for the orders of its port.
 
 use device_core::{
-    radio::{Radio, RadioAsk, RadioEvent},
+    radio::{Hosts, Radio, RadioAsk, RadioEvent},
     settings::RadioHost,
 };
 
@@ -20,6 +20,17 @@ pub const QUEUED: u32 = 0x8F;
 #[must_use]
 pub const fn carried(status: u32) -> bool {
     matches!(status, SENT | QUEUED)
+}
+
+/// The addresses of the bonds that the stack keeps out of its eviction: the peer of each slot.
+///
+/// The stack evicts the oldest disconnected bond beyond its limit, so a stranger that paired and left evicts a stranger first.
+pub fn protected(hosts: &Hosts) -> impl Iterator<Item = [u8; 6]> + '_ {
+    hosts
+        .slots
+        .iter()
+        .filter_map(|slot| slot.peer)
+        .map(|peer| peer.address)
 }
 
 /// The asks of one order, in the order that the thread carries them out.

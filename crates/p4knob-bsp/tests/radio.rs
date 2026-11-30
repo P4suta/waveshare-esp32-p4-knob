@@ -2,7 +2,7 @@ use device_core::{
     radio::{Advertisement, Hosts, Peer, Radio, RadioAsk, RadioEvent, Slot, address},
     settings::RadioHost,
 };
-use p4knob_bsp::radio::{QUEUED, SENT, carried, pair};
+use p4knob_bsp::radio::{QUEUED, SENT, carried, pair, protected};
 
 const CHIP: [u8; 6] = [0x24, 0x0a, 0xc4, 0x12, 0x34, 0x56];
 const EARLIER: Peer = Peer {
@@ -80,6 +80,21 @@ fn a_pairing_under_a_central_asks_for_one_disconnect() {
         pair(&mut radio, RadioHost::First).as_slice(),
         [RadioAsk::Disconnect],
         "the advertising waits for the loss that the disconnect asks for"
+    );
+}
+
+#[test]
+fn the_peer_of_each_bonded_slot_keeps_its_bond_out_of_the_eviction() {
+    let hosts = bonded().hosts();
+    assert_eq!(
+        protected(&hosts).collect::<Vec<_>>(),
+        [EARLIER.address, OTHER.address],
+        "the bonds of both slot hosts stay, and the empty slot protects nothing"
+    );
+    assert_eq!(
+        protected(&Hosts::default()).count(),
+        0,
+        "no slot lists a peer"
     );
 }
 

@@ -38,7 +38,7 @@ use esp_idf_svc::{
 use p4knob_bsp::{
     link::{Dropping, LinkLevel, LinkWatch},
     order::{Held as HeldOrder, Placed},
-    radio::pair,
+    radio::{pair, protected},
 };
 use std::{
     collections::VecDeque,
@@ -415,6 +415,17 @@ fn start_link() -> RadioLink {
     }
 }
 
+/// Keeps the bond of each slot host out of the eviction of the stack, so strangers that paired and left go first.
+///
+/// The stack marks a bond that it keeps, and the mark stays in its storage, so a repeated mark changes nothing.
+fn protect(hosts: &Hosts) {
+    for address in protected(hosts) {
+        if let Err(error) = ble::protect_bond(address) {
+            log::warn!("radio bond of a slot host stays open to eviction: {error}");
+        }
+    }
+}
+
 /// Starts the Bluetooth host and the input profile on the running coprocessor.
 fn start_host(parts: RadioParts) -> Result<Host, EspError> {
     let RadioParts { modem, storage } = parts;
@@ -449,6 +460,7 @@ fn start_host(parts: RadioParts) -> Result<Host, EspError> {
     let chip = ble::chip_address()?;
     let mut store = NvsHosts::open(Some(storage));
     let hosts = store.load().unwrap_or_default();
+    protect(&hosts);
     Ok(Host {
         gap,
         hid,
@@ -620,6 +632,7 @@ impl Host {
     }
 
     fn keep(&mut self, hosts: &Hosts) -> Result<(), EspError> {
+        protect(hosts);
         self.store
             .save(hosts)
             .map_err(|StoreFault| EspError::from_infallible::<ESP_FAIL>())

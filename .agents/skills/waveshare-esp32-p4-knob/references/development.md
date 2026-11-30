@@ -321,6 +321,9 @@ An empty slot and a pairing accept a new host and let hosts that look for a new 
 A slot with a bond refuses a pairing that the central starts and drops a peer of another bond.
 The input profile starts the security of each connection, and the stack then completes a pairing that the central answers without a security request for the radio.
 The core drops such a link at its security event, and the stack keeps the keys of that peer, which the verification reference records as an open defect.
+The stack evicts the oldest disconnected bond beyond its 15 bonds, so the thread marks the bond of each slot host as excepted from that eviction.
+It marks them at its start and after each keep of the hosts, and the protection rule of the board crate names them.
+The framework release `v6.1` offers no such mark, so its variant logs each missing mark and leaves every bond open to eviction.
 A pairing advertises the next count of the slot, so the earlier host can't reconnect into it, and the earlier bond stays until a new host bonds.
 The stack keeps one bond for each peer, so a peer that bonds a second slot leaves its first one.
 The thread changes the address after the stack confirms the stop of the advertising, because the stack refuses a new address while it advertises.

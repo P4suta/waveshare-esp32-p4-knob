@@ -1312,7 +1312,11 @@ The violated contract was the refusal of a pairing at a slot with a bond, which 
 No read had covered the pairing code of the stack, and no test runs the thread, so no check met the order.
 The defect stays open, because a repair that forgets a dropped peer needs the stack to report the same address at a pairing and at a reconnection.
 No source shows that for a central with a resolvable private address, and a mismatch would delete the bond of a slot host.
-The stack can mark a bond as excepted from its eviction, which would protect the slot hosts without deleting keys.
+The thread now marks the bond of each slot host as excepted from the eviction of the stack, so strangers evict strangers first.
+The test of the protection rule of the board crate failed first, and the mark deletes no keys.
+The mark fails for an address under which the stack keeps no bond, so a host that the stack keeps under another address stays open to eviction.
+The framework release `v6.1` offers no such mark, so its variant keeps the eviction of the stack unchanged.
+The overwrite of the keys of a host of another slot stays open.
 The first device session records whether a Mac sends a security request and which address the stack reports at each event.
 The variant on the framework release `v6.1` stays unread on this point.
 Both reviews found that the broker thread dropped a connected client without the retained `offline` of the knob.
