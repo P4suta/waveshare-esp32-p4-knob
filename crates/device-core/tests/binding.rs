@@ -1,7 +1,7 @@
 use device_core::{
     binding::{
         Action, ActionFault, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile,
-        ProfileFault, SoftKey, Trigger,
+        ProfileChange, ProfileFault, SoftKey, Trigger,
     },
     hid::{
         Axis, ConsumerReport, ConsumerUsage, KeyCode, KeyboardReport, Modifiers, PointerReport,
@@ -587,6 +587,52 @@ fn a_relative_control_change_binds_to_the_knob_steps_alone() -> Result<(), Profi
     );
     assert!(keyed(note()).is_ok(), "a soft key plays a note");
     Ok(())
+}
+
+#[test]
+fn a_profile_action_names_one_of_the_four_slots() {
+    for slot in 0..4 {
+        assert!(
+            profile(
+                &[layer("Switch").bind(Trigger::Tap, Action::Profile(ProfileChange::To(slot)))],
+                &[],
+                0
+            )
+            .is_ok(),
+            "slot {slot}"
+        );
+    }
+    assert_eq!(
+        profile(
+            &[layer("Switch").bind(Trigger::Tap, Action::Profile(ProfileChange::To(4)))],
+            &[],
+            0
+        )
+        .err(),
+        Some(ProfileFault::SlotReference {
+            layer: 0,
+            trigger: Trigger::Tap,
+            slot: 4
+        })
+    );
+    let keyed = Page::new(
+        name("Slots"),
+        &[SoftKey::new(
+            name("Far"),
+            Icon::Info,
+            Action::Profile(ProfileChange::To(9)),
+        )],
+    )
+    .ok_or(ProfileFault::NoLayer)
+    .and_then(|page| profile(&[layer("Switch")], &[], 0)?.with_pages(&[page]));
+    assert_eq!(
+        keyed.err(),
+        Some(ProfileFault::Key {
+            page: 0,
+            key: 0,
+            fault: ActionFault::Slot(9)
+        })
+    );
 }
 
 #[test]

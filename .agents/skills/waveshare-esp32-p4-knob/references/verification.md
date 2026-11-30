@@ -1195,6 +1195,10 @@ An event that waited behind the action would then have run under the earlier pro
 The violated contract was the profile action, which selects from the slot in use and lets go of every key before a later event.
 The core task now takes the slot before it reads the next event.
 The bench input task yields between two events, so the runtime case of two queued steps passed before the change as well, and the repair rests on the poll order of the selection.
+The same review found that the profile constructor accepted a profile action that names a slot past 3, which the encoder wrote and the decoder refused.
+The violated contract was the record, whose decoder takes every record that the encoder writes.
+The host text refused such a slot and the fuzz generator names no profile action, so no check built one.
+The constructor now refuses that slot for a binding and for a soft key, and the test of both refusals failed first.
 
 ## Completion before device delivery
 

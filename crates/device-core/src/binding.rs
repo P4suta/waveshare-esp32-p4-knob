@@ -119,7 +119,7 @@ pub enum LayerChange {
 pub enum ProfileChange {
     Next,
     Previous,
-    /// The slot from 0 to 3, where a slot past 3 names no profile and selects nothing.
+    /// The slot from 0 to 3.
     To(u8),
 }
 
@@ -475,6 +475,8 @@ pub enum ActionFault {
     Unheld,
     /// The action sends a relative control change, and its place is no knob step.
     Unstepped,
+    /// The action selects a profile slot past the last one.
+    Slot(u8),
 }
 
 /// Why a set of layers, macros, and pages is no profile.
@@ -517,6 +519,12 @@ pub enum ProfileFault {
     Unstepped {
         layer: u8,
         trigger: Trigger,
+    },
+    /// A binding selects a profile slot past the last one.
+    SlotReference {
+        layer: u8,
+        trigger: Trigger,
+        slot: u8,
     },
 }
 
@@ -582,6 +590,9 @@ impl Profile {
             }
             Action::Macro(target) if target as usize >= macro_count => {
                 Some(ActionFault::Macro(target))
+            }
+            Action::Profile(ProfileChange::To(slot)) if slot as usize >= crate::profile::SLOTS => {
+                Some(ActionFault::Slot(slot))
             }
             Action::Keys(report) if Report::Keyboard(report).is_released() => {
                 Some(ActionFault::EmptyStroke)
@@ -713,6 +724,13 @@ impl Profile {
                         return Err(ProfileFault::Unstepped {
                             layer: index as u8,
                             trigger,
+                        });
+                    }
+                    Some(ActionFault::Slot(slot)) => {
+                        return Err(ProfileFault::SlotReference {
+                            layer: index as u8,
+                            trigger,
+                            slot,
                         });
                     }
                     None => {}
