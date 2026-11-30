@@ -21,15 +21,27 @@ The firmware gate writes the merged image of each variant under `target/firmware
 Plug the cable in with the orientation that reaches the console.
 One orientation connects the CH343P bridge to the console pins, and the other connects the USB port of the chip, as the [hardware reference](../../.agents/skills/waveshare-esp32-p4-knob/references/hardware.md#console-and-flashing) states.
 Flipping the plug powers the board up again.
+With a cable that has USB-C plugs at both ends, turn the plug at the board, because a turn at the Mac keeps the orientation at the board.
+macOS keeps a new accessory off the bus until a setting admits it, and the first session found the switch `USB drive` under `Storage`, which macOS turned off again at the next plug.
+The bridge shows as `USB Single Serial` and a port `/dev/cu.usbmodem` with a number, and `espflash list-ports` names no port for it.
 
 ```sh
-mise x -- espflash list-ports
 mise x -- espflash board-info --chip esp32p4 --port PORT
 ```
 
 Replace `PORT` with the port of the bridge.
 The board information names the revision of the chip, and the images accept revision 3.0 and later.
-Record the revision, because the hardware reference leaves the revision of the delivered chip open.
+The first delivered board reported revision `v3.2`, as the [device record](../acceptance/device-measurements.toml) states.
+
+Read the whole flash twice before the first write, because the write replaces the factory firmware.
+
+```sh
+mise x -- espflash read-flash --chip esp32p4 --port PORT --baud 921600 0x0 0x2000000 factory-a.bin
+```
+
+Each read takes about 8 minutes, and two reads differ in the settings partition alone, which the factory program rewrites at each start.
+Keep the files outside `target`, because `cargo clean` removes that directory.
+`espflash write-bin --chip esp32p4 --port PORT --baud 921600 0x0 factory-a.bin` writes the factory state back.
 
 ## Write the image
 
@@ -187,7 +199,7 @@ Bind a tap to `{ profile = "next" }`, tap twice, and write which slot each tap s
 
 Open `Keyboard` in the settings of the Mac and write which layout macOS applies to the knob, because it may differ from the layout of the built-in keyboard.
 Write a macro with `text` of every printable character under `layout = "us"` and type it into a text editor, then repeat it under `layout = "jis"` with an input source of the Japanese layout.
-A macro holds 8 characters, so split the characters over several macros.
+A macro holds 8 characters, so split a longer text over more than one macro.
 Write each character that the editor shows differently, because no source confirms the table of the Japanese layout.
 
 ## Update over the cable
@@ -257,7 +269,7 @@ Keep `Host 2`, pair a second host, and then keep `Host 1` again.
 Write whether the first Mac reconnects and how long its first report takes.
 Choose `Pair` on `Host 1`, and check that the first Mac stays out until it pairs again.
 Write whether the console shows `radio security request` at each pairing, because the input profile starts the security of each connection.
-Write the address and the address type of each `radio security` line at the pairing and at the next reconnection of the same Mac.
+For each `radio security` line, write the address and the address type at the pairing and at the next reconnection of the same Mac.
 Flip the plug back to the USB side, and check that the reports return to the cable.
 
 ## Dial of a host
