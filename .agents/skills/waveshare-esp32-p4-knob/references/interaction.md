@@ -385,15 +385,16 @@ The row `Timers` opens the timers list of `Timer`, `Stopwatch`, and `Focus` with
 The row `Gauges` opens the sheet `Gauges`, and the `PWR` key returns to the tool list with the row `Gauges` highlighted.
 The [grouping decision record](../../../../docs/adr/group-the-system-list-into-settings-tools-and-the-device.md) states why the three timers share one row.
 The `BOOT` key or a tap on the chosen row of a tool opens its view, and the `PWR` key returns to the list of that row with the row highlighted.
-The view names the tool over its time and states under the time whether the tool runs, waits at its start, or pauses.
+Each view other than the clock names the tool over its time and states under the time whether the tool runs, waits at its start, or pauses.
 Each digit keeps one cell, so a change of one digit moves no other character.
-The rim shows the share of the time that remains on the timer and in a phase, and the second of the minute on the clock and the stopwatch.
-The view of `Alarm` draws no rim.
+The rim shows the share of the time that remains on the timer and in a phase, and the second of the minute on the stopwatch.
+The views of `Clock` and `Alarm` draw no rim.
 The `BOOT` key starts or pauses the timer, the stopwatch, and the focus cycle.
 A knob step sets a paused timer by one minute from 1 to 99 minutes, resets a paused stopwatch, and skips a paused phase of the focus cycle.
 A step on a running tool, on the clock, or at a limit of the timer changes nothing and ticks nothing.
-The clock shows the hours and the minutes of the local time that a host gave last or that the real-time clock kept through a restart.
-It shows dashes over `Not set` before either gives a time.
+The clock draws an analog face of the local time that a host gave last or that the real-time clock kept through a restart.
+The face holds a mark at each hour near the rim, thicker at 12, 3, 6, and 9, and an hour, a minute, and a second hand from the middle.
+The hour hand moves with the minutes, and the face draws the marks and `Not set` without a hand before a host or the real-time clock gives a time.
 The stopwatch adds the hours from one hour and holds at 99 hours, 59 minutes, and 59 seconds.
 The `BOOT` key gives the start that each phase of the focus cycle waits for.
 Four marks under the state count the works of the present round.

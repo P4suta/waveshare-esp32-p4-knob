@@ -1008,6 +1008,84 @@ fn a_tool_states_its_time_in_minutes_and_seconds_and_hours_only_past_an_hour() {
     }
 }
 
+/// The brightest pixel within 2 px of the point at a distance from the middle in a direction clockwise from the top.
+fn lit_along(frame: &[u8], degrees: f64, distance: f64) -> u8 {
+    let (across, down) = (degrees.to_radians().sin(), -degrees.to_radians().cos());
+    let mut brightest = 0;
+    for dx in -2..=2 {
+        for dy in -2..=2 {
+            let x = (233.0 + across * distance).round() as i32 + dx;
+            let y = (233.0 + down * distance).round() as i32 + dy;
+            let point = Point {
+                x: u16::try_from(x).unwrap_or(0),
+                y: u16::try_from(y).unwrap_or(0),
+            };
+            brightest = brightest.max(lit(frame, point));
+        }
+    }
+    brightest
+}
+
+const fn clock_at(hour: u8, minute: u8, second: u8) -> Readout {
+    Readout::Clock(Some(TimeOfDay {
+        hour,
+        minute,
+        second,
+    }))
+}
+
+#[test]
+fn the_clock_points_each_hand_at_the_time_of_day() {
+    // At 10:10:30 the hour hand stands at 305.25 degrees, the minute hand at 63, and the second hand at 180.
+    let frame = tool(clock_at(22, 10, 30));
+    for (degrees, distance, hand) in [
+        (305.25, 90.0, "hour"),
+        (63.0, 140.0, "minute"),
+        (180.0, 160.0, "second"),
+    ] {
+        assert!(
+            lit_along(&frame, degrees, distance) > 200,
+            "the {hand} hand reaches {distance} px at {degrees} degrees"
+        );
+    }
+    for degrees in [100.0, 240.0] {
+        assert!(
+            lit_along(&frame, degrees, 120.0) < 40,
+            "no hand points at {degrees} degrees"
+        );
+    }
+}
+
+#[test]
+fn the_hour_hand_of_the_clock_moves_with_the_minutes() {
+    let half_past = tool(clock_at(3, 30, 0));
+    assert!(
+        lit_along(&half_past, 105.0, 90.0) > 200,
+        "at 3:30 the hour hand stands halfway to 4"
+    );
+    assert!(
+        lit_along(&half_past, 90.0, 95.0) < 128,
+        "at 3:30 the hour hand left 3"
+    );
+}
+
+#[test]
+fn a_clock_without_a_time_draws_its_marks_and_no_hand() {
+    let frame = tool(Readout::Clock(None));
+    for degrees in [0.0, 45.0, 90.0, 135.0, 225.0, 270.0, 315.0] {
+        assert!(
+            lit_along(&frame, degrees, 120.0) < 40,
+            "no hand points at {degrees} degrees"
+        );
+    }
+    for hour in 0..12 {
+        assert!(
+            lit_along(&frame, f64::from(hour) * 30.0, 190.0) > 200,
+            "a mark stands at hour {hour}"
+        );
+    }
+}
+
 #[test]
 fn a_tool_states_whether_it_runs_and_names_the_end_that_shows() {
     let stopwatch = |elapsed_s, running| Readout::Stopwatch { elapsed_s, running };

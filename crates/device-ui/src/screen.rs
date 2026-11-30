@@ -1253,7 +1253,96 @@ impl Stated<'_> {
     }
 }
 
+/// The analog face of the clock: a mark at each hour near the rim and three hands from the middle.
+struct Face {
+    time: Option<TimeOfDay>,
+}
+
+impl Face {
+    /// The distance of the outer end of each hour mark, inside the band of the rim arcs.
+    const MARK_OUTER: i32 = 200;
+    const MARK_INNER: i32 = 182;
+    const QUARTER_MARK_INNER: i32 = 168;
+    const MARK_THICKNESS: i32 = 4;
+    const QUARTER_MARK_THICKNESS: i32 = 8;
+    const HOUR_HAND: (i32, i32) = (110, 12);
+    const MINUTE_HAND: (i32, i32) = (160, 8);
+    const SECOND_HAND: (i32, i32) = (172, 3);
+    const HUB_RADIUS: i32 = 9;
+    const NOT_SET: Position = Position::px(MIDDLE, 252);
+    const NOT_SET_WIDTH: u16 = 240;
+    const SECONDS_PER_HALF_DAY: i32 = 12 * 3_600;
+
+    /// The point at a distance from the middle in a direction, rounded to half a pixel.
+    fn at(angle: Angle, distance: i32) -> Position {
+        let (across, down) = angle.direction();
+        let half = |part: i32| 2 * MIDDLE + 2 * distance * part / Angle::UNIT;
+        Position {
+            x: Length::half_px(half(across)),
+            y: Length::half_px(half(down)),
+        }
+    }
+
+    /// The direction of a hand that turns once in a period, from the seconds that passed in that period.
+    fn hand_angle(seconds: i32, period: i32) -> Angle {
+        Angle::steps(seconds * i32::from(Angle::TURN) / period)
+    }
+
+    fn hand(canvas: &mut Canvas<'_>, angle: Angle, (length, thickness): (i32, i32)) {
+        canvas.capsule(
+            Position::CENTER,
+            Self::at(angle, length),
+            Length::px(thickness),
+            Ink::White,
+        );
+    }
+
+    fn draw(&self, canvas: &mut Canvas<'_>) {
+        for hour in 0..12 {
+            let angle = Angle::degrees(hour * 30);
+            let (inner, thickness) = if hour % 3 == 0 {
+                (Self::QUARTER_MARK_INNER, Self::QUARTER_MARK_THICKNESS)
+            } else {
+                (Self::MARK_INNER, Self::MARK_THICKNESS)
+            };
+            canvas.capsule(
+                Self::at(angle, inner),
+                Self::at(angle, Self::MARK_OUTER),
+                Length::px(thickness),
+                Ink::White,
+            );
+        }
+        let Some(time) = self.time else {
+            canvas.text_within(
+                &ROW_STYLES,
+                "Not set",
+                Self::NOT_SET,
+                Align::Middle,
+                Self::NOT_SET_WIDTH,
+                Ink::White,
+            );
+            return;
+        };
+        let (hour, minute, second) = (
+            i32::from(time.hour % 12),
+            i32::from(time.minute),
+            i32::from(time.second),
+        );
+        let of_hour = minute * 60 + second;
+        Self::hand(
+            canvas,
+            Self::hand_angle(hour * 3_600 + of_hour, Self::SECONDS_PER_HALF_DAY),
+            Self::HOUR_HAND,
+        );
+        Self::hand(canvas, Self::hand_angle(of_hour, 3_600), Self::MINUTE_HAND);
+        Self::hand(canvas, Self::hand_angle(second, 60), Self::SECOND_HAND);
+        canvas.disc(Position::CENTER, Length::px(Self::HUB_RADIUS), Ink::White);
+    }
+}
+
 /// The view of one tool: its name, its time, its state, and the share of its time along the rim.
+///
+/// The clock draws an analog face in place of its name, its digits, and its state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ToolView {
     pub readout: Readout,
@@ -1261,6 +1350,10 @@ pub struct ToolView {
 
 impl ToolView {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        if let Readout::Clock(time) = self.readout {
+            Face { time }.draw(canvas);
+            return;
+        }
         Stated {
             name: tool_entry(self.readout.tool()).label,
             name_width: Stated::NAME_WIDTH,
@@ -1289,14 +1382,13 @@ impl ToolView {
         };
         let minute = Digits::MINUTE_S;
         match self.readout {
-            Readout::Clock(time) => time.map(|time| percent(u32::from(time.second), minute)),
+            Readout::Clock(_) | Readout::Alarm { .. } => None,
             Readout::Countdown { left_s, set_s, .. } => Some(percent(left_s, set_s)),
             Readout::Stopwatch { elapsed_s, .. } => Some(percent(elapsed_s % minute, minute)),
             Readout::Focus { phase, left_s, .. } => {
                 let length_s = phase.length_us() / 1_000_000;
                 Some(percent(left_s, u32::try_from(length_s).unwrap_or(u32::MAX)))
             }
-            Readout::Alarm { .. } => None,
         }
     }
 

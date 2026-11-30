@@ -109,7 +109,7 @@ const RECORDED: [(&str, &str); 36] = [
     ),
     (
         "clock",
-        "9cf6d5fa1f5916ac01bdf2a3c67f21bf3619447b9d9f4d956431ea68bd5375bb",
+        "10d0a6c051a4596b46546eec4d3daec5a5dd50dc30af3571dc5c36b720e1f281",
     ),
     (
         "timer-running",
