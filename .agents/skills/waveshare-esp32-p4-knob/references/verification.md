@@ -1222,7 +1222,7 @@ No device has sent an instrument message, and no host has matched the three enco
 The assistant session gave the topics and the payloads of the dial from the bench to a broker and a Home Assistant in local containers.
 An automation there ran at each clockwise detent, and no device has published the dial yet.
 No radio has joined a network with the stored credentials.
-No coprocessor has started under the `knob` program, so no session has seen a join, a lost link, or an answer of the time protocol client.
+The coprocessor started under the `knob` program in the first device session, while no session has seen a join, a lost link, or an answer of the time protocol client.
 No session has seen the ask an hour after an answer or the ask 2 s after a failed one.
 No session has seen which lines of the closed Wi-Fi library name the network, or whether the stack of 16 KiB holds the radio thread.
 No session has joined a network whose name isn't UTF-8 text, or seen how long the driver takes to report a left network.
@@ -1286,7 +1286,7 @@ The stack drops a notification on a channel that was already congested and names
 The violated contract was the report port, which counts a report as sent only once the link carries it.
 No host test runs the profile or the stack, and the thread trusted the return of the profile, so no check met the status.
 The callback of the stack now keeps each status, and the tests of the confirmation rule of the board crate failed first.
-No session has seen the status of a confirmation on a device.
+The first device session saw a running slot of state `valid`, and no session has seen a device confirm an unverified image.
 The first review found that the radio thread addressed a disconnect to the peer of the last security event.
 A central that connected and never secured the link would have kept it, and the moved slot would have stayed silent until that central left.
 The violated contract was the choice and the pairing of the radio port, which drop the link of the earlier host before the radio moves.
@@ -1447,7 +1447,7 @@ No device has connected to a broker, and the client of the framework has run in 
 No device has shown the audio page, so no session has compared its path and its counters with what an ear heard.
 No device has shown the microphones page, so no session knows which slot of the stream carries which microphone.
 No device has shown the program page, so no session has compared its lines with the start line and the status statements of the console.
-No radio link has come up on a device, because no session has started the coprocessor under the `knob` program, so no host has taken a report over the radio.
+The coprocessor started under the `knob` program in the first device session, while no radio link has come up, so no host has taken a report over the radio.
 No device has advertised a slot address, and no host has bonded to the device.
 No session has seen a host reconnect after a change of slot, or the earlier host stay out of a pairing.
 A move waits for the answers of the releases to the previous host as each send of the link task does, and the radio port ends that wait as a loss after 5 s.

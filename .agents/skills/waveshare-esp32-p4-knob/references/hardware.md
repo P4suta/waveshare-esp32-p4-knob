@@ -18,6 +18,7 @@ Every pin, polarity, and timing in this reference comes from publisher source co
 In the saved overview, the publisher asks Arduino users to select a chip variant of revision 3.00 or newer.
 The [saved wireless build record](upstream/knob/examples/arduino/libraries/KnobWireless/NOTICE) builds for revision 3.1 or newer through `CONFIG_ESP32P4_REV_MIN_FULL=301`.
 No source states the exact revision of delivered units, so the firmware accepts revision 3.0 and newer.
+The first delivered board reported revision `v3.2`, as the [device record](../../../../docs/acceptance/device-measurements.toml) states.
 The [saved board defaults](upstream/boards/boards/esp32_p4_knob_touch_amoled_1_75/sdkconfig.defaults.board) select `QIO` flash at 32 MB and `HEX` mode memory at 200 MHz.
 The same file lowers the bootloader log level because the `QIO` bootloader otherwise exceeds the space before the partition table at `0x8000`.
 

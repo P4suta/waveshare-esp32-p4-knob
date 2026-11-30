@@ -78,7 +78,7 @@ license = "Copyright 2026 Espressif Systems (Shanghai) Co., Ltd., all rights res
 private_path = "~/Archive/waveshare-esp32-p4-knob/sources/espressif-esp32-p4-datasheet/esp32-p4_datasheet_en.pdf"
 sha256 = "fb4f3e91cc2ac519ec08cdec3dac9cb62b546cf5402ead1c5b83595a21bb6bc6"
 snapshot = "https://web.archive.org/web/20261030114538/https://documentation.espressif.com/esp32-p4_datasheet_en.pdf"
-unverified = "The revision of the delivered chip and the level of GPIO36 on the board at reset"
+unverified = "The level of GPIO36 on the board at reset"
 
 [[copy]]
 url = "https://documentation.espressif.com/esp32-p4_technical_reference_manual_en.pdf"

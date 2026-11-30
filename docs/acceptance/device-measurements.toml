@@ -36,20 +36,20 @@ verdict = "observed: the backup sits outside the repository"
 [[observation]]
 date = "2026-11-30"
 command = "mise x -- just flash PORT"
-firmware = "dc7e19a, radio-a"
-observed = "The write of the merged image of 32 MB took 4 minutes 22 seconds at 921600 baud. The app description names a0c7cf6-dirty and an older compile time, while the image holds the log text of the repairs up to dc7e19a, so the build kept a stale app description."
+firmware = "radio-a built at 17:29, after commit dc7e19a and before the next commit, which issue 186 leaves unproven"
+observed = "The write of the merged image of 32 MB took 4 minutes 22 seconds at 921600 baud. The app description names a0c7cf6-dirty and a compile time of 16:19, while the image holds log text of later repairs, so the build kept a stale app description."
 verdict = "pass"
 
 [[observation]]
 date = "2026-11-30"
 command = "espflash monitor --chip esp32p4 --port PORT --non-interactive"
-firmware = "dc7e19a, radio-a"
-observed = "The bootloader found 32 MB of PSRAM at 200 MHz and a GigaDevice flash in quad mode. The program printed knob started boot_key_high=true power_key_high=false usb=true guard=true store=true stream=true and knob future bytes=5680. The coprocessor link started with extconn init ret 0x0 and knob radio started, and Bluedroid started. The status lines, 1.5 s apart, grew by about 3,020 reads each with no lost sample. panel_resets stayed at 3, the three reset steps of one panel start, and the main stack kept 44,524 bytes free. The line knob image state=valid confirmed=no followed, since a write through the bridge leaves no image that waits for a confirmation. The framework warned that an LDO channel took a voltage of 0, from the on-chip power control that the vendored extconn creates for the SDIO bus before the host sets its voltage."
-verdict = "pass: the PWR key rests low, the sampler reads about every 500 microseconds, the panel started once, and the coprocessor starts under framework release v5.5.6 with the vendored component"
+firmware = "radio-a built at 17:29, after commit dc7e19a and before the next commit, which issue 186 leaves unproven"
+observed = "The bootloader found 32 MB of PSRAM at 200 MHz and a GigaDevice flash in quad mode. The program printed knob started boot_key_high=true power_key_high=false usb=true guard=true store=true stream=true and knob future bytes=5680. The coprocessor link started with extconn init ret 0x0 and knob radio started, and Bluedroid started. The status lines, 1.5 s apart, grew by about 3,020 reads each with no lost sample. panel_resets stayed at 3, the count of one reset sequence, and no display warning appeared, while the main stack kept 44,524 bytes free. The line knob image state=valid confirmed=no followed, and the program confirms only a slot that waits as unverified. The framework warned that an LDO channel took a voltage of 0, from the on-chip power control that the vendored extconn creates for the SDIO bus before the host sets its voltage."
+verdict = "pass: the PWR key rests low, the sampler reads about every 500 microseconds, the display task ran one reset sequence without a warning, and the coprocessor starts under framework release v5.5.6 with the vendored component"
 
 [[observation]]
 date = "2026-11-30"
 command = "the screen, the ring, and the touch by hand"
-firmware = "dc7e19a, radio-a"
+firmware = "radio-a built at 17:29, after commit dc7e19a and before the next commit, which issue 186 leaves unproven"
 observed = "Not yet observed: no person looked at the screen or turned the ring after the write."
 verdict = "open"
