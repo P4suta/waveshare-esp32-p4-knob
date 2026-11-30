@@ -4,7 +4,7 @@ suite = "proofs"
 result = "pass"
 image = "sha256:cb51a4d4cba84842e9955dae90fe5e1d9874eb790cb5b852178b703ec219a80d"
 inventory_sha256 = "a0b06495ad3781151475a13c92bbdf32c267f8ae7b18dec15e97ddc7fe212bc2"
-sources_sha256 = "9b15782b92310e2af4617dc48535a6ed5a2133cbb679449d05a49f58a9f061c9"
+sources_sha256 = "1371f74fed4b1499e6630661cd761e2ce28ab44380b9f2598d4270550a79143a"
 containers = 3
 
 [tools]
