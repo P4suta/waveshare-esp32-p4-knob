@@ -1181,6 +1181,16 @@ impl<'d> LcdDriver<'d, WithDpiPanel> {
         }
     }
 
+    /// Whether the previous [`draw_bitmap()`](Self::draw_bitmap) DMA2D
+    /// transfer finished, without a wait.
+    ///
+    /// A `true` takes the signal of that transfer, so a later call returns
+    /// `false` until the next transfer finishes.
+    pub fn draw_finished(&self) -> bool {
+        let dpi = self.dpi_panel.as_ref().unwrap();
+        unsafe { xQueueSemaphoreTake(dpi.draw_done_sem, 0) != 0 }
+    }
+
     /// Invert the display colors
     pub fn invert_colors(&self, invert: bool) -> Result<(), EspError> {
         unsafe { esp!(esp_lcd_panel_invert_color(self.panel_handle(), invert)) }

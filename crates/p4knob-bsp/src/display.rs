@@ -1,4 +1,53 @@
-use device_core::layout::PANEL;
+use device_core::{layout::PANEL, time::Micros};
+
+/// The longest wait for the copy of a frame into the buffer of the display link, after which the present faults.
+///
+/// A copy of one frame takes a few milliseconds, so a copy that outlasts the limit has stopped.
+pub const COPY_LIMIT_US: u64 = 100_000;
+
+/// What became of the copy of a frame at one look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copied {
+    /// The copy runs within its limit.
+    Running,
+    /// No copy runs, so the frame may change and a copy may start.
+    Done,
+    /// A copy outlasted its limit and still holds the frame.
+    Stuck,
+}
+
+/// The copy of a frame into the buffer of the display link, which a copy past its limit keeps until its late end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameCopy {
+    Idle,
+    /// A copy started at this instant.
+    Running(Micros),
+    /// A copy outlasted its limit, so the frame stays out of reach until its end.
+    Stuck,
+}
+
+impl FrameCopy {
+    /// Takes the start of a copy at this instant.
+    pub const fn start(&mut self, at: Micros) {
+        *self = Self::Running(at);
+    }
+
+    /// Takes one look at the copy at this instant, given whether it ended since the last look.
+    pub const fn look(&mut self, ended: bool, now: Micros) -> Copied {
+        match *self {
+            Self::Idle => Copied::Done,
+            Self::Running(_) | Self::Stuck if ended => {
+                *self = Self::Idle;
+                Copied::Done
+            }
+            Self::Running(at) if now.forward_since(at) < COPY_LIMIT_US => Copied::Running,
+            Self::Running(_) | Self::Stuck => {
+                *self = Self::Stuck;
+                Copied::Stuck
+            }
+        }
+    }
+}
 
 /// The blank time around the active pixels of one line or one frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

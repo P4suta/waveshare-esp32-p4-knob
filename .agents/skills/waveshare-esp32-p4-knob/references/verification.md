@@ -1444,7 +1444,11 @@ The emulated chip holds no external memory, and an early frame of 434,312 bytes 
 The frame takes its memory when the link arrives since then.
 No device has shown a frame from that program.
 No device has shown how long a copy of a frame takes, whether a present tears, or whether the panel takes a command while the stream runs.
-A copy that never completes would stop every device task, because the wait for it has no time limit.
+The present waited for the copy with a semaphore take that had no time limit, so a copy that never completed would have stopped every device task.
+The violated contract was the fault of the panel port, which ends the display task alone and lets the other tasks run.
+No host test runs the adapter, and the emulated chip never reaches a present, so no check met the wait.
+The present now looks for the end of the copy between waits of the clock and faults after 100 ms, and the tests of the copy rule of the board crate failed first.
+No device has shown a copy that outlasted the limit.
 No host has configured the device under that program, so no host has taken a report from the link adapter.
 No session has shown the delay of a report, the suspend of a host, or a quick departure and return of a cable.
 No hand has felt a tick from the motor adapter, and no device has shown the timer guard restore a counter.
@@ -1533,5 +1537,7 @@ The core task had kept the effects of a transition of 128 bytes across its wait 
 The host size of the future fell to 6,632 bytes, so the two take 8,120 of the 8,192 bytes of the bound.
 The emulated size rose to 5,008 bytes, and the free main stack read 47,292 bytes.
 The confirmation of the image kept the emulated size at 5,008 bytes, and the free main stack read 46,876 bytes.
+Later work brought the emulated size to 5,608 bytes before the bounded copy of a frame.
+The bounded copy brought the emulated size to 5,672 bytes, and the free main stack read 44,712 bytes.
 The [device record](../../../../docs/acceptance/device-measurements.toml) holds observations from a device session and starts without any.
 The [first device session](../../../../docs/usage/first-flash.md) page orders the open checks of this section into the steps of one session.

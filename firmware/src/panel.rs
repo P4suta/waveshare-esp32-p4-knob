@@ -1,6 +1,7 @@
-use crate::display::link_config;
+use crate::{display::link_config, time};
 use core::sync::atomic::{AtomicU32, Ordering};
 use device_runtime::ports::{PanelFault, PanelIo};
+use embassy_time::Timer;
 use esp_idf_svc::{
     hal::{
         cpu::Core,
@@ -11,7 +12,10 @@ use esp_idf_svc::{
     },
     sys::{ESP_FAIL, EspError},
 };
-use p4knob_bsp::{display::LINK, pins::PANEL_IN_RESET};
+use p4knob_bsp::{
+    display::{Copied, FrameCopy, LINK},
+    pins::PANEL_IN_RESET,
+};
 use std::{
     sync::mpsc::{Receiver, TryRecvError, sync_channel},
     thread,
@@ -21,6 +25,8 @@ use std::{
 const FRAME_BYTES: usize = 2 * LINK.side as usize * LINK.side as usize;
 /// The stack of the start thread, which creates the bus of the link and ends.
 const START_STACK_BYTES: usize = 8192;
+/// The time between two looks at the end of the copy of a frame, which bounds the delay that the look adds to a present.
+const COPY_POLL_MICROSECONDS: u64 = 250;
 
 // The framework crates name the regulator channel in a type, so the build stops when the board names another one.
 const _: () = assert!(LINK.regulator_channel == 3);
@@ -46,11 +52,13 @@ struct Link {
 /// A start thread creates the link, because the framework blocks until the clock generator of the link locks.
 /// Each call faults until the link arrives, and the frame takes its memory when the link arrives.
 /// A frame without memory stays empty, so the display task faults before it presents.
+/// A copy of the frame that hasn't ended keeps the frame empty for the display task until it ends.
 pub struct Panel {
     reset: PinDriver<'static, Output>,
     arriving: Option<Receiver<Result<Link, EspError>>>,
     link: Option<Link>,
     frame: Vec<u8>,
+    copy: FrameCopy,
 }
 
 impl Panel {
@@ -98,7 +106,20 @@ impl Panel {
             arriving: Some(receiver),
             link: None,
             frame: Vec::new(),
+            copy: FrameCopy::Idle,
         })
+    }
+
+    /// Looks at the copy of the frame without a wait, and returns what became of it.
+    fn look_at_copy(&mut self) -> Copied {
+        let ended = match &self.link {
+            Some(Link {
+                driver: Driver::Streaming(driver),
+                ..
+            }) => driver.draw_finished(),
+            _ => false,
+        };
+        self.copy.look(ended, time::now())
     }
 
     /// How often the display task drove the reset line, which grows with each start of the panel.
@@ -187,14 +208,22 @@ impl PanelIo for Panel {
         Ok(())
     }
 
+    /// The frame, or an empty one while a copy still reads the frame.
     fn frame(&mut self) -> &mut [u8] {
+        if self.look_at_copy() != Copied::Done {
+            return &mut [];
+        }
         &mut self.frame
     }
 
+    /// Copies the frame into the buffer of the link and waits for the end of the copy between waits of the clock.
+    ///
+    /// The wait blocks no other task, and a copy that outlasts its limit faults the present.
     async fn present(&mut self) -> Result<(), PanelFault> {
         let side = i32::from(LINK.side);
         // A frame without its full length holds no pixels for the copy, which reads the whole square.
-        if self.frame.len() != FRAME_BYTES {
+        // A copy that hasn't ended still holds the buffer of the link, so no second copy starts before its end.
+        if self.frame.len() != FRAME_BYTES || self.look_at_copy() != Copied::Done {
             return Err(PanelFault);
         }
         let Some(Link {
@@ -207,7 +236,16 @@ impl PanelIo for Panel {
         driver
             .draw_bitmap(0, 0, side, side, &self.frame)
             .map_err(|_| PanelFault)?;
-        driver.wait_for_draw();
-        Ok(())
+        self.copy.start(time::now());
+        loop {
+            match self.copy.look(driver.draw_finished(), time::now()) {
+                Copied::Done => return Ok(()),
+                Copied::Stuck => {
+                    log::warn!("display copy of a frame outlasted its limit");
+                    return Err(PanelFault);
+                }
+                Copied::Running => Timer::after_micros(COPY_POLL_MICROSECONDS).await,
+            }
+        }
     }
 }

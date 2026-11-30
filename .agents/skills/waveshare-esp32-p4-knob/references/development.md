@@ -499,7 +499,10 @@ The first start of the stream creates the pixel panel of the link and then runs 
 That init starts the transfer, the video mode, and the pixel output of the bridge, as the publisher driver does after its commands.
 The hardware layer offers the init for a control panel alone, so the foreign module `display.rs` calls it on the pixel panel.
 A pixel panel that fails to start takes the bus with it, and a present refuses a frame without its full length.
-A present draws the frame into the frame of the link and waits for the copy.
+A present draws the frame into the frame of the link and looks for the end of the copy every 250 µs between waits of the clock, so the wait blocks no other task.
+A copy that outlasts 100 ms faults the present, and the copy rule of the board crate keeps the frame empty for the display task until each copy ends.
+No write and no second copy then meet the copy that still runs, and the display task starts the panel again after its pause.
+The vendored hardware layer offers the look at the end of a copy that never waits.
 The pixel panel source of framework release `v5.5.6`, `components/esp_lcd/dsi/esp_lcd_panel_dpi.c`, decides how that copy runs.
 The frame of the adapter lies outside the frame of the link, so the driver copies it.
 The vendored driver turns on the 2D copier for that copy and gives the link one frame, and the capabilities of the chip include that copier.
