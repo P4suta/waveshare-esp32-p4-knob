@@ -1266,6 +1266,11 @@ The finding first counted as a limit of the framework, because the events of the
 No host test runs the thread, and the bench radio moves without an address, so no check met the stale peer.
 The tests of the central rule of the board crate came first, and the thread now takes the address of the connection event.
 No check executes the callback that keeps the address, because the emulated runs start no coprocessor.
+A later read found that the thread asked the stack once to drop that central and logged a refused ask.
+The core then waited for a loss that never came, so the moved slot stayed silent until the central left on its own.
+The violated contract was the choice and the pairing of the radio port, as in the record before.
+No host test runs the thread, and the bench radio takes every disconnect at once, so no check met a refused ask.
+The thread now asks again each second while that central stays, and the tests of the drop rule of the board crate failed first.
 A read of that repair found that the thread carried out an order before it read the events that arrived meanwhile.
 A choice or a pairing that met a waiting connection found the core radio without a link, so the core would have advertised the moved slot.
 The connected central would have stayed, and an empty moved slot would have bonded a host that never asked to pair.

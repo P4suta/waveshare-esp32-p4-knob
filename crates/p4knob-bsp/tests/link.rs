@@ -1,5 +1,7 @@
+use device_core::time::Micros;
 use p4knob_bsp::link::{
-    Central, Chunk, DELIVERY_LIMIT_US, Delivery, LinkLevel, LinkWatch, Outcome,
+    Central, Chunk, DELIVERY_LIMIT_US, DISCONNECT_AGAIN_US, Delivery, Dropping, LinkLevel,
+    LinkWatch, Outcome,
 };
 
 const FIRST_CENTRAL: [u8; 6] = [0xc0, 0x11, 0x22, 0x33, 0x44, 0x55];
@@ -62,6 +64,78 @@ fn a_central_that_left_before_the_look_met_the_advertising_while_the_profile_hol
     assert!(
         !central.met(false),
         "the core took the connection of a central that left"
+    );
+}
+
+#[test]
+fn a_central_that_stays_after_a_disconnect_meets_another_ask_each_second() {
+    let mut dropping = Dropping::new();
+    dropping.ask(FIRST_CENTRAL, Micros(5_000));
+    assert_eq!(
+        dropping.due(Some(FIRST_CENTRAL), Micros(5_000 + DISCONNECT_AGAIN_US - 1)),
+        None,
+        "the first ask gets a second to reach the controller"
+    );
+    assert_eq!(
+        dropping.due(Some(FIRST_CENTRAL), Micros(5_000 + DISCONNECT_AGAIN_US)),
+        Some(FIRST_CENTRAL),
+        "a central that stayed a second meets another ask"
+    );
+    assert_eq!(
+        dropping.due(
+            Some(FIRST_CENTRAL),
+            Micros(5_000 + DISCONNECT_AGAIN_US + DISCONNECT_AGAIN_US / 2)
+        ),
+        None,
+        "the second ask counts from its own instant"
+    );
+    assert_eq!(
+        dropping.due(Some(FIRST_CENTRAL), Micros(5_000 + 2 * DISCONNECT_AGAIN_US)),
+        Some(FIRST_CENTRAL),
+        "the asks go on while the central stays"
+    );
+}
+
+#[test]
+fn a_loss_or_another_central_ends_the_asks_to_drop_a_central() {
+    let mut dropping = Dropping::new();
+    dropping.ask(FIRST_CENTRAL, Micros(0));
+    assert_eq!(dropping.due(None, Micros(DISCONNECT_AGAIN_US)), None);
+    assert_eq!(
+        dropping.due(Some(FIRST_CENTRAL), Micros(3 * DISCONNECT_AGAIN_US)),
+        None,
+        "a loss ended the asks, so the same address that connects again stays"
+    );
+    dropping.ask(FIRST_CENTRAL, Micros(0));
+    assert_eq!(
+        dropping.due(Some(SECOND_CENTRAL), Micros(DISCONNECT_AGAIN_US)),
+        None,
+        "another central holds a link of its own"
+    );
+    assert_eq!(
+        dropping.due(Some(FIRST_CENTRAL), Micros(3 * DISCONNECT_AGAIN_US)),
+        None
+    );
+}
+
+#[test]
+fn no_ask_or_a_clock_that_stepped_back_asks_nothing() {
+    let mut dropping = Dropping::default();
+    assert_eq!(dropping, Dropping::new());
+    assert_eq!(
+        dropping.due(Some(FIRST_CENTRAL), Micros(u64::MAX)),
+        None,
+        "a central that no ask named stays"
+    );
+    dropping.ask(FIRST_CENTRAL, Micros(9 * DISCONNECT_AGAIN_US));
+    assert_eq!(
+        dropping.due(Some(FIRST_CENTRAL), Micros(DISCONNECT_AGAIN_US)),
+        None,
+        "an instant before the ask counts as no wait"
+    );
+    assert_eq!(
+        dropping.due(Some(FIRST_CENTRAL), Micros(10 * DISCONNECT_AGAIN_US)),
+        Some(FIRST_CENTRAL)
     );
 }
 

@@ -326,6 +326,8 @@ The stack keeps one bond for each peer, so a peer that bonds a second slot leave
 The thread changes the address after the stack confirms the stop of the advertising, because the stack refuses a new address while it advertises.
 The radio hands out no key of its own identity, so each slot address stays the identity that a host bonds.
 The thread disconnects the central that holds the link, whose address the connection event of the stack names.
+The stack can refuse that ask at its queue and the controller can miss it, so the thread asks again each second while that central still holds the link.
+The drop rule of the board crate decides when the next ask falls due, and a loss or another central ends the asks.
 The input profile starts the security of each connection, and a central that never secures the link still takes the disconnect.
 The central rule of the board crate keeps the first central of a link and forgets it at each loss, as the input profile does.
 The thread takes the events of the input profile and of the stack before each order of its port.

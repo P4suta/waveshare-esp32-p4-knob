@@ -1,3 +1,5 @@
+use device_core::time::Micros;
+
 /// Turns the state of a host port into the changes of the link that the runtime takes.
 ///
 /// The port counts each time its link went down, so a departure and a return between two reads still show as a down and an up.
@@ -154,6 +156,49 @@ impl Central {
 }
 
 impl Default for Central {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The wait after an ask to drop a central before the radio thread asks again while that central still holds the link.
+pub const DISCONNECT_AGAIN_US: u64 = 1_000_000;
+
+/// The central that the radio thread asked to drop, with the instant of its last ask.
+///
+/// The stack can refuse the ask at its queue and the controller can miss it, so the thread asks again each second while the central stays.
+/// A loss or another central ends the asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dropping(Option<([u8; 6], Micros)>);
+
+impl Dropping {
+    /// Starts without an ask.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    /// Takes an ask to drop this central at this instant.
+    pub const fn ask(&mut self, central: [u8; 6], at: Micros) {
+        self.0 = Some((central, at));
+    }
+
+    /// The central to ask again at this instant, given the central that holds the link, which takes the instant as its last ask.
+    pub fn due(&mut self, holder: Option<[u8; 6]>, now: Micros) -> Option<[u8; 6]> {
+        let (central, at) = self.0?;
+        if holder != Some(central) {
+            self.0 = None;
+            return None;
+        }
+        if now.forward_since(at) < DISCONNECT_AGAIN_US {
+            return None;
+        }
+        self.0 = Some((central, now));
+        Some(central)
+    }
+}
+
+impl Default for Dropping {
     fn default() -> Self {
         Self::new()
     }

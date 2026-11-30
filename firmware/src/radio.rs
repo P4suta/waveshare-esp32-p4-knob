@@ -36,7 +36,7 @@ use esp_idf_svc::{
     sys::{ESP_FAIL, EspError},
 };
 use p4knob_bsp::{
-    link::{LinkLevel, LinkWatch},
+    link::{Dropping, LinkLevel, LinkWatch},
     order::{Held as HeldOrder, Placed},
     radio::pair,
 };
@@ -385,6 +385,8 @@ struct Host {
     generation: u32,
     /// What the thread advertised last, which a connection of that advertising met.
     advertised: Option<Advertisement>,
+    /// The central that the thread asked to drop, which it asks again while that central stays.
+    dropping: Dropping,
 }
 
 /// Starts the coprocessor, retrying with a growing wait, and reports the outcome of the first start.
@@ -457,6 +459,7 @@ fn start_host(parts: RadioParts) -> Result<Host, EspError> {
         peer: None,
         generation: 0,
         advertised: None,
+        dropping: Dropping::new(),
     })
 }
 
@@ -580,7 +583,10 @@ impl Host {
         for ask in asks {
             let done = match *ask {
                 RadioAsk::Disconnect => match self.hid.central() {
-                    Some(central) => self.gap.disconnect(central.into()),
+                    Some(central) => {
+                        self.dropping.ask(central, time::now());
+                        self.gap.disconnect(central.into())
+                    }
                     None => Ok(()),
                 },
                 RadioAsk::Advertise(advertisement) => self.advertise(advertisement, reports),
@@ -598,6 +604,16 @@ impl Host {
                 }
             };
             if let Err(error) = done {
+                log::warn!("radio step failed: {error}");
+            }
+        }
+    }
+
+    /// Asks again to drop a central that stayed a second after the last ask, because the stack or the controller can miss an ask.
+    fn drop_again(&mut self) {
+        if let Some(central) = self.dropping.due(self.hid.central(), time::now()) {
+            log::info!("radio asks again to drop a central that stayed");
+            if let Err(error) = self.gap.disconnect(central.into()) {
                 log::warn!("radio step failed: {error}");
             }
         }
@@ -663,6 +679,7 @@ fn serve(
         let order = orders.recv_timeout(WATCH);
         // The events that arrived go first, so an order acts on the link as it stands.
         host.observe(reports);
+        host.drop_again();
         match order {
             Ok(Order::Choose {
                 generation,
