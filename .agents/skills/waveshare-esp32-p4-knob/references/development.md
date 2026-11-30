@@ -435,7 +435,8 @@ The copy leaves black each pixel past the round edge and each pixel that the off
 The core names the offset from its forward time, which adds the forward part of each step of its clock.
 A scene holds the view and the settings in effect as one value, so a value and its redraw arrive together.
 The display task sends the brightness of the light of a scene before its frame when that brightness differs from the one that the panel took last.
-A dark scene turns the pixels off with the display-off command and draws nothing, while the stream goes on.
+A dark scene turns the pixels off with the display-off command, puts the panel to sleep, and draws nothing, while the stream goes on.
+A wake leaves the sleep no sooner than 120 ms after sleep-in and turns the pixels on 120 ms after sleep-out, as the [sleep decision record](../../../../docs/adr/put-a-dark-panel-to-sleep.md) states.
 The next lit scene draws its frame before the display-on command, so a wake shows the present scene.
 The copy of a frame to the panel turns the content by the rotation of its scene, and the core turns each contact back by the same rotation.
 The [rotation decision record](../../../../docs/adr/turn-the-content-and-the-contacts-by-one-kept-rotation.md) states why both mappings sit at those two edges.

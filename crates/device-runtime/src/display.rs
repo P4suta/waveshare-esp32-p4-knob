@@ -5,7 +5,8 @@ use crate::{
     state::{Scene, System},
 };
 use co5300::{
-    Brightness, DISPLAY_OFF, DISPLAY_ON, PARAMETER_CAPACITY, RESET, ResetStep, Step, start,
+    Brightness, DISPLAY_OFF, DISPLAY_ON, PARAMETER_CAPACITY, RESET, ResetStep,
+    SLEEP_COMMAND_GAP_MS, SLEEP_IN, SLEEP_OUT, SLEEP_SETTLE_MS, Step, start,
 };
 use core::convert::Infallible;
 use device_core::{
@@ -21,6 +22,7 @@ use device_core::{
     settings::Settings,
     shift::Shift,
     system::Radios,
+    time::Micros,
 };
 use device_ui::{
     canvas::{Canvas, PIXELS},
@@ -128,18 +130,28 @@ fn kept(settings: Settings) -> Brightness {
     Brightness::percent(settings.brightness().value()).unwrap_or(Brightness::FULL)
 }
 
-/// What the panel took last: its brightness and whether its pixels light.
+/// What the panel took last: its brightness, whether its pixels light, and when it went to sleep.
 struct Taken {
     brightness: Brightness,
     lit: bool,
+    /// The time of the sleep-in command while the panel sleeps.
+    asleep: Option<Micros>,
+}
+
+/// The time on the clock of the board a number of milliseconds after an earlier time.
+const fn after_ms(earlier: Micros, ms: u16) -> Micros {
+    Micros(earlier.0.saturating_add(ms as u64 * 1_000))
 }
 
 /// Shows a scene under its light.
 ///
 /// A lit scene takes its brightness, then its frame, and then the pixels turn on, so a wake shows the present scene.
-/// A dark scene turns the pixels off and draws nothing, and the stream goes on.
+/// A dark scene turns the pixels off, puts the panel to sleep, and draws nothing, and the stream goes on.
+/// A wake leaves the sleep no sooner than the settle time after the sleep-in command, and the pixels turn on once the panel left it.
+/// The start of the panel leaves the sleep with a longer wait, so a sleep-in always comes a settle time after the last sleep-out.
 async fn apply(
     panel: &mut impl PanelIo,
+    time: &impl Timebase,
     pixels: &mut [u8; PIXELS],
     slots: Slots<'_>,
     scene: &Scene,
@@ -150,7 +162,22 @@ async fn apply(
             panel.write(DISPLAY_OFF.opcode(), DISPLAY_OFF.parameters())?;
             taken.lit = false;
         }
+        if taken.asleep.is_none() {
+            panel.write(SLEEP_IN.opcode(), SLEEP_IN.parameters())?;
+            taken.asleep = Some(time.now());
+            pause_ms(time, SLEEP_COMMAND_GAP_MS).await;
+        }
         return Ok(());
+    };
+    let awake = match taken.asleep.take() {
+        Some(slept) => {
+            time.wait_until(after_ms(slept, SLEEP_SETTLE_MS)).await;
+            panel.write(SLEEP_OUT.opcode(), SLEEP_OUT.parameters())?;
+            let woke = time.now();
+            pause_ms(time, SLEEP_COMMAND_GAP_MS).await;
+            Some(after_ms(woke, SLEEP_SETTLE_MS))
+        }
+        None => None,
     };
     if wanted != taken.brightness {
         let command = wanted.command();
@@ -158,6 +185,9 @@ async fn apply(
         taken.brightness = wanted;
     }
     show(panel, pixels, slots, scene).await?;
+    if let Some(awake) = awake {
+        time.wait_until(awake).await;
+    }
     if !taken.lit {
         panel.write(DISPLAY_ON.opcode(), DISPLAY_ON.parameters())?;
         taken.lit = true;
@@ -204,6 +234,7 @@ pub async fn display_task(
         let mut taken = Taken {
             brightness: brightness(&scene).unwrap_or_else(|| kept(scene.settings)),
             lit: true,
+            asleep: None,
         };
         system
             .panel_starts
@@ -213,7 +244,7 @@ pub async fn display_task(
                 if let Some(entered) = system.scene.try_take() {
                     scene = entered;
                 }
-                if apply(&mut panel, pixels, slots, &scene, &mut taken)
+                if apply(&mut panel, time, pixels, slots, &scene, &mut taken)
                     .await
                     .is_err()
                 {

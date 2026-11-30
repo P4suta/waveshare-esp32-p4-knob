@@ -145,3 +145,13 @@ pub const fn start(brightness: Brightness) -> [Step; START_STEPS] {
 pub const DISPLAY_ON: Command = Command::new(0x29, []);
 /// Turns every pixel off while the pixel stream goes on.
 pub const DISPLAY_OFF: Command = Command::new(0x28, []);
+/// Stops the converter, the internal oscillator, and the scan of the panel, its state of least power.
+pub const SLEEP_IN: Command = Command::new(0x10, []);
+/// Starts the converter, the internal oscillator, and the scan of the panel again.
+pub const SLEEP_OUT: Command = Command::new(0x11, []);
+/// The time that the panel takes to enter or to leave its sleep, which also parts the two sleep commands.
+///
+/// The publisher's specification asks for 120 ms between sleep-in and sleep-out in both orders, and states that each change takes about 120 ms.
+pub const SLEEP_SETTLE_MS: u16 = 120;
+/// The time after either sleep command before the next command, while the supply and the clocks settle.
+pub const SLEEP_COMMAND_GAP_MS: u16 = 5;

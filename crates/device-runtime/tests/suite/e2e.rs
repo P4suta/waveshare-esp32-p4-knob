@@ -1,4 +1,6 @@
-use co5300::{Brightness, DISPLAY_OFF, DISPLAY_ON, RESET, ResetStep, Step, start};
+use co5300::{
+    Brightness, DISPLAY_OFF, DISPLAY_ON, RESET, ResetStep, SLEEP_IN, SLEEP_OUT, Step, start,
+};
 use core::num::NonZeroU16;
 use device_core::{
     app::Light,
@@ -4375,9 +4377,15 @@ fn a_host_time_sets_the_clock_that_the_panel_shows() -> io::Result<()> {
     Ok(())
 }
 
-/// The commands of the brightness and of the pixel switch among the steps of the panel.
+/// The commands of the brightness, of the pixel switch, and of the sleep among the steps of the panel.
 fn light_steps(steps: &[PanelStep]) -> Vec<PanelStep> {
-    let light = [BRIGHTNESS, DISPLAY_ON.opcode(), DISPLAY_OFF.opcode()];
+    let light = [
+        BRIGHTNESS,
+        DISPLAY_ON.opcode(),
+        DISPLAY_OFF.opcode(),
+        SLEEP_IN.opcode(),
+        SLEEP_OUT.opcode(),
+    ];
     steps
         .iter()
         .filter(|step| matches!(step, PanelStep::Write(opcode, _) if light.contains(opcode)))
@@ -4405,15 +4413,7 @@ fn a_quiet_panel_dims_turns_off_and_a_detent_wakes_it_without_a_report() -> io::
     bench.detent(Turn::Clockwise)?;
     bench.advance_us(200_000)?;
     let after = bench.panel.get(started..).unwrap_or_default();
-    assert_eq!(
-        light_steps(after),
-        [
-            light_level(Light::Dim)?,
-            PanelStep::Write(DISPLAY_OFF.opcode(), Vec::new()),
-            light_level(Light::Full)?,
-            PanelStep::Write(DISPLAY_ON.opcode(), Vec::new()),
-        ]
-    );
+    assert_eq!(light_steps(after), dark_and_lit()?);
     assert_eq!(bench.sent.len(), sent, "the waking detent sends no report");
     assert_eq!(
         bench.motor,
@@ -4644,13 +4644,62 @@ fn the_bus_task_reads_the_four_registers_every_two_seconds() -> io::Result<()> {
 }
 
 /// The light commands that a quiet panel takes until it goes dark, and those of its wake.
-fn dark_and_lit() -> io::Result<[PanelStep; 4]> {
+fn dark_and_lit() -> io::Result<[PanelStep; 6]> {
     Ok([
         light_level(Light::Dim)?,
         PanelStep::Write(DISPLAY_OFF.opcode(), Vec::new()),
+        PanelStep::Write(SLEEP_IN.opcode(), Vec::new()),
+        PanelStep::Write(SLEEP_OUT.opcode(), Vec::new()),
         light_level(Light::Full)?,
         PanelStep::Write(DISPLAY_ON.opcode(), Vec::new()),
     ])
+}
+
+/// Whether the steps of the panel after a mark hold a write of the command.
+fn wrote(bench: &Bench<'_>, from: usize, opcode: u8) -> bool {
+    bench
+        .panel
+        .get(from..)
+        .unwrap_or_default()
+        .iter()
+        .any(|step| matches!(step, PanelStep::Write(written, _) if *written == opcode))
+}
+
+#[test]
+fn a_wake_right_after_the_sleep_waits_out_both_settle_times_of_the_panel() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.link(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let started = bench.panel.len();
+    bench.advance_us(119_000_000)?;
+    let mut waited_ms = 0;
+    while !wrote(&bench, started, SLEEP_IN.opcode()) {
+        assert!(waited_ms < 2_000, "the quiet panel goes to sleep");
+        bench.advance_us(10_000)?;
+        waited_ms += 10;
+    }
+    let slept = bench.panel.len();
+    bench.detent(Turn::Clockwise)?;
+    bench.advance_us(60_000)?;
+    assert!(
+        !wrote(&bench, slept, SLEEP_OUT.opcode()),
+        "sleep-out waits 120 ms after sleep-in"
+    );
+    bench.advance_us(110_000)?;
+    assert!(
+        wrote(&bench, slept, SLEEP_OUT.opcode()),
+        "sleep-out follows the wait"
+    );
+    assert!(
+        !wrote(&bench, slept, DISPLAY_ON.opcode()),
+        "the pixels wait 120 ms after sleep-out"
+    );
+    bench.advance_us(200_000)?;
+    assert!(
+        wrote(&bench, slept, DISPLAY_ON.opcode()),
+        "the pixels turn on after the wait"
+    );
+    Ok(())
 }
 
 #[test]
@@ -4696,7 +4745,7 @@ fn tilted_in_the_dark(bench: &mut Bench<'_>, rig: &Rig) -> io::Result<Vec<PanelS
 #[test]
 fn a_motion_sensor_without_its_setup_wakes_nothing() -> io::Result<()> {
     let dark = dark_and_lit()?;
-    let dark = dark.get(..2).unwrap_or_default();
+    let dark = dark.get(..3).unwrap_or_default();
     {
         bench!(rig, bench, DESK, |rig| rig.motion.silence(true));
         assert_eq!(
