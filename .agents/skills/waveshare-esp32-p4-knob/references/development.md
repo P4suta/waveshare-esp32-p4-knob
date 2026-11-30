@@ -875,6 +875,8 @@ It writes merged 32 MB images under `target/firmware`, and the image of the `kno
 Beside each merged image of the `knob` program, it writes the app image that `knobctl update` sends, such as `knob-radio-a-update.bin`.
 The release profile takes `opt-level = 3`, and the board defaults set `CONFIG_COMPILER_OPTIMIZATION_PERF` for the C code, which the gate requires.
 The Rust bindings derive the C level from the profile, and a profile with debug information gives `-Og`, so the defaults override that level.
+A change of the profile gives the build script of the bindings a new output directory and leaves the earlier one in place.
+The gate reads the bootloader and the generated settings from the directory that Cargo names in its `build-script-executed` message for `esp-idf-sys`, so a stale directory changes no outcome.
 The speed guide of the framework release `v5.5.6`, `docs/en/api-guides/performance/speed.rst`, names `-O2` among the settings that speed up most code.
 The `radio-a` variant uses framework release `v5.5.6` with the vendored `esp-extconn` component.
 The `radio-b` variant uses the same release with registry release 0.4.0 of the component.

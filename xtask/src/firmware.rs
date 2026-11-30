@@ -473,6 +473,31 @@ pub fn unmet_setting<'a>(
     })
 }
 
+/// The mark of the Rust bindings of the framework in the package identifiers of Cargo.
+const FRAMEWORK_PACKAGE: &str = "#esp-idf-sys@";
+
+/// The output directory of the build script of the Rust bindings of the framework, from one line that Cargo writes with `--message-format=json`.
+///
+/// Cargo names the directory of each build script that the build used, also when the script stayed fresh.
+/// The directory holds the bootloader and the generated settings of that build alone, while an earlier profile can leave another one beside it.
+/// The fields that the rule reads hold plain strings, so a search of the line reads them.
+#[must_use]
+pub fn framework_output(line: &str) -> Option<String> {
+    let field = |name: &str| {
+        let opening = format!("\"{name}\":\"");
+        let start = line.find(&opening)? + opening.len();
+        let rest = line.get(start..)?;
+        let end = rest.find('"')?;
+        rest.get(..end).map(|value| value.replace("\\\\", "\\"))
+    };
+    if field("reason")? != "build-script-executed"
+        || !field("package_id")?.contains(FRAMEWORK_PACKAGE)
+    {
+        return None;
+    }
+    field("out_dir")
+}
+
 pub fn missing_symbols<'a>(symbols: &[&str], required: &[&'a str]) -> Vec<&'a str> {
     required
         .iter()

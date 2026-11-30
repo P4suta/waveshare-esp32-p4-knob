@@ -1,7 +1,8 @@
 use xtask::firmware::{
     ComponentInputs, FlashFault, RadioComponent, RegistryComponent, Selection, Variant,
-    components_manifest, flash_arguments, forbidden_symbol, manifest_file_name, missing_symbols,
-    pin_settings, swapped_buses, swapped_streams, unbound_pins, unhelped_outputs, unmet_setting,
+    components_manifest, flash_arguments, forbidden_symbol, framework_output, manifest_file_name,
+    missing_symbols, pin_settings, swapped_buses, swapped_streams, unbound_pins, unhelped_outputs,
+    unmet_setting,
 };
 
 #[test]
@@ -557,4 +558,35 @@ fn the_newer_framework_takes_the_message_client_from_the_registry() -> Result<()
         Some("/repo/firmware/components/bindings.h")
     );
     Ok(())
+}
+
+/// A message of Cargo about a build script of a package, as `--message-format=json` writes one line of it.
+fn script_message(reason: &str, package: &str, out_dir: &str) -> String {
+    format!(
+        r#"{{"reason":"{reason}","package_id":"registry+https://github.com/rust-lang/crates.io-index#{package}","linked_libs":[],"linked_paths":[],"cfgs":["esp_idf_version_major=\"5\""],"env":[],"out_dir":"{out_dir}"}}"#
+    )
+}
+
+#[test]
+fn the_build_of_the_framework_names_its_output_directory_in_the_messages_of_cargo() {
+    let current = "/repo/firmware/target/radio-a/release/build/esp-idf-sys/d81d6fbf184ecc43/out";
+    assert_eq!(
+        framework_output(&script_message(
+            "build-script-executed",
+            "esp-idf-sys@0.38.1",
+            current
+        ))
+        .as_deref(),
+        Some(current)
+    );
+    for line in [
+        script_message("build-script-executed", "esp-idf-hal@0.47.0", "/other/out"),
+        script_message("build-script-executed", "esp-idf-svc@0.53.0", "/other/out"),
+        script_message("compiler-artifact", "esp-idf-sys@0.38.1", "/other/out"),
+        r#"{"reason":"build-finished","success":true}"#.to_owned(),
+        "warning: unused".to_owned(),
+        String::new(),
+    ] {
+        assert_eq!(framework_output(&line).as_deref(), None, "{line}");
+    }
 }

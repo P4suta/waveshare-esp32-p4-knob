@@ -1,9 +1,9 @@
-use crate::{TaskError, at, digest, run};
+use crate::{TaskError, at, run};
 use object::{Object, ObjectSymbol};
 use p4knob_bsp::stack::{MAIN_STACK_BYTES, TASKS_FUTURE_BYTES};
 use std::{
     env, fmt, fs,
-    io::{self, Read, Write},
+    io::{self, BufRead, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::mpsc,
@@ -14,7 +14,8 @@ use xtask::{
     emulator,
     firmware::{
         ComponentInputs, Selection, Variant, components_manifest, flash_arguments,
-        forbidden_symbol, manifest_file_name, missing_symbols, pin_settings, unmet_setting,
+        forbidden_symbol, framework_output, manifest_file_name, missing_symbols, pin_settings,
+        unmet_setting,
     },
     image::{self, Expectation},
     probe::{
@@ -144,20 +145,6 @@ fn toolchain() -> Result<String, TaskError> {
         .ok_or_else(|| at(&path, "toolchain.channel is absent"))
 }
 
-fn find(directory: &Path, name: &str, found: &mut Vec<PathBuf>) -> Result<(), TaskError> {
-    for entry in fs::read_dir(directory).map_err(|error| at(directory, error))? {
-        let entry = entry.map_err(|error| at(directory, error))?;
-        let path = entry.path();
-        let kind = entry.file_type().map_err(|error| at(&path, error))?;
-        if kind.is_dir() {
-            find(&path, name, found)?;
-        } else if kind.is_file() && entry.file_name() == name {
-            found.push(path);
-        }
-    }
-    Ok(())
-}
-
 fn files(directory: &Path, found: &mut Vec<PathBuf>) -> Result<(), TaskError> {
     for entry in fs::read_dir(directory).map_err(|error| at(directory, error))? {
         let entry = entry.map_err(|error| at(directory, error))?;
@@ -176,41 +163,33 @@ fn text(path: &Path) -> Result<&str, TaskError> {
     path.to_str().ok_or_else(|| at(path, "path is not UTF-8"))
 }
 
-fn bootloader(build: &Path) -> Result<PathBuf, TaskError> {
-    let mut found = Vec::new();
-    find(build, "bootloader.bin", &mut found)?;
-    found.sort();
-    let first = found
-        .first()
-        .cloned()
-        .ok_or_else(|| at(build, "the framework built no bootloader"))?;
-    let expected = digest(&first)?;
-    for other in &found {
-        if digest(other)? != expected {
-            return Err(at(other, "bootloader copies differ"));
-        }
-    }
-    Ok(first)
-}
-
-fn generated_settings(build: &Path) -> Result<String, TaskError> {
-    let mut found = Vec::new();
-    find(build, "sdkconfig", &mut found)?;
-    found.retain(|path| {
-        path.parent()
-            .and_then(Path::file_name)
-            .is_some_and(|parent| parent == "out")
-    });
-    match found.as_slice() {
-        [path] => fs::read_to_string(path).map_err(|error| at(path, error)),
-        _ => Err(at(
-            build,
-            format!("expected one generated sdkconfig, found {}", found.len()),
-        )),
+/// The bootloader that the present build of the framework made in its output directory.
+fn bootloader(framework: &Path) -> Result<PathBuf, TaskError> {
+    let path = framework
+        .join("build")
+        .join("bootloader")
+        .join("bootloader.bin");
+    if path.is_file() {
+        Ok(path)
+    } else {
+        Err(at(&path, "the framework built no bootloader"))
     }
 }
 
-fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBuf, TaskError> {
+/// The settings that the present build of the framework generated in its output directory.
+fn generated_settings(framework: &Path) -> Result<String, TaskError> {
+    let path = framework.join("sdkconfig");
+    fs::read_to_string(&path).map_err(|error| at(&path, error))
+}
+
+/// What one firmware build of Cargo leaves: its target directory and the output directory of the framework build that it used.
+struct Built {
+    target_directory: PathBuf,
+    /// The output directory of the build script of the Rust bindings, which Cargo names in its messages.
+    framework: PathBuf,
+}
+
+fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<Built, TaskError> {
     let workspace = fs::canonicalize(WORKSPACE).map_err(|error| at(Path::new(WORKSPACE), error))?;
     let target_directory = workspace.join("target").join(variant.name());
     println!(
@@ -254,10 +233,15 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
     let (subcommand, rest) = operation
         .split_first()
         .ok_or_else(|| TaskError("firmware operation names no Cargo subcommand".to_owned()))?;
-    let status = Command::new("cargo")
+    // The messages go to the pipe, and Cargo still renders each diagnostic on the error stream.
+    let mut child = Command::new("cargo")
         .arg(format!("+{toolchain}"))
         .arg(subcommand)
-        .args(["--locked", "--release"])
+        .args([
+            "--locked",
+            "--release",
+            "--message-format=json-render-diagnostics",
+        ])
         .arg("--target-dir")
         .arg(&target_directory)
         .args(rest)
@@ -271,7 +255,20 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
         )
         .env("ESP_IDF_SYS_EXTRA_COMPONENTS_FILE", &manifest)
         .env("CARGO_WORKSPACE_DIR", &workspace)
-        .status()
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| TaskError(format!("cargo: {error}")))?;
+    let mut framework = None;
+    if let Some(messages) = child.stdout.take() {
+        for line in io::BufReader::new(messages).lines() {
+            let line = line.map_err(|error| TaskError(format!("cargo messages: {error}")))?;
+            if let Some(out_dir) = framework_output(&line) {
+                framework = Some(PathBuf::from(out_dir));
+            }
+        }
+    }
+    let status = child
+        .wait()
         .map_err(|error| TaskError(format!("cargo: {error}")))?;
     if !status.success() {
         return Err(TaskError(format!(
@@ -279,7 +276,16 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
             variant.name()
         )));
     }
-    Ok(target_directory)
+    let framework = framework.ok_or_else(|| {
+        TaskError(format!(
+            "firmware variant {} named no build of the framework",
+            variant.name()
+        ))
+    })?;
+    Ok(Built {
+        target_directory,
+        framework,
+    })
 }
 
 /// The source of a build: the commit of the checkout, with `-dirty` while a file outside the ignore rules differs from it or stands untracked.
@@ -329,13 +335,13 @@ fn save_image(
     release: &Path,
     binary: &str,
     flash: &Flash,
-    merge: bool,
+    framework: Option<&Path>,
     output: &Path,
 ) -> Result<(), TaskError> {
     fs::create_dir_all(IMAGES).map_err(|error| at(Path::new(IMAGES), error))?;
     let revision = format!("{}.{}", LOWEST_REVISION / 100, LOWEST_REVISION % 100);
-    let loader = if merge {
-        Some(bootloader(&release.join("build"))?)
+    let loader = if let Some(framework) = framework {
+        Some(bootloader(framework)?)
     } else {
         None
     };
@@ -370,12 +376,13 @@ fn save_image(
 /// Merges one program into a flash image for the given flash part and checks the result.
 fn merged(
     variant: Variant,
-    release: &Path,
+    built: &Built,
     binary: &str,
     flash: &Flash,
     output: &Path,
 ) -> Result<(), TaskError> {
-    save_image(release, binary, flash, true, output)?;
+    let release = built.target_directory.join(TARGET).join("release");
+    save_image(&release, binary, flash, Some(&built.framework), output)?;
     let bytes = fs::read(output).map_err(|error| at(output, error))?;
     let source = source()?;
     image::check(&bytes, &expectation(variant, flash, Some(&source)))
@@ -389,7 +396,7 @@ fn update_image(
     merged_image: &Path,
 ) -> Result<PathBuf, TaskError> {
     let output = Path::new(IMAGES).join(format!("{PROGRAM}-{}-update.bin", variant.name()));
-    save_image(release, PROGRAM, &DEVICE_FLASH, false, &output)?;
+    save_image(release, PROGRAM, &DEVICE_FLASH, None, &output)?;
     let app = fs::read(&output).map_err(|error| at(&output, error))?;
     let merged = fs::read(merged_image).map_err(|error| at(merged_image, error))?;
     let source = source()?;
@@ -403,12 +410,11 @@ fn update_image(
 }
 
 fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
-    let target_directory = cargo(variant, toolchain, &["build", "--bin", BINARY])?;
-    let release = target_directory.join(TARGET).join("release");
-    let build = release.join("build");
+    let built = cargo(variant, toolchain, &["build", "--bin", BINARY])?;
+    let release = built.target_directory.join(TARGET).join("release");
     let executable = release.join(BINARY);
     let output = Path::new(IMAGES).join(format!("{}.bin", variant.name()));
-    merged(variant, &release, BINARY, &DEVICE_FLASH, &output)?;
+    merged(variant, &built, BINARY, &DEVICE_FLASH, &output)?;
     let pins = pin_settings().map(|(key, pin)| (key, pin.to_string()));
     let stack = MAIN_STACK_BYTES.to_string();
     let required: Vec<(&str, &str)> = REQUIRED_SETTINGS
@@ -417,9 +423,9 @@ fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
         .chain(pins.iter().map(|(key, pin)| (*key, pin.as_str())))
         .chain([(MAIN_STACK_SETTING, stack.as_str())])
         .collect();
-    if let Some((key, value)) = unmet_setting(&generated_settings(&build)?, &required) {
+    if let Some((key, value)) = unmet_setting(&generated_settings(&built.framework)?, &required) {
         return Err(at(
-            &build,
+            &built.framework,
             format!("generated sdkconfig lacks {key}={value}"),
         ));
     }
@@ -456,12 +462,11 @@ fn one(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
 
 /// Builds the device program of one variant into its image and rejects a forbidden symbol.
 fn device_program(variant: Variant, toolchain: &str) -> Result<(), TaskError> {
-    let release = cargo(variant, toolchain, &["build", "--bin", PROGRAM])?
-        .join(TARGET)
-        .join("release");
+    let built = cargo(variant, toolchain, &["build", "--bin", PROGRAM])?;
+    let release = built.target_directory.join(TARGET).join("release");
     let executable = release.join(PROGRAM);
     let output = Path::new(IMAGES).join(format!("{PROGRAM}-{}.bin", variant.name()));
-    merged(variant, &release, PROGRAM, &DEVICE_FLASH, &output)?;
+    merged(variant, &built, PROGRAM, &DEVICE_FLASH, &output)?;
     let update = update_image(variant, &release, &output)?;
     let linked = fs::read(&executable).map_err(|error| at(&executable, error))?;
     let object = object::File::parse(linked.as_slice()).map_err(|error| at(&executable, error))?;
@@ -699,11 +704,10 @@ pub fn probe() -> Result<(), TaskError> {
     let emulator = emulator()?;
     let toolchain = toolchain()?;
     let variant = Variant::Emulator;
-    let target_directory = cargo(variant, &toolchain, &["build", "--bin", PROBE_BINARY])?;
-    let release = target_directory.join(TARGET).join("release");
+    let built = cargo(variant, &toolchain, &["build", "--bin", PROBE_BINARY])?;
     let image = Path::new(IMAGES).join("probe.bin");
     let transcript = Path::new(IMAGES).join("probe.log");
-    merged(variant, &release, PROBE_BINARY, &EMULATED_FLASH, &image)?;
+    merged(variant, &built, PROBE_BINARY, &EMULATED_FLASH, &image)?;
     let fuses = Path::new(IMAGES).join("probe-fuses.bin");
     let run = emulate(&emulator, &image, &fuses, &transcript, settled)?;
     let observation =
@@ -736,12 +740,10 @@ pub fn probe() -> Result<(), TaskError> {
     if let RadioStart::Failed(error) = &observation.radio_again {
         println!("phase=probe radio_again_error=\"{error}\"");
     }
-    let release = cargo(variant, &toolchain, &["build", "--bin", PROGRAM])?
-        .join(TARGET)
-        .join("release");
+    let built = cargo(variant, &toolchain, &["build", "--bin", PROGRAM])?;
     let image = Path::new(IMAGES).join(format!("{PROGRAM}-probe.bin"));
     let transcript = Path::new(IMAGES).join(format!("{PROGRAM}-probe.log"));
-    merged(variant, &release, PROGRAM, &EMULATED_FLASH, &image)?;
+    merged(variant, &built, PROGRAM, &EMULATED_FLASH, &image)?;
     let run = emulate_console(&emulator, &image, &fuses, &transcript, device_settled)?;
     let device = device_verdict(&run.transcript, TASKS_FUTURE_BYTES)
         .map_err(|fault| run.fault(&transcript, fault))?;
