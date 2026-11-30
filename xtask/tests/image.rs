@@ -1,6 +1,7 @@
 use device_core::update::{self, Field, Revision};
 use xtask::image::{
-    BOOTLOADER_OFFSET, Expectation, FLASH_BYTES, ImageFault, Part, check, check_update,
+    BOOTLOADER_OFFSET, Expectation, FLASH_BYTES, ImageFault, Part, check, check_update, source,
+    source_mark,
 };
 
 const TABLE: usize = 0x8000;
@@ -8,12 +9,22 @@ const APP: usize = 0x11_0000;
 const ESP32P4: u16 = 0x0012;
 const ESP32S3: u16 = 0x0009;
 const EMULATED_FLASH_BYTES: usize = 16 * 1024 * 1024;
+const SOURCE: &str = "0123456789ab";
 const EXPECTATION: Expectation<'static> = Expectation {
     flash_bytes: FLASH_BYTES,
     partition_table_offset: TABLE,
     lowest_revision: 300,
     framework: "v5.5.6",
+    source: Some(SOURCE),
 };
+
+/// The descriptor segment and a segment that holds the mark of a source, as the linker places them.
+fn app_with(mark: &[u8]) -> Vec<u8> {
+    let mut data = vec![0x5A_u8; 40];
+    data.extend_from_slice(mark);
+    data.extend_from_slice(b"knob started boot_key_high=");
+    firmware_image(ESP32P4, 300, &[descriptor("v5.5.6"), data])
+}
 
 fn firmware_image(chip: u16, revision: u16, segments: &[Vec<u8>]) -> Vec<u8> {
     let mut bytes = vec![0_u8; 24];
@@ -62,7 +73,7 @@ impl Layout {
             bytes: FLASH_BYTES,
             bootloader: firmware_image(ESP32P4, 300, &[vec![0; 64]]),
             table: Vec::from([partition(1, 0x9000), partition(0, APP)]),
-            app: firmware_image(ESP32P4, 300, &[descriptor("v5.5.6")]),
+            app: app_with(source_mark(SOURCE).as_bytes()),
         }
     }
 
@@ -86,6 +97,69 @@ fn place(image: &mut [u8], offset: usize, bytes: &[u8]) {
 #[test]
 fn a_consistent_image_is_accepted() {
     assert_eq!(check(&Layout::valid().build(), &EXPECTATION), Ok(()));
+}
+
+#[test]
+fn the_app_names_the_source_of_the_build() {
+    let mut layout = Layout::valid();
+    assert_eq!(source(&layout.build()), Some(SOURCE.to_owned()));
+    for stale in ["fedcba987654", "0123456789ab-dirty", "unknown"] {
+        layout.app = app_with(source_mark(stale).as_bytes());
+        assert_eq!(
+            check(&layout.build(), &EXPECTATION),
+            Err(ImageFault::Source {
+                actual: stale.to_owned()
+            }),
+            "{stale}"
+        );
+        let any = Expectation {
+            source: None,
+            ..EXPECTATION
+        };
+        assert_eq!(check(&layout.build(), &any), Ok(()), "{stale}");
+    }
+}
+
+#[test]
+fn an_app_without_a_whole_mark_of_its_source_is_rejected() {
+    let unended = [b"knob-source=".as_slice(), &[b'a'; 80]].concat();
+    for mark in [
+        b"".as_slice(),
+        b"knob-source=;",
+        &unended,
+        b"knob-source=0123 56;",
+    ] {
+        let layout = Layout {
+            app: app_with(mark),
+            ..Layout::valid()
+        };
+        assert_eq!(
+            check(&layout.build(), &EXPECTATION),
+            Err(ImageFault::NoSource),
+            "{}",
+            String::from_utf8_lossy(mark)
+        );
+    }
+}
+
+#[test]
+fn two_marks_of_different_sources_are_rejected() {
+    let both = [
+        source_mark(SOURCE).into_bytes(),
+        vec![0; 8],
+        source_mark("fedcba987654").into_bytes(),
+    ]
+    .concat();
+    let layout = Layout {
+        app: app_with(&both),
+        ..Layout::valid()
+    };
+    assert_eq!(
+        check(&layout.build(), &EXPECTATION),
+        Err(ImageFault::Source {
+            actual: "fedcba987654".to_owned()
+        })
+    );
 }
 
 #[test]

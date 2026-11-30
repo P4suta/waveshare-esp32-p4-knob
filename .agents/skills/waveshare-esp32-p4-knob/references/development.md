@@ -100,6 +100,10 @@ A fault other than a truncation holds for every image that starts with the check
 A caller can refuse an image of another chip from its first 24 bytes for that reason.
 The image check of `xtask` reads the app of each merged image through the same check.
 It still requires the lowest revision of the build and the framework release of the variant.
+Each firmware build takes the mark `knob-source=COMMIT;` through `KNOB_SOURCE_MARK`, where the commit gets `-dirty` while a tracked file differs from it.
+Each program prints the commit at its start, and the image check refuses an app without a whole mark or with a mark of another source.
+The framework fills the version of the descriptor once at its first configuration and keeps it through later builds.
+The defaults fix that version to `knob`, and the mark names the source instead.
 The transfer of the update module takes the chunks of an image in order up to the length that a host opened.
 It refuses an opened length below the 288 checked bytes, so each whole image has passed the check.
 It refuses a chunk elsewhere than at the end of the bytes so far, then a chunk past the opened length, then a first chunk that fails the check.
@@ -356,8 +360,10 @@ A send orders one numbered report and waits up to 5 s for the thread to answer w
 The profile returns after the confirmation event of the stack over Bluetooth Low Energy, and after the stack queued the report over Classic Bluetooth.
 The profile ignores the status of that event, so the callback of the stack keeps the status before it hands the event to the profile.
 A report counts as taken when the status names a sent notification or one that the stack queued on a channel that became congested.
-The stack drops a notification on a channel that was already congested and names that drop as busy, and the confirmation rule of the board crate counts each other status as a refusal.
-The thread offers a refused report again every 10 ms for up to 250 ms while its host stays connected, because a congested stack refuses or drops a notification for a moment.
+The stack drops a notification on a channel that was already congested and names that drop as busy.
+The confirmation rule of the board crate counts each other status as a refusal.
+The thread offers a refused report again every 10 ms for up to 250 ms while its host stays connected.
+A congested stack refuses or drops a notification for a moment.
 A report that the stack still refuses, a full queue, and a missing answer count as lost.
 The thread skips a report whose wait ran out, unless the input profile already holds it, and a held one can still reach the host after the loss.
 The link rule of the board crate then shows a down and an up while the thread holds the link.
@@ -499,7 +505,8 @@ The first start of the stream creates the pixel panel of the link and then runs 
 That init starts the transfer, the video mode, and the pixel output of the bridge, as the publisher driver does after its commands.
 The hardware layer offers the init for a control panel alone, so the foreign module `display.rs` calls it on the pixel panel.
 A pixel panel that fails to start takes the bus with it, and a present refuses a frame without its full length.
-A present draws the frame into the frame of the link and looks for the end of the copy every 250 µs between waits of the clock, so the wait blocks no other task.
+A present draws the frame into the frame of the link and looks for the end of the copy every 250 µs between waits of the clock.
+The wait blocks no other task.
 A copy that outlasts 100 ms faults the present, and the copy rule of the board crate keeps the frame empty for the display task until each copy ends.
 No write and no second copy then meet the copy that still runs, and the display task starts the panel again after its pause.
 The vendored hardware layer offers the look at the end of a copy that never waits.
@@ -838,7 +845,8 @@ It also runs the pin binding check, the peripheral registry gate, the simulator 
 `mise x -- just sim` opens the simulator window, and `mise x -- just sim --help` lists its options.
 `mise x -- just sim --browser 127.0.0.1:8466` runs the same loop behind a server on that loopback address, and a browser opens `http://127.0.0.1:8466/`.
 The page draws the device as a ring around the round panel with the side keys beside it, and lists each output line, as the [browser decision record](../../../../docs/adr/show-the-simulator-in-a-browser-through-a-loopback-server.md) states.
-A drag around the ring turns the knob by one detent for each 18 degrees, a judgment until a device session counts the detents, and the wheel over the device turns it too.
+A drag around the ring turns the knob by one detent for each 18 degrees, and the wheel over the device turns it too.
+The 18 degrees stay a judgment until a device session counts the detents.
 A press, a hold, or a drag on the panel reaches it as a contact, and a ring under the pointer shows the contact until the lift.
 Buttons in the disclosure `More inputs` give each turn, `Tap`, and `Swipe` without a path gesture, as [success criterion 2.5.1](https://www.w3.org/TR/WCAG22/#pointer-gestures) asks of path-based gestures.
 The character keys act only while the device has focus, as [success criterion 2.1.4](https://www.w3.org/TR/WCAG22/#character-key-shortcuts) permits, and the output list takes the [`log` role](https://www.w3.org/TR/wai-aria-1.2/#log).

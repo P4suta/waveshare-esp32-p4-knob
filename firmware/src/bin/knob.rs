@@ -190,6 +190,7 @@ const QUIET_TARGETS: [(&str, LevelFilter); 3] = [
 
 fn main() {
     esp_idf_svc::sys::link_patches();
+    println!("knob source={}", p4knob_firmware::source());
     let logger = esp_idf_svc::log::init_from_esp_idf();
     for (target, level) in QUIET_TARGETS {
         if let Err(error) = logger.filter().set_target_level(target, level) {

@@ -29,12 +29,61 @@ impl fmt::Display for Part {
     }
 }
 
+/// The bytes before the source of a build in the mark that the firmware build hands each program.
+pub const SOURCE_PREFIX: &str = "knob-source=";
+/// The byte after the source in the mark.
+pub const SOURCE_END: char = ';';
+/// The most bytes of a source in a mark.
+const SOURCE_MOST: usize = 64;
+
 #[derive(Debug, Clone, Copy)]
 pub struct Expectation<'a> {
     pub flash_bytes: usize,
     pub partition_table_offset: usize,
     pub lowest_revision: u16,
     pub framework: &'a str,
+    /// The source that each mark in the app has to name, or none when any one source passes.
+    pub source: Option<&'a str>,
+}
+
+/// The mark of a source that the firmware build hands each program through `KNOB_SOURCE_MARK`.
+#[must_use]
+pub fn source_mark(source: &str) -> String {
+    format!("{SOURCE_PREFIX}{source}{SOURCE_END}")
+}
+
+/// Whether a byte belongs to a source, as `git` names a commit and a changed tree.
+const fn is_source_byte(byte: u8) -> bool {
+    byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
+}
+
+/// The sources that the marks of an image name, in their order, or none when a mark lacks its end.
+fn marks(image: &[u8]) -> Option<Vec<&str>> {
+    let prefix = SOURCE_PREFIX.as_bytes();
+    let mut found = Vec::new();
+    let mut rest = image;
+    while let Some(at) = rest
+        .windows(prefix.len())
+        .position(|window| window == prefix)
+    {
+        let after = rest.get(at + prefix.len()..)?;
+        let length = after
+            .iter()
+            .take(SOURCE_MOST + 1)
+            .position(|byte| !is_source_byte(*byte))?;
+        if length == 0 || after.get(length) != Some(&(SOURCE_END as u8)) {
+            return None;
+        }
+        found.push(core::str::from_utf8(after.get(..length)?).ok()?);
+        rest = after.get(length..)?;
+    }
+    Some(found)
+}
+
+/// The source that the first mark of an image names, when its marks are whole.
+#[must_use]
+pub fn source(image: &[u8]) -> Option<String> {
+    marks(image)?.first().map(|source| (*source).to_owned())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -74,6 +123,12 @@ pub enum ImageFault {
     UpdateExceedsSlot {
         length: usize,
         slot: usize,
+    },
+    /// The app holds no mark of its source, or a mark without its end.
+    NoSource,
+    /// A mark of the app names another source than the build.
+    Source {
+        actual: String,
     },
 }
 
@@ -115,6 +170,14 @@ impl fmt::Display for ImageFault {
             Self::UpdateExceedsSlot { length, slot } => write!(
                 formatter,
                 "update image of {length} bytes exceeds the app slot of {slot} bytes"
+            ),
+            Self::NoSource => write!(
+                formatter,
+                "app holds no whole mark `{SOURCE_PREFIX}SOURCE{SOURCE_END}` of its source"
+            ),
+            Self::Source { actual } => write!(
+                formatter,
+                "app names source `{actual}` instead of the source of the build"
             ),
         }
     }
@@ -250,6 +313,19 @@ pub fn check(image: &[u8], expectation: &Expectation<'_>) -> Result<(), ImageFau
     if app.framework() != expectation.framework {
         return Err(ImageFault::Framework {
             actual: app.framework().to_owned(),
+        });
+    }
+    let image_app = image
+        .get(first_app(image, expectation.partition_table_offset)?..)
+        .unwrap_or_default();
+    let named = marks(image_app)
+        .filter(|named| !named.is_empty())
+        .ok_or(ImageFault::NoSource)?;
+    if let Some(expected) = expectation.source
+        && let Some(other) = named.iter().find(|source| **source != expected)
+    {
+        return Err(ImageFault::Source {
+            actual: (*other).to_owned(),
         });
     }
     Ok(())

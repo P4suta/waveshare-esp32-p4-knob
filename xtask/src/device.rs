@@ -35,6 +35,8 @@ const TARGET: &str = "riscv32imafc-esp-espidf";
 const BINARY: &str = "bringup";
 /// The program that runs the device tasks.
 const PROGRAM: &str = "knob";
+/// The variable that hands each firmware build the mark of its source.
+const SOURCE_VARIABLE: &str = "KNOB_SOURCE_MARK";
 /// The setting of the generated configuration that has to carry the main stack of the board crate.
 const MAIN_STACK_SETTING: &str = "CONFIG_ESP_MAIN_TASK_STACK_SIZE";
 const IMAGES: &str = "target/firmware";
@@ -101,7 +103,10 @@ const WRAPPED_SYMBOLS: [&str; 4] = [
 /// The init of the pixel panel starts the transfer, the video mode, and the pixel output of the display link, which the publisher driver runs after its commands.
 const PROGRAM_SYMBOLS: [&str; 1] = ["esp_lcd_panel_init"];
 /// The settings that the generated configuration has to carry, beside the pins that the board crate owns.
-const REQUIRED_SETTINGS: [(&str, &str); 18] = [
+const REQUIRED_SETTINGS: [(&str, &str); 20] = [
+    // The descriptor names the program alone, and the mark of each program names its source.
+    ("CONFIG_APP_PROJECT_VER_FROM_CONFIG", "y"),
+    ("CONFIG_APP_PROJECT_VER", "\"knob\""),
     ("CONFIG_BT_BLE_SMP_ENABLE", "y"),
     ("CONFIG_BT_CLASSIC_ENABLED", "y"),
     ("CONFIG_BT_HID_DEVICE_ENABLED", "y"),
@@ -252,6 +257,7 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
         .arg(&target_directory)
         .args(rest)
         .current_dir(&workspace)
+        .env(SOURCE_VARIABLE, image::source_mark(&source()?))
         .env("RUSTUP_TOOLCHAIN", toolchain)
         .env("ESP_IDF_VERSION", variant.framework())
         .env(
@@ -271,13 +277,45 @@ fn cargo(variant: Variant, toolchain: &str, operation: &[&str]) -> Result<PathBu
     Ok(target_directory)
 }
 
-/// What the images of a variant on a flash part have to show.
-fn expectation(variant: Variant, flash: &Flash) -> Expectation<'static> {
+/// The source of a build: the commit of the checkout, with `-dirty` while a tracked file differs from it.
+///
+/// The framework names a source in the app descriptor only from its first configuration, so each program carries this mark instead.
+fn source() -> Result<String, TaskError> {
+    let commit = git(&["rev-parse", "--short=12", "HEAD"])?;
+    let changed = git(&["status", "--porcelain", "--untracked-files=no"])?;
+    Ok(if changed.is_empty() {
+        commit
+    } else {
+        format!("{commit}-dirty")
+    })
+}
+
+/// The trimmed output of one `git` command in the checkout.
+fn git(arguments: &[&str]) -> Result<String, TaskError> {
+    let output = Command::new("git")
+        .args(arguments)
+        .output()
+        .map_err(|error| TaskError(format!("git: {error}")))?;
+    if !output.status.success() {
+        return Err(TaskError(format!(
+            "git {} failed: {}",
+            arguments.join(" "),
+            output.status
+        )));
+    }
+    String::from_utf8(output.stdout)
+        .map(|text| text.trim().to_owned())
+        .map_err(|error| TaskError(format!("git output: {error}")))
+}
+
+/// What the images of a variant on a flash part have to show, with the source that each mark has to name.
+fn expectation<'a>(variant: Variant, flash: &Flash, source: Option<&'a str>) -> Expectation<'a> {
     Expectation {
         flash_bytes: flash.bytes,
         partition_table_offset: PARTITION_TABLE_OFFSET,
         lowest_revision: LOWEST_REVISION,
         framework: variant.framework(),
+        source,
     }
 }
 
@@ -334,7 +372,9 @@ fn merged(
 ) -> Result<(), TaskError> {
     save_image(release, binary, flash, true, output)?;
     let bytes = fs::read(output).map_err(|error| at(output, error))?;
-    image::check(&bytes, &expectation(variant, flash)).map_err(|fault| at(output, fault))
+    let source = source()?;
+    image::check(&bytes, &expectation(variant, flash, Some(&source)))
+        .map_err(|fault| at(output, fault))
 }
 
 /// Writes the app image of the device program that `knobctl update` sends and compares it with the merged image.
@@ -347,8 +387,13 @@ fn update_image(
     save_image(release, PROGRAM, &DEVICE_FLASH, false, &output)?;
     let app = fs::read(&output).map_err(|error| at(&output, error))?;
     let merged = fs::read(merged_image).map_err(|error| at(merged_image, error))?;
-    image::check_update(&app, &merged, &expectation(variant, &DEVICE_FLASH))
-        .map_err(|fault| at(&output, fault))?;
+    let source = source()?;
+    image::check_update(
+        &app,
+        &merged,
+        &expectation(variant, &DEVICE_FLASH, Some(&source)),
+    )
+    .map_err(|fault| at(&output, fault))?;
     Ok(output)
 }
 
@@ -733,16 +778,13 @@ pub fn flash(port: &str, variant: &str) -> Result<(), TaskError> {
             format!("{error}; run mise x -- just firmware {}", variant.name()),
         )
     })?;
-    image::check(
-        &bytes,
-        &Expectation {
-            flash_bytes: DEVICE_FLASH.bytes,
-            partition_table_offset: PARTITION_TABLE_OFFSET,
-            lowest_revision: LOWEST_REVISION,
-            framework: variant.framework(),
-        },
-    )
-    .map_err(|fault| at(&image, fault))?;
+    image::check(&bytes, &expectation(variant, &DEVICE_FLASH, None))
+        .map_err(|fault| at(&image, fault))?;
+    println!(
+        "phase=flash image={} source={}",
+        image.display(),
+        image::source(&bytes).unwrap_or_default()
+    );
     let borrowed: Vec<&str> = arguments.iter().map(String::as_str).collect();
     run("espflash", &borrowed)
 }

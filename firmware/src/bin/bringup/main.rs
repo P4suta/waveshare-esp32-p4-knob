@@ -243,6 +243,7 @@ fn console(bench: &mut Bench<impl AudioStream>) {
 fn main() {
     esp_idf_svc::sys::link_patches();
     esp_idf_svc::log::EspLogger::initialize_default();
+    println!("bringup source={}", p4knob_firmware::source());
     match start() {
         Ok(mut bench) => console(&mut bench),
         Err(error) => log::error!("bring-up failed to start: {error}"),

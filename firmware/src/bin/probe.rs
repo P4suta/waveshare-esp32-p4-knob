@@ -116,6 +116,7 @@ fn display_clock(link: DSI<'static>) -> Result<(), EspError> {
 fn main() {
     esp_idf_svc::sys::link_patches();
     println!("probe started");
+    println!("probe source={}", p4knob_firmware::source());
     let chip = ChipReport::read();
     println!("probe chip cores={} revision={}", chip.cores, chip.revision);
     let started = time::now();

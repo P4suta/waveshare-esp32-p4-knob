@@ -49,7 +49,8 @@ Keep the files outside `target`, because `cargo clean` removes that directory.
 mise x -- just flash PORT
 ```
 
-The recipe checks the image as the firmware gate does and writes all 32 MB at `0x0`.
+The recipe checks the image as the firmware gate does, prints the commit of its source as `source=`, and writes all 32 MB at `0x0`.
+The program prints the same commit as `knob source=` at its start, with `-dirty` when the build saw a changed tracked file.
 The write replaces the factory firmware and the stored settings.
 A second argument such as `radio-b` or `idf61` writes another variant.
 The flasher resets the chip into its serial bootloader through the bridge.
@@ -204,7 +205,7 @@ Write each character that the editor shows differently, because no source confir
 
 ## Update over the cable
 
-Commit a change and run the firmware gate again, so the new image names another version than the written one.
+Commit a change and run the firmware gate again, so the new image names another source than the written one.
 The gate writes `target/firmware/knob-radio-a-update.bin`, the app image that an update sends.
 In the USB orientation, find the port of the device with `mise x -- espflash list-ports`, and run the update.
 
@@ -219,7 +220,7 @@ Wait ten seconds and flip the plug to the console side.
 The boot log of the framework names the `App version` and the `ELF file SHA256` of the running image.
 Write both, and the line `knob image` that follows the status statements, which reads `state=valid confirmed=no` after a confirmed update.
 No device has printed that line after an update, so it stays an inference from the update API and the bootloader source.
-A version of the image before points at a rollback, and the device record keeps the boot log for that case.
+A source of the image before points at a rollback, and the device record keeps the boot log for that case.
 
 ## Network credentials from the Mac
 
