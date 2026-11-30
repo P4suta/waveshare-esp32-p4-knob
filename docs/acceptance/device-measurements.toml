@@ -200,3 +200,10 @@ command = "espflash write-bin of the device image, then mise x -- just knobctl -
 firmware = "15bc459-dirty running, image of 956b9fb sent, the program run from PSRAM"
 observed = "The start log showed 32 MB of PSRAM, of which the heap took 28,992 KiB, and the coprocessor started. The update wrote 3,964,496 bytes in about 52 s, and the user saw no blue flash during the writes. The panel showed one blue frame right before the restart at the end of the update."
 verdict = "pass: the panel holds its frame through the writes of an update; the blue frame at the restart goes to issue 206"
+
+[[observation]]
+date = "2026-12-01"
+command = "mise x -- just knobctl --port PORT apply PROFILE 0 with the exported profile of slot 0, then mise x -- just knobctl --port PORT update target/hold/cce4de3-update.bin, while the user watched the panel"
+firmware = "cce4de3, radio-a"
+observed = "The profile write restarted the device about 04:47:01, and the update restarted it at its end about 04:48:25. The user saw no blue frame at either restart, and the device answered knobctl status after each."
+verdict = "pass: the reset of the panel at each restart of the program keeps the blue frame away"
