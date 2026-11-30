@@ -1190,6 +1190,11 @@ The profile action of local issue 175 changed covered files, so the four suites 
 Every suite passed in 17 containers.
 The later commits left the covered files as they were, and `mise x -- just check-assurance` accepted the four receipts.
 The survey over every mutant of the core still waits for its permission, so no run has covered the mutants of the profile action outside the suite.
+A review of the profile action found that the core task handed its slot to the selection signal, which it reads only once no event waits.
+An event that waited behind the action would then have run under the earlier profile and counted its slot from the earlier one.
+The violated contract was the profile action, which selects from the slot in use and lets go of every key before a later event.
+The core task now takes the slot before it reads the next event.
+The bench input task yields between two events, so the runtime case of two queued steps passed before the change as well, and the repair rests on the poll order of the selection.
 
 ## Completion before device delivery
 

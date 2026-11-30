@@ -2443,6 +2443,36 @@ fn a_profile_action_selects_the_next_filled_slot_and_takes_its_home() -> io::Res
     Ok(())
 }
 
+/// A profile whose clockwise step selects the next filled slot.
+fn stepping() -> Profile {
+    let layer =
+        Layer::new(label("Step")).bind(Trigger::Clockwise, Action::Profile(ProfileChange::Next));
+    Profile::new(label("Stepping"), &[layer], &[], 0)
+        .unwrap_or_else(|fault| unreachable!("the stepping profile is valid: {fault:?}"))
+}
+
+#[test]
+fn two_queued_profile_steps_select_two_slots_in_turn() -> io::Result<()> {
+    bench!(rig, bench, stepping(), |rig| {
+        rig.profiles.put(1, &stepping());
+        rig.profiles.put(2, &second());
+    });
+    bench.link(true)?;
+    bench.advance_us(CONTROLLER_START_US)?;
+    bench.detent_during_a_stall(Turn::Clockwise)?;
+    bench.detent_during_a_stall(Turn::Clockwise)?;
+    bench.settle()?;
+    bench.advance_us(200_000)?;
+    bench.host(Incoming::Arrive)?;
+    bench.host_sends(&Message::Hello)?;
+    assert_eq!(
+        bench.host_heard(),
+        [welcome(2, [true, true, true, false])],
+        "the second step ran under the profile that the first one selected"
+    );
+    Ok(())
+}
+
 /// A profile whose tap and clockwise step ask the host to run a command, and whose other step turns the volume down.
 fn hosting() -> Profile {
     let layer = Layer::new(label("Host"))

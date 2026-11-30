@@ -267,100 +267,110 @@ async fn app_task(
     // The reads of the sampler at the reading before, so the next reading divides their growth by the time between the two.
     let mut reads_before: Option<Counted> = None;
     let mut listening = false;
+    // The slot that a profile action of the last transition selected, which goes before any event that waits.
+    let mut owed: Option<u8> = None;
     loop {
-        let (event, selected) = match select4(
-            system.events.receive(),
-            system.selections.wait(),
-            system.volumes.wait(),
-            system.reports.wait(),
-        )
-        .await
-        {
-            Either4::First(event) => {
-                // The counters change with each report, frame, and sound, so a tick reads them once a second, and they draw only while their sheet shows.
-                if let Event::Tick(at) = event
-                    && at >= next_count
-                {
-                    next_count = Micros(at.0.saturating_add(COUNT_PERIOD_US));
-                    // The reading of the microphones covers the second since the last tick, so the tick takes its peaks.
-                    let microphones = system.microphones.get();
-                    system.microphones.set(microphones.without_peaks());
-                    let kept = program.counters();
-                    let reads = Counted {
-                        at,
-                        count: kept.reads,
-                    };
-                    let read_rate = reads_before.and_then(|before| per_second(before, reads));
-                    reads_before = Some(reads);
-                    let read = Counters {
-                        usb: usb.counters(),
-                        link: system.link.get(),
-                        audio: system.audio.get(),
-                        microphones,
-                        program: ProgramReading {
-                            start: Some(program.start()),
-                            read_rate,
-                            lost: kept.lost,
-                            repairs: kept.repairs,
-                            panel_starts: system.panel_starts.get(),
-                            stack_free: kept.stack_free,
-                        },
-                        wifi: system.wifi.get(),
-                        broker: system.broker.get(),
-                        gauges: system.gauges.get(),
-                    };
-                    let view = app.view();
-                    let shown = (read.usb != counters.usb && view == View::Sheet(Sheet::Usb))
-                        || (read.link != counters.link && view == View::Sheet(Sheet::Link))
-                        || (read.audio != counters.audio && view == View::Sheet(Sheet::Audio))
-                        || (read.microphones != counters.microphones
-                            && view == View::Sheet(Sheet::Microphones))
-                        || (read.program != counters.program
-                            && view == View::Sheet(Sheet::Program))
-                        || ((read.wifi != counters.wifi || read.broker != counters.broker)
-                            && view == View::Sheet(Sheet::Wifi))
-                        || (read.gauges != counters.gauges && view == View::Sheet(Sheet::Gauges));
-                    counters = read;
-                    if shown {
-                        system.scene.signal(scene(
-                            &app,
-                            active,
-                            volume,
-                            report,
-                            counters,
-                            card_answer,
-                        ));
+        let (event, selected) = if let Some(slot) = owed.take() {
+            active = slot;
+            system.active.set(slot);
+            (Event::Selected, true)
+        } else {
+            match select4(
+                system.events.receive(),
+                system.selections.wait(),
+                system.volumes.wait(),
+                system.reports.wait(),
+            )
+            .await
+            {
+                Either4::First(event) => {
+                    // The counters change with each report, frame, and sound, so a tick reads them once a second, and they draw only while their sheet shows.
+                    if let Event::Tick(at) = event
+                        && at >= next_count
+                    {
+                        next_count = Micros(at.0.saturating_add(COUNT_PERIOD_US));
+                        // The reading of the microphones covers the second since the last tick, so the tick takes its peaks.
+                        let microphones = system.microphones.get();
+                        system.microphones.set(microphones.without_peaks());
+                        let kept = program.counters();
+                        let reads = Counted {
+                            at,
+                            count: kept.reads,
+                        };
+                        let read_rate = reads_before.and_then(|before| per_second(before, reads));
+                        reads_before = Some(reads);
+                        let read = Counters {
+                            usb: usb.counters(),
+                            link: system.link.get(),
+                            audio: system.audio.get(),
+                            microphones,
+                            program: ProgramReading {
+                                start: Some(program.start()),
+                                read_rate,
+                                lost: kept.lost,
+                                repairs: kept.repairs,
+                                panel_starts: system.panel_starts.get(),
+                                stack_free: kept.stack_free,
+                            },
+                            wifi: system.wifi.get(),
+                            broker: system.broker.get(),
+                            gauges: system.gauges.get(),
+                        };
+                        let view = app.view();
+                        let shown = (read.usb != counters.usb && view == View::Sheet(Sheet::Usb))
+                            || (read.link != counters.link && view == View::Sheet(Sheet::Link))
+                            || (read.audio != counters.audio && view == View::Sheet(Sheet::Audio))
+                            || (read.microphones != counters.microphones
+                                && view == View::Sheet(Sheet::Microphones))
+                            || (read.program != counters.program
+                                && view == View::Sheet(Sheet::Program))
+                            || ((read.wifi != counters.wifi || read.broker != counters.broker)
+                                && view == View::Sheet(Sheet::Wifi))
+                            || (read.gauges != counters.gauges
+                                && view == View::Sheet(Sheet::Gauges));
+                        counters = read;
+                        if shown {
+                            system.scene.signal(scene(
+                                &app,
+                                active,
+                                volume,
+                                report,
+                                counters,
+                                card_answer,
+                            ));
+                        }
                     }
+                    (event, false)
                 }
-                (event, false)
-            }
-            Either4::Second(slot) => {
-                if slots.get(slot).is_none() {
+                Either4::Second(slot) => {
+                    if slots.get(slot).is_none() {
+                        continue;
+                    }
+                    active = slot;
+                    system.active.set(slot);
+                    (Event::Selected, true)
+                }
+                Either4::Third(percent) => {
+                    volume = Some(percent);
+                    system
+                        .scene
+                        .signal(scene(&app, active, volume, report, counters, card_answer));
                     continue;
                 }
-                active = slot;
-                system.active.set(slot);
-                (Event::Selected, true)
-            }
-            Either4::Third(percent) => {
-                volume = Some(percent);
-                system
-                    .scene
-                    .signal(scene(&app, active, volume, report, counters, card_answer));
-                continue;
-            }
-            Either4::Fourth(read) => {
-                // The answers change with each reading, so they draw a frame only while their sheet shows.
-                let shown = read.battery != report.battery
-                    || (read.answers != report.answers && app.view() == View::Sheet(Sheet::Bus));
-                report = read;
-                if !shown {
+                Either4::Fourth(read) => {
+                    // The answers change with each reading, so they draw a frame only while their sheet shows.
+                    let shown = read.battery != report.battery
+                        || (read.answers != report.answers
+                            && app.view() == View::Sheet(Sheet::Bus));
+                    report = read;
+                    if !shown {
+                        continue;
+                    }
+                    system
+                        .scene
+                        .signal(scene(&app, active, volume, report, counters, card_answer));
                     continue;
                 }
-                system
-                    .scene
-                    .signal(scene(&app, active, volume, report, counters, card_answer));
-                continue;
             }
         };
         if matches!(event, Event::LinkUp | Event::LinkDown) {
@@ -384,8 +394,8 @@ async fn app_task(
                 .select
                 .and_then(|change| profile::chosen(slots.filled(), active, change))
             {
-                // The slot takes the way of a selection from a host, so the next round lets go of every key first.
-                system.selections.signal(slot);
+                // The next round takes the slot before any event that waits, as a selection from a host, so it lets go of every key first.
+                owed = Some(slot);
             }
             if let Some(event) = effects.dial {
                 // A full queue drops the detent or the press, as it drops a host action.

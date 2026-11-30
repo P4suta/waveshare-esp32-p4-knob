@@ -164,6 +164,7 @@ cases = [
   "a_selection_of_a_profile_with_the_shown_home_draws_the_new_profile",
   "a_selection_of_an_empty_slot_changes_nothing",
   "a_profile_action_selects_the_next_filled_slot_and_takes_its_home",
+  "two_queued_profile_steps_select_two_slots_in_turn",
   "a_host_action_reaches_the_host_and_never_a_later_one",
   "a_burst_of_host_actions_without_a_host_holds_no_report",
   "a_frame_cut_by_a_departure_leaves_no_trace_in_the_next_frame",

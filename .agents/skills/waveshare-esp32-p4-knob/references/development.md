@@ -653,6 +653,7 @@ The close of the `PWR` key has a signal of its own, and the serial task sends it
 The core task reads the gauges on its tick of one second and signals a scene for them only while the sheet `Gauges` shows.
 A selection of a filled slot reaches the core task, which takes the profile of that slot from the next event and shows the slot in each scene.
 A profile action of the core reaches the same selection, after the slot rule of the core turns the change, the filled slots, and the active slot into a slot.
+The core task takes that slot before it reads the next event, so each event that waits runs under the selected profile.
 The core task drops an ask for the host when the queue of four asks is full, so no wait for the host holds the core.
 The core task passes the instrument packets of each transition to the `MidiIo` port, which queues every packet or none without waiting.
 The core task reads the `UsbWatch` port on the first tick of each second and keeps the counters for the scene.
