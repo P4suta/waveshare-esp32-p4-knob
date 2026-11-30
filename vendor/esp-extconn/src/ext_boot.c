@@ -21,6 +21,8 @@
 #include "eagle_fw.h"
 
 #define FIRMWARE_MAGIC_HEADER (0xE9)
+/* The stay of the slave in download mode between its two resets before a transfer. */
+#define DOWNLOAD_MODE_STAY_MS (1000)
 
 static const char *TAG = "fw_dl";
 
@@ -211,6 +213,10 @@ esp_err_t esp_extconn_fw_init(esp_extconn_config_t *config)
 esp_err_t esp_extconn_boot(void)
 {
     pins_init();
+    // A transfer after one reset of a slave that ran the radio firmware stalled in about a third of the starts.
+    // A second reset after a stay in download mode left one stall in 20 starts, as the device record of the project shows.
+    reset_2_dl_mode();
+    vTaskDelay(pdMS_TO_TICKS(DOWNLOAD_MODE_STAY_MS));
     reset_2_dl_mode();
 
     sdmmc_card_t *card = NULL;

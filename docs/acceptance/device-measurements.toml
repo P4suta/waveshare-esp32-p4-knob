@@ -151,3 +151,24 @@ command = "mise x -- just knobctl --port PORT update target/firmware/knob-radio-
 firmware = "0f5dba9 written through the bridge, image of 7fef552 sent"
 observed = "Each update wrote 3,959,856 bytes in about 52 s, and knobctl printed the device took the image and starts it. The device left the bus, came back, and answered knobctl status after the first and the third update."
 verdict = "pass: an update over the host link ends and starts its image with both slots inside 16 MiB; the slot and the source of the running image after the updates wait for a console"
+
+[[observation]]
+date = "2026-12-01"
+command = "espflash write-bin of two diagnostic images of 0f5dba9 without the restart after a failed start, then espflash monitor started twelve times for each"
+firmware = "0f5dba9-dirty, radio-a, start of the coprocessor after the pixel stream or after 10 s"
+observed = "The radio thread waited 563 ms for the pixel stream, and the coprocessor started on 8 of 12 starts. With a wait of 10 s, the coprocessor started on 7 of 12 starts."
+verdict = "fail: neither the start of the display link nor the work of the first 10 s explains the failed transfers of issue 204"
+
+[[observation]]
+date = "2026-12-01"
+command = "espflash write-bin of a diagnostic app at the first app slot, then espflash monitor started forty times"
+firmware = "b83cdb6-dirty, radio-a, regulator channel 4 at 3.3 V and the slot started before the reset of the coprocessor ends"
+observed = "The coprocessor started on 27 of 40 first starts, 14 of the first 16 and 13 of the next 24. Each failed first start stopped in the first block of 238,848 bytes with a time-out 0x107 of the card bus. The restart after a failed first start brought the coprocessor up on 11 of 13 runs."
+verdict = "fail: a powered link at the end of the reset leaves the share of failed first starts near a third, so the change stays out"
+
+[[observation]]
+date = "2026-12-01"
+command = "espflash write-bin of a diagnostic app at the first app slot, then espflash monitor started twenty times"
+firmware = "b83cdb6-dirty, radio-a, two resets of the coprocessor with a stay of 1 s in download mode between them"
+observed = "The coprocessor started on 19 of 20 first starts. The failed first start stopped in the first block with a time-out 0x107 of the card bus, and the restart brought the coprocessor up."
+verdict = "pass with a remainder: the second reset raises the share of good first starts from 63 of 100 across the earlier records to 19 of 20; the cause of the stall and the start after a cold power-up stay unmeasured"
