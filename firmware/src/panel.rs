@@ -101,6 +101,10 @@ impl Panel {
             log::warn!("display link thread failed to start: {error}");
             EspError::from_infallible::<ESP_FAIL>()
         })?;
+        // A restart would otherwise stop the stream of a lit panel, which shows a blue frame until the chip resets.
+        if let Err(error) = crate::ffi::display::darken_at_restart() {
+            log::warn!("display stays lit through a restart: {error}");
+        }
         Ok(Self {
             reset,
             arriving: Some(receiver),

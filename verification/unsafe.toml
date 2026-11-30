@@ -31,8 +31,13 @@ functions = [
 
 [[module]]
 path = "firmware/src/ffi/display.rs"
-reason = "The framework starts the pixel panel of the display link through C alone."
-functions = ["esp_lcd_panel_init"]
+reason = "The framework starts the pixel panel of the display link and runs the steps of a restart through C alone."
+functions = [
+  "esp_lcd_panel_init",
+  "gpio_set_level",
+  "esp_rom_delay_us",
+  "esp_register_shutdown_handler",
+]
 
 [[module]]
 path = "firmware/src/ffi/extconn.rs"

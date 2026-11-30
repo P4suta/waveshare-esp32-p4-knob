@@ -421,6 +421,9 @@ A device that ran the code from flash flashed the panel blue during each write, 
 The firmware gate refuses a device build without `CONFIG_SPIRAM_XIP_FROM_PSRAM`, and the emulator build, which has no PSRAM, runs from flash.
 It reads the chip revision from the chip report of the framework, which counts the major revision times 100 plus the minor revision, as the update check does.
 A finished update restarts the chip 300 ms after its confirmation, so the bootloader starts the new image.
+The panel adapter registers a restart step that holds the panel in reset for 1 ms, so each restart of the program meets a dark panel.
+A device without the step showed a blue frame right before the restart at the end of an update, because the restart stopped the pixel stream of a lit panel.
+A panic skips the restart steps of the framework, so a panic can still show the blue frame.
 The framework refuses an update while the running image waits for its confirmation, so the adapter confirms such an image before it opens an update.
 A `Confirmer` of the adapter hands the thread a confirmation from another thread and waits up to 2 s for its answer.
 The [link decision record](../../../../docs/adr/carry-the-reports-over-the-usb-link-first-and-the-radio-link-otherwise.md) states why the USB link comes first.
