@@ -65,15 +65,15 @@ verdict = "fail: issue 191 records the retry that can't succeed, and the cause o
 date = "2026-11-30"
 command = "espflash monitor --chip esp32p4 --port PORT --non-interactive"
 firmware = "38457d0, radio-a"
-observed = "With the plug in the console orientation and no input, the first core spent 773 to 780 thousandths of each 30 s idle, and the second core 998. Turns of the ring with the motor lowered the first core to 650. The main stack kept 44,492 bytes free. The timer guard put the system timer back 2 to 10 times while the motor ran."
+observed = "With the plug in the console orientation and no input, the first core spent 773 to 780 thousandths of each 30 s idle, and the second core 998. The coprocessor had failed to start in this run. Turns of the ring with the motor lowered the first core to 650. The main stack kept 44,492 bytes free. A plain reset with the radio up later gave 779 and 995 over the interval of its line knob later. The timer guard put the system timer back 2 to 10 times while the motor ran."
 verdict = "baseline of the idle shares"
 
 [[observation]]
 date = "2026-11-30"
 command = "mise x -- just flash PORT, a wait of 15 s, then espflash monitor for 345 s"
 firmware = "de751d4, radio-a"
-observed = "The image holds the panel sleep, the back-off of the USB polls, and the speed build together. With the plug in the console orientation and no input, the first core spent 912 to 922 thousandths of each 30 s idle, and the second core 998, before and after the panel went dark at 120 s. The main stack kept 43,772 bytes free, and no fault or overflow appeared. On this first start after the console reset, the coprocessor failed again with fw_dl: bootup failed and ESP_ERR_TIMEOUT. Three plain resets afterward each started the coprocessor."
-verdict = "pass: the busy share of the first core fell from about 22 to about 8 percent for the three changes together; the coprocessor failure joins issue 191"
+observed = "The image holds the panel sleep, the back-off of the USB polls, and the speed build together. With the plug in the console orientation and no input, the first core spent 912 to 922 thousandths of each 30 s idle, and the second core 998, also past 120 s, when the default settings would turn the panel dark. The main stack kept 43,772 bytes free, and no fault or overflow appeared. On this first start after the console reset, the coprocessor failed again with fw_dl: bootup failed and ESP_ERR_TIMEOUT. Three plain resets afterward each started the coprocessor."
+verdict = "pass: the busy share of the first core fell from about 22 to about 8 percent for the three changes together, in two runs whose coprocessor had failed; a run of this image with the radio up for minutes stays open, and the coprocessor failure joins issue 191"
 
 [[observation]]
 date = "2026-11-30"
@@ -81,3 +81,10 @@ command = "the screen after two minutes without input, then a turn of the ring"
 firmware = "de751d4, radio-a"
 observed = "Not yet observed: no person watched the panel go to sleep and wake under this image."
 verdict = "open: a black screen after a wake points at the panel sleep"
+
+[[observation]]
+date = "2026-11-30"
+command = "espflash monitor started again and again, 14 s apart, which resets the board each time"
+firmware = "de751d4 and 38457d0, radio-a"
+observed = "Under de751d4, the coprocessor started on 3 of 3, then 6 of 8, then after a rewrite 4 of 6 starts, and it failed on the first start after each write and on one start of a long capture. Under 38457d0, written back between the two batches of de751d4, it started on 1 of 8 starts. The failures showed either sdmmc_host_wait_for_event returned 0x107 with esp_sip_write_mem Send buffer failed, or fw_dl: bootup failed. The two starts under dc7e19a earlier in the day both started the coprocessor."
+verdict = "fail: the coprocessor fails on a share of starts under both the size build and the speed build, so the speed build doesn't explain it; the cause stays open in issue 191, and no start after a power cycle has been counted"
