@@ -556,10 +556,12 @@ The stack marks the device configured before the callback that counts that down,
 A bus reset ends the readiness in the event hook of the stack, which runs in the interrupt of the bus before the device task clears the configuration.
 A departure ends it too, while a suspend leaves it to the stack, so a reset at the end of a suspend still ends it.
 The stack closes every endpoint at the start of a reset and raises the event only at its end, 10 to 50 ms later.
-A report sent in that window fails, and the link shows a down and an up for it before the down of the reset.
+The stack refuses a report of that window, so the device task holds a refused report and offers it again at each later round while it still counts.
+The end of the reset ends the readiness, and the held report drops with the one down of the reset.
 A host that clears a halt of the input endpoint leaves the claim of that endpoint set, and the stack then refuses every report.
 The device task alone claims that endpoint, inside each send, so it releases a claim of the ready endpoint before each report.
-A refusal ends no readiness, because no reset or configuration has to follow it.
+A refusal ends no readiness and counts nowhere, because no reset or configuration has to follow it.
+A report that the stack keeps refusing waits for the delivery limit of the sender, which abandons it.
 The component stamps the endpoint only with a report that the stack accepted.
 The link rule of the board crate turns the readiness and the count of downs into changes one by one.
 A departure and a return between two reads show as a down and an up.

@@ -75,6 +75,10 @@ static atomic_bool s_configured;
 static midi_set_t s_midi_set;
 static uint8_t s_midi_sent;
 static bool s_midi_holding;
+/* The report that the stack refused, which the device task offers again at each later round while it still counts.
+ * Only the device task reads and writes both. */
+static report_t s_held;
+static bool s_holding;
 
 /* Runs on the device task, which also moves the chunks, so no chunk of the earlier program moves after the reset. */
 static void serial_departure(void)
@@ -245,21 +249,30 @@ static void device_step(void)
 {
     report_t report;
     tud_task_ext(TASK_WAIT_MILLISECONDS, false);
+    if (s_holding && !report_counts(s_held.downs, s_held.abandons)) {
+        s_holding = false;
+    }
     while (xQueuePeek(s_reports, &report, 0) == pdTRUE && !report_counts(report.downs, report.abandons)) {
         (void)xQueueReceive(s_reports, &report, 0);
     }
-    if (tud_mounted() && tud_hid_ready() && xQueueReceive(s_reports, &report, 0) == pdTRUE &&
-        report_counts(report.downs, report.abandons)) {
-        /* A host that sets and clears a halt of the endpoint leaves its claim set without an armed report, and the stack then refuses every report.
-         * This task alone claims the endpoint, inside each send, so a claim of the ready endpoint here is that one, and the release ends it.
-         * The stack releases only a claim without a busy endpoint, so the call changes nothing otherwise. */
-        (void)usbd_edpt_release(DEVICE_PORT, KNOB_USB_ENDPOINT_HID_IN);
-        /* Only an accepted report stamps the endpoint, and a refusal ends no readiness, because no reset or configuration has to follow it. */
-        if (tud_hid_report(report.id, report.bytes, report.length)) {
-            s_endpoint_downs = report.downs;
-            s_endpoint_abandons = report.abandons;
-        } else {
-            atomic_fetch_add(&s_failed, 1);
+    /* The event hook ends the configuration at the end of a bus reset before the stack does, so no held report meets the reset itself. */
+    if (atomic_load(&s_configured) && tud_mounted() && tud_hid_ready()) {
+        if (!s_holding && xQueueReceive(s_reports, &s_held, 0) == pdTRUE) {
+            s_holding = report_counts(s_held.downs, s_held.abandons);
+        }
+        if (s_holding) {
+            /* A host that sets and clears a halt of the endpoint leaves its claim set without an armed report, and the stack then refuses every report.
+             * This task alone claims the endpoint, inside each send, so a claim of the ready endpoint here is that one, and the release ends it.
+             * The stack releases only a claim without a busy endpoint, so the call changes nothing otherwise. */
+            (void)usbd_edpt_release(DEVICE_PORT, KNOB_USB_ENDPOINT_HID_IN);
+            /* Only an accepted report stamps the endpoint and leaves the hold.
+             * The stack refuses a report while a bus reset holds the endpoints closed, and the end of the reset drops the held report with its one down.
+             * A report that the stack keeps refusing waits for the delivery limit of its sender, which abandons it, so a refusal counts nowhere. */
+            if (tud_hid_report(s_held.id, s_held.bytes, s_held.length)) {
+                s_endpoint_downs = s_held.downs;
+                s_endpoint_abandons = s_held.abandons;
+                s_holding = false;
+            }
         }
     }
     midi_step();

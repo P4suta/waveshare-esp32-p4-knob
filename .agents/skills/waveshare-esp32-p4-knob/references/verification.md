@@ -1365,7 +1365,7 @@ The cable port stayed ready for those 10 to 50 ms, so each report of the window 
 The violated contract was the change rule of the link, which reports each departure and each return once.
 The case of the bus reset ran the reset and its end in one step, so no case sent a report inside the window.
 A refused report then ended the readiness until the next configuration, and its case failed before that change.
-The fifth review reverted that repair, as the record below states, so the reset window is open again.
+The fifth review reverted that repair, as the record below states, and a later hold of the refused report closed the window again.
 The third review also found that a set refused by the full instrument queue counted nowhere, although the count of dropped sets promises it.
 A host that stops reading the instrument stream fills that queue, so the USB sheet would have shown no drop while every set dropped.
 The violated contract was that count, which the sheet shows.
@@ -1377,7 +1377,12 @@ An abandoned press that waited in the endpoint could then have reached the host 
 The same review found that the component stamped the endpoint before the stack accepted a report, so a late completion counted for a refused report.
 The violated contracts were the change rule of the link and the report port, and the case of the refusal had modeled the reset window alone.
 A refusal again counts as a failure and ends no readiness, and only an accepted report stamps the endpoint.
-The cases of both failed before the change, and a bus reset again shows a down and an up for each report that its window refuses.
+The cases of both failed before the change, and a bus reset again showed a down and an up for each report that its window refused.
+A later repair let the device task hold a refused report and offer it again at each later round while the report still counts.
+The end of the reset ends the readiness through the event hook, so the held report drops with the one down of the reset.
+A refusal counts nowhere since then, and a report that the stack keeps refusing waits for the delivery limit of its sender.
+The cases of a refusal in the window, a held report that its sender abandoned, and a report behind a held one failed before the hold.
+No session has reset the bus of a device while a report waited.
 The same review found that the device task discarded a queued instrument set of an earlier link without a count.
 The violated contract was the count of dropped sets, which promises every set that found no host.
 The cases of a set from before a down checked the stream and not the count, and the case of the count failed before the device task counted the set.

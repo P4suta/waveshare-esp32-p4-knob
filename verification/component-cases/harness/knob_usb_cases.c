@@ -384,6 +384,7 @@ static void start(void)
     s_endpoint_abandons = 0;
     s_midi_holding = false;
     s_midi_sent = 0;
+    s_holding = false;
     queues_made = 0;
     memset(&bus, 0, sizeof bus);
     bus.tx_room = 512;
@@ -537,7 +538,7 @@ static void only_the_current_report_behind_a_stale_one_leaves(void)
     REQUIRE(knob_usb_failed() == 0);
 }
 
-static void a_current_report_that_the_bus_refuses_counts_as_failed(void)
+static void a_report_that_the_bus_refuses_waits_and_leaves_once_the_bus_takes_it(void)
 {
     start();
     host_arrives();
@@ -545,11 +546,17 @@ static void a_current_report_that_the_bus_refuses_counts_as_failed(void)
     REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
     device_step();
     REQUIRE(bus.sent == 0);
-    REQUIRE(knob_usb_failed() == 1);
+    REQUIRE(knob_usb_failed() == 0);
+    bus.refuses = false;
+    device_step();
+    REQUIRE(bus.sent == 1 && bus.sent_ids[0] == 2);
+    device_step();
+    REQUIRE(bus.sent == 1);
+    REQUIRE(knob_usb_failed() == 0);
 }
 
 /* A refusal of the stack ends no readiness, because no reset or configuration has to follow it. */
-static void a_refused_report_counts_as_failed_and_keeps_both_interfaces_ready(void)
+static void a_refused_report_counts_nowhere_and_keeps_both_interfaces_ready(void)
 {
     start();
     host_arrives();
@@ -557,9 +564,60 @@ static void a_refused_report_counts_as_failed_and_keeps_both_interfaces_ready(vo
     bus.refuses = true;
     REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
     device_step();
-    REQUIRE(knob_usb_failed() == 1);
+    REQUIRE(knob_usb_failed() == 0);
     REQUIRE(knob_usb_ready());
     REQUIRE(atomic_load(&s_midi_open));
+}
+
+/* The stack closes the endpoints at the start of a bus reset and raises the reset at its end, so a report of that window meets a closed endpoint. */
+static void a_report_refused_inside_a_bus_reset_drops_with_the_one_down_of_the_reset(void)
+{
+    start();
+    host_arrives();
+    uint32_t stamp = knob_usb_downs();
+    bus.refuses = true;
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, stamp));
+    device_step();
+    device_step();
+    REQUIRE(knob_usb_ready() && knob_usb_downs() == stamp && knob_usb_failed() == 0);
+    bus.event = host_resets_the_bus;
+    device_step();
+    REQUIRE(!knob_usb_ready());
+    bus.refuses = false;
+    host_arrives();
+    device_step();
+    REQUIRE(bus.sent == 0);
+    REQUIRE(knob_usb_downs() == stamp + 1 && knob_usb_failed() == 0);
+}
+
+static void a_held_report_that_its_sender_abandoned_never_leaves(void)
+{
+    start();
+    host_arrives();
+    bus.refuses = true;
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    knob_usb_hid_abandon();
+    bus.refuses = false;
+    device_step();
+    REQUIRE(bus.sent == 0);
+    REQUIRE(knob_usb_hid_report(3, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.sent == 1 && bus.sent_ids[0] == 3);
+}
+
+static void a_report_behind_a_held_one_leaves_after_it(void)
+{
+    start();
+    host_arrives();
+    bus.refuses = true;
+    REQUIRE(knob_usb_hid_report(1, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    bus.refuses = false;
+    device_step();
+    device_step();
+    REQUIRE(bus.sent == 2 && bus.sent_ids[0] == 1 && bus.sent_ids[1] == 2);
 }
 
 /* A host that sets and clears a halt of the input endpoint leaves the claim of the stack set, which the device task releases before the next report. */
@@ -596,7 +654,7 @@ static void a_refused_report_leaves_the_stamps_of_the_report_in_the_endpoint(voi
     bus.refuses = true;
     REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
     device_step();
-    REQUIRE(knob_usb_failed() == 1);
+    REQUIRE(knob_usb_failed() == 0);
     uint32_t taken = knob_usb_taken();
     tud_hid_report_complete_cb(0, press, sizeof press);
     REQUIRE(knob_usb_taken() == taken);
@@ -962,8 +1020,11 @@ int main(void)
     RUN(a_new_configuration_after_a_bus_reset_counts_a_down);
     RUN(a_report_stamped_before_a_quick_return_never_leaves);
     RUN(only_the_current_report_behind_a_stale_one_leaves);
-    RUN(a_current_report_that_the_bus_refuses_counts_as_failed);
-    RUN(a_refused_report_counts_as_failed_and_keeps_both_interfaces_ready);
+    RUN(a_report_that_the_bus_refuses_waits_and_leaves_once_the_bus_takes_it);
+    RUN(a_refused_report_counts_nowhere_and_keeps_both_interfaces_ready);
+    RUN(a_report_refused_inside_a_bus_reset_drops_with_the_one_down_of_the_reset);
+    RUN(a_held_report_that_its_sender_abandoned_never_leaves);
+    RUN(a_report_behind_a_held_one_leaves_after_it);
     RUN(a_cleared_halt_releases_its_claim_before_the_next_report_leaves);
     RUN(a_refused_report_leaves_the_stamps_of_the_report_in_the_endpoint);
     RUN(a_report_longer_than_the_capacity_never_enters_the_queue);
