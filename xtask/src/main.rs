@@ -80,7 +80,36 @@ const SIMULATOR_SCRIPT: &str = "link up\nwait 600\nturn cw\npress boot\nwait 100
 const COMPONENT_CASES: &str = "verification/component-cases";
 const COMPONENT_PROGRAMS: &str = "target/component-cases";
 /// Each C component with a case program, which includes the source of the component.
-const CASED_COMPONENTS: [&str; 2] = ["knob_usb", "knob_card"];
+const CASED_COMPONENTS: [CasedComponent; 3] = [
+    CasedComponent {
+        name: "knob_usb",
+        directory: "firmware/components/knob_usb",
+        includes: &[".", "include"],
+    },
+    CasedComponent {
+        name: "knob_card",
+        directory: "firmware/components/knob_card",
+        includes: &[".", "include"],
+    },
+    CasedComponent {
+        name: "extconn",
+        directory: "vendor/esp-extconn",
+        includes: &[
+            "src",
+            "include",
+            "priv_include",
+            "priv_include/target/esp32",
+        ],
+    },
+];
+
+/// A C component with a case program named after it.
+struct CasedComponent {
+    name: &'static str,
+    directory: &'static str,
+    /// The directories below the component that hold its sources and headers, which follow the stubs.
+    includes: &'static [&'static str],
+}
 const TRACES: &str = "verification/vendor-trace";
 const TRACE_PROGRAMS: &str = "target/vendor-trace";
 /// The directory that receives the sources that the catalog names by digest and never saves.
@@ -775,30 +804,27 @@ fn component_cases() -> Result<(), TaskError> {
             .ok_or_else(|| at(&path, "path is not UTF-8"))
     };
     let mut passed = 0;
-    for name in CASED_COMPONENTS {
-        let component = Path::new("firmware/components").join(name);
-        let program = text(programs.join(name))?;
+    for cased in &CASED_COMPONENTS {
+        let component = Path::new(cased.directory);
+        let program = text(programs.join(cased.name))?;
         let mut arguments: Vec<String> = COMPILER_OPTIONS
             .iter()
             .map(|&flag| flag.to_owned())
             .collect();
-        for include in [
-            directory.join("stubs"),
-            component.clone(),
-            component.join("include"),
-        ] {
-            arguments.extend(["-I".to_owned(), text(include)?]);
+        arguments.extend(["-I".to_owned(), text(directory.join("stubs"))?]);
+        for include in cased.includes {
+            arguments.extend(["-I".to_owned(), text(component.join(include))?]);
         }
         arguments.extend([
             "-o".to_owned(),
             program.clone(),
-            text(directory.join(format!("harness/{name}_cases.c")))?,
+            text(directory.join(format!("harness/{}_cases.c", cased.name)))?,
         ]);
         let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
         capture(COMPILER, &arguments)?;
         let printed = String::from_utf8(capture(&program, &[])?)
             .map_err(|error| TaskError(format!("{program}: {error}")))?;
-        passed += components::passed_cases(&printed).map_err(|fault| at(&component, fault))?;
+        passed += components::passed_cases(&printed).map_err(|fault| at(component, fault))?;
     }
     println!(
         "C components pass {passed} host cases in {} case programs",

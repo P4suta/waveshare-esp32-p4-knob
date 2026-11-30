@@ -78,6 +78,13 @@ The others were slot 1, a claim at every mount, a kept volume without its inform
 The cases show nothing about the card host of the device or how long a card takes to answer.
 A bus down without its own departure failed no case, because the line state check of the same round already counts it, so that call left the component.
 The timer guard has no case program, because its repair reads and writes the counters of the chip.
+The program of the vendored coprocessor component includes its link adapter and scripts the card transfers and the allocator.
+The allocator hands out exactly the requested bytes and counts the live buffers, and each transfer reads or writes every byte of its buffer.
+Its cases cover a start that the card answers, each failed transfer of the slave link start, and each failed allocation of that start.
+The unchanged component failed them, with a write past a buffer of 4 bytes in the register window and a buffer that a failed step kept.
+The allocator of the chip rounds a request of 4 bytes up, and the build leaves heap poisoning off, so the write past the buffer met no check on the chip.
+The registry release 0.4.0 of the second radio variant carries the same code and stays unrepaired, because the build fetches it unchanged.
+The cases show nothing about the coprocessor or the card host of the device.
 
 ## Runtime bench
 

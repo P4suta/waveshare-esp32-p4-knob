@@ -838,6 +838,7 @@ It writes merged 32 MB images under `target/firmware`, and the image of the `kno
 Beside each merged image of the `knob` program, it writes the app image that `knobctl update` sends, such as `knob-radio-a-update.bin`.
 The `radio-a` variant uses framework release `v5.5.6` with the vendored `esp-extconn` component.
 The `radio-b` variant uses the same release with registry release 0.4.0 of the component.
+That release still writes the register window of the link past its buffer and keeps a buffer after a failed start, which the vendored copy repairs.
 The `idf61` variant uses framework release `v6.1` with the vendored component and the newlib C library.
 `xtask` passes the toolchain name to Cargo and sets `RUSTUP_TOOLCHAIN`, because a child process otherwise inherits the host toolchain.
 Each variant builds in its own directory under `firmware/target`.
