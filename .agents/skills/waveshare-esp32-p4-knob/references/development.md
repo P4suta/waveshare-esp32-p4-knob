@@ -557,7 +557,9 @@ A bus reset ends the readiness in the event hook of the stack, which runs in the
 A departure ends it too, while a suspend leaves it to the stack, so a reset at the end of a suspend still ends it.
 The stack closes every endpoint at the start of a reset and raises the event only at its end, 10 to 50 ms later.
 A report sent in that window fails, and the link shows a down and an up for it before the down of the reset.
-The stack also refuses a report after a host clears a halt of the input endpoint, so a refusal ends no readiness.
+A host that clears a halt of the input endpoint leaves the claim of that endpoint set, and the stack then refuses every report.
+The device task alone claims that endpoint, inside each send, so it releases a claim of the ready endpoint before each report.
+A refusal ends no readiness, because no reset or configuration has to follow it.
 The component stamps the endpoint only with a report that the stack accepted.
 The link rule of the board crate turns the readiness and the count of downs into changes one by one.
 A departure and a return between two reads show as a down and an up.

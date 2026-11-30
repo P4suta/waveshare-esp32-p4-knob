@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 #include "tusb.h"
 #include "device/dcd.h"
+#include "device/usbd_pvt.h"
 
 #include "knob_usb.h"
 #include "usb_descriptors.h"
@@ -249,8 +250,11 @@ static void device_step(void)
     }
     if (tud_mounted() && tud_hid_ready() && xQueueReceive(s_reports, &report, 0) == pdTRUE &&
         report_counts(report.downs, report.abandons)) {
-        /* The stack also refuses a report while a cleared halt leaves an earlier report armed, so only an accepted report stamps the endpoint.
-         * A refusal ends no readiness, because no reset or configuration has to follow it. */
+        /* A host that sets and clears a halt of the endpoint leaves its claim set without an armed report, and the stack then refuses every report.
+         * This task alone claims the endpoint, inside each send, so a claim of the ready endpoint here is that one, and the release ends it.
+         * The stack releases only a claim without a busy endpoint, so the call changes nothing otherwise. */
+        (void)usbd_edpt_release(DEVICE_PORT, KNOB_USB_ENDPOINT_HID_IN);
+        /* Only an accepted report stamps the endpoint, and a refusal ends no readiness, because no reset or configuration has to follow it. */
         if (tud_hid_report(report.id, report.bytes, report.length)) {
             s_endpoint_downs = report.downs;
             s_endpoint_abandons = report.abandons;

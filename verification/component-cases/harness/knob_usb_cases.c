@@ -38,6 +38,9 @@ static struct {
     /* A host that polls the input endpoint only when the case says so, so each report keeps the endpoint busy until then. */
     bool slow;
     bool busy;
+    /* The claim of the input endpoint, which each send takes and each completion ends, and which a cleared halt leaves set. */
+    bool claimed;
+    uint8_t released_endpoint;
     /* The callback that the next round of the device task runs, as TinyUSB runs its callbacks on that task. */
     void (*event)(void);
     /* The sender that queues a report when the device task finds the queue empty after its discard and before its receive. */
@@ -191,11 +194,12 @@ bool tud_hid_ready(void)
     return tud_ready() && !bus.busy;
 }
 
+/* The stack claims the endpoint for each send and refuses a send while a claim holds it. */
 bool tud_hid_report(uint8_t report_id, const void *report, uint16_t length)
 {
     (void)report;
     (void)length;
-    if (bus.refuses) {
+    if (bus.refuses || bus.claimed) {
         return false;
     }
     if (bus.sent < SENT_LIMIT) {
@@ -203,6 +207,19 @@ bool tud_hid_report(uint8_t report_id, const void *report, uint16_t length)
     }
     bus.sent += 1;
     bus.busy = bus.slow;
+    bus.claimed = bus.slow;
+    return true;
+}
+
+/* The stack ends a claim that no armed report holds. */
+bool usbd_edpt_release(uint8_t rhport, uint8_t ep_addr)
+{
+    REQUIRE(rhport == DEVICE_PORT);
+    if (!bus.claimed || bus.busy) {
+        return false;
+    }
+    bus.claimed = false;
+    bus.released_endpoint = ep_addr;
     return true;
 }
 
@@ -335,7 +352,15 @@ static void host_polls(void)
 {
     REQUIRE(bus.busy);
     bus.busy = false;
+    bus.claimed = false;
     tud_hid_report_complete_cb(0, press, sizeof press);
+}
+
+/* The host sets a halt of the input endpoint and clears it: the stall drops the armed report, and the clear ends the busy bit alone. */
+static void host_clears_a_halt(void)
+{
+    REQUIRE(bus.busy && bus.claimed);
+    bus.busy = false;
 }
 
 static void start(void)
@@ -523,7 +548,7 @@ static void a_current_report_that_the_bus_refuses_counts_as_failed(void)
     REQUIRE(knob_usb_failed() == 1);
 }
 
-/* A host that clears a halt of the input endpoint leaves its claim set, so the stack refuses a report with no reset after it. */
+/* A refusal of the stack ends no readiness, because no reset or configuration has to follow it. */
 static void a_refused_report_counts_as_failed_and_keeps_both_interfaces_ready(void)
 {
     start();
@@ -537,7 +562,28 @@ static void a_refused_report_counts_as_failed_and_keeps_both_interfaces_ready(vo
     REQUIRE(atomic_load(&s_midi_open));
 }
 
-/* The cleared halt frees the endpoint for the stack while the abandoned report stays armed, and the host takes it later. */
+/* A host that sets and clears a halt of the input endpoint leaves the claim of the stack set, which the device task releases before the next report. */
+static void a_cleared_halt_releases_its_claim_before_the_next_report_leaves(void)
+{
+    start();
+    host_arrives();
+    bus.slow = true;
+    REQUIRE(knob_usb_hid_report(2, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.sent == 1);
+    REQUIRE(bus.released_endpoint == 0);
+    host_clears_a_halt();
+    knob_usb_hid_abandon();
+    bus.slow = false;
+    REQUIRE(knob_usb_hid_report(3, press, sizeof press, knob_usb_downs()));
+    device_step();
+    REQUIRE(bus.sent == 2 && bus.sent_ids[1] == 3);
+    REQUIRE(bus.released_endpoint == KNOB_USB_ENDPOINT_HID_IN);
+    REQUIRE(knob_usb_failed() == 0);
+    REQUIRE(knob_usb_ready());
+}
+
+/* A report that the stack refuses never stamps the endpoint, so the late completion of an abandoned report counts nowhere. */
 static void a_refused_report_leaves_the_stamps_of_the_report_in_the_endpoint(void)
 {
     start();
@@ -918,6 +964,7 @@ int main(void)
     RUN(only_the_current_report_behind_a_stale_one_leaves);
     RUN(a_current_report_that_the_bus_refuses_counts_as_failed);
     RUN(a_refused_report_counts_as_failed_and_keeps_both_interfaces_ready);
+    RUN(a_cleared_halt_releases_its_claim_before_the_next_report_leaves);
     RUN(a_refused_report_leaves_the_stamps_of_the_report_in_the_endpoint);
     RUN(a_report_longer_than_the_capacity_never_enters_the_queue);
     RUN(serial_bytes_from_the_program_reach_the_reader_in_order);
