@@ -906,6 +906,11 @@ On the emulated chip, a start without an answer kept its core busy for about 26 
 The program prints its start with both raw side key levels and the outcome of each start: the USB port, the timer guard, the store, and the stream.
 It also prints the size of the future of `run` and three status statements 1.5 seconds apart.
 A status statement counts the reads of the sampler, the waits of the tasks, the drives of the panel reset line, and the lost samples.
+It also names `idle_permille`, the thousandths of the time since the statement before that each core spent in its idle task.
+The board defaults keep run time statistics with the 64-bit counter of the timer, and the rule of `p4knob_bsp::load` turns two readings into the share.
+The kernel adds a run of the idle task to its counter when the core switches away from it.
+A run that spans a reading moves into the next interval.
+After the line `knob later`, the program prints `knob load` with the shares of each 30 s, which show the load at rest and while the screen stays dark.
 After the third status statement, the program confirms its image when the rule of the update module holds.
 It prints `knob image` with the slot state before the confirmation and `confirmed=yes`, `no`, or `failed`.
 It also confirms its image before a restart after a profile write, because the host link carried that write.

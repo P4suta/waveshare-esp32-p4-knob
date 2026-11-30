@@ -18,6 +18,7 @@ use esp_idf_svc::{
 };
 use host_link::{FRAME_CAPACITY, message::PAYLOAD_CAPACITY};
 use log::LevelFilter;
+use p4knob_bsp::load::{IdleReading, idle_permille};
 use p4knob_firmware::{
     board::{self, Started},
     ffi::chip,
@@ -33,6 +34,8 @@ use std::{thread, time::Duration};
 /// The time between two status statements, which holds more than one pause of a task that starts again.
 const STATUS_PERIOD: Duration = Duration::from_millis(1500);
 const STATUS_STACK_BYTES: usize = 4096;
+/// The time between two load statements after the status statements.
+const LOAD_PERIOD: Duration = Duration::from_secs(30);
 /// The longest wait for the first start of the radio, which a coprocessor that never answers ends after about 26 s.
 const RADIO_LIMIT: Duration = Duration::from_secs(60);
 
@@ -64,6 +67,31 @@ fn settle_image(confirmer: Option<&Confirmer>, statements: &[Progress; PROOF_STA
     }
 }
 
+/// The idle readings of the two cores of the chip, which each statement compares with the readings before it.
+struct IdleShares([IdleReading; 2]);
+
+impl IdleShares {
+    fn read() -> Self {
+        Self([0, 1].map(chip::idle_reading))
+    }
+
+    /// The thousandths of the time since the readings before that each core spent idle, as a field of a statement.
+    fn field(&mut self) -> String {
+        let later = Self::read();
+        let shares: Vec<String> = self
+            .0
+            .iter()
+            .zip(later.0)
+            .map(|(earlier, later)| {
+                idle_permille(*earlier, later)
+                    .map_or_else(|| "unread".to_owned(), |share| share.to_string())
+            })
+            .collect();
+        *self = later;
+        shares.join("/")
+    }
+}
+
 /// Prints how often the sampler read, how often the display task began a start, and the fewest free bytes of the main stack.
 ///
 /// Both counts grow while the timer callback and the tasks run, and the image confirms itself once they did.
@@ -72,6 +100,7 @@ fn report_status(confirmer: Option<Confirmer>) {
         .stack_size(STATUS_STACK_BYTES)
         .spawn(move || {
             let mut statements = [Progress { reads: 0, waits: 0 }; PROOF_STATEMENTS];
+            let mut idle = IdleShares::read();
             for statement in &mut statements {
                 thread::sleep(STATUS_PERIOD);
                 *statement = Progress {
@@ -79,12 +108,13 @@ fn report_status(confirmer: Option<Confirmer>) {
                     waits: time::waits(),
                 };
                 println!(
-                    "knob status reads={} waits={} panel_resets={} lost={} main_stack_free={}",
+                    "knob status reads={} waits={} panel_resets={} lost={} main_stack_free={} idle_permille={}",
                     statement.reads,
                     statement.waits,
                     Panel::resets(),
                     Sampler::lost(),
-                    main_stack_free()
+                    main_stack_free(),
+                    idle.field()
                 );
             }
             settle_image(confirmer.as_ref(), &statements);
@@ -95,13 +125,19 @@ fn report_status(confirmer: Option<Confirmer>) {
             }
             thread::sleep(STATUS_PERIOD);
             println!(
-                "knob later reads={} waits={} panel_resets={} lost={} main_stack_free={}",
+                "knob later reads={} waits={} panel_resets={} lost={} main_stack_free={} idle_permille={}",
                 Sampler::reads(),
                 time::waits(),
                 Panel::resets(),
                 Sampler::lost(),
-                main_stack_free()
+                main_stack_free(),
+                idle.field()
             );
+            // The share of each later period shows the load of the program at rest and while the screen stays dark.
+            loop {
+                thread::sleep(LOAD_PERIOD);
+                println!("knob load idle_permille={}", idle.field());
+            }
         });
     if let Err(error) = printed {
         println!("knob status thread failed: {error}");

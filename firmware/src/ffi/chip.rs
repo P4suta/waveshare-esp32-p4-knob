@@ -1,9 +1,10 @@
 #![expect(
     unsafe_code,
-    reason = "the framework reports chip identity, free memory, and the free stack of a task through C alone"
+    reason = "the framework reports chip identity, free memory, the free stack of a task, and the run time of an idle task through C alone"
 )]
 
 use esp_idf_svc::sys;
+use p4knob_bsp::load::IdleReading;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChipReport {
@@ -38,6 +39,21 @@ pub fn main_stack_free() -> Option<u32> {
     }
     // SAFETY: `task` names the main task, which runs as long as the program does.
     Some(unsafe { sys::uxTaskGetStackHighWaterMark(task) })
+}
+
+/// The clock of the run time statistics and the time that the idle task of a core has run, both in microseconds.
+///
+/// The settings count run time with the 64-bit counter of the timer of the framework, so the clock reads that timer.
+#[must_use]
+pub fn idle_reading(core: u8) -> IdleReading {
+    // SAFETY: the function reads the timer of the framework and takes no arguments.
+    let at = unsafe { sys::esp_timer_get_time() };
+    // SAFETY: the kernel reads the counter of the idle task of the core, and a core past the last one reads as zero.
+    let idle_us = unsafe { sys::ulTaskGetIdleRunTimeCounterForCore(i32::from(core)) };
+    IdleReading {
+        at_us: u64::try_from(at).unwrap_or(0),
+        idle_us,
+    }
 }
 
 /// The fewest bytes that have stayed free on the stack of the calling task since it started.

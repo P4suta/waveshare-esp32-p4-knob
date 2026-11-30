@@ -19,12 +19,14 @@ functions = ["knob_card_check"]
 
 [[module]]
 path = "firmware/src/ffi/chip.rs"
-reason = "The framework reports chip identity, free memory, and the free stack of a task through C alone."
+reason = "The framework reports chip identity, free memory, the free stack of a task, and the run time of an idle task through C alone."
 functions = [
   "esp_chip_info",
   "esp_get_free_heap_size",
   "xTaskGetHandle",
   "uxTaskGetStackHighWaterMark",
+  "esp_timer_get_time",
+  "ulTaskGetIdleRunTimeCounterForCore",
 ]
 
 [[module]]

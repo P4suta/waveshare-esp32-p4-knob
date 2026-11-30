@@ -103,7 +103,10 @@ const WRAPPED_SYMBOLS: [&str; 4] = [
 /// The init of the pixel panel starts the transfer, the video mode, and the pixel output of the display link, which the publisher driver runs after its commands.
 const PROGRAM_SYMBOLS: [&str; 1] = ["esp_lcd_panel_init"];
 /// The settings that the generated configuration has to carry, beside the pins that the board crate owns.
-const REQUIRED_SETTINGS: [(&str, &str); 20] = [
+const REQUIRED_SETTINGS: [(&str, &str); 22] = [
+    // The status statements read the run time of the idle task of each core in microseconds of the timer.
+    ("CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS", "y"),
+    ("CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64", "y"),
     // The descriptor names the program alone, and the mark of each program names its source.
     ("CONFIG_APP_PROJECT_VER_FROM_CONFIG", "y"),
     ("CONFIG_APP_PROJECT_VER", "\"knob\""),
