@@ -11,6 +11,7 @@ use device_core::{
     host::{Dial, HostGauges},
     input::target::Target,
     layout::{self, GRID_CELLS, RING_CENTER, RING_SLOTS},
+    link::Transport,
     mqtt::ClientPhase,
     power::{Battery, Charge},
     profile::SLOTS,
@@ -175,6 +176,8 @@ pub struct LayerView<'a> {
     pub count: u8,
     /// The level that the host reports, when it reports one.
     pub level: Option<Level>,
+    /// The link that carries the reports, or none while no host holds a link.
+    pub carrier: Option<Transport>,
 }
 
 impl LayerView<'_> {
@@ -182,8 +185,29 @@ impl LayerView<'_> {
     const NAME: Position = Position::px(MIDDLE, 300);
     const NAME_WIDTH: u16 = 360;
     const LEVEL: Position = Position::px(MIDDLE, 346);
+    /// The words of the carrying link sit between the rim and the icon, where the circle is wider than 300 pixels.
+    const CARRIER: Position = Position::px(MIDDLE, 78);
+    const CARRIER_WIDTH: u16 = 240;
+
+    /// The words that name the link that carries the reports.
+    #[must_use]
+    pub const fn carrier_words(carrier: Option<Transport>) -> &'static str {
+        match carrier {
+            Some(Transport::Usb) => "USB",
+            Some(Transport::Radio) => "Bluetooth",
+            None => "No host",
+        }
+    }
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        canvas.text_within(
+            &SMALL_STYLES,
+            Self::carrier_words(self.carrier),
+            Self::CARRIER,
+            Align::Middle,
+            Self::CARRIER_WIDTH,
+            Ink::White,
+        );
         canvas.icon(self.layer.icon, IconSize::Large, Self::ICON, Ink::White);
         canvas.text_within(
             &NAME_STYLES,

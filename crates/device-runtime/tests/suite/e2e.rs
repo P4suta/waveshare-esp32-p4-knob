@@ -21,6 +21,7 @@ use device_core::{
     host::{Dial, Gauge, Gauges, HostGauges},
     input::{contact::Point, target::Target},
     layout,
+    link::Transport,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     mqtt::{ClientPhase, Device, EventType, NodeName, Status},
     power::{Battery, Charge, StateOfCharge},
@@ -72,13 +73,56 @@ use p4knob_bsp::{
 use pcf85063::{Kept, write};
 use std::io;
 
-/// The frame of one layer as the panel takes it, with the icon that the test expects.
+/// The frame of one layer as the panel takes it while the USB link carries, with the icon that the test expects.
 fn layer_frame(profile: &Profile, layer: u8, icon: Icon) -> io::Result<Vec<u8>> {
-    layer_frame_at(profile, layer, icon, Shift::MIDDLE)
+    layer_frame_at(profile, layer, icon, Shift::MIDDLE, LINKED)
 }
 
-/// The frame of one layer as the panel takes it at an offset.
-fn layer_frame_at(profile: &Profile, layer: u8, icon: Icon, shift: Shift) -> io::Result<Vec<u8>> {
+/// The frame of one layer as the panel takes it while no host holds a link.
+fn unlinked_frame(profile: &Profile, layer: u8, icon: Icon) -> io::Result<Vec<u8>> {
+    layer_frame_at(profile, layer, icon, Shift::MIDDLE, None)
+}
+
+/// The link that carries the reports in the cases that raise the USB link, which the layer view names.
+const LINKED: Option<Transport> = Some(Transport::Usb);
+
+#[test]
+fn the_layer_view_names_each_link_that_carries_the_reports() -> io::Result<()> {
+    bench!(_rig, bench, DESK);
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    let home = |carrier| layer_frame_at(&DESK, 0, Icon::VolumeUp, Shift::MIDDLE, carrier);
+    assert!(
+        bench.frames.last() == Some(&home(None)?),
+        "no host before a link"
+    );
+    bench.radio(true)?;
+    assert!(
+        bench.frames.last() == Some(&home(Some(Transport::Radio))?),
+        "a radio host"
+    );
+    bench.link(true)?;
+    assert!(
+        bench.frames.last() == Some(&home(Some(Transport::Usb))?),
+        "the USB host comes first"
+    );
+    bench.link(false)?;
+    assert!(
+        bench.frames.last() == Some(&home(Some(Transport::Radio))?),
+        "the radio host after the USB host left"
+    );
+    bench.radio(false)?;
+    assert!(bench.frames.last() == Some(&home(None)?), "no host again");
+    Ok(())
+}
+
+/// The frame of one layer as the panel takes it at an offset under a carrying link.
+fn layer_frame_at(
+    profile: &Profile,
+    layer: u8,
+    icon: Icon,
+    shift: Shift,
+    carrier: Option<Transport>,
+) -> io::Result<Vec<u8>> {
     let shown = profile
         .layer(layer)
         .ok_or_else(|| io::Error::other("the profile lacks the layer"))?;
@@ -93,6 +137,7 @@ fn layer_frame_at(profile: &Profile, layer: u8, icon: Icon, shift: Shift) -> io:
         index: layer,
         count: profile.layer_count(),
         level: None,
+        carrier,
     }
     .draw(&mut canvas);
     Ok(canvas
@@ -1688,7 +1733,7 @@ fn the_panel_starts_with_the_traced_sequence_and_shows_the_home_layer() -> io::R
     assert_eq!(bench.panel, expected);
     assert_eq!(bench.frames.len(), 1);
     assert!(
-        bench.frames[0] == layer_frame(&DESK, 0, Icon::VolumeUp)?,
+        bench.frames[0] == unlinked_frame(&DESK, 0, Icon::VolumeUp)?,
         "the first frame has to show the home layer"
     );
 
@@ -1709,7 +1754,7 @@ fn a_layer_change_presents_the_frame_of_the_new_layer() -> io::Result<()> {
         next_layer(&mut bench)?;
         assert_eq!(bench.frames.len(), shown + 2);
         assert!(
-            bench.frames[shown + 1] == layer_frame(&DESK, layer, icon)?,
+            bench.frames[shown + 1] == unlinked_frame(&DESK, layer, icon)?,
             "the frame has to show layer {layer}"
         );
     }
@@ -1779,7 +1824,7 @@ fn a_panel_that_takes_no_start_starts_again_after_a_pause() -> io::Result<()> {
     bench.advance_us(RESTART_US + panel_start_us() + FIRST_FRAME_US)?;
     assert_eq!(lines(&bench.panel), 6);
     assert_eq!(bench.frames.len(), 1);
-    assert!(bench.frames[0] == layer_frame(&DESK, 0, Icon::VolumeUp)?);
+    assert!(bench.frames[0] == unlinked_frame(&DESK, 0, Icon::VolumeUp)?);
     Ok(())
 }
 
@@ -1797,7 +1842,7 @@ fn a_frame_that_the_panel_refuses_starts_the_panel_again() -> io::Result<()> {
     assert_eq!(bench.panel, expected);
     assert_eq!(bench.frames.len(), 1);
     assert!(
-        bench.frames[0] == layer_frame(&DESK, 1, Icon::SwapVert)?,
+        bench.frames[0] == unlinked_frame(&DESK, 1, Icon::SwapVert)?,
         "the frame after the second start has to show the layer of that time"
     );
     Ok(())
@@ -1865,7 +1910,7 @@ fn a_layer_shows_the_icon_that_it_holds() -> io::Result<()> {
         let shown = usize::from(layer);
         assert_eq!(bench.frames.len(), shown + 1);
         assert!(
-            bench.frames[shown] == layer_frame(&profile, layer, icon)?,
+            bench.frames[shown] == unlinked_frame(&profile, layer, icon)?,
             "layer {layer} has to show its icon"
         );
         next_layer(&mut bench)?;
@@ -2563,7 +2608,7 @@ fn a_greeting_gets_the_active_slot_the_filled_slots_and_the_firmware() -> io::Re
 fn a_profile_in_the_first_slot_replaces_the_built_in_one() -> io::Result<()> {
     bench!(rig, bench, DESK, |rig| rig.profiles.put(0, &second()));
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    let shown = layer_frame(&second(), DESK.home(), SECOND_ICON)?;
+    let shown = unlinked_frame(&second(), DESK.home(), SECOND_ICON)?;
     assert!(
         bench.frames.last() == Some(&shown),
         "the panel shows another frame"
@@ -2598,7 +2643,7 @@ fn a_selection_of_a_profile_with_the_shown_home_draws_the_new_profile() -> io::R
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
     bench.host(Incoming::Arrive)?;
     bench.host_sends(&Message::Select { slot: slot(1) })?;
-    let shown = layer_frame(&second(), DESK.home(), SECOND_ICON)?;
+    let shown = unlinked_frame(&second(), DESK.home(), SECOND_ICON)?;
     assert!(
         bench.frames.last() == Some(&shown),
         "the panel shows another frame"
@@ -4256,6 +4301,8 @@ fn level_frame(profile: &Profile, layer: u8, level: Option<Level>) -> io::Result
         index: layer,
         count: profile.layer_count(),
         level,
+        // The cases of the volume of a host raise no report link.
+        carrier: None,
     }
     .draw(&mut canvas);
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
@@ -4844,7 +4891,14 @@ fn a_still_view_takes_its_frame_at_the_next_offset_once_a_minute() -> io::Result
     );
     assert_eq!(bench.frames.len(), frames + 1);
     assert!(
-        bench.frames.last() == Some(&layer_frame_at(&DESK, 0, Icon::VolumeUp, Shift::PATH[1])?),
+        bench.frames.last()
+            == Some(&layer_frame_at(
+                &DESK,
+                0,
+                Icon::VolumeUp,
+                Shift::PATH[1],
+                None
+            )?),
         "the frame of the minute shows the home layer at the second offset"
     );
     Ok(())

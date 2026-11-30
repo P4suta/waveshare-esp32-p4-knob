@@ -8,6 +8,7 @@ use device_core::{
     host::{Dial, Gauge, Gauges, HostGauges},
     input::{contact::Point, target::Target},
     layout::{GRID_CELLS, LIST, RING_CENTER, RING_SLOTS, hit, list, page, ring},
+    link::Transport,
     mqtt::ClientPhase,
     power::{Battery, Charge, StateOfCharge},
     settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
@@ -599,6 +600,7 @@ fn layer(level: Option<Level>, index: u8, count: u8) -> Vec<u8> {
         index,
         count,
         level,
+        carrier: None,
     };
     drawn(|canvas| view.draw(canvas))
 }
@@ -685,6 +687,7 @@ fn the_layer_view_names_the_layer_under_its_icon() {
             index: 0,
             count: 3,
             level: None,
+            carrier: None,
         };
         drawn(|canvas| view.draw(canvas))
     };
@@ -1633,5 +1636,37 @@ fn the_bus_sheet_states_each_answer_of_each_chip() {
             "Clock not read",
         ]
         .map(str::to_owned)
+    );
+}
+
+/// The rows of the top of the panel, where the layer view names the link that carries the reports.
+const TOP_ROWS: usize = 110;
+
+#[test]
+fn the_layer_view_names_the_link_that_carries_the_reports_at_the_top() {
+    let frames = [None, Some(Transport::Usb), Some(Transport::Radio)].map(|carrier| {
+        let view = LayerView {
+            layer: ENTRIES[0],
+            index: 0,
+            count: 3,
+            level: None,
+            carrier,
+        };
+        drawn(|canvas| view.draw(canvas))
+    });
+    let (tops, rests): (Vec<&[u8]>, Vec<&[u8]>) = frames
+        .iter()
+        .map(|frame| frame.split_at(TOP_ROWS * 466))
+        .unzip();
+    for top in &tops {
+        assert!(top.iter().any(|pixel| *pixel > 0), "each link names itself");
+    }
+    assert!(
+        tops[0] != tops[1] && tops[1] != tops[2] && tops[0] != tops[2],
+        "each link has its own words"
+    );
+    assert!(
+        rests.iter().all(|rest| *rest == rests[0]),
+        "the words change nothing under the top of the panel"
     );
 }

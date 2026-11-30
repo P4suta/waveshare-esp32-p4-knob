@@ -194,6 +194,7 @@ struct Counters {
 
 /// What the panel has to show for the state of the core and the last status of each source.
 fn scene(
+    carrier: Option<Transport>,
     app: &App,
     slot: u8,
     volume: Option<u8>,
@@ -219,6 +220,7 @@ fn scene(
         broker: counters.broker,
         gauges: counters.gauges,
         radios: app.radios(),
+        carrier,
         shift: app.shift(),
     }
 }
@@ -243,6 +245,8 @@ async fn app_task(
         mut program,
     } = ports;
     let mut card_answer = None;
+    // The carrying link that the last scene of an event named.
+    let mut shown_carrier = None;
     let mut sound = settings.sound();
     let mut app = App::new(TUNING, slots.first().home(), settings).with_radios(radios);
     let mut radio_host = settings.radio_host();
@@ -331,6 +335,7 @@ async fn app_task(
                         counters = read;
                         if shown {
                             system.scene.signal(scene(
+                                system.carrier.get(),
                                 &app,
                                 active,
                                 volume,
@@ -352,9 +357,15 @@ async fn app_task(
                 }
                 Either4::Third(percent) => {
                     volume = Some(percent);
-                    system
-                        .scene
-                        .signal(scene(&app, active, volume, report, counters, card_answer));
+                    system.scene.signal(scene(
+                        system.carrier.get(),
+                        &app,
+                        active,
+                        volume,
+                        report,
+                        counters,
+                        card_answer,
+                    ));
                     continue;
                 }
                 Either4::Fourth(read) => {
@@ -366,9 +377,15 @@ async fn app_task(
                     if !shown {
                         continue;
                     }
-                    system
-                        .scene
-                        .signal(scene(&app, active, volume, report, counters, card_answer));
+                    system.scene.signal(scene(
+                        system.carrier.get(),
+                        &app,
+                        active,
+                        volume,
+                        report,
+                        counters,
+                        card_answer,
+                    ));
                     continue;
                 }
             }
@@ -459,16 +476,26 @@ async fn app_task(
                 // A check waits for the card, so the core asks for one only when the card sheet opens or a key on it asks again.
                 card_answer = Some(card.check());
             }
+            // The report task sets the carrying link before it sends the link event of the change, so the change draws here.
+            let carrier = system.carrier.get();
             if selected
                 || effects.view.is_some()
                 || effects.settings.is_some()
                 || effects.light.is_some()
                 || effects.shift.is_some()
                 || effects.card
+                || carrier != shown_carrier
             {
-                system
-                    .scene
-                    .signal(scene(&app, active, volume, report, counters, card_answer));
+                shown_carrier = carrier;
+                system.scene.signal(scene(
+                    system.carrier.get(),
+                    &app,
+                    active,
+                    volume,
+                    report,
+                    counters,
+                    card_answer,
+                ));
             }
             effects.send
         };
@@ -576,6 +603,8 @@ async fn hid_task(
         if next == carrying {
             continue;
         }
+        // The core task reads the link with the next link event, and the layer view names it.
+        system.carrier.set(next);
         if carrying.is_some() {
             link_changes = link_changes.wrapping_add(1);
             system.events.send(Event::LinkDown).await;

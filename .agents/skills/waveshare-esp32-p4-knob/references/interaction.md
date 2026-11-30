@@ -597,6 +597,9 @@ The tables hold the printable characters from the space to the tilde, and any ot
 
 Every authored pixel takes black or white ink, and a gray level arises at a faded edge alone.
 The layer view shows the icon and the name of the active layer, a mark for its place among the layers, and the level that a host reports.
+At the top of the panel, small words name the link that carries the reports: `USB`, `Bluetooth`, or `No host`.
+The report task sets that link in the shared state before it sends the link event of the change, and the core task passes it in the next scene.
+A person whose plug sat in the console orientation saw nothing reach the Mac, and the words name the cause on the panel.
 The icon is the one that the layer holds, and a layer without its own icon shows the information icon.
 The level shows as an arc along the rim and as a percentage in digits.
 The ring menu shows up to eight choices as icons and names the chosen one in the middle.

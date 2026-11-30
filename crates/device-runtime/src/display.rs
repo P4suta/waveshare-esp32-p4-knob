@@ -94,6 +94,7 @@ async fn show(
             broker: scene.broker,
             gauges: scene.gauges,
             radios: scene.radios,
+            carrier: scene.carrier,
             shelf: Shelf {
                 names: core::array::from_fn(|index| {
                     u8::try_from(index)
@@ -225,6 +226,7 @@ pub async fn display_task(
         broker: ClientPhase::Unset,
         gauges: HostGauges::Unset,
         radios: Radios::NONE,
+        carrier: None,
     };
     loop {
         if let Some(entered) = system.scene.try_take() {

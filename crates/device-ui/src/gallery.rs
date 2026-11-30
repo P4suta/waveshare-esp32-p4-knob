@@ -20,6 +20,7 @@ use device_core::{
         TimeSync, UsbCounters, WifiReading,
     },
     host::{Dial, Gauge, Gauges, HostGauges},
+    link::Transport,
     mqtt::ClientPhase,
     power::{Battery, Charge, StateOfCharge},
     settings::{RadioHost, Setting, Settings},
@@ -462,6 +463,7 @@ fn layer_with_level(canvas: &mut Canvas<'_>) {
         index: 0,
         count: 3,
         level: Some(Level::percent(60)),
+        carrier: Some(Transport::Usb),
     }
     .draw(canvas);
 }
@@ -472,6 +474,7 @@ fn layer_without_level(canvas: &mut Canvas<'_>) {
         index: 1,
         count: 3,
         level: None,
+        carrier: None,
     }
     .draw(canvas);
 }

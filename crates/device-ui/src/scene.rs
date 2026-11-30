@@ -16,6 +16,7 @@ use device_core::{
         Sheet, UsbCounters, WifiReading,
     },
     host::HostGauges,
+    link::Transport,
     mqtt::ClientPhase,
     power::Battery,
     settings::Settings,
@@ -53,6 +54,8 @@ pub struct Status {
     pub gauges: HostGauges,
     /// The radio parts that the board holds, which the system list and the wireless list follow.
     pub radios: Radios,
+    /// The link that carries the reports, which the layer view names, or none while no host holds a link.
+    pub carrier: Option<Transport>,
 }
 
 /// Draws the screen of one view of a profile, with the settings in effect and the status of the device.
@@ -79,6 +82,7 @@ pub fn draw(
                     index: layer,
                     count: profile.layer_count(),
                     level: volume.filter(|_| shown.turns_volume()).map(Level::percent),
+                    carrier: status.carrier,
                 }
                 .draw(canvas);
             }

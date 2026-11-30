@@ -373,6 +373,7 @@ cases = [
   "a_detent_inside_a_stalled_frame_steps_once",
   "a_failed_identity_read_still_starts_the_panel",
   "a_quiet_panel_dims_turns_off_and_a_detent_wakes_it_without_a_report",
+  "the_layer_view_names_each_link_that_carries_the_reports",
   "a_wake_right_after_the_sleep_waits_out_both_settle_times_of_the_panel",
   "a_still_view_takes_its_frame_at_the_next_offset_once_a_minute",
   "a_dark_panel_takes_nothing_while_the_offset_steps",

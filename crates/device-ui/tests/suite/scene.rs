@@ -56,6 +56,7 @@ fn pixels_on(profile: &Profile, view: View, volume: Option<u8>, radios: Radios) 
             broker: ClientPhase::Unset,
             gauges: HostGauges::Unset,
             radios,
+            carrier: None,
         },
     );
     canvas.panel_pixels().collect()
@@ -108,6 +109,7 @@ fn layer_view(profile: &Profile, layer: u8, level: Option<Level>) -> Vec<u16> {
             index: layer,
             count: profile.layer_count(),
             level,
+            carrier: None,
         }
         .draw(&mut canvas);
     }
@@ -341,6 +343,7 @@ fn cuts_with(profile: &Profile, view: View, settings: Settings, program: Program
             broker: WIDEST_BROKER,
             gauges: HostGauges::Unset,
             radios: Radios::BOTH,
+            carrier: None,
         },
     );
     canvas.cut()
@@ -370,6 +373,7 @@ fn cuts_by_host(view: View, gauges: HostGauges) -> bool {
             broker: WIDEST_BROKER,
             gauges,
             radios: Radios::BOTH,
+            carrier: None,
         },
     );
     canvas.cut()

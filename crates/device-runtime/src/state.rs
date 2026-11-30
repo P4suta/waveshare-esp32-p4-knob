@@ -7,6 +7,7 @@ use device_core::{
     },
     hid::Report,
     host::{DialEvent, HostGauges},
+    link::Transport,
     mqtt::{ClientPhase, EventType},
     power::Battery,
     settings::{Haptics, RadioHost, Settings, Sound},
@@ -77,6 +78,8 @@ pub struct Scene {
     pub gauges: HostGauges,
     /// The radio parts that the board holds, which the system list and the wireless list follow.
     pub radios: Radios,
+    /// The link that carries the reports, which the layer view names.
+    pub carrier: Option<Transport>,
 }
 
 /// What the bus task passes to the core task once in each power period when it changed.
@@ -129,6 +132,8 @@ pub struct System {
     pub listening: Signal<NoopRawMutex, bool>,
     /// The slot of the profile that the core takes.
     pub active: Cell<u8>,
+    /// The link that carries the reports, which the report task sets before it sends the link event of a change.
+    pub carrier: Cell<Option<Transport>>,
     /// A filled slot that the host selected, for the core to take.
     pub selections: Signal<NoopRawMutex, u8>,
     /// The output volume that the host reported last, in percent, and zero for a silenced output.
@@ -196,6 +201,7 @@ impl System {
             clock_writes: Signal::new(),
             reports: Signal::new(),
             active: Cell::new(0),
+            carrier: Cell::new(None),
             selections: Signal::new(),
             volumes: Signal::new(),
             asks: Channel::new(),
