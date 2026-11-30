@@ -1199,6 +1199,7 @@ The same review found that the profile constructor accepted a profile action tha
 The violated contract was the record, whose decoder takes every record that the encoder writes.
 The host text refused such a slot and the fuzz generator names no profile action, so no check built one.
 The constructor now refuses that slot for a binding and for a soft key, and the test of both refusals failed first.
+That refusal changed covered files again, so the four suites ran a sixth time in the checkout on 2026-11-30 and passed in 17 containers within 9 minutes.
 
 ## Completion before device delivery
 
