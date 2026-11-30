@@ -22,7 +22,7 @@ The emulator models no PSRAM, so its probe runs from flash.
 
 ## Alternatives
 
-A frame in internal RAM would take 434,312 of its 768 KiB.
+A frame in internal RAM would take 434,312 bytes of the 768 KB that the chip data sheet names.
 Automatic flash suspension depends on an unnamed flash part.
 The status quo keeps the flashes.
 
