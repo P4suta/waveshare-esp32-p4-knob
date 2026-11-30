@@ -8,5 +8,6 @@ pub mod dial;
 pub mod names;
 pub mod text;
 pub mod transport;
+pub mod typing;
 pub mod update;
 pub mod wifi;

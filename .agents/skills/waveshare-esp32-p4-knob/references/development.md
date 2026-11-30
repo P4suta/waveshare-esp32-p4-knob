@@ -739,6 +739,12 @@ The kernel [declares the sysctl](https://github.com/apple-oss-distributions/xnu/
 The text form is TOML with one `[[layer]]` table for each layer, a `[layer.bindings]` table of triggers, and optional `[[macro]]` and `[[page]]` tables.
 It names keys, modifiers, consumer controls, icons, and triggers by name, and it takes a number such as `0x238` for a usage without a name.
 The key and control numbers follow the keyboard and consumer pages of the usage tables of the Human Interface Device class.
+A `[[macro]]` table takes a `text` of printable ASCII in place of its `steps`, and `knobctl` turns each character into one stroke of its key.
+The profile text names the layout of the host as `layout = "us"` or `layout = "jis"`, and the American layout is the default.
+The Japanese layout follows the key positions of Japanese Industrial Standard X 6002, with the vertical bar on the yen key.
+It refuses the backslash and the underscore, because macOS and Windows type them with other keys and modifiers on that layout.
+A macro holds 8 strokes, so a longer text fails, and the text that `knobctl` writes back names the steps, because the record keeps no layout.
+The keyboard layout of the settings record stays unread, and no host message carries it.
 
 ## Simulator
 

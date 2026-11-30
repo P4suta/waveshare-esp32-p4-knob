@@ -1,9 +1,9 @@
 use device_core::{
     binding::{
-        Action, Hold, KnobFeel, Layer, LayerChange, Name, Page, Profile, ProfileChange, SoftKey,
-        Trigger,
+        Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, ProfileChange,
+        SoftKey, Trigger,
     },
-    hid::{ConsumerUsage, KeyCode, KeyboardReport, Modifiers},
+    hid::{ConsumerUsage, KeyCode, KeyboardReport, Modifiers, Report},
     icon::Icon,
     midi::{Channel, Controller, Data, Encoding, MidiAction, Velocity},
     mqtt::EventType,
@@ -297,6 +297,89 @@ fn a_profile_text_builds_the_profile_that_code_builds_and_turns_back_unchanged()
             "{slot}"
         );
     }
+}
+
+/// The text of a layer whose tap types a text macro under the Japanese layout.
+const TYPING_TEXT: &str = r#"
+name = "Typing"
+home = "Typing"
+layout = "jis"
+
+[[layer]]
+name = "Typing"
+icon = "Info"
+strokes = 1
+
+[layer.bindings]
+tap = { macro = 0 }
+
+[[macro]]
+text = "a@:"
+"#;
+
+/// A press of one key under the given modifiers.
+fn press(modifiers: Modifiers, usage: u8) -> Report {
+    KeyCode::new(usage)
+        .and_then(|key| KeyboardReport::chord(modifiers, &[key]))
+        .map(Report::Keyboard)
+        .unwrap_or_else(|| unreachable!("the test keys are valid"))
+}
+
+/// The profile that the typing text describes under the given strokes of its macro, as code builds it.
+fn typing(presses: &[Report]) -> Profile {
+    let layer = Layer::new(name("Typing"))
+        .with_icon(Icon::Info)
+        .bind(Trigger::Tap, Action::Macro(0));
+    let typed = Macro::new(presses).unwrap_or_else(|| unreachable!("the test macro fits"));
+    Profile::new(name("Typing"), &[layer], &[typed], 0)
+        .unwrap_or_else(|fault| unreachable!("the typing profile is valid: {fault:?}"))
+}
+
+#[test]
+fn a_text_macro_types_each_character_at_its_key_on_the_layout_of_the_host() {
+    let japanese = typing(&[
+        press(Modifiers::NONE, 0x04),
+        press(Modifiers::NONE, 0x2F),
+        press(Modifiers::NONE, 0x34),
+    ]);
+    assert_eq!(from_text(TYPING_TEXT), Ok(japanese));
+    let american = typing(&[
+        press(Modifiers::NONE, 0x04),
+        press(Modifiers::LEFT_SHIFT, 0x1F),
+        press(Modifiers::LEFT_SHIFT, 0x33),
+    ]);
+    assert_eq!(
+        from_text(&TYPING_TEXT.replace("layout = \"jis\"\n", "")),
+        Ok(american),
+        "the layout of the host defaults to the American one"
+    );
+    assert_eq!(
+        to_text(&american).and_then(|text| from_text(&text)),
+        Ok(american),
+        "the text that knobctl writes back names the steps"
+    );
+}
+
+#[test]
+fn a_text_macro_refuses_a_character_without_a_key_a_long_text_and_a_second_form() {
+    assert_eq!(
+        from_text(&TYPING_TEXT.replace("a@:", "a_b")),
+        Err(TextFault::Value { field: "text" }),
+        "the Japanese layout types no underscore"
+    );
+    assert_eq!(
+        from_text(&TYPING_TEXT.replace("a@:", "abcdefghi")),
+        Err(TextFault::Value { field: "macro" }),
+        "a macro holds 8 strokes"
+    );
+    assert_eq!(
+        from_text(&TYPING_TEXT.replace(
+            "text = \"a@:\"",
+            "text = \"a\"\nsteps = [{ consumer = \"mute\" }]"
+        )),
+        Err(TextFault::Value { field: "macro" }),
+        "a macro takes either a text or steps"
+    );
 }
 
 #[test]

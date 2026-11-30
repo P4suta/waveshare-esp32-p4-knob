@@ -1,6 +1,9 @@
 //! The text form of a profile, which a person edits and `knobctl` turns into the record of the device.
 
-use crate::names::{MODIFIERS, TRIGGERS, control_name, control_usage, icon, key_name, key_usage};
+use crate::{
+    names::{MODIFIERS, TRIGGERS, control_name, control_usage, icon, key_name, key_usage},
+    typing::{Layout, stroke},
+};
 use device_core::{
     binding::{
         Action, Hold, KnobFeel, Layer, LayerChange, Macro, Name, Page, Profile, ProfileChange,
@@ -47,6 +50,9 @@ impl std::error::Error for TextFault {}
 struct ProfileText {
     name: String,
     home: String,
+    /// The keyboard layout of the host, which the text of a macro types under.
+    #[serde(default, skip_serializing_if = "LayoutText::is_american")]
+    layout: LayoutText,
     #[serde(rename = "layer")]
     layers: Vec<LayerText>,
     #[serde(default, rename = "macro", skip_serializing_if = "Vec::is_empty")]
@@ -187,7 +193,49 @@ struct HoldText {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MacroText {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     steps: Vec<StepText>,
+    /// Printable ASCII that the macro types by the key positions of the layout, in place of steps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum LayoutText {
+    #[default]
+    Us,
+    Jis,
+}
+
+impl LayoutText {
+    fn is_american(&self) -> bool {
+        *self == Self::Us
+    }
+
+    const fn layout(self) -> Layout {
+        match self {
+            Self::Us => Layout::Us,
+            Self::Jis => Layout::Jis,
+        }
+    }
+}
+
+/// The presses of a macro, from its steps or from its text, which it can't take both.
+fn presses(text: &MacroText, layout: LayoutText) -> Result<Vec<Report>, TextFault> {
+    match (&text.text, text.steps.is_empty()) {
+        (None, _) => text.steps.iter().map(step).collect(),
+        (Some(typed), true) => typed
+            .chars()
+            .map(|character| {
+                stroke(character, layout.layout())
+                    .and_then(|(modifiers, key)| KeyboardReport::chord(modifiers, &[key]))
+                    .map(Report::Keyboard)
+                    .ok_or(TextFault::Value { field: "text" })
+            })
+            .collect(),
+        (Some(_), false) => Err(TextFault::Value { field: "macro" }),
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -422,8 +470,7 @@ pub fn from_text(text: &str) -> Result<Profile, TextFault> {
         .macros
         .iter()
         .map(|text| {
-            let presses = text.steps.iter().map(step).collect::<Result<Vec<_>, _>>()?;
-            Macro::new(&presses).ok_or(TextFault::Value { field: "macro" })
+            Macro::new(&presses(text, parsed.layout)?).ok_or(TextFault::Value { field: "macro" })
         })
         .collect::<Result<Vec<_>, _>>()?;
     let pages = parsed
@@ -563,11 +610,14 @@ pub fn to_text(profile: &Profile) -> Result<String, TextFault> {
     let text = ProfileText {
         name: profile.name().as_str().to_owned(),
         home,
+        // The record keeps the strokes of a text and not its layout, so the text names the steps.
+        layout: LayoutText::Us,
         layers,
         macros: (0..profile.macro_count())
             .filter_map(|index| profile.macro_at(index))
             .map(|steps| MacroText {
                 steps: steps.presses().map(step_text).collect(),
+                text: None,
             })
             .collect(),
         pages: (0..profile.page_count())
