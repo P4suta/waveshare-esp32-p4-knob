@@ -1433,7 +1433,8 @@ No device has shown the program page, so no session has compared its lines with 
 No radio link has come up on a device, because no session has started the coprocessor under the `knob` program, so no host has taken a report over the radio.
 No device has advertised a slot address, and no host has bonded to the device.
 No session has seen a host reconnect after a change of slot, or the earlier host stay out of a pairing.
-No case covers a previous host that never answers the releases of a move, so a move waits for those answers as each send of the link task does.
+A move waits for the answers of the releases to the previous host as each send of the link task does, and the radio port ends that wait as a loss after 5 s.
+A runtime case holds the answers, shows the radio staying, and shows it moving after a loss of the releases.
 No device has taken a step of the input codec, so no session has seen the input path run.
 No run has read a frame through the firmware stream adapter, and no session knows what a stopped input codec leaves on the data in wire.
 No device has shown a page of soft keys, and no host has taken a report of a soft key from a device.

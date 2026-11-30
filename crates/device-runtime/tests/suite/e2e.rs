@@ -920,6 +920,32 @@ fn a_kept_radio_host_moves_the_radio_after_the_releases_of_the_previous_host() -
 }
 
 #[test]
+fn a_previous_radio_host_that_never_takes_the_releases_moves_the_radio_after_their_loss()
+-> io::Result<()> {
+    bench!(rig, bench, DESK);
+    bench.radio(true)?;
+    bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    bench.prompt = false;
+    keep_radio_host(&mut bench, &DESK, RadioHost::First, RadioHost::Second)?;
+    bench.advance_us(1_000_000)?;
+    assert_eq!(
+        rig.radio.chosen(),
+        RadioHost::First,
+        "the move waits for the answer of the first release"
+    );
+    // The radio port answers a send without an answer of its thread as a loss at its limit.
+    bench.answer_radio(Err(LinkLost))?;
+    bench.settle()?;
+    bench.advance_us(200_000)?;
+    assert_eq!(
+        rig.radio.chosen(),
+        RadioHost::Second,
+        "a loss of the releases still moves the radio"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_hold_on_one_radio_host_ends_with_the_releases_when_another_is_chosen() -> io::Result<()> {
     bench!(_rig, bench, SWITCHER);
     bench.radio(true)?;
