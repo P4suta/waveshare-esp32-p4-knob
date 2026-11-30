@@ -1295,6 +1295,16 @@ impl App {
         if self.dismissed(showing) {
             return Asked::default();
         }
+        // A pull from the top opens the system list from the layer view, and it is a swipe down on every other screen.
+        let gesture = match (self.screen, gesture) {
+            (Screen::Layer, Gesture::PullDown) if self.dial.is_none() => {
+                self.quiet_us = 0;
+                self.back(profile);
+                return Asked::default();
+            }
+            (_, Gesture::PullDown) => Gesture::Swipe(Swipe::Down),
+            (_, gesture) => gesture,
+        };
         // A horizontal swipe outside the layer view leaves the screen as the `PWR` key does, like the back gesture of a phone.
         if self.screen != Screen::Layer
             && matches!(gesture, Gesture::Swipe(Swipe::Left | Swipe::Right))
@@ -1420,7 +1430,7 @@ impl App {
             Gesture::Tap(_) => Trigger::Tap,
             Gesture::DoubleTap(_) => Trigger::DoubleTap,
             Gesture::Swipe(Swipe::Up) => Trigger::SwipeUp,
-            Gesture::Swipe(Swipe::Down) => Trigger::SwipeDown,
+            Gesture::Swipe(Swipe::Down) | Gesture::PullDown => Trigger::SwipeDown,
             Gesture::Swipe(Swipe::Left) => Trigger::SwipeLeft,
             Gesture::Swipe(Swipe::Right) => Trigger::SwipeRight,
         };

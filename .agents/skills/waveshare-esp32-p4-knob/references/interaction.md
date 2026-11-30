@@ -184,6 +184,10 @@ The project adopts five criteria of the [Web Content Accessibility Guidelines 2.
 On every screen outside the layer view, a `Swipe` to the left or to the right leaves the screen as the `PWR` key does, like the back gesture of a phone.
 The layer view keeps the bindings of its profile for each `Swipe`, and a vertical `Swipe` changes nothing on the other screens.
 A person who used the device asked for the gesture, and the `PWR` key stays its route without a path.
+A `Swipe` down that begins in the 70 rows along the top of the panel completes `PullDown`, which opens the system list from the layer view as the `PWR` key does.
+The [Wear OS help](https://support.google.com/wearos/answer/6056897) opens its quick settings with the same gesture from the top of the screen.
+A `Swipe` down that begins below the band keeps the binding of the profile, and `PullDown` acts as a `Swipe` down on the other screens and under a host dial.
+The band of 70 rows is a project judgment until a device session tunes it, and the `PWR` key stays the route without a path.
 [Timing Adjustable](https://www.w3.org/TR/WCAG22/#timing-adjustable) covers each time limit, so the menu has none.
 [Consistent Navigation](https://www.w3.org/TR/WCAG22/#consistent-navigation) asks for the same relative order each time, so the ring keeps the order of the profile.
 [Consistent Identification](https://www.w3.org/TR/WCAG22/#consistent-identification) asks that one function keeps one identity, so each key keeps its role on every screen.

@@ -55,6 +55,9 @@ pub enum Swipe {
     Right,
 }
 
+/// The rows from the top of the panel where a swipe down begins a `PullDown`, as the quick settings of a watch open from the top.
+pub const PULL_DOWN_BAND_PX: u16 = 70;
+
 /// A completed contact gesture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gesture {
@@ -62,6 +65,8 @@ pub enum Gesture {
     DoubleTap(Point),
     LongPress(Point),
     Swipe(Swipe),
+    /// A swipe down that began in the band along the top of the panel.
+    PullDown,
 }
 
 /// The gestures that a screen separates from a plain tap.
@@ -263,10 +268,14 @@ impl Gestures {
         if contact.consumed || contact.long_pressed {
             (State::Idle, None)
         } else if contact.moved {
-            (
-                State::Idle,
-                contact.swipe(self.timing.swipe_px).map(Gesture::Swipe),
-            )
+            let gesture = contact.swipe(self.timing.swipe_px).map(|swipe| {
+                if swipe == Swipe::Down && contact.origin.y < PULL_DOWN_BAND_PX {
+                    Gesture::PullDown
+                } else {
+                    Gesture::Swipe(swipe)
+                }
+            });
+            (State::Idle, gesture)
         } else if contact.second {
             (State::Idle, Some(Gesture::DoubleTap(contact.origin)))
         } else if await_double_tap {

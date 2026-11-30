@@ -1125,6 +1125,35 @@ fn a_horizontal_swipe_leaves_each_screen_outside_the_layer_view_as_the_power_key
 }
 
 #[test]
+fn a_pull_down_on_the_layer_view_opens_the_system_list_as_the_power_key_does() {
+    let mut keyed = Bench::in_layer(SCROLL);
+    let mut pulled = Bench::in_layer(SCROLL);
+    keyed.key(POWER_KEY);
+    pulled.path(Point { x: 233, y: 20 }, Point { x: 233, y: 220 });
+    assert_eq!(pulled.app.view(), SETTINGS_ROW);
+    assert_eq!(pulled.app.view(), keyed.app.view());
+    assert_eq!(pulled.effects, keyed.effects);
+}
+
+#[test]
+fn a_swipe_down_below_the_top_band_keeps_the_binding_of_the_profile() {
+    let mut bench = Bench::in_layer(SCROLL);
+    bench.path(Point { x: 233, y: 120 }, Point { x: 233, y: 320 });
+    assert!(
+        matches!(bench.app.view(), View::Layer(_)),
+        "a swipe down from the middle opens no list"
+    );
+}
+
+#[test]
+fn a_pull_down_on_a_list_changes_nothing_like_any_swipe_down() {
+    let mut bench = Bench::new();
+    bench.key(POWER_KEY);
+    bench.path(Point { x: 233, y: 20 }, Point { x: 233, y: 220 });
+    assert_eq!(bench.app.view(), SETTINGS_ROW);
+}
+
+#[test]
 fn a_swipe_on_the_layer_view_keeps_the_binding_of_its_profile() {
     let mut bench = Bench::in_layer(SCROLL);
     bench.swipe(150);

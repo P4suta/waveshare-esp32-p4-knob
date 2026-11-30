@@ -1,6 +1,7 @@
 use device_core::{
     input::contact::{
-        ContactSample, Expect, Gesture, GestureTiming, Gestures, Panel, Point, Swipe,
+        ContactSample, Expect, Gesture, GestureTiming, Gestures, PULL_DOWN_BAND_PX, Panel, Point,
+        Swipe,
     },
     time::Micros,
 };
@@ -368,6 +369,34 @@ fn a_swipe_names_the_axis_and_direction_that_it_travels_most() {
     ] {
         let mut bench = Bench::new(false);
         assert_eq!(bench.drag(CENTER, to, 150_000), []);
+        assert_eq!(bench.release(), Some(Gesture::Swipe(swipe)), "{to:?}");
+    }
+}
+
+#[test]
+fn a_swipe_down_from_the_band_along_the_top_pulls_down() {
+    let last_in_band = PULL_DOWN_BAND_PX - 1;
+    for (from, gesture) in [
+        (point(233, 10), Gesture::PullDown),
+        (point(233, last_in_band), Gesture::PullDown),
+        (point(233, PULL_DOWN_BAND_PX), Gesture::Swipe(Swipe::Down)),
+        (CENTER, Gesture::Swipe(Swipe::Down)),
+    ] {
+        let mut bench = Bench::new(false);
+        let to = point(from.x, from.y + 160);
+        assert_eq!(bench.drag(from, to, 150_000), []);
+        assert_eq!(bench.release(), Some(gesture), "{from:?}");
+    }
+}
+
+#[test]
+fn a_swipe_from_the_band_in_another_direction_keeps_its_direction() {
+    for (to, swipe) in [
+        (point(333, 40), Swipe::Right),
+        (point(133, 40), Swipe::Left),
+    ] {
+        let mut bench = Bench::new(false);
+        bench.drag(point(233, 40), to, 150_000);
         assert_eq!(bench.release(), Some(Gesture::Swipe(swipe)), "{to:?}");
     }
 }

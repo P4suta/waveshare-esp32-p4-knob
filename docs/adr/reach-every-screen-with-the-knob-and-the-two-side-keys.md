@@ -18,9 +18,9 @@ The [interaction reference](../../.agents/skills/waveshare-esp32-p4-knob/referen
 
 The `BOOT` key opens the ring menu of the layers and chooses the highlighted entry of any other screen.
 The `PWR` key opens the system list and goes back from any other screen.
+`PullDown` opens the system list too, as on [Wear OS](https://support.google.com/wearos/answer/6056897).
 The knob moves the highlight on every screen but the layer view.
-The system list holds the soft keys and the settings.
-A profile keeps its soft-key pages beside its layers, so a page takes no layer.
+The system list holds the soft keys and the settings, and a profile keeps its soft-key pages beside its layers.
 `LongPress` opens the ring menu too.
 
 ## Alternatives
@@ -30,7 +30,7 @@ Soft-key pages as layers would take the place of presets.
 
 ## Consequences
 
-The side keys stop moving one layer on and back, and the ring menu replaces that route.
+The side keys stop moving one layer on and back.
 Each screen needs a highlight that the knob moves.
 
 ## Confirmation
