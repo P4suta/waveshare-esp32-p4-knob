@@ -7,9 +7,31 @@ use device_preview::{
     web::{INPUT_HEADER, Input, Server},
 };
 use std::{
-    io::{self, Read, Write},
-    net::{SocketAddr, TcpStream},
+    io::{self, ErrorKind, Read, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    sync::mpsc,
+    thread,
+    time::Duration,
 };
+
+/// The longest wait of a test for the answer of the server.
+const ANSWER_LIMIT: Duration = Duration::from_secs(2);
+
+#[test]
+fn a_server_that_takes_no_connection_ends_the_wait_at_its_limit() -> io::Result<()> {
+    let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))?;
+    let stream = TcpStream::connect(listener.local_addr()?)?;
+    let (done, outcome) = mpsc::channel();
+    thread::spawn(move || {
+        let _sent = done.send(await_answer(&stream, || Ok(())).map_err(|error| error.kind()));
+    });
+    let waited = outcome
+        .recv_timeout(ANSWER_LIMIT * 2)
+        .map_err(|_| io::Error::other("the wait outlasted twice its limit"))?;
+    assert_eq!(waited, Err(ErrorKind::TimedOut));
+    drop(listener);
+    Ok(())
+}
 
 /// One answer of the server, with the inputs that the request handed the loop.
 struct Answer {
@@ -75,7 +97,13 @@ fn ask_as(
     request.push_str("\r\n");
     request.push_str(body);
     stream.write_all(request.as_bytes())?;
-    let inputs = server.poll()?;
+    // A poll can run before the connection reaches the queue of the listener, so the helper polls until the answer arrives.
+    let mut inputs = Vec::new();
+    await_answer(&stream, || {
+        inputs.extend(server.poll()?);
+        Ok(())
+    })?;
+    stream.set_read_timeout(Some(ANSWER_LIMIT))?;
     let mut answer = Vec::new();
     stream.read_to_end(&mut answer)?;
     let split = answer
@@ -88,6 +116,29 @@ fn ask_as(
         body: rest.get(4..).unwrap_or_default().to_vec(),
         inputs,
     })
+}
+
+/// Runs the poll until the first byte of an answer or the end of the connection arrives, and ends at the limit.
+fn await_answer(stream: &TcpStream, mut poll: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    let started = std::time::Instant::now();
+    stream.set_nonblocking(true)?;
+    let arrived = loop {
+        poll()?;
+        match stream.peek(&mut [0_u8; 1]) {
+            Ok(_) => break Ok(()),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+            Err(error) => break Err(error),
+        }
+        if started.elapsed() >= ANSWER_LIMIT {
+            break Err(io::Error::new(
+                ErrorKind::TimedOut,
+                "the server answered nothing within the limit",
+            ));
+        }
+        thread::sleep(Duration::from_millis(1));
+    };
+    stream.set_nonblocking(false)?;
+    arrived
 }
 
 fn input_header() -> String {
