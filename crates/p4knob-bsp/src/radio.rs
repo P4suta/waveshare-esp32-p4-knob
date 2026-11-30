@@ -8,6 +8,20 @@ use device_core::{
 /// The most asks that one order leaves: those of a choice and those of a pairing.
 const CAPACITY: usize = 6;
 
+/// The status of a confirmation of the stack for a send that left, `ESP_GATT_OK` of the framework.
+pub const SENT: u32 = 0x00;
+/// The status of a confirmation of the stack for a notification that it queued on a channel that became congested, `ESP_GATT_CONGESTED`.
+pub const QUEUED: u32 = 0x8F;
+
+/// Whether the stack carries a notification whose confirmation names this status.
+///
+/// The stack drops a notification on a channel that was already congested and names `ESP_GATT_BUSY`.
+/// Each other status names a send that never left, as does a send without a confirmation.
+#[must_use]
+pub const fn carried(status: u32) -> bool {
+    matches!(status, SENT | QUEUED)
+}
+
 /// The asks of one order, in the order that the thread carries them out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Steps {

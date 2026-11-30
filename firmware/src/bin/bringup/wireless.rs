@@ -15,7 +15,7 @@ use esp_idf_svc::{
 };
 use p4knob_firmware::ffi::{
     extconn::RadioLink,
-    hid::{HidDevice, Transport},
+    hid::{HidDevice, Refused, Transport},
 };
 use std::{
     ffi::CStr,
@@ -230,7 +230,7 @@ impl Wireless {
     }
 
     /// Sends the reports to the radio host in order, or returns `None` without a connected host.
-    pub fn send(&self, reports: &[Report]) -> Option<Result<(), EspError>> {
+    pub fn send(&self, reports: &[Report]) -> Option<Result<(), Refused>> {
         let hid = self.hid.as_ref().filter(|hid| hid.connected())?;
         Some(reports.iter().try_for_each(|report| hid.report(*report)))
     }

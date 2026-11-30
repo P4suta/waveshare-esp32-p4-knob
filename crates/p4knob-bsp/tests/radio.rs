@@ -2,7 +2,7 @@ use device_core::{
     radio::{Advertisement, Hosts, Peer, Radio, RadioAsk, RadioEvent, Slot, address},
     settings::RadioHost,
 };
-use p4knob_bsp::radio::pair;
+use p4knob_bsp::radio::{QUEUED, SENT, carried, pair};
 
 const CHIP: [u8; 6] = [0x24, 0x0a, 0xc4, 0x12, 0x34, 0x56];
 const EARLIER: Peer = Peer {
@@ -81,4 +81,24 @@ fn a_pairing_under_a_central_asks_for_one_disconnect() {
         [RadioAsk::Disconnect],
         "the advertising waits for the loss that the disconnect asks for"
     );
+}
+
+#[test]
+fn a_notification_counts_as_carried_when_it_left_or_waits_in_the_congested_channel() {
+    assert!(carried(SENT), "the stack sent the notification");
+    assert!(
+        carried(QUEUED),
+        "the stack queued the notification before the channel became congested"
+    );
+}
+
+#[test]
+fn a_notification_that_the_stack_dropped_or_never_confirmed_counts_as_refused() {
+    // Busy, a generic error, no resources, a wrong state, an internal error, an illegal parameter, an invalid handle, and no confirmation at all.
+    for status in [0x84, 0x85, 0x80, 0x82, 0x81, 0x87, 0x01, u32::MAX] {
+        assert!(
+            !carried(status),
+            "status {status:#x} names a send that never left"
+        );
+    }
 }

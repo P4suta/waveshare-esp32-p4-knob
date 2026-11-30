@@ -349,8 +349,10 @@ Before a moved state, the thread waits 500 ms between the stop and the look, an 
 The specification permits connection intervals up to 4 s, so a central at a long interval can still reach the profile after the look and meet the moved state.
 A send orders one numbered report and waits up to 5 s for the thread to answer whether the input profile took it.
 The profile returns after the confirmation event of the stack over Bluetooth Low Energy, and after the stack queued the report over Classic Bluetooth.
-The profile ignores the status of that event, so a notification that the stack failed after it took the report still counts as taken.
-The thread offers a refused report again every 10 ms for up to 250 ms while its host stays connected, because a congested stack refuses a notification for a moment.
+The profile ignores the status of that event, so the callback of the stack keeps the status before it hands the event to the profile.
+A report counts as taken when the status names a sent notification or one that the stack queued on a channel that became congested.
+The stack drops a notification on a channel that was already congested and names that drop as busy, and the confirmation rule of the board crate counts each other status as a refusal.
+The thread offers a refused report again every 10 ms for up to 250 ms while its host stays connected, because a congested stack refuses or drops a notification for a moment.
 A report that the stack still refuses, a full queue, and a missing answer count as lost.
 The thread skips a report whose wait ran out, unless the input profile already holds it, and a held one can still reach the host after the loss.
 The link rule of the board crate then shows a down and an up while the thread holds the link.

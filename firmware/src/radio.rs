@@ -463,7 +463,8 @@ fn start_host(parts: RadioParts) -> Result<Host, EspError> {
 impl Host {
     /// Hands one report to the input profile, and offers it again while the stack refuses it and its host stays connected.
     ///
-    /// A congested stack refuses a notification for a moment, and the offers end at the congestion limit.
+    /// A congested stack refuses a notification for a moment, or drops it and names the drop in its confirmation.
+    /// The offers end at the congestion limit.
     /// A report whose wait ran out in the port goes no further, unless the profile already holds it.
     fn deliver(&self, number: u32, report: Report) -> bool {
         let started = time::now();

@@ -6,13 +6,14 @@
 use core::{
     cell::Cell,
     ffi::{CStr, c_void},
+    fmt,
     ptr::{self, NonNull},
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 use critical_section::Mutex;
 use device_core::hid::{Payload, REPORT_DESCRIPTOR, Report};
 use esp_idf_svc::sys::{self, ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE, EspError, esp};
-use p4knob_bsp::link::Central;
+use p4knob_bsp::{link::Central, radio};
 
 const VENDOR: u16 = 0x1209;
 const PRODUCT: u16 = 0x0001;
@@ -29,6 +30,33 @@ static CLAIMED: AtomicBool = AtomicBool::new(false);
 static PENDING: AtomicU32 = AtomicU32::new(0);
 /// The central that holds the link of the low energy transport, as the connection events of the stack name it.
 static CENTRAL: Mutex<Cell<Central>> = Mutex::new(Cell::new(Central::new()));
+/// The status of the last confirmation of the stack, which the callback keeps before the profile ends its wait for it.
+static CONFIRMATION: AtomicU32 = AtomicU32::new(UNCONFIRMED);
+/// The mark of a send that met no confirmation yet, which no status of the stack takes.
+const UNCONFIRMED: u32 = u32::MAX;
+
+const _: () = assert!(
+    sys::esp_gatt_status_t_ESP_GATT_OK == radio::SENT
+        && sys::esp_gatt_status_t_ESP_GATT_CONGESTED == radio::QUEUED
+);
+
+/// Why a report never left over the link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// The profile refused the report, with the error of the framework.
+    Profile(EspError),
+    /// The stack confirmed the notification with the status of a send that never left.
+    Confirmation(u32),
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Profile(error) => write!(formatter, "{error}"),
+            Self::Confirmation(status) => write!(formatter, "confirmation status {status:#04x}"),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transport {
@@ -81,9 +109,10 @@ extern "C" fn record(
     PENDING.fetch_or(bit, Ordering::AcqRel);
 }
 
-/// Keeps the central of each connection event of the stack, then hands every event to the input profile unchanged.
+/// Keeps the central of each connection event and the status of each confirmation of the stack, then hands every event to the input profile unchanged.
 ///
 /// The profile starts the security of a connection and posts its own connection event, so the callback keeps the central first.
+/// The profile ends the wait of a send at the confirmation and ignores its status, so the callback keeps the status first.
 unsafe extern "C" fn serve_gatt(
     event: sys::esp_gatts_cb_event_t,
     interface: sys::esp_gatt_if_t,
@@ -98,6 +127,11 @@ unsafe extern "C" fn serve_gatt(
                 keep(|central| central.connect(address));
             }
             sys::esp_gatts_cb_event_t_ESP_GATTS_DISCONNECT_EVT => keep(Central::lose),
+            sys::esp_gatts_cb_event_t_ESP_GATTS_CONF_EVT => {
+                // SAFETY: a confirmation event fills the confirmation member of the parameters.
+                let status = unsafe { param.conf.status };
+                CONFIRMATION.store(status, Ordering::Release);
+            }
             _ => {}
         }
     }
@@ -288,15 +322,20 @@ impl HidDevice {
 
     /// Sends one input report to the connected host.
     ///
+    /// Over Bluetooth Low Energy, the profile returns at the confirmation of the stack, and the status of that confirmation decides.
+    /// Over Classic Bluetooth, the profile returns once the stack queued the report.
+    ///
     /// # Errors
     ///
     /// Returns the framework's error when no host holds a connection or the profile doesn't know the report.
-    pub fn report(&self, report: Report) -> Result<(), EspError> {
+    /// Returns the status of a confirmation that names a send that never left, or the mark of a send without a confirmation.
+    pub fn report(&self, report: Report) -> Result<(), Refused> {
         let payload = report.payload();
         let mut bytes = [0_u8; Payload::CAPACITY];
         for (target, source) in bytes.iter_mut().zip(payload.as_bytes()) {
             *target = *source;
         }
+        CONFIRMATION.store(UNCONFIRMED, Ordering::Release);
         // SAFETY: the handle stays valid, and the component copies the report bytes during the call.
         esp!(unsafe {
             sys::esp_hidd_dev_input_set(
@@ -307,5 +346,15 @@ impl HidDevice {
                 payload.as_bytes().len(),
             )
         })
+        .map_err(Refused::Profile)?;
+        if self.transport == Transport::Classic {
+            return Ok(());
+        }
+        let status = CONFIRMATION.load(Ordering::Acquire);
+        if radio::carried(status) {
+            Ok(())
+        } else {
+            Err(Refused::Confirmation(status))
+        }
     }
 }

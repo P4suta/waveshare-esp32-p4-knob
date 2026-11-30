@@ -1253,6 +1253,12 @@ The same review found that a congested Bluetooth stack would have started a loop
 The adapter counted each refusal as a lost report at once, while a congested stack refuses a notification for a moment.
 The violated contract was the report port, which counts a report as lost only when the link can't deliver it.
 The thread now offers a refused report again for up to 250 ms, and no host test runs the adapter or the stack, so no check met a congestion.
+A later read of the input profile found that it ends the wait of a send at the confirmation of the stack and ignores its status.
+The stack drops a notification on a channel that was already congested and names the drop as busy, so a dropped release counted as taken.
+The violated contract was the report port, which counts a report as sent only once the link carries it.
+No host test runs the profile or the stack, and the thread trusted the return of the profile, so no check met the status.
+The callback of the stack now keeps each status, and the tests of the confirmation rule of the board crate failed first.
+No session has seen the status of a confirmation on a device.
 The first review found that the radio thread addressed a disconnect to the peer of the last security event.
 A central that connected and never secured the link would have kept it, and the moved slot would have stayed silent until that central left.
 The violated contract was the choice and the pairing of the radio port, which drop the link of the earlier host before the radio moves.
