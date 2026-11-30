@@ -309,7 +309,8 @@ impl<'a> Run<'a> {
             | Event::Time { .. }
             | Event::NetworkTime { .. }
             | Event::Motion(_)
-            | Event::DialSet(_) => self.dial && !effects.dial_closed,
+            | Event::DialSet(_)
+            | Event::Holdings(_) => self.dial && !effects.dial_closed,
         };
         if let Some(report) = effects.send {
             assert!(self.linked, "{event:?} sent {report:?} without a link");

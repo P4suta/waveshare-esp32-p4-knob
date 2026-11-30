@@ -23,7 +23,7 @@ use device_core::{
     mqtt::ClientPhase,
     power::{Battery, Charge, StateOfCharge},
     settings::{RadioHost, Setting, Settings},
-    system::{BluetoothRow, DeviceRow, SystemRow, ToolRow, WirelessRow},
+    system::{BluetoothRow, DeviceRow, Holdings, SystemRow, ToolRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
     wifi::Station,
 };
@@ -283,6 +283,10 @@ pub const SAMPLES: [Sample; 36] = [
         draw: |canvas| {
             ToolList {
                 chosen: ToolRow::Timers,
+                holdings: Holdings {
+                    gauges: true,
+                    credentials: true,
+                },
             }
             .draw(canvas);
         },

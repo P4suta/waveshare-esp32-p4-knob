@@ -32,7 +32,8 @@ use device_core::{
     shift::Shift,
     sound::{Loudness, Voice},
     system::{
-        Radios, ReportHost, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow, WirelessRows,
+        Holdings, Radios, ReportHost, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow,
+        WirelessRows,
     },
     tools::{Alarm, MinuteOfDay, Readout, TimeOfDay, Tool},
     update::{self, Revision},
@@ -55,8 +56,8 @@ use device_ui::{
     screen::{
         AudioSheet, BatteryView, BusSheet, CardSheet, DialView, DisplayList, Entry, GaugesSheet,
         KeyGrid, LayerView, Level, LinkSheet, MicrophonesSheet, ProfilesSheet, ProgramSheet,
-        RingMenu, SettingsList, Shelf, SystemList, ToolView, UsbSheet, ValueList, WifiSheet,
-        WirelessList,
+        RingMenu, SettingsList, Shelf, SystemList, ToolList, ToolView, UsbSheet, ValueList,
+        WifiSheet, WirelessList,
     },
 };
 use host_link::{
@@ -211,12 +212,18 @@ fn system_frame_with(
     Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
 }
 
+/// A device that holds the gauges of a host and kept credentials, so every row that waits for a holding shows.
+const HELD: Holdings = Holdings {
+    gauges: true,
+    credentials: true,
+};
+
 /// The frame of the wireless list of a board with these radio parts as the panel takes it, with one row highlighted.
 fn wireless_frame(radios: Radios, chosen: WirelessRow) -> io::Result<Vec<u8>> {
     let mut pixels = vec![0; PIXELS];
     let mut canvas = Canvas::new(canvas(&mut pixels)?);
     WirelessList {
-        rows: WirelessRows::of(radios).as_slice(),
+        rows: WirelessRows::of(radios, HELD).as_slice(),
         chosen,
     }
     .draw(&mut canvas);
@@ -3446,6 +3453,11 @@ fn a_board_with_wifi_alone_shows_the_wireless_row_and_opens_wifi_from_a_list_of_
         wifi: true,
     };
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
+    // The row Wi-Fi waits for kept credentials.
+    bench.host(Incoming::Arrive)?;
+    let protected = protected_record();
+    bench.host_sends(&credentials_message(&protected))?;
+    bench.host(Incoming::Leave)?;
     open_row(&mut bench, SystemRow::Wireless)?;
     assert!(
         bench.frames.last() == Some(&system_frame_on(&DESK, wifi_alone, SystemRow::Wireless)?),
@@ -3466,7 +3478,7 @@ fn a_board_with_wifi_alone_shows_the_wireless_row_and_opens_wifi_from_a_list_of_
     );
     bench.press(Key::Boot)?;
     assert!(
-        bench.frames.last() == Some(&wifi_frame(WifiReading::START)?),
+        bench.frames.last() == Some(&wifi_frame(bench.wifi())?),
         "the row opens the sheet Wi-Fi"
     );
     bench.press(Key::Power)?;
@@ -6989,19 +7001,16 @@ fn host_gauges_show_on_the_gauges_sheet_and_a_departure_marks_them() -> io::Resu
     bench!(_rig, bench, DESK);
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    open_gauges(&mut bench)?;
-    assert!(
-        bench.frames.last() == Some(&gauges_frame(HostGauges::Unset)?),
-        "the sheet states that no host gave gauges"
-    );
+    // The row Gauges waits for the first gauges of a host.
     bench.host(Incoming::Arrive)?;
     let mut out = [0; 64];
     bench.host(Incoming::Bytes(gauges_message(&LOAD, &mut out)?))?;
     bench.advance_us(1_100_000)?;
+    open_gauges(&mut bench)?;
     let given = core_gauges(&LOAD)?;
     assert!(
         bench.frames.last() == Some(&gauges_frame(HostGauges::Live(given))?),
-        "the sheet shows the gauges within a second"
+        "the sheet shows the gauges of the host"
     );
     bench.host(Incoming::Leave)?;
     bench.advance_us(1_100_000)?;
@@ -7040,7 +7049,6 @@ fn a_gauge_label_that_the_core_refuses_comes_back_refused_and_keeps_no_gauge() -
     bench!(_rig, bench, DESK);
     bench.link(true)?;
     bench.advance_us(panel_start_us() + FIRST_FRAME_US)?;
-    open_gauges(&mut bench)?;
     bench.host(Incoming::Arrive)?;
     let mut out = [0; 64];
     bench.host(Incoming::Bytes(gauges_message(
@@ -7049,9 +7057,30 @@ fn a_gauge_label_that_the_core_refuses_comes_back_refused_and_keeps_no_gauge() -
     )?))?;
     bench.advance_us(1_100_000)?;
     assert_eq!(bench.host_heard(), [refused(Kind::Gauges, Refusal::Gauge)]);
+    open_row(&mut bench, SystemRow::Tools)?;
+    bench.press(Key::Boot)?;
+    for _ in 0..ToolRow::ALL.len() {
+        bench.detent(Turn::Clockwise)?;
+        bench.advance_us(200_000)?;
+    }
     assert!(
-        bench.frames.last() == Some(&gauges_frame(HostGauges::Unset)?),
-        "the sheet keeps no gauge of the refused message"
+        bench.frames.last() == Some(&tool_list_frame(ToolRow::Tool(Tool::Alarm), false)?),
+        "the tool list keeps no row for the gauges of the refused message"
     );
     Ok(())
+}
+
+/// The frame of the tool list with one row highlighted, with the row `Gauges` when a host gave gauges.
+fn tool_list_frame(chosen: ToolRow, gauges: bool) -> io::Result<Vec<u8>> {
+    let mut pixels = vec![0; PIXELS];
+    let mut canvas = Canvas::new(canvas(&mut pixels)?);
+    ToolList {
+        chosen,
+        holdings: Holdings {
+            gauges,
+            credentials: false,
+        },
+    }
+    .draw(&mut canvas);
+    Ok(canvas.panel_pixels().flat_map(u16::to_le_bytes).collect())
 }

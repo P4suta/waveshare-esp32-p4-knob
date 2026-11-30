@@ -11,7 +11,7 @@ use device_core::{
     mqtt::ClientPhase,
     power::{Battery, Charge, StateOfCharge},
     settings::{Haptics, KeyboardLayout, Percent, RadioHost, Rotation, Setting, Settings, Sound},
-    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, ToolRow, WirelessRow},
+    system::{BluetoothRow, DeviceRow, Holdings, SettingsRow, SystemRow, ToolRow, WirelessRow},
     tools::{MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
     wifi::Station,
 };
@@ -818,12 +818,34 @@ fn the_tool_list_names_the_clock_the_timers_the_alarm_and_the_gauges_with_their_
         (Icon::Alarm, "Alarm", ""),
         (Icon::Speed, "Gauges", ""),
     ];
+    let held = Holdings {
+        gauges: true,
+        credentials: true,
+    };
     for (index, chosen) in ToolRow::ALL.into_iter().enumerate() {
         assert!(
-            drawn(|canvas| ToolList { chosen }.draw(canvas)) == listed("Tools", &rows, index),
+            drawn(|canvas| ToolList {
+                chosen,
+                holdings: held
+            }
+            .draw(canvas))
+                == listed("Tools", &rows, index),
             "{chosen:?}"
         );
     }
+    let ungiven = Holdings {
+        gauges: false,
+        credentials: true,
+    };
+    assert!(
+        drawn(|canvas| ToolList {
+            chosen: ToolRow::Timers,
+            holdings: ungiven
+        }
+        .draw(canvas))
+            == listed("Tools", &rows[..3], 1),
+        "the list leaves out the gauges until a host gives them"
+    );
 }
 
 #[test]

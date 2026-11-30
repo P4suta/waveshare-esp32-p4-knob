@@ -52,7 +52,11 @@ fn pixels_on(profile: &Profile, view: View, volume: Option<u8>, radios: Radios) 
             audio: AudioCounters::START,
             microphones: MicrophoneReading::START,
             program: ProgramReading::UNREAD,
-            wifi: WifiReading::START,
+            // Kept credentials let the wireless list offer the row Wi-Fi.
+            wifi: WifiReading {
+                station: Station::Joining { failures: 0 },
+                ..WifiReading::START
+            },
             broker: ClientPhase::Unset,
             gauges: HostGauges::Unset,
             radios,

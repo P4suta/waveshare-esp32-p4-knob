@@ -16,8 +16,8 @@ use crate::{
     shift::Shift,
     sound::Cue,
     system::{
-        BluetoothRow, DeviceRow, Radios, ReportHost, SettingsRow, SystemRow, SystemRows, ToolRow,
-        WirelessRow, WirelessRows, beside,
+        BluetoothRow, DeviceRow, Holdings, Radios, ReportHost, SettingsRow, SystemRow, SystemRows,
+        ToolRow, ToolRows, WirelessRow, WirelessRows, beside,
     },
     time::Micros,
     tools::{Alarm, Readout, Tool, Tools, WallTime},
@@ -90,6 +90,8 @@ pub enum Event {
     DialClosed,
     /// The program on the host left the serial channel.
     HostLeft,
+    /// What the device holds for the rows that wait for it changed.
+    Holdings(Holdings),
 }
 
 /// What the panel shows.
@@ -323,6 +325,8 @@ pub struct App {
     link: Link,
     /// The active layer binds an action that reaches its target without a host that takes reports.
     layer_works_alone: bool,
+    /// What the device holds for the rows that wait for it.
+    holdings: Holdings,
     quiet_us: u32,
     previous_at: Option<Micros>,
     /// The forward time since the last step and its direction.
@@ -376,6 +380,10 @@ impl App {
             pump: ReportPump::new(tuning.longest_run),
             link: Link::Down,
             layer_works_alone: false,
+            holdings: Holdings {
+                gauges: false,
+                credentials: false,
+            },
             quiet_us: 0,
             previous_at: None,
             since_step_us: u32::MAX,
@@ -554,6 +562,10 @@ impl App {
             Event::DialOpened(dial) => self.place_dial(profile, Some(dial)),
             Event::DialSet(value) => self.dial = self.dial.map(|dial| dial.with_value(value)),
             Event::DialClosed | Event::HostLeft => self.place_dial(profile, None),
+            Event::Holdings(holdings) => {
+                self.holdings = holdings;
+                self.repair(profile);
+            }
         }
         if self.gestures.engaged() {
             self.quiet_us = 0;
@@ -788,7 +800,10 @@ impl App {
             }),
             Screen::System {
                 chosen: SystemRow::Wireless,
-            } => match WirelessRows::of(self.radios).as_slice().first() {
+            } => match WirelessRows::of(self.radios, self.holdings)
+                .as_slice()
+                .first()
+            {
                 Some(first) => Destination::Screen(Screen::Wireless { chosen: *first }),
                 None => return asked,
             },
@@ -1012,9 +1027,9 @@ impl App {
                     moved: true,
                 })
             }
-            Screen::Tools { chosen } => {
-                beside(&ToolRow::ALL, chosen, forward).map(|chosen| Screen::Tools { chosen })
-            }
+            Screen::Tools { chosen } => ToolRows::of(self.holdings)
+                .beside(chosen, forward)
+                .map(|chosen| Screen::Tools { chosen }),
             Screen::Timers { chosen } => {
                 beside(&Tool::TIMERS, chosen, forward).map(|chosen| Screen::Timers { chosen })
             }
@@ -1024,7 +1039,7 @@ impl App {
             Screen::Device { chosen } => {
                 beside(&DeviceRow::ALL, chosen, forward).map(|chosen| Screen::Device { chosen })
             }
-            Screen::Wireless { chosen } => WirelessRows::of(self.radios)
+            Screen::Wireless { chosen } => WirelessRows::of(self.radios, self.holdings)
                 .beside(chosen, forward)
                 .map(|chosen| Screen::Wireless { chosen }),
             Screen::Bluetooth { chosen } => beside(&BluetoothRow::ALL, chosen, forward)
@@ -1148,17 +1163,35 @@ impl App {
                     (None, None) => Screen::Layer,
                 }
             }
+            // A row that waits for a holding leaves its list when the holding goes, so the highlight moves to the first row.
+            Screen::Tools { chosen } => {
+                let rows = ToolRows::of(self.holdings);
+                match rows.as_slice().first() {
+                    Some(first) if rows.position(chosen).is_none() => {
+                        Screen::Tools { chosen: *first }
+                    }
+                    Some(_) | None => return,
+                }
+            }
+            Screen::Wireless { chosen } => {
+                let rows = WirelessRows::of(self.radios, self.holdings);
+                match rows.as_slice().first() {
+                    Some(_) if rows.position(chosen).is_some() => return,
+                    Some(first) => Screen::Wireless { chosen: *first },
+                    None => Screen::System {
+                        chosen: SystemRow::Wireless,
+                    },
+                }
+            }
             Screen::Layer
             | Screen::Menu { .. }
             | Screen::Display { .. }
             | Screen::Settings { .. }
             | Screen::Device { .. }
-            | Screen::Wireless { .. }
             | Screen::Bluetooth { .. }
             | Screen::Diagnostics { .. }
             | Screen::Sheet(_)
             | Screen::Values { .. }
-            | Screen::Tools { .. }
             | Screen::Timers { .. }
             | Screen::Tool(_)
             | Screen::Battery => return,
@@ -1387,12 +1420,11 @@ impl App {
                     None => Asked::default(),
                 }
             }
-            Screen::Tools { chosen } => self.touch(
-                profile,
-                gesture,
-                ToolRow::ALL.len(),
-                place_of(&ToolRow::ALL, &chosen),
-            ),
+            Screen::Tools { chosen } => {
+                let rows = ToolRows::of(self.holdings);
+                let row = rows.position(chosen).unwrap_or(0);
+                self.touch(profile, gesture, rows.as_slice().len(), row)
+            }
             Screen::Timers { chosen } => self.touch(
                 profile,
                 gesture,
@@ -1412,7 +1444,7 @@ impl App {
                 place_of(&DeviceRow::ALL, &chosen),
             ),
             Screen::Wireless { chosen } => {
-                let rows = WirelessRows::of(self.radios);
+                let rows = WirelessRows::of(self.radios, self.holdings);
                 let row = rows.position(chosen).unwrap_or(0);
                 self.touch(profile, gesture, rows.as_slice().len(), row)
             }
@@ -1577,6 +1609,12 @@ impl App {
         if self.link != Link::Down {
             self.pump = self.pump.stroke(press);
         }
+    }
+
+    /// What the device holds for the rows that wait for it, as the last holdings event gave it.
+    #[must_use]
+    pub const fn holdings(self) -> Holdings {
+        self.holdings
     }
 
     /// The index of the active layer.

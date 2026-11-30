@@ -25,8 +25,8 @@ use device_core::{
     shift::Shift,
     sound::{Cue, Loudness},
     system::{
-        BluetoothRow, DeviceRow, Radios, ReportHost, SettingsRow, SystemRow, SystemRows, ToolRow,
-        WirelessRow,
+        BluetoothRow, DeviceRow, Holdings, Radios, ReportHost, SettingsRow, SystemRow, SystemRows,
+        ToolRow, WirelessRow,
     },
     time::Micros,
     tools::{Alarm, MinuteOfDay, Phase, Readout, TimeOfDay, Tool, WallTime},
@@ -1791,6 +1791,63 @@ impl Bench {
         bench.ticks.clear();
         bench
     }
+}
+
+/// A device that holds the gauges of a host and kept credentials, so every row that waits for a holding shows.
+const HELD: Holdings = Holdings {
+    gauges: true,
+    credentials: true,
+};
+
+#[test]
+fn the_tool_list_ends_at_the_alarm_until_a_host_gives_gauges() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Alarm);
+    bench.key(POWER_KEY);
+    bench.detent(true);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: ToolRow::Tool(Tool::Alarm)
+        },
+        "no gauges row follows the alarm"
+    );
+    bench.dispatch(Event::Holdings(HELD));
+    bench.detent(true);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: ToolRow::Gauges
+        }
+    );
+}
+
+#[test]
+fn forgotten_credentials_move_the_highlight_off_the_wifi_row() {
+    let mut bench = Bench::on_a_radio_board();
+    bench.dispatch(Event::Holdings(HELD));
+    bench.key(POWER_KEY);
+    for _ in 0..3 {
+        bench.detent(true);
+    }
+    bench.key(BOOT_KEY);
+    bench.detent(true);
+    assert_eq!(
+        bench.app.view(),
+        View::Wireless {
+            chosen: WirelessRow::Wifi
+        }
+    );
+    bench.dispatch(Event::Holdings(Holdings {
+        gauges: true,
+        credentials: false,
+    }));
+    assert_eq!(
+        bench.app.view(),
+        View::Wireless {
+            chosen: WirelessRow::Bluetooth
+        }
+    );
 }
 
 #[test]
@@ -3912,6 +3969,7 @@ fn the_tools_row_opens_the_tool_list_and_the_timers_row_opens_the_timers_list_an
 #[test]
 fn the_gauges_row_opens_the_gauges_sheet_which_takes_no_step_no_key_and_no_tap() {
     let mut bench = Bench::new();
+    bench.dispatch(Event::Holdings(HELD));
     bench.open_tool(Tool::Clock);
     bench.key(POWER_KEY);
     for _ in 0..ToolRow::ALL.len() {
@@ -4331,6 +4389,7 @@ fn a_countdown_holds_between_one_and_ninety_nine_minutes() {
 #[test]
 fn a_knob_step_on_the_tool_list_and_on_the_timers_list_stops_at_both_ends() {
     let mut bench = Bench::new();
+    bench.dispatch(Event::Holdings(HELD));
     bench.open_tool(Tool::Clock);
     bench.key(POWER_KEY);
     let haptics = bench.haptics();
@@ -5246,6 +5305,7 @@ fn the_pages_after_the_card_page_follow_in_order_and_take_no_key_no_step_and_no_
 #[test]
 fn the_wifi_row_follows_the_bluetooth_row_and_opens_a_page_that_takes_no_key_no_step_and_no_tap() {
     let mut bench = Bench::on_a_radio_board();
+    bench.dispatch(Event::Holdings(HELD));
     bench.key(POWER_KEY);
     for _ in 0..3 {
         bench.detent(true);
@@ -5476,6 +5536,7 @@ fn a_board_with_wifi_alone_opens_the_wifi_row_from_a_wireless_list_of_one_row() 
         bluetooth: false,
         wifi: true,
     });
+    bench.dispatch(Event::Holdings(HELD));
     bench.key(POWER_KEY);
     for _ in 0..3 {
         bench.detent(true);

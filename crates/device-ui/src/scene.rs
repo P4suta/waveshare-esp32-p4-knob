@@ -20,7 +20,7 @@ use device_core::{
     mqtt::ClientPhase,
     power::Battery,
     settings::Settings,
-    system::{Radios, ReportHost, SystemRows, WirelessRows},
+    system::{Holdings, Radios, ReportHost, SystemRows, WirelessRows},
 };
 
 /// What the device reads from outside its profile and its settings.
@@ -70,6 +70,7 @@ pub fn draw(
     status: Status,
 ) {
     let volume = status.volume;
+    let holdings = Holdings::of(status.gauges, status.wifi.station);
     match view {
         View::Layer(layer) => {
             if let Some(shown) = profile.layer(layer) {
@@ -175,14 +176,14 @@ pub fn draw(
         View::Dial(dial) => DialView { dial }.draw(canvas),
         View::Timers { chosen } => TimersList { chosen }.draw(canvas),
         View::Wireless { chosen } => WirelessList {
-            rows: WirelessRows::of(status.radios).as_slice(),
+            rows: WirelessRows::of(status.radios, holdings).as_slice(),
             chosen,
         }
         .draw(canvas),
         View::Bluetooth { chosen } => BluetoothList { chosen, settings }.draw(canvas),
         View::Display { chosen } => DisplayList { chosen, settings }.draw(canvas),
         View::Values { setting, chosen } => ValueList { setting, chosen }.draw(canvas),
-        View::Tools { chosen } => ToolList { chosen }.draw(canvas),
+        View::Tools { chosen } => ToolList { chosen, holdings }.draw(canvas),
         View::Tool(readout) => ToolView { readout }.draw(canvas),
         View::Battery => BatteryView {
             battery: status.battery,

@@ -3,7 +3,7 @@ use device_core::{
     binding::Profile,
     broker,
     console::{LineBuffer, Reply},
-    diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters},
+    diagnostics::{CardAnswer, ProgramCounters, ProgramStart, UsbCounters, WifiReading},
     hid::Report,
     host::HostGauges,
     input::{contact::Point, keys::KeySample, knob::KnobSample},
@@ -3501,6 +3501,12 @@ impl<'a> Bench<'a> {
     #[must_use]
     pub fn host_heard(&self) -> Vec<Vec<u8>> {
         payloads(&self.serial)
+    }
+
+    /// The link to the network and the last synchronization of the clock that the tasks share.
+    #[must_use]
+    pub fn wifi(&self) -> WifiReading {
+        self.system.wifi.get()
     }
 
     /// Whether a host takes the reports of the device, which the rows of the system list follow.

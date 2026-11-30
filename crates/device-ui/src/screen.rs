@@ -15,7 +15,10 @@ use device_core::{
     power::{Battery, Charge},
     profile::SLOTS,
     settings::{Haptics, Rotation, Setting, Settings, Sound},
-    system::{BluetoothRow, DeviceRow, SettingsRow, SystemRow, SystemRows, ToolRow, WirelessRow},
+    system::{
+        BluetoothRow, DeviceRow, Holdings, SettingsRow, SystemRow, SystemRows, ToolRow, ToolRows,
+        WirelessRow,
+    },
     tools::{Focus, MinuteOfDay, Phase, Readout, TimeOfDay, Tool},
     wifi::Station,
 };
@@ -968,17 +971,18 @@ const fn tool_entry(tool: Tool) -> Entry<'static> {
     Entry { icon, label }
 }
 
-/// The tool list with one row highlighted.
+/// The tool list with one row highlighted, of which the row `Gauges` waits for the gauges of a host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ToolList {
     pub chosen: ToolRow,
+    pub holdings: Holdings,
 }
 
 impl ToolList {
     const TITLE: &'static str = "Tools";
 
-    pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let rows = ToolRow::ALL.map(|row| Row {
+    fn row(row: ToolRow) -> Row<'static> {
+        Row {
             entry: match row {
                 ToolRow::Tool(tool) => tool_entry(tool),
                 ToolRow::Timers => Entry {
@@ -988,15 +992,20 @@ impl ToolList {
                 ToolRow::Gauges => page_entry(Sheet::Gauges),
             },
             value: "",
-        });
-        let chosen = ToolRow::ALL
-            .iter()
-            .position(|row| *row == self.chosen)
-            .unwrap_or(0);
+        }
+    }
+
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let listed = ToolRows::of(self.holdings);
+        let mut rows = ToolRow::ALL.map(Self::row);
+        for (shown, row) in rows.iter_mut().zip(listed.as_slice()) {
+            *shown = Self::row(*row);
+        }
+        let count = listed.as_slice().len();
         ListView {
             title: Self::TITLE,
-            rows: &rows,
-            chosen,
+            rows: rows.get(..count).unwrap_or(&rows),
+            chosen: listed.position(self.chosen).unwrap_or(0),
         }
         .draw(canvas);
     }

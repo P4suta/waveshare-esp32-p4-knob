@@ -1,14 +1,16 @@
 use device_core::{
     binding::{Action, Layer, Name, Page, Profile, SoftKey},
     diagnostics::Sheet,
+    host::HostGauges,
     icon::Icon,
     registry::DESK,
     settings::{Home, Setting},
     system::{
-        BluetoothRow, DeviceRow, Radios, ReportHost, SettingsRow, SystemRow, SystemRows, ToolRow,
-        WirelessRow, WirelessRows,
+        BluetoothRow, DeviceRow, Holdings, Radios, ReportHost, SettingsRow, SystemRow, SystemRows,
+        ToolRow, ToolRows, WirelessRow, WirelessRows,
     },
     tools::Tool,
+    wifi::Station,
 };
 
 /// A profile of one layer without a page of soft keys.
@@ -135,6 +137,67 @@ fn a_board_with_a_radio_ends_the_system_list_with_the_wireless_row() {
 }
 
 /// A board with the Bluetooth part of the radio alone.
+/// A device that holds the gauges of a host and kept credentials, so every row that waits for a holding shows.
+const HELD: Holdings = Holdings {
+    gauges: true,
+    credentials: true,
+};
+
+#[test]
+fn the_wireless_list_offers_the_wifi_row_once_the_store_keeps_credentials() {
+    let unkept = Holdings {
+        gauges: true,
+        credentials: false,
+    };
+    assert_eq!(
+        WirelessRows::of(Radios::BOTH, unkept).as_slice(),
+        [WirelessRow::Bluetooth]
+    );
+    assert_eq!(
+        WirelessRows::of(Radios::BOTH, HELD).as_slice(),
+        [WirelessRow::Bluetooth, WirelessRow::Wifi]
+    );
+}
+
+#[test]
+fn the_tool_list_offers_the_gauges_row_once_a_host_gave_gauges() {
+    let ungiven = Holdings {
+        gauges: false,
+        credentials: true,
+    };
+    assert_eq!(
+        ToolRows::of(ungiven).as_slice(),
+        [
+            ToolRow::Tool(Tool::Clock),
+            ToolRow::Timers,
+            ToolRow::Tool(Tool::Alarm)
+        ]
+    );
+    assert_eq!(ToolRows::of(HELD).as_slice(), ToolRow::ALL);
+    assert_eq!(
+        ToolRows::of(ungiven).beside(ToolRow::Tool(Tool::Alarm), true),
+        None
+    );
+}
+
+#[test]
+fn the_holdings_follow_the_gauges_of_a_host_and_the_station() {
+    assert_eq!(
+        Holdings::of(HostGauges::Unset, Station::Unset),
+        Holdings {
+            gauges: false,
+            credentials: false
+        }
+    );
+    assert_eq!(
+        Holdings::of(HostGauges::Unset, Station::Joining { failures: 0 }),
+        Holdings {
+            gauges: false,
+            credentials: true
+        }
+    );
+}
+
 const BLUETOOTH_ALONE: Radios = Radios {
     bluetooth: true,
     wifi: false,
@@ -175,9 +238,13 @@ fn the_wireless_list_holds_the_row_of_each_radio_part_that_the_board_holds_in_or
             &[WirelessRow::Bluetooth, WirelessRow::Wifi][..],
         ),
     ] {
-        assert_eq!(WirelessRows::of(radios).as_slice(), rows, "{radios:?}");
+        assert_eq!(
+            WirelessRows::of(radios, HELD).as_slice(),
+            rows,
+            "{radios:?}"
+        );
     }
-    let alone = WirelessRows::of(WIFI_ALONE);
+    let alone = WirelessRows::of(WIFI_ALONE, HELD);
     assert_eq!(alone.position(WirelessRow::Wifi), Some(0));
     assert_eq!(alone.position(WirelessRow::Bluetooth), None);
     assert_eq!(
@@ -185,7 +252,7 @@ fn the_wireless_list_holds_the_row_of_each_radio_part_that_the_board_holds_in_or
         [None, None],
         "a list of one row ends on both sides of it"
     );
-    let both = WirelessRows::of(Radios::BOTH);
+    let both = WirelessRows::of(Radios::BOTH, HELD);
     assert_eq!(
         both.beside(WirelessRow::Bluetooth, true),
         Some(WirelessRow::Wifi)

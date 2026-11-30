@@ -31,7 +31,7 @@ use device_core::{
     profile,
     settings::{RadioHost, Settings},
     sound::Cue,
-    system::Radios,
+    system::{Holdings, Radios},
     time::Micros,
 };
 use device_ui::canvas::PIXELS;
@@ -274,7 +274,11 @@ async fn app_task(
     // The slot that a profile action of the last transition selected, which goes before any event that waits.
     let mut owed: Option<u8> = None;
     loop {
-        let (event, selected) = if let Some(slot) = owed.take() {
+        // The gauges of a host and the kept credentials decide rows of the lists, so the core takes each change before the next event.
+        let held = Holdings::of(system.gauges.get(), system.wifi.get().station);
+        let (event, selected) = if held != app.holdings() {
+            (Event::Holdings(held), false)
+        } else if let Some(slot) = owed.take() {
             active = slot;
             system.active.set(slot);
             (Event::Selected, true)

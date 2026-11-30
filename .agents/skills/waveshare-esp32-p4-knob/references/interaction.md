@@ -207,7 +207,8 @@ The row `Diagnostics` opens the diagnostics list of the sheets `Bus`, `USB`, `Ca
 The rows `Audio`, `Microphones`, and `Program` open their sheets, because the diagnostics list holds five rows already.
 The [row decision record](../../../../docs/adr/spend-the-last-device-row-on-the-program-page.md) states where the wireless pages go once the device list is full.
 The row `Wireless` opens the wireless list with its first row highlighted.
-The list holds the row `Bluetooth` on a board with the Bluetooth part and then the row `Wi-Fi` on a board with the Wi-Fi part.
+The list holds the row `Bluetooth` on a board with the Bluetooth part and then the row `Wi-Fi` on a board with the Wi-Fi part while the store keeps credentials.
+Before `knobctl wifi` keeps credentials, the page of the row `Wi-Fi` would name no network, so the list leaves the row out.
 The row `Bluetooth` opens the Bluetooth list, whose row `Host` shows the radio host that takes the reports of the radio.
 Its values list offers `Host 1`, `Host 2`, and `Host 3`, and a moving highlight switches no host before the `BOOT` key keeps one.
 A kept host moves the radio after the releases of the host that carries, and the radio counts as lost until the next host comes up.
@@ -383,7 +384,8 @@ The [host dial decision record](../../../../docs/adr/show-a-host-dial-in-place-o
 
 ## Tool screens
 
-The row `Tools` opens the tool list with `Clock` highlighted, and the list holds `Clock`, `Timers`, `Alarm`, and `Gauges` in that order.
+The row `Tools` opens the tool list with `Clock` highlighted, and the list holds `Clock`, `Timers`, and `Alarm` in that order, and then `Gauges` once a host gave gauges since the start.
+The core task takes the gauges of a host and the kept credentials as one holdings event before the next event, so the core and the panel agree on the rows.
 The tool list moves, takes taps, and ticks like the system list, and the `PWR` key returns to the system list with the row `Tools` highlighted.
 The row `Timers` opens the timers list of `Timer`, `Stopwatch`, and `Focus` with `Timer` highlighted, and the `PWR` key returns to the tool list with the row `Timers` highlighted.
 The row `Gauges` opens the sheet `Gauges`, and the `PWR` key returns to the tool list with the row `Gauges` highlighted.

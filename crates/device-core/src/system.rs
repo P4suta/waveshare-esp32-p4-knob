@@ -1,4 +1,7 @@
-use crate::{binding::Profile, link::Transport, settings::Setting, tools::Tool};
+use crate::{
+    binding::Profile, host::HostGauges, link::Transport, settings::Setting, tools::Tool,
+    wifi::Station,
+};
 
 /// One row of the system list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,13 +85,35 @@ pub struct WirelessRows {
     count: usize,
 }
 
+/// What the device holds that a row needs before its screen shows something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Holdings {
+    /// A host gave gauges since the start, so the tool list offers the row `Gauges`.
+    pub gauges: bool,
+    /// The store keeps credentials of a network, so the wireless list offers the row `Wi-Fi`.
+    pub credentials: bool,
+}
+
+impl Holdings {
+    /// The holdings that the gauges of a host and the station of the network state.
+    #[must_use]
+    pub fn of(gauges: HostGauges, station: Station) -> Self {
+        Self {
+            gauges: gauges != HostGauges::Unset,
+            credentials: station != Station::Unset,
+        }
+    }
+}
+
 impl WirelessRows {
     /// The rows of the parts that a board holds, the row `Bluetooth` before the row `Wi-Fi`.
+    ///
+    /// The row `Wi-Fi` waits for kept credentials, because its page shows the link to their network.
     #[must_use]
-    pub fn of(radios: Radios) -> Self {
+    pub fn of(radios: Radios, holdings: Holdings) -> Self {
         let listed = WirelessRow::ALL.into_iter().filter(|row| match row {
             WirelessRow::Bluetooth => radios.bluetooth,
-            WirelessRow::Wifi => radios.wifi,
+            WirelessRow::Wifi => radios.wifi && holdings.credentials,
         });
         let mut rows = WirelessRow::ALL;
         let mut count = 0;
@@ -194,6 +219,47 @@ impl ToolRow {
         Self::Tool(Tool::Alarm),
         Self::Gauges,
     ];
+}
+
+/// The rows that the tool list shows, in their order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolRows {
+    rows: [ToolRow; ToolRow::ALL.len()],
+    count: usize,
+}
+
+impl ToolRows {
+    /// The rows of the tool list, of which the row `Gauges` waits for the gauges of a host.
+    #[must_use]
+    pub fn of(holdings: Holdings) -> Self {
+        let listed = ToolRow::ALL
+            .into_iter()
+            .filter(|row| *row != ToolRow::Gauges || holdings.gauges);
+        let mut rows = ToolRow::ALL;
+        let mut count = 0;
+        for (row, listed) in rows.iter_mut().zip(listed) {
+            *row = listed;
+            count += 1;
+        }
+        Self { rows, count }
+    }
+
+    #[must_use]
+    pub fn as_slice(&self) -> &[ToolRow] {
+        self.rows.get(..self.count).unwrap_or(&self.rows)
+    }
+
+    /// The place of a row in the list, from the top.
+    #[must_use]
+    pub fn position(&self, row: ToolRow) -> Option<usize> {
+        self.as_slice().iter().position(|listed| *listed == row)
+    }
+
+    /// The row one place from another, or none past an end of the list.
+    #[must_use]
+    pub fn beside(&self, row: ToolRow, forward: bool) -> Option<ToolRow> {
+        beside(self.as_slice(), row, forward)
+    }
 }
 
 /// The row one place from another in a list, or none past an end of the list.
