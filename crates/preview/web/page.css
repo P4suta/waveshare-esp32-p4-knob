@@ -1,4 +1,4 @@
-/* The page keeps black on white, and the panel shows what the device draws. */
+/* The page keeps black on white, and the screen shows what the device draws. */
 html {
   color: #000;
   background: #fff;
@@ -40,34 +40,68 @@ p {
   margin-block: 0 1.5rem;
 }
 
+.bench {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+}
+
+/* The ring of the knob around the round screen, at 560 units across with the screen at 466. */
+.device {
+  position: relative;
+  inline-size: min(100%, 560px);
+  aspect-ratio: 1;
+  color: #000;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  border-radius: 50%;
+}
+
+.device:focus-visible {
+  outline: 4px solid #000;
+  outline-offset: 4px;
+}
+
+.bezel {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.dial {
+  color: #fff;
+}
+
 .panel {
-  inline-size: min(100%, 466px);
+  position: absolute;
+  inset-inline-start: 8.392857%;
+  inset-block-start: 8.392857%;
+  inline-size: 83.214286%;
   aspect-ratio: 1;
   border-radius: 50%;
   overflow: hidden;
-  border: 2px solid #000;
   background: #000;
-  touch-action: none;
   cursor: crosshair;
-}
-
-.panel:focus-visible {
-  outline: 4px solid #000;
-  outline-offset: 4px;
 }
 
 .panel img {
   display: block;
   inline-size: 100%;
   block-size: auto;
-  user-select: none;
 }
 
-.controls {
-  display: grid;
-  gap: 1.5rem;
+.contact {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  color: #fff;
+  pointer-events: none;
 }
 
+.keys,
 .group {
   display: flex;
   flex-wrap: wrap;
@@ -76,6 +110,49 @@ p {
 
 .group h3 {
   flex-basis: 100%;
+}
+
+.controls {
+  display: grid;
+  gap: 1.5rem;
+}
+
+details {
+  margin-block-start: 2rem;
+}
+
+summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 3rem;
+  padding-inline-end: 1rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary svg {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+}
+
+details[open] summary svg {
+  transform: rotate(90deg);
+}
+
+summary:focus-visible {
+  outline: 3px solid #000;
+  outline-offset: 3px;
+}
+
+details[open] summary {
+  margin-block-end: 1rem;
 }
 
 button {

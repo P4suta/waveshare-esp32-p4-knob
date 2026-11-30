@@ -837,9 +837,11 @@ mise x -- just check
 It also runs the pin binding check, the peripheral registry gate, the simulator argument check, and the workflow linters.
 `mise x -- just sim` opens the simulator window, and `mise x -- just sim --help` lists its options.
 `mise x -- just sim --browser 127.0.0.1:8466` runs the same loop behind a server on that loopback address, and a browser opens `http://127.0.0.1:8466/`.
-The page shows the panel, turns the knob with the wheel or buttons, touches the panel with the pointer, and lists each output line, as the [browser decision record](../../../../docs/adr/show-the-simulator-in-a-browser-through-a-loopback-server.md) states.
-Buttons give each turn, `Tap`, and `Swipe` without a path gesture, as [success criterion 2.5.1](https://www.w3.org/TR/WCAG22/#pointer-gestures) asks of path-based gestures.
-The character keys act only while the panel has focus, as [success criterion 2.1.4](https://www.w3.org/TR/WCAG22/#character-key-shortcuts) permits, and the output list takes the [`log` role](https://www.w3.org/TR/wai-aria-1.2/#log).
+The page draws the device as a ring around the round panel with the side keys beside it, and lists each output line, as the [browser decision record](../../../../docs/adr/show-the-simulator-in-a-browser-through-a-loopback-server.md) states.
+A drag around the ring turns the knob by one detent for each 18 degrees, a judgment until a device session counts the detents, and the wheel over the device turns it too.
+A press, a hold, or a drag on the panel reaches it as a contact, and a ring under the pointer shows the contact until the lift.
+Buttons in the disclosure `More inputs` give each turn, `Tap`, and `Swipe` without a path gesture, as [success criterion 2.5.1](https://www.w3.org/TR/WCAG22/#pointer-gestures) asks of path-based gestures.
+The character keys act only while the device has focus, as [success criterion 2.1.4](https://www.w3.org/TR/WCAG22/#character-key-shortcuts) permits, and the output list takes the [`log` role](https://www.w3.org/TR/wai-aria-1.2/#log).
 The server takes `--replay`, `--serial`, and `--card` as the window does, refuses another host name, and takes an input only with the header `X-Knob-Input`.
 The fast gate refuses a style of the page other than black and white in its sheet, its markup, or its script.
 No browser test runs in the fast gate, so a browser session checks the page after a change of its markup or its script.

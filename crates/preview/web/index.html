@@ -12,43 +12,55 @@
 <h1>Knob simulator</h1>
 <p id="status" role="status">Connecting to the simulator.</p>
 
-<section aria-labelledby="panel-heading">
-<h2 id="panel-heading">Panel</h2>
-<p id="panel-help">The wheel over the panel turns the knob, and a press or a drag on it touches the panel.
-While the panel has focus, the arrow keys turn the knob, B presses BOOT, P presses PWR, L raises or drops the link, and T tilts the device.</p>
-<div id="panel" class="panel" tabindex="0" aria-describedby="panel-help">
-<img id="frame" src="/frame.png" width="466" height="466" alt="The panel of the simulated knob, as the device draws it" draggable="false">
+<section aria-labelledby="device-heading">
+<h2 id="device-heading">Device</h2>
+<p id="device-help">Drag around the ring, or turn the wheel over the device, to turn the knob.
+Press, hold, or drag on the screen to touch it.
+While the device has focus, the arrow keys turn the knob, B presses BOOT, P presses PWR, L raises or drops the link, and T tilts the device.</p>
+<div class="bench">
+<div id="device" class="device" tabindex="0" role="group" aria-label="Simulated knob" aria-describedby="device-help">
+<svg class="bezel" viewBox="0 0 560 560" aria-hidden="true">
+<circle cx="280" cy="280" r="256" fill="none" stroke="currentColor" stroke-width="46"/>
+<g id="dial" class="dial"></g>
+</svg>
+<div id="panel" class="panel">
+<img id="frame" src="/frame.png" width="466" height="466" alt="The screen of the simulated knob, as the device draws it" draggable="false">
+<svg class="contact" viewBox="0 0 466 466" aria-hidden="true">
+<circle id="contact" cx="233" cy="233" r="24" fill="none" stroke="currentColor" stroke-width="3" visibility="hidden"/>
+</svg>
+</div>
+</div>
+<div class="keys" role="group" aria-label="Side keys">
+<button type="button" data-input="press boot"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M5 5h14v14H5zM9 8v8h4a2 2 0 0 0 0-4H9h3a2 2 0 0 0 0-4H9"/></svg>BOOT</button>
+<button type="button" data-input="press power"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v8M7 6a7 7 0 1 0 10 0"/></svg>PWR</button>
+</div>
 </div>
 </section>
 
-<section aria-labelledby="controls-heading">
-<h2 id="controls-heading">Controls</h2>
+<details>
+<summary><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M9 6l6 6l-6 6"/></svg>More inputs</summary>
+<p>Each button gives one input that the device takes, without a drag.</p>
 <div class="controls">
 <div class="group" role="group" aria-labelledby="knob-heading">
 <h3 id="knob-heading">Knob</h3>
 <button type="button" data-input="turn ccw"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M7 7a7 7 0 1 1-2 5M7 3v4H3"/></svg>Turn counterclockwise</button>
 <button type="button" data-input="turn cw"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M17 7a7 7 0 1 0 2 5M17 3v4h4"/></svg>Turn clockwise</button>
 </div>
-<div class="group" role="group" aria-labelledby="keys-heading">
-<h3 id="keys-heading">Side keys</h3>
-<button type="button" data-input="press boot"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M5 5h14v14H5zM9 8v8h4a2 2 0 0 0 0-4H9h3a2 2 0 0 0 0-4H9"/></svg>BOOT</button>
-<button type="button" data-input="press power"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v8M7 6a7 7 0 1 0 10 0"/></svg>PWR</button>
-</div>
 <div class="group" role="group" aria-labelledby="gestures-heading">
-<h3 id="gestures-heading">Panel gestures</h3>
+<h3 id="gestures-heading">Screen gestures</h3>
 <button type="button" data-input="tap 233 233"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 8a4 4 0 1 1 0 8a4 4 0 1 1 0-8M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Tap the center</button>
 <button type="button" data-input="swipe 333 233 133 233 200"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M20 12H4M9 7l-5 5l5 5"/></svg>Swipe left</button>
 <button type="button" data-input="swipe 133 233 333 233 200"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 12h16M15 7l5 5l-5 5"/></svg>Swipe right</button>
 <button type="button" data-input="swipe 233 333 233 133 200"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 20V4M7 9l5-5l5 5"/></svg>Swipe up</button>
 <button type="button" data-input="swipe 233 133 233 333 200"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 4v16M7 15l5 5l5-5"/></svg>Swipe down</button>
 </div>
-<div class="group" role="group" aria-labelledby="device-heading">
-<h3 id="device-heading">Device</h3>
+<div class="group" role="group" aria-labelledby="world-heading">
+<h3 id="world-heading">Surroundings</h3>
 <button type="button" id="link" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>USB link</button>
 <button type="button" data-input="tilt"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M6 9l9-4l3 8l-9 4zM4 20h16"/></svg>Tilt</button>
 </div>
 </div>
-</section>
+</details>
 
 <section aria-labelledby="log-heading">
 <h2 id="log-heading">Outputs</h2>

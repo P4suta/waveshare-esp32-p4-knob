@@ -1,11 +1,22 @@
 // The page sends input lines to the simulator and shows its frames and outputs.
 const SIDE = 466;
+// The device drawing spans 560 units, with the screen of 466 units in its middle.
+const DEVICE = 560;
+const CENTER = DEVICE / 2;
+const SCREEN_RADIUS = SIDE / 2;
+const RING_INNER = 233;
+const RING_OUTER = 280;
+// The ring turns the knob by one detent for each step of this many degrees, a judgment until a device session counts the detents.
+const DETENT_DEGREES = 18;
 const SHOWN_LINES = 300;
 const POLL_MS = 50;
 const MOVE_MS = 30;
+const SVG = "http://www.w3.org/2000/svg";
 
-const panel = document.getElementById("panel");
+const device = document.getElementById("device");
 const frame = document.getElementById("frame");
+const dial = document.getElementById("dial");
+const contact = document.getElementById("contact");
 const log = document.getElementById("log");
 const statusLine = document.getElementById("status");
 const linkButton = document.getElementById("link");
@@ -13,9 +24,26 @@ const linkButton = document.getElementById("link");
 let nextLine = 0;
 let shownFrame = 0;
 let linked = true;
-let touching = false;
+let dialDegrees = 0;
+// What the pointer that went down does: "screen", "ring", or null.
+let holding = null;
+let ringAngle = 0;
+let ringRest = 0;
 let heldMove = null;
 let moveTimer = null;
+
+for (let index = 0; index < 360 / DETENT_DEGREES; index++) {
+	const tick = document.createElementNS(SVG, "line");
+	const angle = (index * DETENT_DEGREES * Math.PI) / 180;
+	const inner = index === 0 ? 242 : 252;
+	tick.setAttribute("x1", String(CENTER + inner * Math.sin(angle)));
+	tick.setAttribute("y1", String(CENTER - inner * Math.cos(angle)));
+	tick.setAttribute("x2", String(CENTER + 270 * Math.sin(angle)));
+	tick.setAttribute("y2", String(CENTER - 270 * Math.cos(angle)));
+	tick.setAttribute("stroke", "currentColor");
+	tick.setAttribute("stroke-width", index === 0 ? "6" : "2");
+	dial.append(tick);
+}
 
 async function send(lines) {
 	try {
@@ -33,67 +61,115 @@ async function send(lines) {
 	}
 }
 
-// The panel point under the pointer, or null outside the panel.
-function point(event) {
-	const box = frame.getBoundingClientRect();
-	const x = Math.floor(((event.clientX - box.left) * SIDE) / box.width);
-	const y = Math.floor(((event.clientY - box.top) * SIDE) / box.height);
-	return x >= 0 && y >= 0 && x < SIDE && y < SIDE ? `${x} ${y}` : null;
+function turnDial(degrees) {
+	dialDegrees = (dialDegrees + degrees) % 360;
+	dial.setAttribute("transform", `rotate(${dialDegrees} ${CENTER} ${CENTER})`);
+}
+
+function turn(clockwise) {
+	turnDial(clockwise ? DETENT_DEGREES : -DETENT_DEGREES);
+	send([clockwise ? "turn cw" : "turn ccw"]);
+}
+
+// Where the pointer lies in the units of the drawing, with its distance from the center.
+function place(event) {
+	const box = device.getBoundingClientRect();
+	const scale = box.width / DEVICE;
+	const x = (event.clientX - box.left) / scale;
+	const y = (event.clientY - box.top) / scale;
+	return { x, y, distance: Math.hypot(x - CENTER, y - CENTER) };
+}
+
+// The screen point under a place of the drawing.
+function screenPoint(where) {
+	const x = Math.floor(where.x - (CENTER - SCREEN_RADIUS));
+	const y = Math.floor(where.y - (CENTER - SCREEN_RADIUS));
+	return x >= 0 && y >= 0 && x < SIDE && y < SIDE ? { x, y } : null;
+}
+
+function showContact(point) {
+	contact.setAttribute("cx", String(point.x));
+	contact.setAttribute("cy", String(point.y));
+	contact.setAttribute("visibility", "visible");
 }
 
 function sendHeldMove() {
 	moveTimer = null;
-	if (heldMove !== null && touching) {
-		send([`touch ${heldMove}`]);
+	if (heldMove !== null && holding === "screen") {
+		send([`touch ${heldMove.x} ${heldMove.y}`]);
 		heldMove = null;
 	}
 }
 
-panel.addEventListener(
+device.addEventListener(
 	"wheel",
 	(event) => {
 		event.preventDefault();
 		// A line or a page of a wheel stands for three detents, and a pixel delta of 100 for one.
 		const unit = event.deltaMode === 0 ? 100 : 1 / 3;
-		send([`wheel ${(-event.deltaY / unit).toFixed(3)}`]);
+		const movement = -event.deltaY / unit;
+		turnDial(movement * DETENT_DEGREES);
+		send([`wheel ${movement.toFixed(3)}`]);
 	},
 	{ passive: false },
 );
 
-panel.addEventListener("pointerdown", (event) => {
-	const where = point(event);
-	if (where === null) {
+device.addEventListener("pointerdown", (event) => {
+	const where = place(event);
+	const point = screenPoint(where);
+	if (where.distance <= SCREEN_RADIUS && point !== null) {
+		holding = "screen";
+		showContact(point);
+		send([`touch ${point.x} ${point.y}`]);
+	} else if (where.distance >= RING_INNER && where.distance <= RING_OUTER) {
+		holding = "ring";
+		ringAngle = Math.atan2(where.y - CENTER, where.x - CENTER);
+		ringRest = 0;
+	} else {
 		return;
 	}
 	event.preventDefault();
-	panel.focus();
-	panel.setPointerCapture(event.pointerId);
-	touching = true;
-	send([`touch ${where}`]);
+	device.focus();
+	device.setPointerCapture(event.pointerId);
 });
 
-panel.addEventListener("pointermove", (event) => {
-	const where = touching ? point(event) : null;
-	if (where === null) {
-		return;
-	}
-	heldMove = where;
-	if (moveTimer === null) {
-		moveTimer = setTimeout(sendHeldMove, MOVE_MS);
+device.addEventListener("pointermove", (event) => {
+	if (holding === "screen") {
+		const point = screenPoint(place(event));
+		if (point === null) {
+			return;
+		}
+		showContact(point);
+		heldMove = point;
+		if (moveTimer === null) {
+			moveTimer = setTimeout(sendHeldMove, MOVE_MS);
+		}
+	} else if (holding === "ring") {
+		const where = place(event);
+		const angle = Math.atan2(where.y - CENTER, where.x - CENTER);
+		let step = ((angle - ringAngle) * 180) / Math.PI;
+		step = ((step + 540) % 360) - 180;
+		ringAngle = angle;
+		ringRest += step;
+		while (Math.abs(ringRest) >= DETENT_DEGREES - 0.001) {
+			const clockwise = ringRest > 0;
+			ringRest -= clockwise ? DETENT_DEGREES : -DETENT_DEGREES;
+			turn(clockwise);
+		}
 	}
 });
 
-function lift() {
-	if (!touching) {
-		return;
+function release() {
+	if (holding === "screen") {
+		heldMove = null;
+		contact.setAttribute("visibility", "hidden");
+		send(["lift"]);
 	}
-	touching = false;
-	heldMove = null;
-	send(["lift"]);
+	holding = null;
 }
 
-panel.addEventListener("pointerup", lift);
-panel.addEventListener("pointercancel", lift);
+device.addEventListener("pointerup", release);
+device.addEventListener("pointercancel", release);
 
 function toggleLink() {
 	linked = !linked;
@@ -101,21 +177,22 @@ function toggleLink() {
 	send([linked ? "link up" : "link down"]);
 }
 
-// The character keys act only while the panel has focus.
-panel.addEventListener("keydown", (event) => {
-	const lines = {
-		ArrowRight: "turn cw",
-		ArrowUp: "turn cw",
-		ArrowLeft: "turn ccw",
-		ArrowDown: "turn ccw",
-		b: "press boot",
-		p: "press power",
-		t: "tilt",
-	};
+// The character keys act only while the device has focus.
+device.addEventListener("keydown", (event) => {
 	if (event.altKey || event.ctrlKey || event.metaKey) {
 		return;
 	}
-	if (event.key === "l") {
+	const turns = {
+		ArrowRight: true,
+		ArrowUp: true,
+		ArrowLeft: false,
+		ArrowDown: false,
+	};
+	const lines = { b: "press boot", p: "press power", t: "tilt" };
+	if (event.key in turns) {
+		event.preventDefault();
+		turn(turns[event.key]);
+	} else if (event.key === "l") {
 		event.preventDefault();
 		toggleLink();
 	} else if (event.key in lines) {
@@ -125,7 +202,13 @@ panel.addEventListener("keydown", (event) => {
 });
 
 for (const button of document.querySelectorAll("button[data-input]")) {
-	button.addEventListener("click", () => send([button.dataset.input]));
+	button.addEventListener("click", () => {
+		const line = button.dataset.input;
+		if (line.startsWith("turn ")) {
+			turnDial(line === "turn cw" ? DETENT_DEGREES : -DETENT_DEGREES);
+		}
+		send([line]);
+	});
 }
 linkButton.addEventListener("click", toggleLink);
 
