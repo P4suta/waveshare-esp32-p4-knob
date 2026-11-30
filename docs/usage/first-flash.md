@@ -113,8 +113,8 @@ Change a setting, flip the plug twice, and check that the setting stays.
 Leave the device alone for two minutes, and check that the panel dims after 10 seconds and turns dark after one minute under the defaults.
 The dark panel shows that it takes the display-off and sleep-in commands over the display link, which no driver of the publisher sends there.
 A step of the knob then lights the panel and changes no volume.
-Run `knobctl daemon` once, so the device takes the time of the Mac, and write a profile, so the device restarts.
-The clock tool shows the time before the daemon greets the device again, because the real-time clock kept it.
+Run `knobctl time`, so the device takes the time of the Mac, and write a profile, so the device restarts.
+The clock tool shows the time after the restart, because the real-time clock kept it.
 A clock that shows dashes after the restart points at the oscillator flag or at the free byte of the clock.
 Open `Tools` and `Alarm`, turn the knob to the next whole five minutes, and arm the tool with the `BOOT` key.
 Check that the motor plays the signal of a timer end at that minute and that `Ringing` shows until the next input.

@@ -3,6 +3,7 @@
 pub mod apply;
 pub mod broker;
 pub mod client;
+pub mod clock;
 pub mod daemon;
 pub mod dial;
 pub mod names;

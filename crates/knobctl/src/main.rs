@@ -1,9 +1,10 @@
 use device_core::profile::{RECORD_CAPACITY, decode, encode};
-use host_link::message::{Level, Message};
+use host_link::message::{Level, Message, Offset};
 use knobctl::{
     apply::{ApplyFault, apply},
     broker::{self, BrokerFault},
     client::{Answer, Client, ClientFault, Transport, Welcome},
+    clock::sent_line,
     daemon::{
         ConfigFault, Daemon, Deed, Load, Look, config, free_memory, front_app, front_asn,
         load_average, memory_pressure, processor_load, processors, utc_offset, volume_settings,
@@ -44,6 +45,7 @@ Commands:
                      keep a broker with a user that takes no password
   broker --forget    forget the kept broker
   update FILE        write the app image of a file to the device, which then starts it
+  time               send the clock and the local offset of the Mac to the device once
 
 The device starts again after an apply, and knobctl waits for it to return.
 A dial runs from 0 to 100 by default and starts at its lowest bound.";
@@ -66,6 +68,7 @@ enum Fault {
     Broker(BrokerFault),
     Update(UpdateFault),
     Dial(DialWordsFault),
+    Clock,
 }
 
 impl fmt::Display for Fault {
@@ -83,6 +86,7 @@ impl fmt::Display for Fault {
             Self::Wifi(fault) => fault.fmt(formatter),
             Self::Broker(fault) => fault.fmt(formatter),
             Self::Update(fault) => fault.fmt(formatter),
+            Self::Clock => formatter.write_str("the Mac gave no readable clock or local offset"),
         }
     }
 }
@@ -181,6 +185,16 @@ fn load() -> Option<Load> {
     })
 }
 
+/// The seconds of the system clock since the Unix epoch and the local offset that `date` prints, or none without either.
+fn mac_time() -> Option<(u64, Offset)> {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|since| since.as_secs());
+    let offset = printed("date", &["+%z"]).and_then(|printed| utc_offset(&printed));
+    seconds.zip(offset)
+}
+
 /// Reads the frontmost app, the output volume, the local offset, and the load that the daemon wants from the tools of macOS, with the system clock.
 fn look(at: Duration, wants_load: bool) -> Look {
     let app = printed("lsappinfo", &["front"]).and_then(|front| {
@@ -189,15 +203,10 @@ fn look(at: Duration, wants_load: bool) -> Look {
     });
     let volume = printed("osascript", &["-e", "get volume settings"])
         .and_then(|settings| volume_settings(&settings));
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|since| since.as_secs());
-    let offset = printed("date", &["+%z"]).and_then(|printed| utc_offset(&printed));
     Look {
         app,
         volume,
-        time: seconds.zip(offset),
+        time: mac_time(),
         load: wants_load.then(load).flatten(),
         at,
     }
@@ -450,6 +459,13 @@ fn run(arguments: &[String]) -> Result<(), Fault> {
             );
             update::send(&mut client, &image).map_err(Fault::Update)?;
             println!("the device took the image and starts it");
+        }
+        ["time"] => {
+            let (seconds, offset) = mac_time().ok_or(Fault::Clock)?;
+            client.send(&Message::Time { seconds, offset })?;
+            // The device answers the greeting after the time message, which came first on the link.
+            client.hello()?;
+            println!("{}", sent_line(seconds, offset));
         }
         ["daemon", file] => return daemon(&channel, Path::new(file)),
         _ => return Err(Fault::Usage("name one command".to_owned())),
