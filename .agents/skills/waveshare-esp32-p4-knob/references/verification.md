@@ -1186,6 +1186,10 @@ In `update.rs`, `Revision::full` left two, and in `wifi.rs`, `wait_after` left t
 The timeouts came from `Profile::assemble`, `PeakLevel::of`, `KeyboardReport::chord`, `Gestures::follow`, `Target::contains`, `Target::lies_on`, and two mutants of `Panel::contains`.
 More timeouts came from `ring`, `grid`, `page`, `hit`, `NodeName::of`, `Owed::every`, `Owed::take`, `Setting::nearest`, and two mutants of `crc32`.
 The last ones came from `Voice::next`, `Voice::length`, `Voice::fill`, two mutants of `samples_of`, the minutes of a day, and `Tools::fire`.
+The profile action of local issue 175 changed covered files, so the four suites ran a fifth time in the checkout on 2026-11-30.
+Every suite passed in 17 containers.
+The later commits left the covered files as they were, and `mise x -- just check-assurance` accepted the four receipts.
+The survey over every mutant of the core still waits for its permission, so no run has covered the mutants of the profile action outside the suite.
 
 ## Completion before device delivery
 

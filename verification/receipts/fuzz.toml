@@ -4,7 +4,7 @@ suite = "fuzz"
 result = "pass"
 image = "sha256:cb51a4d4cba84842e9955dae90fe5e1d9874eb790cb5b852178b703ec219a80d"
 inventory_sha256 = "a0b06495ad3781151475a13c92bbdf32c267f8ae7b18dec15e97ddc7fe212bc2"
-sources_sha256 = "6ec807eca400993aff8312a7bfbc20550549b0b45e81462e93d17c07b42803a8"
+sources_sha256 = "dc16236adbb686098a2d20bdf4714b7e91b1ee48b411021602c88b41b274fa0d"
 containers = 6
 
 [tools]
