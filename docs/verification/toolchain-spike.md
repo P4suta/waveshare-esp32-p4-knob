@@ -110,5 +110,5 @@ The regulator driver warned that the voltage of channel 4 was 0 when the compone
 
 The component lock file changes with every variant, so `.gitignore` excludes it and the manifests pin exact component releases.
 `mise` doesn't install the emulator, so `mise x -- just emulator` downloads the pinned release and checks its digest.
-The hosted workflows haven't run, because the repository has no remote.
+The hosted check workflow builds no firmware, so every firmware build in this record ran on the development host.
 Every radio, USB, display, card, and audio command waits for a device session.

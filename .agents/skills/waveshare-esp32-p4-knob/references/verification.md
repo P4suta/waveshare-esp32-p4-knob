@@ -6,6 +6,7 @@ Run `mise x -- just check` for formatting, strict Clippy, host tests, the docume
 The formatting check covers the root workspace and the firmware workspace.
 The same command runs the driver trace comparison, the component cases, the pin binding check, the peripheral registry gate, the simulator argument check, the flash recipe check, and workflow linting.
 The fast gate has to pass on a fresh checkout, as the hosted check workflow runs it.
+That workflow also runs the dependency gate and the receipt gate on each pull request, and it builds no firmware.
 The gate runs the tests before its trace comparison retrieves the unsaved sources, so the test of a missing compiler retrieves them first.
 That test once met the missing `curl` on a fresh checkout, and no check had run the gate outside a checkout with retrieved sources.
 The document gate requires `AGENTS.md`, which the global ignore file of the development host ignores in every repository.
@@ -41,6 +42,9 @@ A first run in a checkout needs the network, and `mise x -- just sources` retrie
 It turns three warnings into errors: an implicit declaration, a pointer of another type, and an integer in a pointer's place.
 A stub that no longer fits a driver then stops the run.
 It runs each harness with the address and undefined behavior sanitizers.
+On Linux the address sanitizer also reports leaks, which it can't do on the development host.
+Each harness keeps the objects that it creates reachable until it ends, as the device keeps its panel.
+The panel harness keeps both panels in a static table, because the release of the display link panel in the publisher's driver frees the stream twice.
 It rejects a trace that lacks a section, holds a section out of place, or differs from the committed one.
 The codec tests write each step in the format of the trace and compare both line by line.
 A trace shows what the publisher's source does on a host compiler, and it shows nothing about the delivered chips.
@@ -1247,8 +1251,10 @@ The issue of the owed selection names a case that fails before the change, while
 
 Separate published requirements, executed software checks, and measurements from the delivered unit.
 Keep unrun, failed, inconclusive, and physically unverified checks distinct.
-The hosted workflows haven't run, because the repository has no remote.
-The trace gate ran on the development host alone, so its compiler and sanitizer run on the hosted Linux runner stays unrun.
+Before publication, the steps of the hosted check workflow ran in `ubuntu:24.04` containers from a fresh clone.
+Under amd64 emulation, two command tests saw a missing program as exit status 127, and both passed in a native arm64 container.
+The trace gate then failed on a leak of the panel harness, and it passed once the harness kept its panels.
+The receipt gate passed in a full clone without the container engine.
 The simulator program built and linked in a Linux container without window system packages.
 Its window found no display there, so the window stays untried on Linux.
 No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.

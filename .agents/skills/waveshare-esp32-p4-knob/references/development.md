@@ -1004,6 +1004,7 @@ The [receipt decision record](../../../../docs/adr/hash-the-packages-that-a-boun
 It refuses a missing receipt, a receipt without a pass, and a receipt whose inventory or covered files differ, and each refusal names the suite and the cause.
 It also refuses a receipt of another suite, other tool versions, and another count of containers than the inventory gives the suite.
 The fast gate doesn't run it, so an edit of a covered file leaves `mise x -- just check` green and the receipt stale.
+The hosted check workflow runs it after the fast gate, so a pull request with a stale receipt fails there.
 The mutation suite tests the mutants on the core lines that changed since `mutation_base`, which names the commit of the last campaign.
 Before its one container, the runner refuses untracked core sources and writes `git diff` from that commit to `target/mutants/base.diff`.
 cargo-mutants takes that file with `--in-diff`, so an empty diff tests nothing, and an edit of tests alone selects no mutant.
@@ -1012,6 +1013,8 @@ It refuses a tree whose core package, lockfile, or inventory differs from `HEAD`
 `mise x -- just check-assurance` accepts a campaign receipt whose commit equals `mutation_base` and lies in the history of the checkout.
 It also compares the receipt with the SHA-256 of the inventory at that commit and with the tool versions of the present inventory.
 After a campaign passes, `mutation_base` takes its commit, and the other four suites run again over the new inventory.
+A campaign runs on `main` after a merge, because a squash merge leaves the commits of a branch outside the history of `main`.
+The [hosted check decision record](../../../../docs/adr/run-the-fast-gate-on-hosted-runners-and-the-heavy-suites-on-local-machines.md) states which checks run on hosted runners.
 The [mutation decision record](../../../../docs/adr/mutate-the-core-lines-that-changed-since-the-last-full-campaign.md) states why a diff selects the mutants of a change.
 Each mutation run copies the checkout without its ignored files, because a copy with the build trees took nine minutes of each shard.
 An exact harness name takes the path of the proof module.

@@ -18,11 +18,16 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    env:
+      # The firmware tools and the framework interpreter serve local firmware builds alone.
+      MISE_DISABLE_TOOLS: cargo:espflash,cargo:ldproxy,python
     steps:
       - name: Check out sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The receipt gate requires the commit of the last campaign in the history.
+          fetch-depth: 0
       - name: Install pinned tools
         uses: jdx/mise-action@f5be966e4a917d54244728e6a5fdcd1d93a35e6c # v5.2.6
         with:
@@ -32,3 +37,5 @@ jobs:
         run: mise x -- just check
       - name: Check dependencies and sources for secrets
         run: mise x -- just dependencies
+      - name: Compare local verification receipts with the sources
+        run: mise x -- just check-assurance
