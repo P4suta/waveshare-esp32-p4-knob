@@ -1209,6 +1209,11 @@ A new test moves the highlight off the gauges row, another pulls from the top ov
 A bounded rerun of the 32 mutants of the four functions caught each one within 2 minutes.
 The inventory now names every source file of the core except `proofs.rs` in 60 shards.
 The fast gate refuses a source file of the core that the inventory leaves out, and its test failed before the refusal existed.
+The four suites then ran over the new inventory at `176c6a3` on 2026-12-01, in the image `sha256:cb51a4d4cba84842e9955dae90fe5e1d9874eb790cb5b852178b703ec219a80d`.
+The mutation suite tested the 1,989 mutants in 60 containers within 2 hours and 13 minutes.
+It caught 1,620, counted 369 as unviable, and left none missed or timed out.
+The proofs passed in 3 containers, the fuzz targets in 6, and the interpreter in 4.
+`mise x -- just check-assurance` accepted the four receipts.
 A review of the profile action found that the core task handed its slot to the selection signal, which it reads only once no event waits.
 An event that waited behind the action would then have run under the earlier profile and counted its slot from the earlier one.
 The violated contract was the profile action, which selects from the slot in use and lets go of every key before a later event.

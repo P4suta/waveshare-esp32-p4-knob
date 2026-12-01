@@ -3,8 +3,8 @@ version = 1
 suite = "fuzz"
 result = "pass"
 image = "sha256:cb51a4d4cba84842e9955dae90fe5e1d9874eb790cb5b852178b703ec219a80d"
-inventory_sha256 = "a0b06495ad3781151475a13c92bbdf32c267f8ae7b18dec15e97ddc7fe212bc2"
-sources_sha256 = "6bb7701ca89407d23de7d11f78448a25fc8866fbcdc7758fe42cd580561a35d0"
+inventory_sha256 = "9bb62c1a717ae76227c1ee36223417c9fb2ed5f695a8ce9b10609342a4b37cae"
+sources_sha256 = "bb977757db8bb99724fac29a469158757e1c3829c040ff8d1566d09d2a9a077c"
 containers = 6
 
 [tools]
