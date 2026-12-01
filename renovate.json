@@ -1,0 +1,32 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>P4suta/renovate-config"],
+  "packageRules": [
+    {
+      "description": "The firmware takes patched copies of esp-idf-hal and esp-idf-svc from vendor, so each framework crate moves with a new vendored copy.",
+      "matchManagers": ["cargo"],
+      "matchFileNames": ["firmware/Cargo.toml"],
+      "matchPackageNames": ["esp-idf-hal", "esp-idf-svc", "esp-idf-sys", "embuild"],
+      "enabled": false
+    },
+    {
+      "description": "Later nightly releases can't build the standard library for the firmware target, as rust-lang/rust#164555 reports.",
+      "matchManagers": ["rust-toolchain"],
+      "matchFileNames": ["firmware/rust-toolchain.toml"],
+      "enabled": false
+    },
+    {
+      "description": "Hosted checks build no firmware and no verification image, so these updates wait for a local build before a merge.",
+      "matchFileNames": ["firmware/**", "verification/Dockerfile"],
+      "groupName": "dependencies of local builds",
+      "automerge": false
+    },
+    {
+      "description": "The firmware build alone uses these tools, and hosted checks skip them.",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["cargo:espflash", "cargo:ldproxy", "python"],
+      "groupName": "dependencies of local builds",
+      "automerge": false
+    }
+  ]
+}
