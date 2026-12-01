@@ -1,6 +1,6 @@
 //! The receipts of the bounded verification: what each run of a suite ran over, and the gate that compares each receipt with the checkout.
 
-use crate::assurance::{INVENTORY, Inventory, Suite, commands, inventory};
+use crate::assurance::{INVENTORY, Inventory, Suite, commands, inventory, is_commit};
 use sha2::{Digest, Sha256};
 use std::{fmt, fs, io, path::Path};
 
@@ -109,6 +109,8 @@ pub struct Receipt {
     /// The containers that the run started.
     pub containers: usize,
     pub tools: Tools,
+    /// The commit whose tree a campaign covered, which the receipt of every other suite lacks.
+    pub commit: Option<String>,
 }
 
 impl Receipt {
@@ -123,8 +125,13 @@ impl Receipt {
             .into_iter()
             .map(|(field, version)| format!("{field} = {}\n", quoted(version)))
             .collect();
+        let commit = self
+            .commit
+            .as_deref()
+            .map(|commit| format!("commit = {}\n", quoted(commit)))
+            .unwrap_or_default();
         format!(
-            "# `mise x -- just {name}` writes this receipt, and `mise x -- just check-assurance` compares it with the checkout.\nversion = {RECEIPT_VERSION}\nsuite = {}\nresult = {}\nimage = {}\ninventory_sha256 = {}\nsources_sha256 = {}\ncontainers = {}\n\n[tools]\n{tools}",
+            "# `mise x -- just {name}` writes this receipt, and `mise x -- just check-assurance` compares it with the checkout.\nversion = {RECEIPT_VERSION}\nsuite = {}\nresult = {}\nimage = {}\ninventory_sha256 = {}\nsources_sha256 = {}\ncontainers = {}\n{commit}\n[tools]\n{tools}",
             quoted(name),
             quoted(self.outcome.word()),
             quoted(self.image.as_str()),
@@ -189,6 +196,15 @@ pub enum ReceiptFault {
         recorded: usize,
         current: usize,
     },
+    /// The campaign covered another commit than the base that the inventory names.
+    Base {
+        recorded: String,
+        current: String,
+    },
+    /// The campaign covered a commit outside the history of the checkout.
+    Unreachable(String),
+    /// The history of the checkout can't answer a question about the commit of the campaign.
+    History(String),
 }
 
 /// A suite whose receipt doesn't hold, with the cause.
@@ -245,6 +261,18 @@ impl fmt::Display for Refusal {
             ReceiptFault::Containers { recorded, current } => write!(
                 formatter,
                 "suite {name} ran {recorded} containers, and the inventory gives it {current} commands"
+            )?,
+            ReceiptFault::Base { recorded, current } => write!(
+                formatter,
+                "suite {name} covered commit {recorded}, and the inventory names {current} as the base"
+            )?,
+            ReceiptFault::Unreachable(commit) => write!(
+                formatter,
+                "suite {name} covered commit {commit}, which the history of the checkout lacks"
+            )?,
+            ReceiptFault::History(reason) => write!(
+                formatter,
+                "suite {name} can't be compared with the history: {reason}"
             )?,
         }
         write!(formatter, "; run `mise x -- just {name}`")
@@ -320,7 +348,7 @@ pub fn covered(
     inventory: &Inventory,
 ) -> Result<Vec<String>, CheckoutFault> {
     let (package, lockfile) = match suite {
-        Suite::Proofs | Suite::Mutations | Suite::Miri => (CORE, CORE_LOCKFILE),
+        Suite::Proofs | Suite::Mutations | Suite::Miri | Suite::Campaign => (CORE, CORE_LOCKFILE),
         Suite::Fuzz => (FUZZ, FUZZ_LOCKFILE),
     };
     let mut files = Vec::new();
@@ -329,7 +357,9 @@ pub fn covered(
     }
     match suite {
         Suite::Proofs => {}
-        Suite::Mutations => rust_files(root, &format!("{CORE}/tests"), &mut files)?,
+        Suite::Mutations | Suite::Campaign => {
+            rust_files(root, &format!("{CORE}/tests"), &mut files)?;
+        }
         Suite::Miri => files.extend(
             inventory
                 .miri_tests
@@ -563,6 +593,18 @@ pub fn parse(text: &str) -> Result<Receipt, ReceiptFault> {
             .map(str::to_owned)
             .ok_or(ReceiptFault::Field(field))
     };
+    // A campaign names the commit that it covered, and no other suite names one.
+    let commit = match (suite, table.get("commit")) {
+        (Suite::Campaign, Some(commit)) => Some(
+            commit
+                .as_str()
+                .filter(|commit| is_commit(commit))
+                .map(str::to_owned)
+                .ok_or(ReceiptFault::Field("commit"))?,
+        ),
+        (Suite::Campaign, None) | (_, Some(_)) => return Err(ReceiptFault::Field("commit")),
+        (_, None) => None,
+    };
     Ok(Receipt {
         suite,
         outcome,
@@ -576,6 +618,7 @@ pub fn parse(text: &str) -> Result<Receipt, ReceiptFault> {
             cargo_mutants: tool("cargo_mutants", "tools.cargo_mutants")?,
             cargo_fuzz: tool("cargo_fuzz", "tools.cargo_fuzz")?,
         },
+        commit,
     })
 }
 
@@ -607,22 +650,7 @@ fn inputs(root: &Path, suite: Suite) -> Result<Inputs, CheckoutFault> {
 /// After those come another inventory, other covered files, other tool versions, and another count of containers.
 pub fn check(root: &Path, suite: Suite) -> Result<Receipt, Refusal> {
     let refuse = |fault| Refusal { suite, fault };
-    let path = receipt_path(suite);
-    let text = match fs::read_to_string(root.join(&path)) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(refuse(ReceiptFault::Missing));
-        }
-        Err(error) => return Err(refuse(ReceiptFault::Checkout(fault(&path, error)))),
-    };
-    let receipt = parse(&text).map_err(refuse)?;
-    if receipt.suite != suite {
-        return Err(refuse(ReceiptFault::Suite(receipt.suite)));
-    }
-    match receipt.outcome {
-        Outcome::Pass => {}
-        Outcome::Fail => return Err(refuse(ReceiptFault::Failed)),
-    }
+    let receipt = passed_receipt(root, suite)?;
     let present = inputs(root, suite).map_err(|fault| refuse(ReceiptFault::Checkout(fault)))?;
     if receipt.inventory_sha256 != present.inventory_sha256 {
         return Err(refuse(ReceiptFault::Inventory {
@@ -649,9 +677,97 @@ pub fn check(root: &Path, suite: Suite) -> Result<Receipt, Refusal> {
     Ok(receipt)
 }
 
+/// The history of the checkout, which the gate asks about the commit of a campaign.
+pub trait History {
+    /// Whether the commit lies in the history of the checkout.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the history can't answer.
+    fn contains(&self, commit: &str) -> Result<bool, String>;
+
+    /// The bytes of the inventory at the commit.
+    ///
+    /// # Errors
+    ///
+    /// Returns why the history can't give them.
+    fn inventory_at(&self, commit: &str) -> Result<Vec<u8>, String>;
+}
+
+/// Compares the receipt of the campaign with the base commit that the inventory names, and gives the receipt of a pass that holds.
+///
+/// The campaign covered the tree of its commit, so later edits of the checkout keep it.
+///
+/// # Errors
+///
+/// Returns the first fault in this order: no receipt, an unreadable receipt or checkout, a receipt of another suite, and a failed run.
+/// After those come another commit than the base, a commit outside the history, another inventory at that commit, and other tool versions.
+pub fn check_campaign(root: &Path, history: &impl History) -> Result<Receipt, Refusal> {
+    let refuse = |fault| Refusal {
+        suite: Suite::Campaign,
+        fault,
+    };
+    let receipt = passed_receipt(root, Suite::Campaign)?;
+    let present = inputs(root, Suite::Campaign)
+        .map_err(|fault| refuse(ReceiptFault::Checkout(fault)))?
+        .inventory;
+    let commit = receipt
+        .commit
+        .clone()
+        .ok_or_else(|| refuse(ReceiptFault::Field("commit")))?;
+    if commit != present.mutation_base {
+        return Err(refuse(ReceiptFault::Base {
+            recorded: commit,
+            current: present.mutation_base,
+        }));
+    }
+    if !history
+        .contains(&commit)
+        .map_err(|reason| refuse(ReceiptFault::History(reason)))?
+    {
+        return Err(refuse(ReceiptFault::Unreachable(commit)));
+    }
+    let then = history
+        .inventory_at(&commit)
+        .map_err(|reason| refuse(ReceiptFault::History(reason)))?;
+    let then = format!("{:x}", Sha256::digest(&then));
+    if receipt.inventory_sha256 != then {
+        return Err(refuse(ReceiptFault::Inventory {
+            recorded: receipt.inventory_sha256,
+            current: then,
+        }));
+    }
+    if receipt.tools != Tools::of(&present) {
+        return Err(refuse(ReceiptFault::Tools));
+    }
+    Ok(receipt)
+}
+
+/// The receipt of a pass of a suite, read from the checkout.
+fn passed_receipt(root: &Path, suite: Suite) -> Result<Receipt, Refusal> {
+    let refuse = |fault| Refusal { suite, fault };
+    let path = receipt_path(suite);
+    let text = match fs::read_to_string(root.join(&path)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(refuse(ReceiptFault::Missing));
+        }
+        Err(error) => return Err(refuse(ReceiptFault::Checkout(fault(&path, error)))),
+    };
+    let receipt = parse(&text).map_err(refuse)?;
+    if receipt.suite != suite {
+        return Err(refuse(ReceiptFault::Suite(receipt.suite)));
+    }
+    match receipt.outcome {
+        Outcome::Pass => Ok(receipt),
+        Outcome::Fail => Err(refuse(ReceiptFault::Failed)),
+    }
+}
+
 /// Runs each command of a suite through `command`, and writes the receipt of the run.
 ///
 /// The receipt takes the digests from before the first command, and `command` receives the index of the command and the digest of the covered files, so that its container can compare that digest with the files that it reads.
+/// A campaign also records the commit whose tree it covers.
 /// A failed command writes the receipt of a failure, so a pass over the same digests stops holding.
 /// A run whose inventory or covered files change writes nothing.
 ///
@@ -662,6 +778,7 @@ pub fn run<E>(
     root: &Path,
     suite: Suite,
     image: &Image,
+    commit: Option<String>,
     mut command: impl FnMut(usize, &str) -> Result<(), E>,
 ) -> Result<Receipt, RunFault<E>> {
     let before = inputs(root, suite).map_err(RunFault::Checkout)?;
@@ -674,6 +791,7 @@ pub fn run<E>(
         sources_sha256: before.sources_sha256.clone(),
         containers,
         tools: Tools::of(&before.inventory),
+        commit: commit.clone(),
     };
     for index in 0..count {
         if let Err(error) = command(index, &before.sources_sha256) {

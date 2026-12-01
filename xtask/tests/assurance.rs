@@ -15,9 +15,12 @@ fuzz_seed = 104
 core_harnesses = ["first_proof", "second_proof"]
 mutation_files = ["crates/device-core/src/midi.rs"]
 mutation_shards = 2
+mutation_base = "176c6a3bb503d3de7e4059316ea3478437e65475"
 fuzz_targets = ["settings_record", "host_frames"]
 miri_tests = ["midi", "record"]
 "#;
+
+const BASE: &str = "176c6a3bb503d3de7e4059316ea3478437e65475";
 
 fn parsed() -> Inventory {
     inventory(INVENTORY)
@@ -40,6 +43,7 @@ fn an_inventory_names_its_toolchain_its_bounds_and_its_selections() {
     assert_eq!(parsed.core_harnesses, ["first_proof", "second_proof"]);
     assert_eq!(parsed.mutation_files, ["crates/device-core/src/midi.rs"]);
     assert_eq!(parsed.mutation_shards, 2);
+    assert_eq!(parsed.mutation_base, BASE);
     assert_eq!(parsed.fuzz_targets, ["settings_record", "host_frames"]);
     assert_eq!(parsed.miri_tests, ["midi", "record"]);
 }
@@ -56,6 +60,7 @@ fn an_inventory_without_a_field_with_an_empty_selection_or_of_another_version_is
         "core_harnesses",
         "mutation_files",
         "mutation_shards",
+        "mutation_base",
         "fuzz_targets",
         "miri_tests",
     ] {
@@ -85,6 +90,14 @@ fn an_inventory_without_a_field_with_an_empty_selection_or_of_another_version_is
         inventory(&unsharded).err(),
         Some(InventoryFault::Value("mutation_shards"))
     );
+    for base in ["176c6a3", &BASE.to_uppercase(), &BASE.replace('a', "g")] {
+        let unnamed = INVENTORY.replace(BASE, base);
+        assert_eq!(
+            inventory(&unnamed).err(),
+            Some(InventoryFault::Value("mutation_base")),
+            "a base commit takes 40 lowercase hexadecimal digits: {base}"
+        );
+    }
     let later = INVENTORY.replace("version = 1", "version = 2");
     assert_eq!(inventory(&later).err(), Some(InventoryFault::Version(2)));
     assert!(matches!(
@@ -143,6 +156,31 @@ fn each_suite_runs_its_tool_over_each_selection_with_the_pinned_bounds() {
     let mutations = commands(Suite::Mutations, &parsed);
     assert_eq!(
         mutations
+            .iter()
+            .map(|command| words(command))
+            .collect::<Vec<_>>(),
+        [[
+            "cargo",
+            "mutants",
+            "--package",
+            "device-core",
+            "--no-shuffle",
+            "--gitignore",
+            "true",
+            "--in-diff",
+            "target/mutants/base.diff",
+            "--minimum-test-timeout",
+            "60",
+            "--output",
+            "target/mutants/diff",
+            "--file",
+            "crates/device-core/src/midi.rs",
+        ]],
+        "one container tests the mutants of the diff from the base commit"
+    );
+    let campaign = commands(Suite::Campaign, &parsed);
+    assert_eq!(
+        campaign
             .iter()
             .map(|command| words(command))
             .collect::<Vec<_>>(),
@@ -234,17 +272,21 @@ fn each_suite_runs_its_tool_over_each_selection_with_the_pinned_bounds() {
             ],
         ]
     );
-    for name in ["proofs", "mutations", "fuzz", "miri"] {
+    for name in ["proofs", "mutations", "fuzz", "miri", "campaign"] {
         assert_eq!(Suite::parse(name).map(Suite::name), Some(name));
     }
     assert_eq!(Suite::parse("lint"), None);
+    assert!(
+        !Suite::ALL.contains(&Suite::Campaign),
+        "the gate checks the campaign against its own commit"
+    );
 }
 
 #[test]
 fn the_runner_makes_the_parent_of_each_output_path_of_a_suite() {
     let parsed = parsed();
     let mut outputs = 0;
-    for suite in Suite::ALL {
+    for suite in Suite::RUNNABLE {
         let directories = output_directories(suite);
         for command in commands(suite, &parsed) {
             let words = words(&command);
@@ -263,7 +305,10 @@ fn the_runner_makes_the_parent_of_each_output_path_of_a_suite() {
             }
         }
     }
-    assert_eq!(outputs, 2, "each mutation shard writes its outcomes");
+    assert_eq!(
+        outputs, 3,
+        "the diff run and each shard of the campaign write their outcomes"
+    );
 }
 
 #[test]

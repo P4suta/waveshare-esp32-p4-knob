@@ -976,7 +976,7 @@ The Kani bundle for 64-bit Arm Linux needs version 2.39 of the C library, which 
 The image build starts each tool once, so an image with a tool that can't run on its base fails to build.
 Each interpreter run prepares its own sysroot, because a sysroot prepared during the build carries other settings than the runs in the project.
 `mise x -- just verification-image` builds it for the processor of the host and writes its identity to `target/verification-image.id`.
-`mise x -- just proofs`, `mutations`, `fuzz`, and `miri` refuse to start without that identity.
+`mise x -- just proofs`, `mutations`, `fuzz`, `miri`, and `campaign` refuse to start without that identity.
 Each suite reads the identity once, so each of its containers runs the same image.
 On a machine with `~/.config/dotfiles/bounded-tools.toml`, they run through `dotfiles bounded run`, and elsewhere through `docker run` with 2,048 MiB of memory, two processors, and 256 processes.
 Each tool command of a suite runs in a container of its own, because the policy stops a container after 900 seconds.
@@ -992,7 +992,7 @@ A failed command writes the receipt of a failure, so an earlier pass over the sa
 A suite covers each package that its commands build, with the path dependencies in every dependency table of each package.
 A package brings its manifest, its build script `build.rs`, and the Rust files under its `src` directory.
 The proofs, the mutations, and the interpreter build the core, and the fuzz suite builds the fuzz package with the core and the host link crate that its manifest names.
-The mutation suite adds every Rust file under `crates/device-core/tests`, because every test of the core judges each mutant.
+The mutation suite and the campaign add every Rust file under `crates/device-core/tests`, because every test of the core judges each mutant.
 The interpreter adds the core test of each name in the inventory, and the fuzz suite adds the file of each target in the inventory.
 A suite adds the lockfile of its workspace once one of its packages takes a dependency without a path.
 The fuzz suite covers `fuzz/Cargo.lock` for that reason, and the core suites cover no lockfile.
@@ -1004,8 +1004,16 @@ The [receipt decision record](../../../../docs/adr/hash-the-packages-that-a-boun
 It refuses a missing receipt, a receipt without a pass, and a receipt whose inventory or covered files differ, and each refusal names the suite and the cause.
 It also refuses a receipt of another suite, other tool versions, and another count of containers than the inventory gives the suite.
 The fast gate doesn't run it, so an edit of a covered file leaves `mise x -- just check` green and the receipt stale.
-The mutation run splits into the shards that the inventory names, and each shard keeps its outcomes under `target/mutants`.
-Each shard copies the checkout without its ignored files, because a copy with the build trees took nine minutes of each shard.
+The mutation suite tests the mutants on the core lines that changed since `mutation_base`, which names the commit of the last campaign.
+Before its one container, the runner refuses untracked core sources and writes `git diff` from that commit to `target/mutants/base.diff`.
+cargo-mutants takes that file with `--in-diff`, so an empty diff tests nothing, and an edit of tests alone selects no mutant.
+`mise x -- just campaign` tests every mutant of the mutation files in the shards that the inventory names, and each shard keeps its outcomes under `target/mutants`.
+It refuses a tree whose core package, lockfile, or inventory differs from `HEAD`, and its receipt names that commit.
+`mise x -- just check-assurance` accepts a campaign receipt whose commit equals `mutation_base` and lies in the history of the checkout.
+It also compares the receipt with the SHA-256 of the inventory at that commit and with the tool versions of the present inventory.
+After a campaign passes, `mutation_base` takes its commit, and the other four suites run again over the new inventory.
+The [mutation decision record](../../../../docs/adr/mutate-the-core-lines-that-changed-since-the-last-full-campaign.md) states why a diff selects the mutants of a change.
+Each mutation run copies the checkout without its ignored files, because a copy with the build trees took nine minutes of each shard.
 An exact harness name takes the path of the proof module.
 Each fuzz run starts from an empty corpus under `/tmp` in its container, so its run count and seed bound it.
 A crash leaves its input under `fuzz/artifacts`.
@@ -1017,6 +1025,7 @@ The proofs live in `crates/device-core/src/proofs.rs` under the `kani` configura
 The fuzz targets live in the `fuzz` workspace, whose lockfile the dependency check covers.
 The fast gate rejects a harness, a fuzz target, or a mutation file that the inventory and the checkout don't both name, and a missing core test.
 The mutation files name every source file of the core except the proof module, so a new source file of the core enters the inventory before the gate passes.
+A new source file enters the next diff once Git tracks it.
 A temporary mutation outside cargo-mutants restores its file afterward.
 A comparison with the index or with a hash taken before the change confirms the restore.
 

@@ -1,0 +1,15 @@
+# `mise x -- just campaign` writes this receipt, and `mise x -- just check-assurance` compares it with the checkout.
+version = 1
+suite = "campaign"
+result = "pass"
+image = "sha256:cb51a4d4cba84842e9955dae90fe5e1d9874eb790cb5b852178b703ec219a80d"
+inventory_sha256 = "9bb62c1a717ae76227c1ee36223417c9fb2ed5f695a8ce9b10609342a4b37cae"
+sources_sha256 = "11cffcf6abfe402d5b8da9fda5888d9ceeb03e5adff3ad07a3f17849372ff0d0"
+containers = 60
+commit = "176c6a3bb503d3de7e4059316ea3478437e65475"
+
+[tools]
+nightly = "nightly-2026-08-21"
+kani = "0.68.0"
+cargo_mutants = "27.1.0"
+cargo_fuzz = "0.13.2"

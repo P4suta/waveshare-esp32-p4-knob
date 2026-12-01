@@ -36,7 +36,7 @@ mod dependencies;
 mod device;
 mod verify;
 
-const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, emulator, assistant-session, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, check-assurance, fresh-check [revision], verify-container <proofs|mutations|fuzz|miri> <index>";
+const COMMANDS: &str = "check, docs, dependencies, sources fetch, assets [check], traces [check], peripherals, screens, sim [arguments], sim-arguments, firmware [all|radio-a|radio-b|idf61], firmware-clippy [all|radio-a|radio-b|idf61], firmware-probe, emulator, assistant-session, flash <port> [radio-a|radio-b|idf61], verification-image, proofs, mutations, fuzz, miri, campaign, check-assurance, fresh-check [revision], verify-container <proofs|mutations|fuzz|miri|campaign> <index>";
 const REFERENCES: &str = ".agents/skills/waveshare-esp32-p4-knob/references";
 /// The manifest of the copies that one machine keeps because their terms keep the bytes out of the repository.
 const PRIVATE_COPIES: &str = "private-copies.toml";
@@ -353,7 +353,7 @@ fn parse(arguments: &[String]) -> Result<Task, TaskError> {
                 })?;
             Task::VerifyContainer(suite, index)
         }
-        Some(name @ ("proofs" | "mutations" | "fuzz" | "miri")) => {
+        Some(name @ ("proofs" | "mutations" | "fuzz" | "miri" | "campaign")) => {
             Task::Bounded(Suite::parse(name).ok_or_else(|| {
                 TaskError(format!(
                     "unknown suite: {name}; expected one of: {COMMANDS}"

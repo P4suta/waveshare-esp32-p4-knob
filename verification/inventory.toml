@@ -16,6 +16,8 @@ core_harnesses = [
 ]
 
 # Every source file of the core except `proofs.rs`, whose harnesses Kani checks and no test builds.
+# `mise x -- just mutations` tests the mutants of these files on the lines that changed since `mutation_base`, in one container.
+# `mise x -- just campaign` tests all of them in `mutation_shards` containers, and its receipt names the commit that the next base takes.
 # A shard holds about 33 of the 1,989 mutants, so its build and its tests stay within the 900 s of a container.
 mutation_files = [
   "crates/device-core/src/angle.rs",
@@ -55,6 +57,7 @@ mutation_files = [
   "crates/device-core/src/wifi.rs",
 ]
 mutation_shards = 60
+mutation_base = "176c6a3bb503d3de7e4059316ea3478437e65475"
 
 fuzz_targets = [
   "settings_record",

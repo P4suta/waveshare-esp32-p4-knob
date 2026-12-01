@@ -1215,6 +1215,16 @@ The mutation suite tested the 1,989 mutants in 60 containers within 2 hours and 
 It caught 1,620, counted 369 as unviable, and left none missed or timed out.
 The proofs passed in 3 containers, the fuzz targets in 6, and the interpreter in 4.
 `mise x -- just check-assurance` accepted the four receipts.
+A suite over every mutant would have refused the receipt at each core edit until a run of more than two hours ended.
+Local issue 212 turned the mutation suite into a run over the core lines that changed since the commit of the last campaign.
+The campaign receipt names `176c6a3` and carries the fields of the pass above.
+A bounded run of a diff that touches one comment selected no mutant and ended within 1 s.
+A diff that touches one guard of `handover` selected its four mutants in a listing.
+The diff of the core sources across the three feature commits before `81b557f` selected 71 mutants.
+One bounded container tested them in 3 minutes and 57 seconds, caught 58, and counted 13 as unviable.
+The four suites then ran over the inventory with the base in 5 minutes.
+The mutation suite found an empty diff, because no core source changed after `176c6a3`.
+`mise x -- just check-assurance` accepted the four receipts and the campaign receipt.
 A review of the profile action found that the core task handed its slot to the selection signal, which it reads only once no event waits.
 An event that waited behind the action would then have run under the earlier profile and counted its slot from the earlier one.
 The violated contract was the profile action, which selects from the slot in use and lets go of every key before a later event.

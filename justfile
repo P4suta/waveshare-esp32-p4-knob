@@ -60,8 +60,13 @@ verification-image:
 proofs:
     cargo run --locked --target-dir target/xtask -p xtask -- proofs
 
+# Tests the mutants on the core lines that changed since the base commit of the inventory, in one container.
 mutations:
     cargo run --locked --target-dir target/xtask -p xtask -- mutations
+
+# Tests every mutant of the core from the committed tree in the shards of the inventory, and records the commit as the next base.
+campaign:
+    cargo run --locked --target-dir target/xtask -p xtask -- campaign
 
 fuzz:
     cargo run --locked --target-dir target/xtask -p xtask -- fuzz
@@ -69,7 +74,7 @@ fuzz:
 miri:
     cargo run --locked --target-dir target/xtask -p xtask -- miri
 
-# Refuses a bounded suite whose receipt is missing, records no pass, or names another inventory or other covered files.
+# Refuses a bounded suite whose receipt is missing, records no pass, or names another inventory or other covered files, and a campaign of another commit than the base.
 check-assurance:
     cargo run --locked --target-dir target/xtask -p xtask -- check-assurance
 

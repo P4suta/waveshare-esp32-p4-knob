@@ -7,8 +7,8 @@ use std::{
 use xtask::{
     assurance::{Suite, inventory},
     receipts::{
-        Image, Outcome, Receipt, ReceiptFault, Refusal, RunFault, Tools, ViewFault, check, compare,
-        covered, digest, parse, receipt_path, run,
+        History, Image, Outcome, Receipt, ReceiptFault, Refusal, RunFault, Tools, ViewFault, check,
+        check_campaign, compare, covered, digest, parse, receipt_path, run,
     },
 };
 
@@ -24,9 +24,14 @@ fuzz_seed = 104
 core_harnesses = ["first_proof", "second_proof"]
 mutation_files = ["crates/device-core/src/midi.rs"]
 mutation_shards = 2
+mutation_base = "0000000000000000000000000000000000000000"
 fuzz_targets = ["settings_record", "host_frames"]
 miri_tests = ["midi"]
 "#;
+/// The base commit that the test inventory names before a campaign.
+const UNSET_BASE: &str = "0000000000000000000000000000000000000000";
+/// The commit that the campaign of a test covers.
+const CAMPAIGN: &str = "1111111111111111111111111111111111111111";
 
 /// A small checkout with the inventory, the core, the host link, the fuzz package, and files that no suite builds.
 const FILES: &[(&str, &str)] = &[
@@ -113,6 +118,16 @@ fn framed(files: &[(&str, &[u8])]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
+/// A command without the variables that a Git hook sets, so that Git inside a test checkout never reaches the repository of the project.
+fn isolated(mut command: Command) -> Command {
+    for (name, _) in env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(name);
+        }
+    }
+    command
+}
+
 fn image() -> Result<Image, String> {
     Image::parse(IMAGE).ok_or_else(|| format!("{IMAGE} names no image"))
 }
@@ -170,9 +185,64 @@ impl Checkout {
     fn passed(&self) -> Checked {
         let image = image()?;
         for suite in Suite::ALL {
-            run(self.root(), suite, &image, |_, _| Ok::<(), String>(())).map_err(text)?;
+            run(
+                self.root(),
+                suite,
+                &image,
+                None,
+                |_, _| Ok::<(), String>(()),
+            )
+            .map_err(text)?;
         }
         Ok(())
+    }
+
+    /// Runs a campaign that passes over the present inventory as the given commit, and names that commit as the base.
+    ///
+    /// The returned history holds the commit with the inventory of the campaign.
+    fn campaigned(&self, commit: &str) -> Result<(Receipt, Recorded), String> {
+        let receipt = run(
+            self.root(),
+            Suite::Campaign,
+            &image()?,
+            Some(commit.to_owned()),
+            |_, _| Ok::<(), String>(()),
+        )
+        .map_err(text)?;
+        let inventory = self.read(INVENTORY_PATH).ok_or("no inventory")?;
+        self.write(INVENTORY_PATH, &inventory.replace(UNSET_BASE, commit))?;
+        let history = Recorded {
+            commits: Vec::from([(commit.to_owned(), inventory.into_bytes())]),
+            broken: false,
+        };
+        Ok((receipt, history))
+    }
+}
+
+/// A history that holds each commit with the bytes of its inventory.
+struct Recorded {
+    commits: Vec<(String, Vec<u8>)>,
+    /// Whether each question fails, as a history without its tool would.
+    broken: bool,
+}
+
+impl History for Recorded {
+    fn contains(&self, commit: &str) -> Result<bool, String> {
+        if self.broken {
+            return Err("git: not found".to_owned());
+        }
+        Ok(self.commits.iter().any(|(held, _)| held == commit))
+    }
+
+    fn inventory_at(&self, commit: &str) -> Result<Vec<u8>, String> {
+        if self.broken {
+            return Err("git: not found".to_owned());
+        }
+        self.commits
+            .iter()
+            .find(|(held, _)| held == commit)
+            .map(|(_, inventory)| inventory.clone())
+            .ok_or_else(|| format!("{commit} holds no inventory"))
     }
 }
 
@@ -199,6 +269,11 @@ fn each_suite_covers_the_packages_that_it_builds_with_the_tests_and_targets_that
             ],
         ]
         .concat()
+    );
+    assert_eq!(
+        covered_by(Suite::Campaign)?,
+        covered_by(Suite::Mutations)?,
+        "the campaign builds and tests what the diff run builds and tests"
     );
     assert_eq!(
         covered_by(Suite::Miri)?,
@@ -341,10 +416,16 @@ fn a_passed_run_writes_the_receipt_of_what_its_suite_ran_over() -> Checked {
     let checkout = Checkout::new("pass")?;
     let image = image()?;
     let mut started = Vec::new();
-    let written = run(checkout.root(), Suite::Proofs, &image, |index, sources| {
-        started.push((index, sources.to_owned()));
-        Ok::<(), String>(())
-    })
+    let written = run(
+        checkout.root(),
+        Suite::Proofs,
+        &image,
+        None,
+        |index, sources| {
+            started.push((index, sources.to_owned()));
+            Ok::<(), String>(())
+        },
+    )
     .ok();
     let sources = CORE_FILES
         .iter()
@@ -364,6 +445,7 @@ fn a_passed_run_writes_the_receipt_of_what_its_suite_ran_over() -> Checked {
         ),
         containers: 2,
         tools: tools(),
+        commit: None,
     };
     assert_eq!(
         started,
@@ -413,7 +495,7 @@ fn a_container_refuses_covered_files_that_differ_from_the_host() -> Checked {
 fn a_failed_container_records_a_failure_in_place_of_an_earlier_pass() -> Checked {
     let checkout = Checkout::new("failure")?;
     checkout.passed()?;
-    let failed = run(checkout.root(), Suite::Fuzz, &image()?, |index, _| {
+    let failed = run(checkout.root(), Suite::Fuzz, &image()?, None, |index, _| {
         if index == 1 {
             Err("crash".to_owned())
         } else {
@@ -460,7 +542,7 @@ fn a_failed_container_records_a_failure_in_place_of_an_earlier_pass() -> Checked
 fn a_run_whose_inventory_or_covered_files_change_writes_no_receipt() -> Checked {
     let checkout = Checkout::new("change")?;
     let image = image()?;
-    let changed = run(checkout.root(), Suite::Miri, &image, |_, _| {
+    let changed = run(checkout.root(), Suite::Miri, &image, None, |_, _| {
         checkout.write(
             "crates/device-core/src/midi.rs",
             "pub fn value() -> u8 { 1 }\n",
@@ -471,7 +553,7 @@ fn a_run_whose_inventory_or_covered_files_change_writes_no_receipt() -> Checked 
 
     checkout.passed()?;
     let passed = checkout.read(&receipt_path(Suite::Proofs));
-    let changed = run(checkout.root(), Suite::Proofs, &image, |_, _| {
+    let changed = run(checkout.root(), Suite::Proofs, &image, None, |_, _| {
         checkout.write(
             INVENTORY_PATH,
             &INVENTORY.replace("fuzz_runs = 1000", "fuzz_runs = 2000"),
@@ -487,8 +569,10 @@ fn the_gate_accepts_the_receipt_that_each_suite_wrote_for_its_checkout() -> Chec
     let checkout = Checkout::new("accept")?;
     let image = image()?;
     for suite in Suite::ALL {
-        let written =
-            run(checkout.root(), suite, &image, |_, _| Ok::<(), String>(())).map_err(text)?;
+        let written = run(checkout.root(), suite, &image, None, |_, _| {
+            Ok::<(), String>(())
+        })
+        .map_err(text)?;
         assert_eq!(check(checkout.root(), suite), Ok(written));
     }
     Ok(())
@@ -705,6 +789,113 @@ fn the_gate_refuses_a_receipt_of_another_suite_of_other_tools_or_of_another_cont
 }
 
 #[test]
+fn the_gate_accepts_a_campaign_of_the_base_commit_after_later_edits_of_the_core() -> Checked {
+    let checkout = Checkout::new("campaign")?;
+    let (receipt, history) = checkout.campaigned(CAMPAIGN)?;
+    assert_eq!(receipt.commit.as_deref(), Some(CAMPAIGN));
+    assert_eq!(receipt.containers, 2, "the campaign runs every shard");
+    checkout.write(
+        "crates/device-core/src/midi.rs",
+        "pub fn value() -> u8 { 1 }\n",
+    )?;
+    assert_eq!(check_campaign(checkout.root(), &history), Ok(receipt));
+    Ok(())
+}
+
+#[test]
+fn the_gate_refuses_a_campaign_of_another_commit_outside_the_history_or_over_another_inventory()
+-> Checked {
+    let refusal = |checkout: &Checkout, history: &Recorded| {
+        check_campaign(checkout.root(), history)
+            .err()
+            .map(|refusal| refusal.fault)
+    };
+    let checkout = Checkout::new("campaign-missing")?;
+    let (_, history) = checkout.campaigned(CAMPAIGN)?;
+    checkout.remove(&receipt_path(Suite::Campaign))?;
+    assert_eq!(refusal(&checkout, &history), Some(ReceiptFault::Missing));
+
+    let checkout = Checkout::new("campaign-base")?;
+    let (_, history) = checkout.campaigned(CAMPAIGN)?;
+    let later = "2222222222222222222222222222222222222222";
+    let inventory = checkout.read(INVENTORY_PATH).ok_or("no inventory")?;
+    checkout.write(INVENTORY_PATH, &inventory.replace(CAMPAIGN, later))?;
+    assert_eq!(
+        refusal(&checkout, &history),
+        Some(ReceiptFault::Base {
+            recorded: CAMPAIGN.to_owned(),
+            current: later.to_owned()
+        }),
+        "the inventory names a later base than the campaign"
+    );
+
+    let checkout = Checkout::new("campaign-history")?;
+    let (_, mut history) = checkout.campaigned(CAMPAIGN)?;
+    history.commits.clear();
+    assert_eq!(
+        refusal(&checkout, &history),
+        Some(ReceiptFault::Unreachable(CAMPAIGN.to_owned()))
+    );
+    history.broken = true;
+    assert!(matches!(
+        refusal(&checkout, &history),
+        Some(ReceiptFault::History(_))
+    ));
+
+    let checkout = Checkout::new("campaign-inventory")?;
+    let (_, mut history) = checkout.campaigned(CAMPAIGN)?;
+    let other = b"version = 1\n".to_vec();
+    history.commits = Vec::from([(CAMPAIGN.to_owned(), other.clone())]);
+    assert_eq!(
+        refusal(&checkout, &history),
+        Some(ReceiptFault::Inventory {
+            recorded: sha256(INVENTORY.as_bytes()),
+            current: sha256(&other)
+        }),
+        "the commit holds another inventory than the campaign ran over"
+    );
+
+    let checkout = Checkout::new("campaign-tools")?;
+    let (_, history) = checkout.campaigned(CAMPAIGN)?;
+    let inventory = checkout.read(INVENTORY_PATH).ok_or("no inventory")?;
+    checkout.write(
+        INVENTORY_PATH,
+        &inventory.replace("kani = \"0.68.0\"", "kani = \"0.69.0\""),
+    )?;
+    assert_eq!(refusal(&checkout, &history), Some(ReceiptFault::Tools));
+
+    let checkout = Checkout::new("campaign-failed")?;
+    let (_, history) = checkout.campaigned(CAMPAIGN)?;
+    let path = receipt_path(Suite::Campaign);
+    let passed = checkout.read(&path).ok_or("no campaign receipt")?;
+    checkout.write(
+        &path,
+        &passed.replace("result = \"pass\"", "result = \"fail\""),
+    )?;
+    let refused = check_campaign(checkout.root(), &history).err();
+    assert_eq!(
+        refused.as_ref().map(|refusal| &refusal.fault),
+        Some(&ReceiptFault::Failed)
+    );
+    let message = refused
+        .map(|refusal| refusal.to_string())
+        .unwrap_or_default();
+    assert!(
+        message.contains("suite campaign") && message.contains("mise x -- just campaign"),
+        "{message}"
+    );
+    let proofs = passed
+        .replace("suite = \"campaign\"", "suite = \"proofs\"")
+        .replace(&format!("commit = \"{CAMPAIGN}\"\n"), "");
+    checkout.write(&path, &proofs)?;
+    assert_eq!(
+        refusal(&checkout, &history),
+        Some(ReceiptFault::Suite(Suite::Proofs))
+    );
+    Ok(())
+}
+
+#[test]
 fn a_receipt_reads_back_as_written_and_refuses_each_malformed_field() -> Checked {
     let receipt = Receipt {
         suite: Suite::Mutations,
@@ -714,6 +905,7 @@ fn a_receipt_reads_back_as_written_and_refuses_each_malformed_field() -> Checked
         sources_sha256: sha256(b"sources"),
         containers: 4,
         tools: tools(),
+        commit: None,
     };
     let written = receipt.text();
     assert_eq!(parse(&written), Ok(receipt.clone()));
@@ -722,6 +914,34 @@ fn a_receipt_reads_back_as_written_and_refuses_each_malformed_field() -> Checked
         ..receipt.clone()
     };
     assert_eq!(parse(&failed.text()), Ok(failed));
+    let campaign = Receipt {
+        suite: Suite::Campaign,
+        commit: Some(CAMPAIGN.to_owned()),
+        ..receipt.clone()
+    };
+    let campaign_text = campaign.text();
+    assert_eq!(parse(&campaign_text), Ok(campaign));
+    let commit_line = format!("commit = \"{CAMPAIGN}\"\n");
+    assert!(campaign_text.contains(&commit_line), "{campaign_text}");
+    for (text, case) in [
+        (
+            campaign_text.replace(&commit_line, ""),
+            "a campaign without its commit",
+        ),
+        (
+            campaign_text.replace(CAMPAIGN, "1111111"),
+            "a shortened commit",
+        ),
+        (
+            written.replace(
+                "containers = 4\n",
+                &format!("containers = 4\n{commit_line}"),
+            ),
+            "a commit in the receipt of another suite",
+        ),
+    ] {
+        assert_eq!(parse(&text), Err(ReceiptFault::Field("commit")), "{case}");
+    }
 
     let inventory_digest = sha256(b"inventory");
     let sources_digest = sha256(b"sources");
@@ -774,8 +994,34 @@ fn a_receipt_reads_back_as_written_and_refuses_each_malformed_field() -> Checked
 fn the_assurance_command_names_each_suite_without_a_receipt_and_passes_receipts_that_hold()
 -> Checked {
     let checkout = Checkout::new("command")?;
+    let git = |arguments: &[&str]| -> Result<String, String> {
+        let output = isolated(Command::new("git"))
+            .args([
+                "-c",
+                "user.name=bench",
+                "-c",
+                "user.email=bench@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(arguments)
+            .current_dir(checkout.root())
+            .output()
+            .map_err(text)?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        } else {
+            Err(String::from_utf8_lossy(&output.stderr).into_owned())
+        }
+    };
+    git(&["init", "-q", "-b", "main"])?;
+    git(&["add", "-A"])?;
+    git(&["commit", "-q", "-m", "base"])?;
+    let head = git(&["rev-parse", "HEAD"])?;
     let gate = || {
-        Command::new(env!("CARGO_BIN_EXE_xtask"))
+        isolated(Command::new(env!("CARGO_BIN_EXE_xtask")))
             .arg("check-assurance")
             .current_dir(checkout.root())
             .output()
@@ -784,12 +1030,13 @@ fn the_assurance_command_names_each_suite_without_a_receipt_and_passes_receipts_
     let refused = gate()?;
     let diagnostic = String::from_utf8_lossy(&refused.stderr);
     assert!(!refused.status.success(), "{diagnostic}");
-    for suite in Suite::ALL {
+    for name in Suite::ALL.map(Suite::name).iter().chain(&["campaign"]) {
         assert!(
-            diagnostic.contains(&format!("suite {} has no receipt", suite.name())),
+            diagnostic.contains(&format!("suite {name} has no receipt")),
             "{diagnostic}"
         );
     }
+    checkout.campaigned(&head)?;
     checkout.passed()?;
     let accepted = gate()?;
     assert!(

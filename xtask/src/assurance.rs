@@ -7,17 +7,31 @@ pub const INVENTORY: &str = "verification/inventory.toml";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Suite {
     Proofs,
+    /// The mutants on the lines of the core that changed since the base commit of the inventory.
     Mutations,
     Fuzz,
     Miri,
+    /// Every mutant of the mutation files, whose receipt names the commit that it covered.
+    Campaign,
 }
 
 impl Suite {
+    /// The suites whose receipts hold for the present checkout.
     pub const ALL: [Self; 4] = [Self::Proofs, Self::Mutations, Self::Fuzz, Self::Miri];
+    /// Every suite that a command runs.
+    pub const RUNNABLE: [Self; 5] = [
+        Self::Proofs,
+        Self::Mutations,
+        Self::Fuzz,
+        Self::Miri,
+        Self::Campaign,
+    ];
 
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|suite| suite.name() == name)
+        Self::RUNNABLE
+            .into_iter()
+            .find(|suite| suite.name() == name)
     }
 
     #[must_use]
@@ -27,6 +41,7 @@ impl Suite {
             Self::Mutations => "mutations",
             Self::Fuzz => "fuzz",
             Self::Miri => "miri",
+            Self::Campaign => "campaign",
         }
     }
 }
@@ -44,8 +59,10 @@ pub struct Inventory {
     pub fuzz_seed: u32,
     pub core_harnesses: Vec<String>,
     pub mutation_files: Vec<String>,
-    /// The parts of the mutation run, each of which one container runs within its time limit.
+    /// The parts of the campaign, each of which one container runs within its time limit.
     pub mutation_shards: u32,
+    /// The commit whose tree the last campaign covered, from which the mutation suite takes its diff.
+    pub mutation_base: String,
     pub fuzz_targets: Vec<String>,
     /// The test targets of the core that the interpreter runs.
     pub miri_tests: Vec<String>,
@@ -137,9 +154,26 @@ pub fn inventory(text: &str) -> Result<Inventory, InventoryFault> {
                 .then_some(shards)
                 .ok_or(InventoryFault::Value("mutation_shards"))
         })?,
+        mutation_base: text_of("mutation_base").and_then(|commit| {
+            is_commit(&commit)
+                .then_some(commit)
+                .ok_or(InventoryFault::Value("mutation_base"))
+        })?,
         fuzz_targets: list_of("fuzz_targets")?,
         miri_tests: list_of("miri_tests")?,
     })
+}
+
+/// The hexadecimal digits of a full commit name of Git.
+const COMMIT_HEX_DIGITS: usize = 40;
+
+/// Whether a text is the full name of a commit: 40 lowercase hexadecimal digits.
+#[must_use]
+pub fn is_commit(text: &str) -> bool {
+    text.len() == COMMIT_HEX_DIGITS
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// The build arguments that give the image the nightly toolchain and the version of each tool.
@@ -166,15 +200,42 @@ const PROOF_MODULE: &str = "proofs";
 ///
 /// A container starts with an empty directory, so the run count and the seed alone bound each run.
 const CORPUS_ROOT: &str = "/tmp/p4knob-corpus";
-/// The ignored directory of the checkout that keeps the outcomes of each mutation shard after its container ends.
+/// The ignored directory of the checkout that keeps the outcomes of each mutation run after its container ends.
 const MUTANTS_ROOT: &str = "target/mutants";
 /// The lower bound of the test timeout of each mutant, in seconds.
 ///
 /// Some mutants of the core slow their tests to 20 or 30 s before a test fails, and the default bound of 20 s reports them as timeouts.
 const MUTANT_TEST_SECONDS: &str = "60";
 
+/// The diff of the core sources since the base commit, which the runner writes before the container of the mutation suite.
+pub const MUTATION_DIFF: &str = "target/mutants/base.diff";
+
 fn command(words: &[&str]) -> Vec<String> {
     words.iter().map(|&word| word.to_owned()).collect()
+}
+
+/// A run of cargo-mutants over the mutation files with a selection of their mutants and an output directory.
+fn mutants(inventory: &Inventory, selection: &[&str], output: &str) -> Vec<String> {
+    let mut words = command(&[
+        "cargo",
+        "mutants",
+        "--package",
+        CORE,
+        "--no-shuffle",
+        "--gitignore",
+        "true",
+    ]);
+    words.extend(command(selection));
+    words.extend(command(&[
+        "--minimum-test-timeout",
+        MUTANT_TEST_SECONDS,
+        "--output",
+        output,
+    ]));
+    for file in &inventory.mutation_files {
+        words.extend(["--file".to_owned(), file.clone()]);
+    }
+    words
 }
 
 /// The directories of the checkout that the runner makes before the first container of a suite.
@@ -183,7 +244,7 @@ fn command(words: &[&str]) -> Vec<String> {
 #[must_use]
 pub const fn output_directories(suite: Suite) -> &'static [&'static str] {
     match suite {
-        Suite::Mutations => &[MUTANTS_ROOT],
+        Suite::Mutations | Suite::Campaign => &[MUTANTS_ROOT],
         Suite::Proofs | Suite::Fuzz | Suite::Miri => &[],
     }
 }
@@ -209,31 +270,19 @@ pub fn commands(suite: Suite, inventory: &Inventory) -> Vec<Vec<String>> {
                 ])
             })
             .collect(),
-        Suite::Mutations => (0..inventory.mutation_shards)
+        Suite::Mutations => Vec::from([mutants(
+            inventory,
+            &["--in-diff", MUTATION_DIFF],
+            &format!("{MUTANTS_ROOT}/diff"),
+        )]),
+        Suite::Campaign => (0..inventory.mutation_shards)
             .map(|shard| {
-                let mut words = command(&[
-                    "cargo",
-                    "mutants",
-                    "--package",
-                    CORE,
-                    "--no-shuffle",
-                    "--gitignore",
-                    "true",
-                ]);
-                words.extend([
-                    "--shard".to_owned(),
-                    format!("{shard}/{}", inventory.mutation_shards),
-                    "--sharding".to_owned(),
-                    "round-robin".to_owned(),
-                    "--minimum-test-timeout".to_owned(),
-                    MUTANT_TEST_SECONDS.to_owned(),
-                    "--output".to_owned(),
-                    format!("{MUTANTS_ROOT}/shard-{shard}"),
-                ]);
-                for file in &inventory.mutation_files {
-                    words.extend(["--file".to_owned(), file.clone()]);
-                }
-                words
+                let part = format!("{shard}/{}", inventory.mutation_shards);
+                mutants(
+                    inventory,
+                    &["--shard", &part, "--sharding", "round-robin"],
+                    &format!("{MUTANTS_ROOT}/shard-{shard}"),
+                )
             })
             .collect(),
         Suite::Fuzz => inventory

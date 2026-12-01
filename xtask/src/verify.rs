@@ -4,16 +4,22 @@ use crate::{TaskError, at, run};
 use std::{
     env, fs,
     path::{Path, PathBuf},
+    process::Command,
 };
 use xtask::{
-    assurance::{self, INVENTORY, Inventory, Sources, Suite, build_arguments, commands, harnesses},
-    receipts::{self, Image},
+    assurance::{
+        self, INVENTORY, Inventory, MUTATION_DIFF, Sources, Suite, build_arguments, commands,
+        harnesses, is_commit,
+    },
+    receipts::{self, History, Image},
 };
 
 const DOCKERFILE: &str = "verification/Dockerfile";
 const IMAGE_IDENTITY: &str = "target/verification-image.id";
 const PROOFS: &str = "crates/device-core/src/proofs.rs";
 const CORE_SOURCES: &str = "crates/device-core/src";
+/// The paths that a campaign takes from its commit: the core package, the lockfile of its workspace, and the inventory.
+const CAMPAIGN_PATHS: [&str; 3] = ["crates/device-core", "Cargo.lock", INVENTORY];
 const FUZZ_TARGETS: &str = "fuzz/fuzz_targets";
 const CORE_TESTS: &str = "crates/device-core/tests";
 /// The variable that hands a container the digest of the covered files that the host computed.
@@ -117,10 +123,26 @@ pub fn bounded(suite: Suite) -> Result<(), TaskError> {
     for directory in assurance::output_directories(suite) {
         fs::create_dir_all(directory).map_err(|error| at(Path::new(directory), error))?;
     }
-    let receipt = receipts::run(Path::new("."), suite, &image, |index, sources| {
+    let commit = match suite {
+        Suite::Mutations => {
+            write_mutation_diff(&inventory()?)?;
+            None
+        }
+        Suite::Campaign => Some(campaign_commit()?),
+        Suite::Proofs | Suite::Fuzz | Suite::Miri => None,
+    };
+    let receipt = receipts::run(Path::new("."), suite, &image, commit, |index, sources| {
         contained(suite, index, image.as_str(), sources)
     })
-    .map_err(|fault| TaskError(format!("suite {}: {fault}", suite.name())))?;
+    .map_err(|fault| {
+        let hint = match suite {
+            Suite::Mutations => {
+                "; a diff that one container can't finish within its time limit calls for `mise x -- just campaign` and a new base commit"
+            }
+            Suite::Proofs | Suite::Fuzz | Suite::Miri | Suite::Campaign => "",
+        };
+        TaskError(format!("suite {}: {fault}{hint}", suite.name()))
+    })?;
     println!(
         "Suite {} passed in {} containers of {}, and {} records the pass",
         suite.name(),
@@ -145,10 +167,112 @@ pub fn check_assurance() -> Result<(), TaskError> {
             Err(refusal) => refusals.push(refusal.to_string()),
         }
     }
+    match receipts::check_campaign(Path::new("."), &Git) {
+        Ok(receipt) => println!(
+            "Suite campaign passed in {} containers of {} at the base commit {}",
+            receipt.containers,
+            receipt.image.as_str(),
+            receipt.commit.as_deref().unwrap_or_default()
+        ),
+        Err(refusal) => refusals.push(refusal.to_string()),
+    }
     if refusals.is_empty() {
         Ok(())
     } else {
         Err(TaskError(refusals.join("\n")))
+    }
+}
+
+/// The standard output of a Git command in the checkout.
+fn git(arguments: &[&str]) -> Result<Vec<u8>, String> {
+    let output = Command::new("git")
+        .args(arguments)
+        .output()
+        .map_err(|error| format!("git: {error}"))?;
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(format!(
+            "git {}: {}",
+            arguments.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
+fn git_text(arguments: &[&str]) -> Result<String, TaskError> {
+    let bytes = git(arguments).map_err(TaskError)?;
+    String::from_utf8(bytes).map_err(|error| TaskError(format!("git {}: {error}", arguments[0])))
+}
+
+/// Writes the diff of the core sources since the base commit, after refusing the untracked core sources that the diff would leave out.
+fn write_mutation_diff(inventory: &Inventory) -> Result<(), TaskError> {
+    let untracked = git_text(&[
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "--",
+        CORE_SOURCES,
+    ])?;
+    if !untracked.trim().is_empty() {
+        return Err(TaskError(format!(
+            "the diff from the base commit leaves out untracked core sources, so add them to Git or set them aside:\n{}",
+            untracked.trim_end()
+        )));
+    }
+    let output = format!("--output={MUTATION_DIFF}");
+    git(&[
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        &output,
+        &inventory.mutation_base,
+        "--",
+        CORE_SOURCES,
+    ])
+    .map_err(TaskError)?;
+    Ok(())
+}
+
+/// The commit of the clean tree that a campaign covers.
+fn campaign_commit() -> Result<String, TaskError> {
+    let mut words = Vec::from(["status", "--porcelain", "--untracked-files=all", "--"]);
+    words.extend(CAMPAIGN_PATHS);
+    let changed = git_text(&words)?;
+    if !changed.trim().is_empty() {
+        return Err(TaskError(format!(
+            "a campaign covers a committed tree, and these paths differ from HEAD:\n{}",
+            changed.trim_end()
+        )));
+    }
+    let head = git_text(&["rev-parse", "HEAD"])?;
+    let head = head.trim();
+    is_commit(head)
+        .then(|| head.to_owned())
+        .ok_or_else(|| TaskError(format!("HEAD names no full commit: {head}")))
+}
+
+/// The history of the checkout, which Git answers.
+struct Git;
+
+impl History for Git {
+    fn contains(&self, commit: &str) -> Result<bool, String> {
+        let status = Command::new("git")
+            .args(["merge-base", "--is-ancestor", commit, "HEAD"])
+            .output()
+            .map_err(|error| format!("git: {error}"))?;
+        match status.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(format!(
+                "git merge-base: {}",
+                String::from_utf8_lossy(&status.stderr).trim()
+            )),
+        }
+    }
+
+    fn inventory_at(&self, commit: &str) -> Result<Vec<u8>, String> {
+        git(&["show", &format!("{commit}:{INVENTORY}")])
     }
 }
 
