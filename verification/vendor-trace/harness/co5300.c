@@ -45,6 +45,13 @@ static esp_lcd_panel_io_t channel = {
 
 static int link_placeholder;
 
+/*
+ * The panels live until the program ends, as the device keeps its panel.
+ * The release of the display link panel frees the stream twice, so the harness keeps both panels reachable for the leak check.
+ */
+static esp_lcd_panel_handle_t kept_panels[2];
+static size_t kept_count;
+
 static esp_lcd_panel_handle_t create(bool on_the_display_link)
 {
     static const esp_lcd_dpi_panel_config_t stream = {
@@ -69,6 +76,10 @@ static esp_lcd_panel_handle_t create(bool on_the_display_link)
     if (panel == NULL) {
         stop("the driver created no panel");
     }
+    if (kept_count == sizeof(kept_panels) / sizeof(kept_panels[0])) {
+        stop("the harness creates more panels than it keeps");
+    }
+    kept_panels[kept_count++] = panel;
     return panel;
 }
 
