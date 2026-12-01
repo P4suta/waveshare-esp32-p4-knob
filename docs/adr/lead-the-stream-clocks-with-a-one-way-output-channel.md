@@ -6,11 +6,11 @@ date: 2026-11-20
 
 ## Status
 
-Proposed.
+Superseded by the [paired record](lead-the-stream-clocks-with-the-input-channel-of-a-pair.md).
 
 ## Context
 
-The playback codec follows the stream clocks and needs them for each of its steps.
+The playback codec needs the stream clocks for each of its steps.
 The publisher defines one two-way stream for the speaker and the microphone.
 The framework makes the second channel of a pair follow the first, and the vendored hardware layer sets up the input first.
 No source read so far states whether a follower plays before its leader starts.

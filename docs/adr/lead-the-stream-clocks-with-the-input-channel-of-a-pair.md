@@ -6,8 +6,8 @@ date: 2026-11-20
 
 ## Status
 
-Proposed.
-Once accepted, it replaces the [one-way stream record](lead-the-stream-clocks-with-a-one-way-output-channel.md).
+Accepted.
+It replaces the [one-way stream record](lead-the-stream-clocks-with-a-one-way-output-channel.md).
 
 ## Context
 

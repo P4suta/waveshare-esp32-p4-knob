@@ -6,7 +6,7 @@ date: 2026-11-21
 
 ## Status
 
-Proposed.
+Accepted.
 
 ## Context
 
