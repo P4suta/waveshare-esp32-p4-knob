@@ -1255,6 +1255,8 @@ Before publication, the steps of the hosted check workflow ran in `ubuntu:24.04`
 Under amd64 emulation, two command tests saw a missing program as exit status 127, and both passed in a native arm64 container.
 The trace gate then failed on a leak of the panel harness, and it passed once the harness kept its panels.
 The receipt gate passed in a full clone without the container engine.
+The first hosted run of the check workflow passed on `main` at `16f5c82` in 4 minutes 39 seconds.
+A second run at the same commit passed in 3 minutes 42 seconds, after the repository limited its actions to the two that the workflow takes.
 The simulator program built and linked in a Linux container without window system packages.
 Its window found no display there, so the window stays untried on Linux.
 No device has shown a brightness, a tick strength, or a turned frame, and none has stored a record.
