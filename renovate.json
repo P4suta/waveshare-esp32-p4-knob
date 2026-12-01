@@ -16,8 +16,8 @@
       "enabled": false
     },
     {
-      "description": "Hosted checks build no firmware and no verification image, so these updates wait for a local build before a merge.",
-      "matchFileNames": ["firmware/**", "verification/Dockerfile"],
+      "description": "Hosted checks build no firmware and no verification image and run no fuzzing, so these updates wait for a local build or run before a merge.",
+      "matchFileNames": ["firmware/**", "fuzz/**", "verification/Dockerfile"],
       "groupName": "dependencies of local builds",
       "automerge": false
     },
