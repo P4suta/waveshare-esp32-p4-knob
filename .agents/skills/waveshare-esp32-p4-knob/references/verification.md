@@ -1200,7 +1200,8 @@ The violated contract was the tool list, whose highlight leaves a row that the l
 The tests checked that move on the wireless list alone.
 `App::complete` opened the system list at a pull from the top while a host dial showed.
 The violated contract was the host dial, on which a path does nothing, and no test pulled from the top over a dial.
-`App::hold` sent a held stroke without a link when `&&` replaced `||` in its guard.
+`App::hold` queued a held stroke without a link when `&&` replaced `||` in its guard.
+The rerun showed that stroke going out after the releases of the returned link.
 The violated contract was the hold, which leaves no report without a link.
 The case of the lost link stopped reaching the guard once the clock took the place of a layer without a host.
 Its step then reached the clock, so the case kept passing.
