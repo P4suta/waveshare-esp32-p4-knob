@@ -1851,6 +1851,32 @@ fn forgotten_credentials_move_the_highlight_off_the_wifi_row() {
 }
 
 #[test]
+fn gauges_that_the_holdings_lose_move_the_highlight_off_the_gauges_row() {
+    let mut bench = Bench::new();
+    bench.open_tool(Tool::Alarm);
+    bench.key(POWER_KEY);
+    bench.dispatch(Event::Holdings(HELD));
+    bench.detent(true);
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: ToolRow::Gauges
+        }
+    );
+    bench.dispatch(Event::Holdings(Holdings {
+        gauges: false,
+        credentials: true,
+    }));
+    assert_eq!(
+        bench.app.view(),
+        View::Tools {
+            chosen: ToolRow::Tool(Tool::Clock)
+        },
+        "the highlight moves to the first row"
+    );
+}
+
+#[test]
 fn without_a_host_the_layer_view_shows_the_clock() {
     let bench = Bench::offline(VOLUME);
     assert!(
@@ -2316,7 +2342,13 @@ fn command_hold(moves: KeyCode) -> Action {
 ///
 /// Both layers turn the volume without a finger.
 fn holding() -> Profile {
+    holding_with(Action::None)
+}
+
+/// The holding profile, whose first layer runs an action at a tap.
+fn holding_with(tap: Action) -> Profile {
     let switch = Layer::new(name("Switch"))
+        .bind(Trigger::Tap, tap)
         .bind(
             Trigger::Clockwise,
             Action::Consumer(ConsumerUsage::VOLUME_INCREMENT),
@@ -2358,7 +2390,12 @@ const AWAY_FROM_CENTER: Point = Point { x: 333, y: 233 };
 impl Bench {
     /// Starts in a layer of the holding profile with a finger at rest and one clockwise step under it.
     fn in_a_hold(layer: u8) -> Self {
-        let mut bench = Self::linked(Self::offline_under(holding(), layer));
+        Self::in_a_hold_under(holding(), layer)
+    }
+
+    /// Starts in a layer of a holding profile with a finger at rest and one clockwise step under it.
+    fn in_a_hold_under(profile: Profile, layer: u8) -> Self {
+        let mut bench = Self::linked(Self::offline_under(profile, layer));
         bench.press(CENTER, 100_000);
         bench.detent(true);
         bench.settle();
@@ -2528,8 +2565,14 @@ fn a_hold_ends_with_its_screen_its_layer_its_contact_and_its_link() {
     bench.settle();
     assert_eq!(bench.sent()[3..], [KEYBOARD_RELEASE], "a lost contact");
 
-    let mut bench = Bench::in_a_hold(SWITCH);
+    // A tap that reaches Home Assistant keeps the layer view without a host, so the next step reaches the hold.
+    let mut bench = Bench::in_a_hold_under(holding_with(Action::Assistant(EventType::Tap)), SWITCH);
     bench.dispatch(Event::LinkDown);
+    assert_eq!(
+        bench.app.view(),
+        View::Layer(SWITCH),
+        "the step has to reach the binding of the layer"
+    );
     bench.detent(true);
     bench.tick(100_000);
     assert_eq!(bench.sent().len(), 3, "a report left without a link");
@@ -6122,6 +6165,17 @@ fn a_tap_a_long_rest_or_the_boot_key_presses_the_dial_and_a_path_does_nothing() 
     );
     assert_eq!(bench.sent(), [], "no binding of the layer runs");
     assert_eq!(bench.haptics(), 3, "each press ticks");
+}
+
+#[test]
+fn a_pull_down_on_a_host_dial_keeps_the_dial_like_any_path() {
+    let mut bench = Bench::new();
+    bench.show_dial(lamp(42));
+    bench.path(Point { x: 233, y: 20 }, Point { x: 233, y: 220 });
+    bench.tick(1_000_000);
+    assert_eq!(bench.app.view(), View::Dial(lamp(42)));
+    assert_eq!(bench.told(), [], "the host keeps its dial");
+    assert_eq!(bench.sent(), [], "no binding of the layer runs");
 }
 
 #[test]

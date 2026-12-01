@@ -1015,7 +1015,8 @@ Under the interpreter, the rotation walk of the settings tests visits every seve
 The whole walk takes the interpreter more than twelve minutes, and the native test still visits every pixel.
 The proofs live in `crates/device-core/src/proofs.rs` under the `kani` configuration, so the normal build never compiles them.
 The fuzz targets live in the `fuzz` workspace, whose lockfile the dependency check covers.
-The fast gate rejects a harness or a fuzz target that the inventory and the checkout don't both name, a missing mutation file, and a missing core test.
+The fast gate rejects a harness, a fuzz target, or a mutation file that the inventory and the checkout don't both name, and a missing core test.
+The mutation files name every source file of the core except the proof module, so a new source file of the core enters the inventory before the gate passes.
 A temporary mutation outside cargo-mutants restores its file afterward.
 A comparison with the index or with a hash taken before the change confirms the restore.
 

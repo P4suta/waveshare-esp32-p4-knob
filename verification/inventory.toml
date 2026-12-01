@@ -1,5 +1,5 @@
 # The selections and bounds of the bounded verification, which `mise x -- just proofs`, `mutations`, `fuzz`, and `miri` run in the image of verification/Dockerfile.
-# The fast gate rejects a harness or a fuzz target that one side names and the other lacks, a missing mutation file, and a missing core test.
+# The fast gate rejects a harness, a fuzz target, or a mutation file that one side names and the other lacks, and a missing core test.
 
 version = 1
 nightly = "nightly-2026-08-21"
@@ -15,9 +15,54 @@ core_harnesses = [
   "the_settings_record_round_trips_every_valid_settings",
 ]
 
-mutation_files = ["crates/device-core/src/midi.rs"]
-mutation_shards = 4
+# Every source file of the core except `proofs.rs`, whose harnesses Kani checks and no test builds.
+# A shard holds about 33 of the 1,989 mutants, so its build and its tests stay within the 900 s of a container.
+mutation_files = [
+  "crates/device-core/src/angle.rs",
+  "crates/device-core/src/app.rs",
+  "crates/device-core/src/binding.rs",
+  "crates/device-core/src/broker.rs",
+  "crates/device-core/src/console.rs",
+  "crates/device-core/src/diagnostics.rs",
+  "crates/device-core/src/hid.rs",
+  "crates/device-core/src/host.rs",
+  "crates/device-core/src/icon.rs",
+  "crates/device-core/src/input.rs",
+  "crates/device-core/src/input/contact.rs",
+  "crates/device-core/src/input/keys.rs",
+  "crates/device-core/src/input/knob.rs",
+  "crates/device-core/src/input/motion.rs",
+  "crates/device-core/src/input/switch.rs",
+  "crates/device-core/src/input/target.rs",
+  "crates/device-core/src/layout.rs",
+  "crates/device-core/src/lib.rs",
+  "crates/device-core/src/link.rs",
+  "crates/device-core/src/midi.rs",
+  "crates/device-core/src/mqtt.rs",
+  "crates/device-core/src/power.rs",
+  "crates/device-core/src/profile.rs",
+  "crates/device-core/src/pump.rs",
+  "crates/device-core/src/radio.rs",
+  "crates/device-core/src/record.rs",
+  "crates/device-core/src/registry.rs",
+  "crates/device-core/src/settings.rs",
+  "crates/device-core/src/shift.rs",
+  "crates/device-core/src/sound.rs",
+  "crates/device-core/src/system.rs",
+  "crates/device-core/src/time.rs",
+  "crates/device-core/src/tools.rs",
+  "crates/device-core/src/update.rs",
+  "crates/device-core/src/wifi.rs",
+]
+mutation_shards = 60
 
-fuzz_targets = ["settings_record", "profile_record", "host_frames", "credentials_record", "update_header", "app_events"]
+fuzz_targets = [
+  "settings_record",
+  "profile_record",
+  "host_frames",
+  "credentials_record",
+  "update_header",
+  "app_events",
+]
 
 miri_tests = ["midi", "record", "settings", "tools"]

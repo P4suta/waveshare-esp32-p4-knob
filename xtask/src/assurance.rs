@@ -303,12 +303,13 @@ pub fn harnesses(text: &str) -> Vec<String> {
 pub struct Sources<'a> {
     pub harnesses: &'a [&'a str],
     pub targets: &'a [&'a str],
+    /// The source files of the core outside its proof module, whose harnesses Kani checks and no test builds.
     pub files: &'a [&'a str],
     pub tests: &'a [&'a str],
 }
 
 impl Sources<'_> {
-    /// Checks that the inventory names every harness and target of the checkout and nothing that the checkout lacks.
+    /// Checks that the inventory names every harness, target, and mutable source file of the checkout and nothing that the checkout lacks.
     ///
     /// # Errors
     ///
@@ -341,6 +342,7 @@ impl Sources<'_> {
         missing("fuzz target", &inventory.fuzz_targets, self.targets)?;
         unlisted("fuzz target", &inventory.fuzz_targets, self.targets)?;
         missing("mutation file", &inventory.mutation_files, self.files)?;
+        unlisted("mutation file", &inventory.mutation_files, self.files)?;
         missing("core test", &inventory.miri_tests, self.tests)
     }
 }

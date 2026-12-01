@@ -320,6 +320,21 @@ fn the_inventory_and_the_sources_name_the_same_harnesses_targets_files_and_tests
             name: "crates/device-core/src/midi.rs".to_owned()
         })
     );
+    let unmutated = Sources {
+        files: &[
+            "crates/device-core/src/midi.rs",
+            "crates/device-core/src/app.rs",
+        ],
+        ..sources
+    };
+    assert_eq!(
+        unmutated.check(&parsed),
+        Err(InventoryFault::Unlisted {
+            kind: "mutation file",
+            name: "crates/device-core/src/app.rs".to_owned()
+        }),
+        "a source file of the core outside the mutation files"
+    );
     let missing_test = Sources {
         tests: &["midi"],
         ..sources

@@ -1052,7 +1052,7 @@ The encodings harness covers every `i16` count in each encoding, and the minute 
 The settings harness covers every valid settings value under an unwinding bound of 24.
 cargo-mutants tested 42 mutants of `crates/device-core/src/midi.rs` in four shards and caught 37 of them.
 The build rejected the other five, because `Data` and `Packets` have no default value and the core has no allocator, so cargo-mutants counts them as unviable.
-The mutation pass covers that one file, and the campaign over every crate stays unrun, because it would occupy the development host for hours.
+That mutation pass covered that one file, because a campaign over every crate would occupy the development host for hours.
 Each fuzz target ran 100,000 times with seed 104 from an empty corpus, and none crashed.
 The settings target reached 190 coverage points, the profile target 872, and the frame target 294.
 An earlier pass with the same seed gave 853 and 295, so a coverage count describes one pass and not the seed.
@@ -1189,7 +1189,26 @@ The last ones came from `Voice::next`, `Voice::length`, `Voice::fill`, two mutan
 The profile action of local issue 175 changed covered files, so the four suites ran a fifth time in the checkout on 2026-11-30.
 Every suite passed in 17 containers.
 The later commits left the covered files as they were, and `mise x -- just check-assurance` accepted the four receipts.
-The survey over every mutant of the core still waits for its permission, so no run has covered the mutants of the profile action outside the suite.
+The survey over every mutant of the core ran on 2026-12-01 at `81b557f`, after a permission to occupy the development host.
+It ran cargo-mutants 27.1.0 directly on the development host with six jobs, outside a bounded container.
+It kept the lower bound of 60 s on the test timeout and left out `proofs.rs`, which no test builds.
+It listed 1,989 mutants and took three hours.
+It caught 1,616, counted 369 as unviable, and left four missed and none timed out.
+`App::repair` kept the highlight on the gauges row of the tool list after a holdings event without gauges.
+A mutant that returns `Some(1)` from `ToolRows::position` hid the same move.
+The violated contract was the tool list, whose highlight leaves a row that the list stops showing.
+The tests checked that move on the wireless list alone.
+`App::complete` opened the system list at a pull from the top while a host dial showed.
+The violated contract was the host dial, on which a path does nothing, and no test pulled from the top over a dial.
+`App::hold` sent a held stroke without a link when `&&` replaced `||` in its guard.
+The violated contract was the hold, which leaves no report without a link.
+The case of the lost link stopped reaching the guard once the clock took the place of a layer without a host.
+Its step then reached the clock, so the case kept passing.
+The case now takes a layer that a tap for Home Assistant keeps in view without a host, and it checks that view before its step.
+A new test moves the highlight off the gauges row, another pulls from the top over a dial, and the system tests pin the place of each tool row.
+A bounded rerun of the 32 mutants of the four functions caught each one within 2 minutes.
+The inventory now names every source file of the core except `proofs.rs` in 60 shards.
+The fast gate refuses a source file of the core that the inventory leaves out, and its test failed before the refusal existed.
 A review of the profile action found that the core task handed its slot to the selection signal, which it reads only once no event waits.
 An event that waited behind the action would then have run under the earlier profile and counted its slot from the earlier one.
 The violated contract was the profile action, which selects from the slot in use and lets go of every key before a later event.

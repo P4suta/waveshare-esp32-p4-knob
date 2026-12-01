@@ -13,6 +13,7 @@ use xtask::{
 const DOCKERFILE: &str = "verification/Dockerfile";
 const IMAGE_IDENTITY: &str = "target/verification-image.id";
 const PROOFS: &str = "crates/device-core/src/proofs.rs";
+const CORE_SOURCES: &str = "crates/device-core/src";
 const FUZZ_TARGETS: &str = "fuzz/fuzz_targets";
 const CORE_TESTS: &str = "crates/device-core/tests";
 /// The variable that hands a container the digest of the covered files that the host computed.
@@ -49,6 +50,23 @@ fn names(names: &[String]) -> Vec<&str> {
     names.iter().map(String::as_str).collect()
 }
 
+/// The Rust files under a directory and its subdirectories, as paths from the root of the checkout, in path order.
+fn rust_files(directory: &Path) -> Result<Vec<String>, TaskError> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(directory).map_err(|error| at(directory, error))? {
+        let path = entry.map_err(|error| at(directory, error))?.path();
+        if path.is_dir() {
+            files.extend(rust_files(&path)?);
+        } else if path.extension().is_some_and(|extension| extension == "rs")
+            && let Some(name) = path.to_str()
+        {
+            files.push(name.to_owned());
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
 /// Compares the inventory with the harnesses, the fuzz targets, the files, and the tests of the checkout.
 pub fn check() -> Result<(), TaskError> {
     let inventory = inventory()?;
@@ -56,17 +74,13 @@ pub fn check() -> Result<(), TaskError> {
     let proofs = harnesses(&proofs);
     let targets = stems(FUZZ_TARGETS)?;
     let tests = stems(CORE_TESTS)?;
-    let files: Vec<&str> = inventory
-        .mutation_files
-        .iter()
-        .filter(|file| Path::new(file).is_file())
-        .map(String::as_str)
-        .collect();
+    let mut files = rust_files(Path::new(CORE_SOURCES))?;
+    files.retain(|file| file != PROOFS);
 
     Sources {
         harnesses: &names(&proofs),
         targets: &names(&targets),
-        files: &files,
+        files: &names(&files),
         tests: &names(&tests),
     }
     .check(&inventory)

@@ -136,7 +136,6 @@ fn a_board_with_a_radio_ends_the_system_list_with_the_wireless_row() {
     );
 }
 
-/// A board with the Bluetooth part of the radio alone.
 /// A device that holds the gauges of a host and kept credentials, so every row that waits for a holding shows.
 const HELD: Holdings = Holdings {
     gauges: true,
@@ -178,6 +177,13 @@ fn the_tool_list_offers_the_gauges_row_once_a_host_gave_gauges() {
         ToolRows::of(ungiven).beside(ToolRow::Tool(Tool::Alarm), true),
         None
     );
+    let places = |holdings| ToolRow::ALL.map(|row| ToolRows::of(holdings).position(row));
+    assert_eq!(places(HELD), [Some(0), Some(1), Some(2), Some(3)]);
+    assert_eq!(
+        places(ungiven),
+        [Some(0), Some(1), Some(2), None],
+        "a row that the list leaves out has no place"
+    );
 }
 
 #[test]
@@ -198,6 +204,7 @@ fn the_holdings_follow_the_gauges_of_a_host_and_the_station() {
     );
 }
 
+/// A board with the Bluetooth part of the radio alone.
 const BLUETOOTH_ALONE: Radios = Radios {
     bluetooth: true,
     wifi: false,
