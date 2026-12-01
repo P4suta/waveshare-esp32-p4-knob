@@ -3,10 +3,10 @@ idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
 just = "1.59.0"
-python = "3.13.7"
+python = "3.15.2"
 "aqua:EmbarkStudios/cargo-deny" = "0.20.2"
 "cargo:espflash" = "4.7.0"
 "cargo:ldproxy" = "0.3.5"
 gitleaks = "8.30.1"
 "aqua:rhysd/actionlint" = "1.7.12"
-"aqua:zizmorcore/zizmor" = "1.32.0"
+"aqua:zizmorcore/zizmor" = "1.33.1"
